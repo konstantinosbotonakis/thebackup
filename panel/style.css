@@ -508,3 +508,29 @@ dialog select {
   flex: 1;
   min-width: 170px;
 }
+.database-list {
+  margin-top: 20px;
+  max-height: 55dvh;
+  overflow: auto;
+}
+.database-list .row {
+  padding: 16px 0;
+}
+.database-list .actions {
+  margin: 0;
+}
+.database-result {
+  margin-top: 8px;
+}
+.database-result code {
+  font-size: 14px;
+}
+@media (max-width: 980px) {
+  .row:has(.actions button:nth-child(4)) {
+    flex-wrap: wrap;
+  }
+  .row:has(.actions button:nth-child(4)) > .actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}

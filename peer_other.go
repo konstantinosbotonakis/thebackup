@@ -2,6 +2,13 @@
 
 package main
 
-import "net"
+import (
+	"net"
+	"syscall"
+)
 
 func peer(*net.UnixConn) (uint32, error) { return 0, denied }
+
+func databaseProcess(cred *syscall.Credential) *syscall.SysProcAttr {
+	return &syscall.SysProcAttr{Credential: cred}
+}

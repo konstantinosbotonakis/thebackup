@@ -12,6 +12,7 @@ const art = {
   file: "M6 3h8l4 4v14H6zM14 3v5h4",
   arrow: "M5 12h14m-6-6 6 6-6 6",
   check: "M4 12l5 5L20 6",
+  database: "M4 6a8 3 0 0 0 16 0 8 3 0 0 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0",
   down: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
 };
 function icon(key) {
@@ -71,6 +72,8 @@ const labels = {
   scheduled: "Scheduled backup",
   copy: "Restore a copy",
   download: "Prepare download",
+  downloadDatabase: "Download SQL dump",
+  restoreDatabase: "Restore database copy",
 };
 const tabs = { accounts: "Accounts", history: "Recovery points", activity: "Activity", policy: "Settings" };
 let accounts = [],
@@ -253,6 +256,9 @@ function points() {
               ]
             : []),
           btn("Browse files", () => browse(p, active.Directory ? "" : "homedir"), "", "folder"),
+          ...(!active.Directory && (isAdmin() || state.DatabaseRecovery)
+            ? [btn("Databases", () => databases(p), "", "database")]
+            : []),
           ...(active.Directory
             ? []
             : [
@@ -597,7 +603,7 @@ function jobs() {
       tools.append(btn("Cancel", () => confirmTask("cancel", { ID: j.ID })));
     if (
       j.CanFetch &&
-      j.Action === "download" &&
+      ["download", "downloadDatabase"].includes(j.Action) &&
       j.State === "Completed" &&
       Date.now() - Date.parse(j.Finished) < 1800000
     ) {
@@ -611,6 +617,7 @@ function jobs() {
           "",
           el("strong", "", labels[j.Action]),
           el("small", "", when(j.Created) + " · " + j.ID.slice(0, 12) + msg),
+          ...(j.Action === "restoreDatabase" && j.Result ? [databaseResult(j)] : []),
         ),
         el(
           "strong",
@@ -626,6 +633,26 @@ function jobs() {
     );
   }
   $("view").append(rows);
+}
+function databaseResult(job) {
+  const result = div("database-result");
+  result.append(el("code", "", job.Result));
+  if (job.State === "Completed") {
+    result.append(
+      el(
+        "small",
+        "ok",
+        job.Tables.toLocaleString() +
+          (job.Tables === 1 ? " table" : " tables") +
+          " restored. Review the copy in phpMyAdmin.",
+      ),
+    );
+  } else if (job.State !== "Running") {
+    result.append(el("small", "bad", "The copy may be incomplete. Inspect it before use."));
+  }
+  if (job.CleanupUser && job.State !== "Running")
+    result.append(el("small", "bad", "Check the temporary database login " + job.CleanupUser + " in WHM."));
+  return result;
 }
 function annotate(p) {
   const mark = state.Notes?.[p.ID] || {};
@@ -724,6 +751,9 @@ function settings() {
   const allowed = el("input", "");
   allowed.type = "checkbox";
   allowed.checked = state.OnDemand;
+  const databaseRecovery = el("input", "");
+  databaseRecovery.type = "checkbox";
+  databaseRecovery.checked = state.DatabaseRecovery;
   const fields = {};
   const inputs = div("retention");
   for (const [key, max] of Object.entries({ Last: 10000, Daily: 3650, Weekly: 520, Monthly: 120 })) {
@@ -757,6 +787,7 @@ function settings() {
     const data = {
       Schedule: clock.value,
       OnDemand: allowed.checked,
+      DatabaseRecovery: databaseRecovery.checked,
       Retention,
       Calendar,
       AlertEmail: email.value.trim(),
@@ -836,7 +867,15 @@ function settings() {
       el("label", "", "Repeat until midnight", repeat),
       ...(active.Directory
         ? []
-        : [el("label", "", allowed, "Allow account and reseller backups once per hour")]),
+        : [
+            el("label", "", allowed, "Allow account and reseller backups once per hour"),
+            el("label", "", databaseRecovery, "Allow the account to download and restore MySQL backups"),
+            el(
+              "p",
+              "",
+              "This also gives applications running as the account access to its SQL dumps. Resellers do not inherit this permission.",
+            ),
+          ]),
       el("h2", "", "Failure alerts"),
       el("label", "", "Email address", email),
       el(
@@ -913,6 +952,18 @@ function confirmTask(action, data = {}, point) {
       "TheBackup writes to a new folder in the selected account’s home directory. Existing files stay in place. The copy skips links and special files.",
       "Restore a copy",
     ],
+    restoreDatabase: [
+      "Restore a database copy?",
+      "TheBackup creates a new database for " +
+        active.Name +
+        ". The current database and its users stay unchanged. The copy counts towards the account’s database limit.",
+      "Create database copy",
+    ],
+    downloadDatabase: [
+      "Prepare SQL download?",
+      "Database dumps can contain private information. Only you can download this copy from Activity. The link expires after 30 minutes.",
+      "Prepare download",
+    ],
     download: [
       "Prepare download?",
       "The download will be available in Activity for 30 minutes. Folders are packaged as tar archives.",
@@ -939,6 +990,39 @@ async function submit(action, data) {
   $("dialog").close();
   notice();
   await load(active.Name, "activity");
+}
+async function databases(point) {
+  const seq = ++browseID;
+  modal("MySQL databases", el("p", "", "Reading the recovery point…"));
+  const { Entries } = await api("databases", { ID: point.ID });
+  if (seq !== browseID || !$("dialog").open) return;
+  const list = div("database-list");
+  for (const n of Entries || []) {
+    const data = { ID: point.ID, Path: n.Path.slice(1) };
+    const name = n.Name.replace(/\.sql(?:\.gz)?$/, "");
+    list.append(
+      div(
+        "row",
+        div(
+          "grow",
+          el("strong", "", name),
+          el("small", "", bytes(n.Size) + (n.Name.endsWith(".gz") ? " · Compressed SQL" : " · SQL")),
+        ),
+        div(
+          "actions",
+          btn("Download", () => confirmTask("downloadDatabase", data, point), "", "down"),
+          btn("Restore a copy", () => confirmTask("restoreDatabase", data, point), "primary", "database"),
+        ),
+      ),
+    );
+  }
+  if (!Entries?.length)
+    list.append(el("p", "", "No supported MySQL dumps were found in this recovery point."));
+  modal(
+    "MySQL databases",
+    el("p", "", active.Name + " · " + when(point.Time) + " · " + point.ID.slice(0, 8)),
+    list,
+  );
 }
 async function browse(point, path) {
   const seq = ++browseID;

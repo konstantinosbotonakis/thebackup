@@ -91,8 +91,12 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 	res.Account = t.repo.Name
 	switch q.Action {
 	case "status":
-	case "browse", "compare":
-		pts := t.view().Points
+	case "browse", "compare", "databases":
+		state := t.view()
+		if q.Action == "databases" && !t.databaseAccess(uid, state) {
+			return res, denied
+		}
+		pts := state.Points
 		if !hasPoint(pts, q.ID) || q.Action == "browse" && !allowedPath(uid, q.Action, q.Path) || q.Action == "compare" && !hasPoint(pts, q.Before) {
 			return res, invalid
 		}
@@ -110,6 +114,11 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		}
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
+		if q.Action == "databases" {
+			entries, err := t.repo.dumpList(ctx, q.ID)
+			res.Entries = entries
+			return res, err
+		}
 		if q.Action == "compare" {
 			changes, err := t.repo.compare(ctx, q.Before, q.ID)
 			res.Changes = changes
@@ -131,13 +140,18 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 	if uid != 0 {
 		state.Notes = nil
 		state.AlertEmail = ""
+		state.DatabaseRecovery = t.databaseAccess(uid, state)
 	}
 	state.Jobs = slices.Clone(state.Jobs)
 	for i := range state.Jobs {
 		j := &state.Jobs[i]
 		j.CanCancel = uid == 0 || j.UID == uid
-		j.CanFetch = j.UID == uid
-		if uid != 0 && j.UID != uid {
+		j.CanFetch = j.UID == uid && (j.Action != "downloadDatabase" || t.databaseAccess(uid, state))
+		if uid != 0 {
+			j.CleanupUser = ""
+		}
+		if uid != 0 && (j.UID != uid || ((j.Action == "downloadDatabase" || j.Action == "restoreDatabase") && !state.DatabaseRecovery)) {
+			j.Tables = 0
 			j.Result = ""
 			j.Path = ""
 		}

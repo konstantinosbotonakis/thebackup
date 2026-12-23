@@ -18,6 +18,7 @@ import (
 )
 
 type Request struct {
+	DatabaseRecovery                            bool
 	Destination                                 string
 	Reseller                                    bool
 	AlertEmail                                  string
@@ -29,12 +30,15 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
-	CanCancel, CanFetch                    bool `json:",omitempty"`
+	Tables                                 int    `json:",omitempty"`
+	CleanupUser                            string `json:",omitempty"`
+	CanCancel, CanFetch                    bool   `json:",omitempty"`
 	ID, Action, Point, Path, State, Result string
 	UID                                    uint32
 	Created, Finished                      time.Time
 }
 type State struct {
+	DatabaseRecovery              bool
 	AlertEmail                    string
 	LastAlert                     time.Time
 	Calendar                      Calendar
@@ -96,6 +100,11 @@ func openTenant(r Repository) (*Tenant, error) {
 	if len(t.state.Jobs) > 0 && t.state.Jobs[0].State == "Running" {
 		j := &t.state.Jobs[0]
 		j.State = "Interrupted"
+		if j.Action == "restoreDatabase" && j.CleanupUser != "" {
+			if err := r.revoke(context.Background(), j, ""); err != nil {
+				log.Printf("interrupted job %s needs database login cleanup", j.ID)
+			}
+		}
 		j.Finished = time.Now()
 		if err := t.save(t.state); err != nil {
 			return nil, err
@@ -127,6 +136,13 @@ func (s *Service) signal() {
 	case s.wake <- struct{}{}:
 	default:
 	}
+}
+
+func (t *Tenant) allowsExport(uid uint32, s State, action, p string) bool {
+	if action == "restoreDatabase" || action == "downloadDatabase" {
+		return t.databaseAccess(uid, s) && databaseName(p) != ""
+	}
+	return !(action == "copy" && t.repo.Directory != "") && allowedPath(uid, action, p)
 }
 
 func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) error {
@@ -167,7 +183,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 				return invalid
 			}
 		}
-		if t.repo.Directory != "" && q.OnDemand {
+		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery) {
 			return invalid
 		}
 		if !q.Retention.valid() || !q.Calendar.valid() || !validRecipient(q.AlertEmail) {
@@ -181,6 +197,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		s.Retention = q.Retention
 		s.Schedule = q.Schedule
 		s.OnDemand = q.OnDemand
+		s.DatabaseRecovery = q.DatabaseRecovery
 		return t.save(s)
 	case "cancel":
 		if !s.active() || q.ID != s.Jobs[0].ID {
@@ -223,11 +240,11 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if uid != 0 {
 			return denied
 		}
-	case "copy", "download":
-		if q.Action == "download" {
+	case "copy", "download", "restoreDatabase", "downloadDatabase":
+		if q.Action == "download" || q.Action == "downloadDatabase" {
 			count := 0
 			for _, j := range s.Jobs {
-				if j.Action == "download" && j.State == "Completed" && now.Sub(j.Finished) < lifetime {
+				if (j.Action == "download" || j.Action == "downloadDatabase") && j.State == "Completed" && now.Sub(j.Finished) < lifetime {
 					count++
 				}
 			}
@@ -235,10 +252,10 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 				return exportLimit
 			}
 		}
-		if q.Action == "copy" && t.repo.Directory != "" {
+		if !t.allowsExport(uid, s, q.Action, q.Path) {
 			return denied
 		}
-		if !hasPoint(s.Points, q.ID) || !allowedPath(uid, q.Action, q.Path) {
+		if !hasPoint(s.Points, q.ID) {
 			return invalid
 		}
 	default:
@@ -248,7 +265,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		return busy
 	}
 	j := Job{ID: token(), Action: q.Action, Created: now, State: "Queued", UID: uid}
-	if q.Action == "copy" || q.Action == "download" {
+	if q.Action == "copy" || q.Action == "download" || q.Action == "restoreDatabase" || q.Action == "downloadDatabase" {
 		j.Path = q.Path
 		j.Point = q.ID
 	}
@@ -283,7 +300,7 @@ func (t *Tenant) run(parent context.Context) bool {
 		if errors.Is(err, omitted) || errors.Is(err, incompleteCopy) {
 			j.State = "Partial"
 		}
-		if errors.Is(ctx.Err(), context.Canceled) {
+		if j.CleanupUser == "" && errors.Is(ctx.Err(), context.Canceled) {
 			j.State = "Cancelled"
 		}
 		log.Printf("job %s %s: %v", j.ID, j.Action, err)
@@ -346,15 +363,15 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		return r.retain(ctx, t.view())
 	case "index":
 		return r.snapshots(ctx)
-	case "copy", "download":
+	case "copy", "download", "restoreDatabase", "downloadDatabase":
 		pts, err := r.snapshots(ctx)
 		if err != nil {
 			return nil, err
 		}
-		if j.Action == "copy" && r.Directory != "" {
+		if !t.allowsExport(j.UID, t.view(), j.Action, j.Path) {
 			return nil, denied
 		}
-		if !hasPoint(pts, j.Point) || !allowedPath(j.UID, j.Action, j.Path) {
+		if !hasPoint(pts, j.Point) {
 			return nil, missing
 		}
 		tmp, err := os.CreateTemp(r.Work, "export-")
@@ -366,6 +383,14 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		n, err := r.export(ctx, j.Point, j.Path, tmp)
 		if err != nil {
 			return nil, err
+		}
+		if j.Action == "restoreDatabase" || j.Action == "downloadDatabase" {
+			if n.Type != "file" || n.Size == 0 {
+				return nil, missing
+			}
+			if j.Action == "restoreDatabase" {
+				return nil, t.recoverDatabase(ctx, j, tmp)
+			}
 		}
 		if j.Action == "copy" {
 			folder := "TheBackup-" + j.ID[:12]
@@ -397,8 +422,9 @@ func (t *Tenant) download(id string, uid uint32, now time.Time) (*os.File, strin
 	if !digest.MatchString(id) {
 		return nil, "", invalid
 	}
-	for _, j := range t.view().Jobs {
-		if j.ID == id && j.Action == "download" && j.State == "Completed" && uid == j.UID && now.Before(j.Finished.Add(lifetime)) {
+	state := t.view()
+	for _, j := range state.Jobs {
+		if j.ID == id && (j.Action == "download" || j.Action == "downloadDatabase" && t.databaseAccess(uid, state)) && j.State == "Completed" && uid == j.UID && now.Before(j.Finished.Add(lifetime)) {
 			f, err := os.Open(filepath.Join(t.repo.Work, "download-"+id))
 			return f, j.Result, err
 		}
