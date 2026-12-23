@@ -18,3 +18,10 @@ for suite in install panels sftp; do
    -v "$PWD/packaging:/packaging:ro" -v "$PWD/tests:/tests:ro" \
    thebackup-test:local bash "/tests/$suite.sh"
 done
+if [[ -n ${TEST_RCLONE:-} ]]; then
+ [[ "$TEST_RCLONE" = /* && -x "$TEST_RCLONE" ]]
+ docker run --rm --platform linux/amd64 --network none \
+   -v "$TEST_LINUX_RESTIC:/restic:ro" -v "$temp/suite:/suite:ro" \
+   -v "$TEST_RCLONE:/rclone:ro" -v "$PWD/tests:/tests:ro" \
+   thebackup-test:local bash /tests/s3.sh
+fi

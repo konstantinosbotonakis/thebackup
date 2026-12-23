@@ -82,6 +82,13 @@ func TestResticRoundTrip(t *testing.T) {
 		a.Repo = repo + a.ID
 	}
 	r := Repository{a, bin, filepath.Join(dir, "key"), dir, nil}
+	if os.Getenv("TEST_S3") == "1" {
+		if _, err := os.Stat("/.dockerenv"); err != nil {
+			t.Fatal("requires the isolated S3 test container")
+		}
+		r.Repo = "s3:http://127.0.0.1:19000/thebackup/" + a.ID
+		r.Env = []string{"AWS_ACCESS_KEY_ID=labuser", "AWS_SECRET_ACCESS_KEY=" + os.Getenv("TEST_S3_SECRET"), "AWS_DEFAULT_REGION=us-east-1"}
+	}
 	must(t, os.WriteFile(r.Key, []byte(token()), 0600))
 	ctx := t.Context()
 	must(t, r.run(ctx, dir, nil, "init"))

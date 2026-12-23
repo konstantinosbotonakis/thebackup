@@ -28,7 +28,7 @@ bash packaging/restic.sh
 
 Set `TEST_PERFORMANCE=1` to include the 64 MiB storage test. Without `TEST_RESTIC`, Go skips repository integration tests. The build writes a Linux x86-64 archive under `dist/`. The restic executable is a separate dependency. The second script builds [restic 0.20.0](https://github.com/restic/restic/releases/tag/v0.20.0) with Go 1.27.5 and security updates to the SFTP, networking and crypto dependencies. It writes `dist/restic-linux-amd64`. The installer verifies that build's digest. The upstream release binary has a different digest. Restic and its dependencies retain their own licences.
 
-For the isolated Linux tests, run `bash tests/linux.sh`. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, repository recovery and the install scripts. Test doubles stand in for cPanel registration, systemd and the account packager.
+For the isolated Linux tests, run `bash tests/linux.sh`. Set `TEST_RCLONE` to an absolute path to the Linux amd64 rclone 1.76.1 executable to include the authenticated, loopback-only S3 test. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, repository recovery and the install scripts. Test doubles stand in for cPanel registration, systemd and the account packager.
 
 ## Lab setup
 
@@ -43,6 +43,8 @@ cd /usr/local/thebackup
 ./thebackup enrol labuser sftp:backup-lab:/backups/labuser
 systemctl restart thebackup
 ```
+
+For S3-compatible storage, configure an HTTPS repository prefix and set the appropriate provider variables in the root-owned file `/etc/thebackup/labuser.env` with mode 0600 before enrolment. Use one literal `KEY=value` per line. The adapter accepts `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` and `AWS_DEFAULT_REGION`. The same environment applies to that account’s secondary copies. The local protocol test does not verify a hosted provider’s permissions, consistency or object lock.
 
 For an administrator-only directory, use `./thebackup enrol-directory reports /srv/reports sftp:backup-lab:/backups/reports`. Use a trusted tree with a root-owned path. The source must be separate from the repository. The capture stays on one filesystem. Administrators can browse and download the content or run `./thebackup recover reports "$POINT"` to recover it privately.
 
@@ -88,7 +90,7 @@ The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and availab
 | Area | Current coverage | Still to verify or implement |
 | --- | --- | --- |
 | Account backup | Account packages, trusted server directories, encrypted deduplicated snapshots, calendar schedules and manual runs | Real cPanel captures, exclusions, advanced filters, multiple schedules per job and archive formats |
-| Destinations | Local disk, SFTP and secondary copies | Cloud backend acceptance, destination management, immutable storage and capacity controls |
+| Destinations | Local disk, SFTP, local S3 protocol tests and secondary copies | Cloud backend acceptance, destination management, immutable storage and capacity controls |
 | Recovery | Home copies, downloads, comparisons, administrator package access, offline staging | Real account recovery, in-place component restores, mail, databases, grants, DNS, SSL, cron and FTP workflows |
 | Operations | Batch jobs, persistent queue, manual retry, email alerts, notes, protection, retention and integrity checks | Priority, automated retries, hooks, additional notification providers, monitoring, MFA and advanced permissions |
 | Disaster recovery | Separate encrypted configuration recovery and staged account recovery | Full server rebuild, bare-metal jobs, cloning and multi-host recovery drills |
