@@ -18,6 +18,11 @@ import (
 )
 
 type Request struct {
+	Search, MessageKey                          string
+	Cursor                                      uint32
+	Merge                                       bool
+	MailRecovery                                bool
+	Target, Folder                              string
 	OriginalRestore, Overwrite                  bool
 	DatabaseRecovery                            bool
 	Destination                                 string
@@ -31,6 +36,11 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
+	MessageKey                             string      `json:",omitempty"`
+	Merge                                  bool        `json:",omitempty"`
+	Target, Folder                         string      `json:",omitempty"`
+	Messages                               int         `json:",omitempty"`
+	Reused, CanRestoreMail                 bool        `json:",omitempty"`
 	Parent                                 string      `json:",omitempty"`
 	Overwrite, CanReview, CanUndo          bool        `json:",omitempty"`
 	Totals                                 *fileTotals `json:",omitempty"`
@@ -42,6 +52,7 @@ type Job struct {
 	Created, Finished                      time.Time
 }
 type State struct {
+	MailRecovery                  bool
 	OriginalRestore               bool
 	DatabaseRecovery              bool
 	AlertEmail                    string
@@ -144,8 +155,11 @@ func (s *Service) signal() {
 }
 
 func (t *Tenant) allowsExport(uid uint32, s State, action, p string) bool {
+	if action == "prepareMail" {
+		return t.mailAccess(uid, s) && mailAddress(p) != ""
+	}
 	if action == "previewFiles" {
-		return t.fileAccess(uid, s) && validPath(p) && homePath(p)
+		return t.fileAccess(uid, s) && validPath(p) && homePath(p) && p != "homedir/mail" && !strings.HasPrefix(p, mailRoot)
 	}
 	if action == "restoreDatabase" || action == "downloadDatabase" {
 		return t.databaseAccess(uid, s) && databaseName(p) != ""
@@ -192,7 +206,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 				return invalid
 			}
 		}
-		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.OriginalRestore) {
+		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.OriginalRestore || q.MailRecovery) {
 			return invalid
 		}
 		if !q.Retention.valid() || !q.Calendar.valid() || !validRecipient(q.AlertEmail) {
@@ -207,6 +221,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		s.Schedule = q.Schedule
 		s.OnDemand = q.OnDemand
 		s.DatabaseRecovery = q.DatabaseRecovery
+		s.MailRecovery = q.MailRecovery
 		s.OriginalRestore = q.OriginalRestore
 		return t.save(s)
 	case "cancel":
@@ -250,6 +265,21 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if uid != 0 {
 			return denied
 		}
+	case "restoreMail":
+		var err error
+		source, err = t.mailSource(s, q.ID, uid, now)
+		if err != nil {
+			return err
+		}
+		if q.MessageKey != "" && (q.Folder == "" || !digest.MatchString(q.MessageKey)) {
+			return invalid
+		}
+		if q.Merge && q.Target != mailAddress(source.Path) {
+			return denied
+		}
+		if !validMailbox(q.Target) || q.Folder != "" && !safeFolder(q.Folder) {
+			return invalid
+		}
 	case "applyFiles", "undoFiles":
 		var err error
 		source, err = t.fileSource(s, q.ID, uid, q.Action == "undoFiles", now)
@@ -259,8 +289,8 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if q.Action == "applyFiles" && (source.Totals == nil || source.Totals.Create+source.Totals.Folders == 0 && (!q.Overwrite || source.Totals.Replace == 0)) {
 			return invalid
 		}
-	case "copy", "download", "restoreDatabase", "downloadDatabase", "previewFiles":
-		if q.Action == "download" || q.Action == "downloadDatabase" || q.Action == "previewFiles" {
+	case "copy", "download", "restoreDatabase", "downloadDatabase", "previewFiles", "prepareMail":
+		if q.Action == "download" || q.Action == "downloadDatabase" || q.Action == "previewFiles" || q.Action == "prepareMail" {
 			count := 0
 			for _, j := range s.Jobs {
 				if j.State != "Completed" || now.Sub(j.Finished) >= lifetime {
@@ -269,6 +299,10 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 				switch j.Action {
 				case "download", "downloadDatabase":
 					count++
+				case "prepareMail":
+					if _, err := os.Stat(filepath.Join(t.repo.Work, "maildata-"+j.ID)); err == nil {
+						count++
+					}
 				case "previewFiles":
 					if _, err := os.Stat(filepath.Join(t.repo.Work, "payload-"+j.ID)); err == nil {
 						count++
@@ -294,11 +328,15 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	j := Job{ID: token(), Action: q.Action, Created: now, State: "Queued", UID: uid}
 	if source.ID != "" {
 		j.Parent, j.Path, j.Point, j.Totals = source.ID, source.Path, source.Point, source.Totals
-		j.Overwrite, j.Result = q.Overwrite, undoPrefix+j.ID
-		if q.Action == "undoFiles" {
+		switch q.Action {
+		case "restoreMail":
+			j.Target, j.Folder, j.Merge, j.MessageKey = q.Target, q.Folder, q.Merge, q.MessageKey
+		case "applyFiles":
+			j.Overwrite, j.Result = q.Overwrite, undoPrefix+j.ID
+		case "undoFiles":
 			j.Overwrite, j.Result = source.Overwrite, source.Result
 		}
-	} else if q.Action == "copy" || q.Action == "download" || q.Action == "restoreDatabase" || q.Action == "downloadDatabase" || q.Action == "previewFiles" {
+	} else if q.Action == "copy" || q.Action == "download" || q.Action == "restoreDatabase" || q.Action == "downloadDatabase" || q.Action == "previewFiles" || q.Action == "prepareMail" {
 		j.Path = q.Path
 		j.Point = q.ID
 	}
@@ -330,7 +368,7 @@ func (t *Tenant) run(parent context.Context) bool {
 	j.Finished = time.Now()
 	if err != nil {
 		j.State = "Failed"
-		if errors.Is(err, changed) {
+		if errors.Is(err, changed) || errors.Is(err, mailConflict) {
 			j.State = "Conflict"
 		}
 		if errors.Is(err, omitted) || errors.Is(err, incompleteCopy) {
@@ -399,9 +437,11 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		return r.retain(ctx, t.view())
 	case "index":
 		return r.snapshots(ctx)
+	case "restoreMail":
+		return nil, t.restoreMail(ctx, j)
 	case "applyFiles", "undoFiles":
 		return nil, t.commitFiles(ctx, *j)
-	case "copy", "download", "restoreDatabase", "downloadDatabase", "previewFiles":
+	case "copy", "download", "restoreDatabase", "downloadDatabase", "previewFiles", "prepareMail":
 		pts, err := r.snapshots(ctx)
 		if err != nil {
 			return nil, err
@@ -421,6 +461,9 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		n, err := r.export(ctx, j.Point, j.Path, tmp)
 		if err != nil {
 			return nil, err
+		}
+		if j.Action == "prepareMail" {
+			return nil, r.prepareMail(ctx, j, n, tmp)
 		}
 		if j.Action == "restoreDatabase" || j.Action == "downloadDatabase" {
 			if n.Type != "file" || n.Size == 0 {
@@ -488,7 +531,7 @@ func (t *Tenant) expire(now time.Time) {
 		switch kind {
 		case "undo":
 			ttl = undoLifetime
-		case "plan", "payload", "download":
+		case "plan", "payload", "download", "mailplan", "maildata":
 		default:
 			continue
 		}

@@ -1,0 +1,63 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os/exec"
+	"time"
+)
+
+// Use WHM's stdin JSON interface. UAPI command-line parameters would
+// expose the temporary database password in the process list.
+func (a Account) uapi(ctx context.Context, module, fn string, params map[string]string, out any) error {
+	live, _, err := identify(a.Name)
+	if err != nil || live != a.Identity {
+		return denied
+	}
+	if params == nil {
+		params = map[string]string{}
+	}
+	params["cpanel.user"] = a.Name
+	params["cpanel.module"] = module
+	params["cpanel.function"] = fn
+	payload, err := json.Marshal(params)
+	if err != nil {
+		return invalid
+	}
+	defer clear(payload)
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/usr/local/cpanel/bin/whmapi1", "--output=json", "--input=json", "uapi_cpanel")
+	cmd.Env = []string{"PATH=/usr/local/cpanel/bin:/usr/sbin:/usr/bin:/bin", "HOME=/root", "LANG=C"}
+	cmd.Stdin = bytes.NewReader(payload)
+	var b bounded
+	cmd.Stdout = &b
+	isolate(cmd)
+	if err = cmd.Run(); err != nil {
+		return fmt.Errorf("WHM %s %s unavailable", module, fn)
+	}
+	var reply struct {
+		Metadata struct{ Result int }
+		Data     struct {
+			UAPI struct {
+				Status int
+				Errors []json.RawMessage
+				Data   json.RawMessage
+			}
+		}
+	}
+	if err = json.Unmarshal(b.Bytes(), &reply); err != nil || reply.Metadata.Result != 1 || reply.Data.UAPI.Status != 1 || len(reply.Data.UAPI.Errors) != 0 {
+		return fmt.Errorf("WHM %s %s rejected the operation", module, fn)
+	}
+	if out != nil {
+		if bytes.Equal(reply.Data.UAPI.Data, []byte("null")) {
+			return fmt.Errorf("empty WHM %s %s result", module, fn)
+		}
+		if err = json.Unmarshal(reply.Data.UAPI.Data, out); err != nil {
+			return fmt.Errorf("invalid WHM %s %s result", module, fn)
+		}
+	}
+	return nil
+}

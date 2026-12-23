@@ -28,7 +28,10 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
-	Review       *fileReview `json:",omitempty"`
+	Page         *messagePage `json:",omitempty"`
+	Mailboxes    []string     `json:",omitempty"`
+	Mail         *mailReview  `json:",omitempty"`
+	Review       *fileReview  `json:",omitempty"`
 	Candidates   []Candidate
 	Destinations []Destination
 	Batch        []BatchResult
@@ -91,20 +94,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 	}
 	res.Account = t.repo.Name
 	switch q.Action {
-	case "fileReview":
-		review, err := t.review(q.ID, uid)
-		res.Review = &review
-		return res, err
-	case "status":
-	case "browse", "compare", "databases":
-		state := t.view()
-		if q.Action == "databases" && !t.databaseAccess(uid, state) {
-			return res, denied
-		}
-		pts := state.Points
-		if !hasPoint(pts, q.ID) || q.Action == "browse" && !allowedPath(uid, q.Action, q.Path) || q.Action == "compare" && !hasPoint(pts, q.Before) {
-			return res, invalid
-		}
+	case "mailReview", "mailMessages", "restoreMail", "browse", "compare", "databases", "mailboxes", "fileReview":
 		select {
 		case t.browsing <- struct{}{}:
 			defer func() { <-t.browsing }()
@@ -117,8 +107,59 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		default:
 			return res, busy
 		}
-		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
+	}
+	switch q.Action {
+	case "fileReview":
+		review, err := t.review(q.ID, uid)
+		res.Review = &review
+		return res, err
+	case "mailMessages":
+		page, err := t.mailMessages(ctx, q, uid)
+		if err != nil {
+			return res, err
+		}
+		res.Page = &page
+		return res, nil
+	case "mailReview", "restoreMail":
+		m, err := t.reviewMail(ctx, q.ID, uid)
+		if err != nil {
+			return res, err
+		}
+		if q.Action == "mailReview" {
+			res.Mail = &m
+			return res, nil
+		}
+		if !slices.Contains(m.Targets, q.Target) {
+			return res, denied
+		}
+		if q.Folder != "" && !slices.ContainsFunc(m.Folders, func(f mailFolder) bool { return f.Name == q.Folder }) {
+			return res, invalid
+		}
+		if err = t.request(q, uid, role, time.Now()); err != nil {
+			return res, err
+		}
+		s.signal()
+	case "status":
+	case "browse", "compare", "databases", "mailboxes":
+		state := t.view()
+		if q.Action == "mailboxes" && !t.mailAccess(uid, state) {
+			return res, denied
+		}
+		if q.Action == "databases" && !t.databaseAccess(uid, state) {
+			return res, denied
+		}
+		pts := state.Points
+		if !hasPoint(pts, q.ID) || q.Action == "browse" && !allowedPath(uid, q.Action, q.Path) || q.Action == "compare" && !hasPoint(pts, q.Before) {
+			return res, invalid
+		}
+		if q.Action == "mailboxes" {
+			boxes, err := t.repo.mailboxes(ctx, q.ID)
+			res.Mailboxes = boxes
+			return res, err
+		}
 		if q.Action == "databases" {
 			entries, err := t.repo.dumpList(ctx, q.ID)
 			res.Entries = entries
@@ -146,12 +187,17 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		state.Notes = nil
 		state.AlertEmail = ""
 		state.DatabaseRecovery = t.databaseAccess(uid, state)
+		state.MailRecovery = t.mailAccess(uid, state)
 		state.OriginalRestore = t.fileAccess(uid, state)
 	}
 	state.Jobs = slices.Clone(state.Jobs)
 	for i := range state.Jobs {
 		j := &state.Jobs[i]
 		j.CanCancel = uid == 0 || j.UID == uid
+		if j.Action == "prepareMail" && j.Messages > 0 {
+			_, err := t.mailSource(state, j.ID, uid, time.Now())
+			j.CanRestoreMail = err == nil
+		}
 		if j.Action == "previewFiles" || j.Action == "applyFiles" {
 			undo := j.Action == "applyFiles"
 			if _, err := t.fileSource(state, j.ID, uid, undo, time.Now()); err == nil {
@@ -163,7 +209,8 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		if uid != 0 {
 			j.CleanupUser = ""
 		}
-		if uid != 0 && (j.UID != uid || ((j.Action == "downloadDatabase" || j.Action == "restoreDatabase") && !state.DatabaseRecovery)) {
+		if uid != 0 && (j.UID != uid || ((j.Action == "prepareMail" || j.Action == "restoreMail") && !state.MailRecovery) || ((j.Action == "downloadDatabase" || j.Action == "restoreDatabase") && !state.DatabaseRecovery)) {
+			j.Target, j.Folder, j.Messages, j.Reused, j.MessageKey, j.Merge = "", "", 0, false, "", false
 			j.Totals = nil
 			j.Tables = 0
 			j.Result = ""

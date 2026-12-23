@@ -568,3 +568,45 @@ dialog select {
 .restore-option input {
   flex-shrink: 0;
 }
+.mail-field {
+  display: grid;
+  gap: 7px;
+  margin: 20px 0;
+  font-weight: 600;
+  min-width: 0;
+}
+.mail-field select {
+  width: 100%;
+  min-width: 0;
+}
+@media (max-width: 1120px) {
+  .row:has(.actions button:nth-child(5)) {
+    flex-wrap: wrap;
+  }
+  .row:has(.actions button:nth-child(5)) > .actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+.message-list {
+  max-height: 46dvh;
+  overflow: auto;
+  margin-top: 12px;
+}
+.message-list .row {
+  padding: 12px 0;
+}
+.message-list .link {
+  margin-right: 16px;
+}
+.message-list strong,
+.message-selection {
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+.message-selection {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  margin-top: -10px;
+}

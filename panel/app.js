@@ -12,6 +12,7 @@ const art = {
   file: "M6 3h8l4 4v14H6zM14 3v5h4",
   arrow: "M5 12h14m-6-6 6 6-6 6",
   check: "M4 12l5 5L20 6",
+  mail: "M3 5h18v14H3zM3 6l9 7 9-7",
   database: "M4 6a8 3 0 0 0 16 0 8 3 0 0 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0",
   down: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
 };
@@ -77,6 +78,8 @@ const labels = {
   download: "Prepare download",
   downloadDatabase: "Download SQL dump",
   restoreDatabase: "Restore database copy",
+  prepareMail: "Read mailbox backup",
+  restoreMail: "Recover messages",
 };
 const tabs = { accounts: "Accounts", history: "Recovery points", activity: "Activity", policy: "Settings" };
 let accounts = [],
@@ -259,6 +262,9 @@ function points() {
               ]
             : []),
           btn("Browse files", () => browse(p, active.Directory ? "" : "homedir"), "", "folder"),
+          ...(!active.Directory && (isAdmin() || state.MailRecovery)
+            ? [btn("Email", () => mailboxes(p), "", "mail")]
+            : []),
           ...(!active.Directory && (isAdmin() || state.DatabaseRecovery)
             ? [btn("Databases", () => databases(p), "", "database")]
             : []),
@@ -602,6 +608,7 @@ function jobs() {
     ) {
       tools.append(btn("Retry", () => confirmTask(j.Action === "check" ? "check" : "backup")));
     }
+    if (j.CanRestoreMail) tools.append(btn("Choose messages", () => mailReview(j), "primary", "mail"));
     if (j.CanReview) tools.append(btn("Review changes", () => fileReview(j), "primary", "history"));
     if (j.CanUndo) tools.append(btn("Undo restore", () => confirmUndo(j), "", "history"));
     if (j.CanCancel && ["Running", "Queued"].includes(j.State))
@@ -623,10 +630,11 @@ function jobs() {
           el("strong", "", labels[j.Action]),
           el("small", "", when(j.Created) + " · " + j.ID.slice(0, 12) + msg),
           ...(j.Action === "restoreDatabase" && j.Result ? [databaseResult(j)] : []),
+          ...((j.Action === "prepareMail" || j.Action === "restoreMail") && j.Path ? [mailResult(j)] : []),
           ...(j.Action === "applyFiles" && j.Result && j.CanUndo
             ? [el("small", "", "Previous files · ~/" + j.Result)]
             : []),
-          ...(j.State === "Conflict"
+          ...(j.State === "Conflict" && j.Action !== "restoreMail"
             ? [
                 el(
                   "small",
@@ -900,6 +908,9 @@ function settings() {
   const allowed = el("input", "");
   allowed.type = "checkbox";
   allowed.checked = state.OnDemand;
+  const mailRecovery = el("input", "");
+  mailRecovery.type = "checkbox";
+  mailRecovery.checked = state.MailRecovery;
   const databaseRecovery = el("input", "");
   databaseRecovery.type = "checkbox";
   databaseRecovery.checked = state.DatabaseRecovery;
@@ -940,6 +951,7 @@ function settings() {
       Schedule: clock.value,
       OnDemand: allowed.checked,
       DatabaseRecovery: databaseRecovery.checked,
+      MailRecovery: mailRecovery.checked,
       OriginalRestore: originals.checked,
       Retention,
       Calendar,
@@ -1028,6 +1040,12 @@ function settings() {
               "",
               "This allows the account and its applications to replace live files after a preview. Resellers retain copy-only access.",
             ),
+            el("label", "", mailRecovery, "Allow the account to recover email"),
+            el(
+              "p",
+              "",
+              "Account users and their applications can copy messages to another mailbox on this account or merge missing messages into the original mailbox.",
+            ),
             el("label", "", databaseRecovery, "Allow the account to download and restore MySQL backups"),
             el(
               "p",
@@ -1080,7 +1098,13 @@ $("dialog").onclose = () => {
   browseID++;
 };
 function confirmTask(action, data = {}, point) {
-  if (action === "copy" && !active.Directory && (isAdmin() || state.OriginalRestore)) {
+  if (
+    action === "copy" &&
+    !active.Directory &&
+    (isAdmin() || state.OriginalRestore) &&
+    data.Path !== "homedir/mail" &&
+    !data.Path.startsWith("homedir/mail/")
+  ) {
     modal(
       "Restore files",
       el("p", "", active.Name + " · " + when(point.Time)),
@@ -1097,7 +1121,8 @@ function confirmTask(action, data = {}, point) {
         el(
           "p",
           "",
-          "Compare this backup with the current files. Review the differences in Activity before changing anything.",
+          "Compare this backup with the current files. Review the differences in Activity before changing anything." +
+            (data.Path === "homedir" ? " Use Email to recover messages separately." : ""),
         ),
         btn("Prepare preview", () => submit("previewFiles", data), "", "history"),
       ),
@@ -1173,6 +1198,250 @@ async function submit(action, data) {
   $("dialog").close();
   notice();
   await load(active.Name, "activity");
+}
+const messageCount = (n) => n.toLocaleString() + (n === 1 ? " message" : " messages");
+function mailResult(job) {
+  if (job.Action === "prepareMail") {
+    if (job.State !== "Completed") return el("small", "", "");
+    return el(
+      "small",
+      "",
+      messageCount(job.Messages || 0) + (job.CanRestoreMail ? " · Ready for 30 minutes" : ""),
+    );
+  }
+  const path = job.Target + (job.Result ? " · " + job.Result : "");
+  if (job.State === "Conflict")
+    return el(
+      "small",
+      "bad",
+      path + " · The recovery folder has changed. Check its contents before recovering again.",
+    );
+  if (job.State !== "Completed")
+    return el(
+      "small",
+      "",
+      path +
+        (["Failed", "Cancelled", "Interrupted"].includes(job.State)
+          ? " · Check the mailbox for partial results."
+          : ""),
+    );
+  const summary = job.Reused
+    ? job.Merge
+      ? "No missing messages"
+      : "Verified the existing copy"
+    : messageCount(job.Messages) + " recovered";
+  return el("small", "ok", summary + " · " + path);
+}
+async function mailboxes(point) {
+  const seq = ++browseID;
+  modal("Email recovery", el("p", "", "Reading mailbox names…"));
+  const { Mailboxes = [] } = await api("mailboxes", { ID: point.ID });
+  if (seq !== browseID || !$("dialog").open) return;
+  if (!Mailboxes.length) {
+    modal("Email recovery", el("p", "", "No individual mailboxes were found in this recovery point."));
+    return;
+  }
+  const select = el("select", "");
+  for (const address of Mailboxes) select.append(new Option(address, address));
+  const prepare = btn(
+    "Prepare mailbox",
+    () => {
+      const [user, domain] = select.value.split("@");
+      return submit("prepareMail", { ID: point.ID, Path: "homedir/mail/" + domain + "/" + user });
+    },
+    "primary",
+    "mail",
+  );
+  modal(
+    "Email recovery",
+    el("p", "", active.Name + " · " + when(point.Time)),
+    el("label", "mail-field", "Mailbox in this backup", select),
+    el(
+      "p",
+      "",
+      "Prepare the mailbox, then choose a folder and destination in Activity. Nothing changes in the current mailbox during preparation.",
+    ),
+    div(
+      "actions",
+      btn("Cancel", () => $("dialog").close()),
+      prepare,
+    ),
+  );
+}
+async function mailReview(job) {
+  const seq = ++browseID;
+  modal("Recover messages", el("p", "", "Checking available mailboxes…"));
+  const { Mail } = await api("mailReview", { ID: job.ID });
+  if (seq !== browseID || !$("dialog").open) return;
+  const [domain, user] = job.Path.slice("homedir/mail/".length).split("/");
+  const source = user + "@" + domain;
+  if (!Mail.Targets?.length) {
+    modal(
+      "Recover messages",
+      el(
+        "p",
+        "",
+        "There’s no active destination mailbox. Create or enable one in cPanel and reopen this preview.",
+      ),
+    );
+    return;
+  }
+  const folders = el("select", ""),
+    targets = el("select", "");
+  folders.append(new Option("Whole mailbox · " + messageCount(job.Messages), ""));
+  for (const f of Mail.Folders)
+    folders.append(new Option(f.Name + " · " + messageCount(f.Messages) + " · " + bytes(f.Bytes), f.Name));
+  targets.append(new Option("Choose a mailbox", ""));
+  for (const address of Mail.Targets) targets.append(new Option(address, address, false, address === source));
+  let selectedMessage = null;
+  const selection = div("message-selection");
+  const find = btn("Find a message", () => openMessages(), "link", "mail");
+  const overview = () => {
+    modal(
+      "Recover messages",
+      el("p", "", source + " · " + when(point?.Time) + " · " + Mail.Format),
+      el("label", "mail-field", "Messages to recover", folders),
+      selection,
+      el("label", "mail-field", "Destination mailbox", targets),
+      choice,
+      info,
+      div(
+        "actions",
+        btn("Cancel", () => $("dialog").close()),
+        confirm,
+      ),
+    );
+    update();
+  };
+  function openMessages() {
+    if (!folders.value) {
+      folders.value = Mail.Folders.find((f) => f.Name === "INBOX")?.Name || Mail.Folders[0].Name;
+    }
+    const folder = folders.value;
+    const page = div("message-list"),
+      search = el("input", "");
+    search.type = "search";
+    search.placeholder = "Subject or sender";
+    search.setAttribute("aria-label", search.placeholder);
+    search.maxLength = 64;
+    let currentSearch = "",
+      loading = false;
+    const run = btn("Search", () => read(0), "primary");
+    const back = btn("Back", () => overview(), "link");
+    async function read(cursor) {
+      if (loading) return;
+      loading = true;
+      run.disabled = back.disabled = true;
+      page.replaceChildren(el("p", "", "Reading messages…"));
+      if (!cursor) currentSearch = search.value;
+      try {
+        const { Page } = await api("mailMessages", {
+          ID: job.ID,
+          Folder: folder,
+          Search: currentSearch,
+          Cursor: cursor,
+        });
+        if (seq !== browseID || !$("dialog").open) return;
+        page.replaceChildren();
+        for (const msg of Page.Messages || []) {
+          const title = msg.Subject || "(No subject)";
+          const date = msg.Received ? when(new Date(msg.Received * 1000).toISOString()) : "";
+          const pick = btn("Select", () => {
+            selectedMessage = msg;
+            overview();
+          });
+          pick.setAttribute("aria-label", "Select " + title);
+          page.append(
+            div(
+              "row",
+              div(
+                "grow",
+                el("strong", "", title),
+                el("small", "", msg.From || "Unknown sender"),
+                el("small", "", date + " · " + bytes(msg.Bytes)),
+              ),
+              pick,
+            ),
+          );
+        }
+        if (!Page.Messages?.length) page.append(el("p", "", "No messages match your search."));
+        if (cursor) page.append(btn("Newest", () => read(0), "link"));
+        if (Page.Next) page.append(btn("Older messages", () => read(Page.Next), "link"));
+      } finally {
+        loading = false;
+        run.disabled = back.disabled = false;
+      }
+    }
+    search.onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        run.click();
+      }
+    };
+    modal(
+      "Find a message",
+      el("p", "", source + " · " + folder),
+      div("actions restore-filter", search, run),
+      page,
+      div("actions", back),
+    );
+    search.focus();
+    return read(0);
+  }
+  folders.onchange = () => {
+    selectedMessage = null;
+    update();
+  };
+  const merge = el("input", "");
+  merge.type = "checkbox";
+  const choice = el("label", "restore-option", merge, "Merge missing messages into the original folders");
+  const info = el("p", "");
+  const confirm = btn(
+    "Copy to recovery folder",
+    () =>
+      submit("restoreMail", {
+        ID: job.ID,
+        Target: targets.value,
+        Folder: folders.value,
+        MessageKey: selectedMessage?.Key,
+        Merge: merge.checked,
+      }),
+    "primary",
+  );
+  function update() {
+    if (selectedMessage) {
+      selection.replaceChildren(
+        el("strong", "", selectedMessage.Subject || "(No subject)"),
+        el("small", "", selectedMessage.From || "Unknown sender"),
+        btn(
+          "Clear selection",
+          () => {
+            selectedMessage = null;
+            update();
+          },
+          "link",
+        ),
+      );
+    } else {
+      selection.replaceChildren(find);
+    }
+    choice.hidden = targets.value !== source;
+    if (choice.hidden) merge.checked = false;
+    confirm.disabled = !targets.value;
+    confirm.textContent = selectedMessage
+      ? merge.checked
+        ? "Merge one message"
+        : "Copy one message"
+      : merge.checked
+        ? "Merge missing messages"
+        : "Copy to recovery folder";
+    info.textContent = merge.checked
+      ? "Add missing messages to their original folders. Existing messages and flags stay unchanged."
+      : "Keep the recovered messages in a separate folder. Existing mail stays in place. If the same copy is already there, TheBackup checks it instead of importing it again.";
+  }
+  merge.onchange = targets.onchange = update;
+  const point = state.Points?.find((p) => p.ID === job.Point);
+  overview();
 }
 async function databases(point) {
   const seq = ++browseID;

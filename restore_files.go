@@ -181,6 +181,15 @@ func previewFiles(root int, src io.Reader, n Node) (filePlan, error) {
 		if !validPath(p) || seen[p] {
 			return invalid
 		}
+		// Dovecot owns the live message indexes. A general home restore
+		// must never replace them while the server is accepting deliveries.
+		if p == "mail" || strings.HasPrefix(p, "mail/") {
+			if !seen["mail"] {
+				plan.Items = append(plan.Items, fileChange{Path: "mail", Action: "skip"})
+				seen["mail"] = true
+			}
+			return nil
+		}
 		seen[p] = true
 		item := fileChange{Path: p, Action: "skip"}
 		if !strings.HasPrefix(p, undoPrefix) && (h.Typeflag == tar.TypeReg || h.Typeflag == tar.TypeDir) {
@@ -350,7 +359,7 @@ func applyFiles(home int, folder string, plan filePlan, src io.Reader, overwrite
 	var edits []fileChange
 	var dirs []fileChange
 	for _, item := range plan.Items {
-		if !validPath(item.Path) || strings.HasPrefix(item.Path, undoPrefix) && item.Action != "skip" {
+		if !validPath(item.Path) || (strings.HasPrefix(item.Path, undoPrefix) || item.Path == "mail" || strings.HasPrefix(item.Path, "mail/")) && item.Action != "skip" {
 			return invalid
 		}
 		if item.Action == "mkdir" && !undo {

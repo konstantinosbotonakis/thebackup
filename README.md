@@ -24,6 +24,18 @@ The service runs file operations as the account user and checks the contents aga
 
 **Undo restore** in **Activity** checks the affected files and returns previous versions. It moves files added by the restore into the private recovery folder and leaves new directories in place. Undo is available for up to 30 days while the job remains in Activity. The hidden `.thebackup-undo-…` folder in the account's home uses disk space and stays there after the undo window. Keep it intact until you no longer need its contents. This operation requires a filesystem that supports atomic exchanges on the same volume.
 
+### Email recovery
+
+Open **Recovery points → Email**, select an address from the backup and choose **Prepare mailbox**. In **Activity**, select **Choose messages** to restore a whole mailbox, a folder or an individual message. Select a folder before searching by subject or sender. The search shows up to 50 message headers per page. Job history omits subjects, senders and search terms.
+
+A separate recovery folder is the default. Select an active destination mailbox on the same cPanel account. The service checks the cPanel address list and Dovecot’s Linux user mapping. If the original address was removed, you can still copy mail to another active mailbox. The service never sends the messages. Repeating the same copy checks the destination for matching messages. If the folder has changed, inspect it before trying again.
+
+For the original mailbox, **Merge missing messages** adds missing copies without removing new deliveries or replacing existing flags. The check compares Dovecot message identifiers, virtual sizes and folder names. Messages recreated by another system with different identifiers can appear as separate copies.
+
+WHM administrators can enable mailbox recovery for the account in **Settings**. This gives applications running as that account access to the same recovery functions. A reseller’s copy permission does not include them. General file replacement skips the `mail` tree to protect live indexes. You can still download or restore an independent file copy.
+
+The current adapter targets Dovecot 2.4 and individual Maildir or mdbox mailboxes in `homedir/mail/domain/localpart`. It uses local storage for a protected mailbox archive for 30 minutes and extracts a temporary working copy during inspection and recovery. Allow space for both. The default system mailbox, account creation, forwarding rules and filters still need separate workflows. An interrupted import can leave partial results in the destination.
+
 ### MySQL and MariaDB recovery
 
 Open **Recovery points → Databases** to download an SQL dump or restore a copy. The service creates a new database in the hosting account, imports with a temporary login limited to that database and checks the resulting base table count. **Activity** shows the new database name. Review the data in phpMyAdmin before changing an application's connection settings. An interrupted or failed recovery may leave an incomplete database. The service never drops it automatically.
@@ -46,7 +58,7 @@ bash packaging/restic.sh
 
 Set `TEST_PERFORMANCE=1` to include the 64 MiB storage test. Without `TEST_RESTIC`, Go skips repository integration tests. The build writes a Linux x86-64 archive under `dist/`. The restic executable is a separate dependency. The second script builds [restic 0.20.0](https://github.com/restic/restic/releases/tag/v0.20.0) with Go 1.27.5 and security updates to the SFTP, networking and crypto dependencies. It writes `dist/restic-linux-amd64`. The installer verifies that build's digest. The upstream release binary has a different digest. Restic and its dependencies retain their own licences.
 
-For the isolated Linux tests, run `bash tests/linux.sh`. Set `TEST_RCLONE` to an absolute path to the Linux amd64 rclone 1.76.1 executable to include the authenticated, loopback-only S3 test. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, repository recovery and the install scripts. Test doubles stand in for cPanel registration, systemd and the account packager.
+For the isolated Linux tests, run `bash tests/linux.sh`. Set `TEST_RCLONE` to an absolute path to the Linux amd64 rclone 1.76.1 executable to include the authenticated, loopback-only S3 test. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, repository recovery and the install scripts. The mail tests run Dovecot locally with synthetic messages and no network listeners. Test doubles stand in for cPanel registration, the cPanel address list, systemd and the account packager.
 
 Run `bash tests/databases.sh` for the database checks. It runs real MySQL 8.0 and MariaDB 10.11 engines without network access. The MariaDB queue test uses a stand-in for the WHM API and a synthetic cPanel package. It covers permission revocation, cancellation, service interruption, temporary login cleanup and cross-account isolation.
 
@@ -111,7 +123,7 @@ The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and availab
 | --- | --- | --- |
 | Account backup | Account packages, trusted server directories, encrypted deduplicated snapshots, calendar schedules and manual runs | Real cPanel captures, exclusions, advanced filters, multiple schedules per job and archive formats |
 | Destinations | Local disk, SFTP, local S3 protocol tests and secondary copies | Cloud backend acceptance, destination management, immutable storage and capacity controls |
-| Recovery | Home copies, original-path restore and undo, downloads, comparisons, SQL recovery to a new database, administrator package access, offline staging | Real account recovery, in-place component restores, mail, database users and grants, DNS, SSL, cron and FTP workflows |
+| Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, SQL recovery to a new database, administrator package access, offline staging | Real account recovery, in-place component restores, email account settings and rules, database users and grants, DNS, SSL, cron and FTP workflows |
 | Operations | Batch jobs, persistent queue, manual retry, email alerts, notes, protection, retention and integrity checks | Priority, automated retries, hooks, additional notification providers, monitoring, MFA and advanced permissions |
 | Disaster recovery | Separate encrypted configuration recovery and staged account recovery | Full server rebuild, bare-metal jobs, cloning and multi-host recovery drills |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, reseller permissions and panel acceptance |

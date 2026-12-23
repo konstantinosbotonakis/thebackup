@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"compress/gzip"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -73,57 +71,8 @@ func (l mysqlLimits) names(account string) (string, string, error) {
 	return prefix + "tb" + token()[:12], prefix + "t" + token()[:min(14, l.User-len(prefix)-1)], nil
 }
 
-// Use WHM's stdin JSON interface. UAPI command-line parameters would
-// expose the temporary database password in the process list.
 func (a Account) mysqlAPI(ctx context.Context, fn string, params map[string]string, out any) error {
-	live, _, err := identify(a.Name)
-	if err != nil || live != a.Identity {
-		return denied
-	}
-	if params == nil {
-		params = map[string]string{}
-	}
-	params["cpanel.user"] = a.Name
-	params["cpanel.module"] = "Mysql"
-	params["cpanel.function"] = fn
-	payload, err := json.Marshal(params)
-	if err != nil {
-		return invalid
-	}
-	defer clear(payload)
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/local/cpanel/bin/whmapi1", "--output=json", "--input=json", "uapi_cpanel")
-	cmd.Env = []string{"PATH=/usr/local/cpanel/bin:/usr/sbin:/usr/bin:/bin", "HOME=/root", "LANG=C"}
-	cmd.Stdin = bytes.NewReader(payload)
-	var b bounded
-	cmd.Stdout = &b
-	isolate(cmd)
-	if err = cmd.Run(); err != nil {
-		return fmt.Errorf("WHM Mysql %s unavailable", fn)
-	}
-	var reply struct {
-		Metadata struct{ Result int }
-		Data     struct {
-			UAPI struct {
-				Status int
-				Errors []json.RawMessage
-				Data   json.RawMessage
-			}
-		}
-	}
-	if err = json.Unmarshal(b.Bytes(), &reply); err != nil || reply.Metadata.Result != 1 || reply.Data.UAPI.Status != 1 || len(reply.Data.UAPI.Errors) != 0 {
-		return fmt.Errorf("WHM Mysql %s rejected the operation", fn)
-	}
-	if out != nil {
-		if bytes.Equal(reply.Data.UAPI.Data, []byte("null")) {
-			return fmt.Errorf("empty WHM Mysql %s result", fn)
-		}
-		if err = json.Unmarshal(reply.Data.UAPI.Data, out); err != nil {
-			return fmt.Errorf("invalid WHM Mysql %s result", fn)
-		}
-	}
-	return nil
+	return a.uapi(ctx, "Mysql", fn, params, out)
 }
 
 // The import process has no root identity, option files from the account,

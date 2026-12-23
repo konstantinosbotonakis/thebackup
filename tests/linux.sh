@@ -18,6 +18,12 @@ for suite in install panels files sftp; do
    -v "$PWD/packaging:/packaging:ro" -v "$PWD/tests:/tests:ro" \
    thebackup-test:local bash "/tests/$suite.sh"
 done
+for format in maildir mdbox; do
+ docker run --rm --platform linux/amd64 --network none \
+  --memory=768m --hostname lab.example.test --add-host lab.example.test:127.0.0.1 -e RECEIPT_FORMAT="$format" \
+  -v "$TEST_LINUX_RESTIC:/restic:ro" -v "$temp/thebackup-0.1.0/thebackup:/thebackup:ro" \
+  -v "$PWD/tests:/tests:ro" thebackup-test:local bash /tests/mail.sh
+done
 if [[ -n ${TEST_RCLONE:-} ]]; then
  [[ "$TEST_RCLONE" = /* && -x "$TEST_RCLONE" ]]
  docker run --rm --platform linux/amd64 --network none \
