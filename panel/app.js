@@ -333,6 +333,9 @@ function compare(list) {
     output,
   );
 }
+let filterName = "",
+  filterState = "all";
+const selected = new Set();
 function overview() {
   head(
     "Accounts",
@@ -340,38 +343,165 @@ function overview() {
     btn("Refresh", () => load()),
   );
   const rows = div("panel");
-  for (const a of accounts)
-    rows.append(
-      div(
-        "row",
-        div(
-          "",
-          el("strong", "", a.Name),
-          el(
-            "small",
-            "",
-            a.Destination + " · " + a.Count + (a.Count === 1 ? " recovery point" : " recovery points"),
-          ),
-        ),
-        div(
-          "stamp",
-          el(
-            "strong",
-            a.Failed ? "bad" : "",
-            a.Active
-              ? "In progress"
-              : a.Failed
-                ? "Last operation failed"
-                : a.Latest
-                  ? "Latest backup"
-                  : "No backup",
-          ),
-          el("small", "", when(a.Latest?.Time)),
-        ),
-        btn("Open", () => load(a.Name, "history"), "", "arrow"),
-      ),
+  const query = el("input", "");
+  query.type = "search";
+  query.value = filterName;
+  query.placeholder = "Find an account";
+  query.setAttribute("aria-label", "Find an account");
+  const filter = el("select", "");
+  filter.setAttribute("aria-label", "Filter by status");
+  for (const [key, text] of Object.entries({
+    all: "All accounts",
+    empty: "No backup",
+    stale: "Over 24 hours old",
+    busy: "In progress",
+    failed: "Last operation failed",
+  })) {
+    filter.append(new Option(text, key, false, key === filterState));
+  }
+  const chosen = () => accounts.filter((a) => selected.has(a.Name)).map((a) => a.Name);
+  const action = btn("Manage selected", () => batch(chosen()), "primary");
+  const pick = btn("Select visible", () => {
+    const targets = visible().filter((a) => !a.Active);
+    if (targets.length > 200) {
+      notice("Narrow the list to 200 accounts or fewer.", true);
+      return;
+    }
+    selected.clear();
+    targets.forEach((a) => selected.add(a.Name));
+    draw();
+  });
+  function update() {
+    const n = chosen().length;
+    action.textContent = "Manage selected (" + n + ")";
+    action.disabled = n === 0 || n > 200;
+  }
+  function visible() {
+    return accounts.filter(
+      (a) =>
+        a.Name.includes(filterName.toLowerCase().trim()) &&
+        {
+          all: true,
+          empty: !a.Latest,
+          stale: a.Latest && Date.now() - Date.parse(a.Latest.Time) > 86400000,
+          busy: a.Active,
+          failed: a.Failed,
+        }[filterState],
     );
-  $("view").append(rows);
+  }
+  function draw() {
+    const list = visible();
+    rows.replaceChildren();
+    if (!list.length) rows.append(div("empty", "No matching accounts."));
+    for (const a of list) {
+      const check = el("input", "");
+      check.type = "checkbox";
+      check.checked = selected.has(a.Name);
+      check.setAttribute("aria-label", "Select " + a.Name);
+      check.onchange = () => {
+        if (check.checked) selected.add(a.Name);
+        else selected.delete(a.Name);
+        update();
+      };
+      rows.append(
+        div(
+          "row",
+          ...(isAdmin() ? [check] : []),
+          div(
+            "grow",
+            el("strong", "", a.Name),
+            el(
+              "small",
+              "",
+              a.Destination + " · " + a.Count + (a.Count === 1 ? " recovery point" : " recovery points"),
+            ),
+          ),
+          div(
+            "stamp",
+            el(
+              "strong",
+              a.Failed ? "bad" : "",
+              a.Active
+                ? "In progress"
+                : a.Failed
+                  ? "Last operation failed"
+                  : a.Latest
+                    ? "Latest backup"
+                    : "No backup",
+            ),
+            el("small", "", when(a.Latest?.Time)),
+          ),
+          btn("Open", () => load(a.Name, "history"), "", "arrow"),
+        ),
+      );
+    }
+    update();
+  }
+  query.oninput = () => {
+    filterName = query.value;
+    draw();
+  };
+  filter.onchange = () => {
+    filterState = filter.value;
+    draw();
+  };
+  draw();
+  $("view").append(
+    div(
+      "actions filters",
+      query,
+      filter,
+      ...(isAdmin()
+        ? [
+            pick,
+            btn(
+              "Clear",
+              () => {
+                selected.clear();
+                draw();
+              },
+              "link",
+            ),
+            action,
+          ]
+        : []),
+    ),
+    rows,
+  );
+}
+function batch(targets) {
+  async function start(action) {
+    const res = await api(action, { Targets: targets });
+    selected.clear();
+    await load(active.Name, "accounts");
+    const failures = res.Batch.filter((item) => !item.Queued);
+    const queued = res.Batch.length - failures.length;
+    modal(
+      "Batch results",
+      el(
+        "p",
+        "",
+        queued + " of " + targets.length + " queued. Check Activity on each account for the result.",
+      ),
+      ...failures.map((item) => el("p", "", item.Account + " · " + item.Reason)),
+      btn("Done", () => $("dialog").close()),
+    );
+  }
+  modal(
+    "Manage " + targets.length + (targets.length === 1 ? " account" : " accounts"),
+    el("p", "", targets.join(", ")),
+    el(
+      "p",
+      "",
+      "The service runs two accounts at a time. Busy accounts are skipped. A full integrity check reads all stored data.",
+    ),
+    div(
+      "actions",
+      btn("Cancel", () => $("dialog").close()),
+      btn("Check backups", () => start("batchCheck")),
+      btn("Start backups", () => start("batchBackup"), "primary"),
+    ),
+  );
 }
 function jobs() {
   head(
@@ -386,6 +516,13 @@ function jobs() {
   const rows = div("panel");
   for (const j of state.Jobs) {
     const tools = div("actions");
+    if (
+      isAdmin() &&
+      ["Failed", "Cancelled", "Interrupted"].includes(j.State) &&
+      ["backup", "scheduled", "check"].includes(j.Action)
+    ) {
+      tools.append(btn("Retry", () => confirmTask(j.Action === "check" ? "check" : "backup")));
+    }
     if (j.CanCancel && ["Running", "Queued"].includes(j.State))
       tools.append(btn("Cancel", () => confirmTask("cancel", { ID: j.ID })));
     if (
@@ -400,7 +537,11 @@ function jobs() {
     rows.append(
       div(
         "row",
-        div("", el("strong", "", labels[j.Action]), el("small", "", when(j.Created) + msg)),
+        div(
+          "",
+          el("strong", "", labels[j.Action]),
+          el("small", "", when(j.Created) + " · " + j.ID.slice(0, 12) + msg),
+        ),
         el(
           "strong",
           ["Failed", "Partial"].includes(j.State) ? "bad" : j.State === "Completed" ? "ok" : "",
@@ -448,10 +589,59 @@ function annotate(p) {
   );
 }
 function settings() {
-  head("Settings", active.Name + " · daily backup policy");
+  head("Settings", active.Name + " · backup policy");
   const clock = el("input", "");
   clock.type = "time";
   clock.value = state.Schedule;
+  const rule = state.Calendar;
+  const zone = el("input", "");
+  zone.value = rule.Zone || "UTC";
+  zone.required = true;
+  const repeat = el("select", "");
+  for (const hours of [0, 1, 2, 3, 4, 6, 8, 12]) {
+    repeat.append(
+      new Option(
+        hours === 0 ? "Once" : hours === 1 ? "Every hour" : "Every " + hours + " hours",
+        hours,
+        false,
+        hours === rule.EveryHours,
+      ),
+    );
+  }
+  const cycle = el("select", "");
+  for (const [key, label] of [
+    ["day", "Every day"],
+    ["week", "Selected weekdays"],
+    ["month", "Day of the month"],
+  ]) {
+    cycle.append(new Option(label, key));
+  }
+  cycle.value = rule.MonthDay ? "month" : rule.Weekdays ? "week" : "day";
+  const month = el("input", "");
+  month.type = "number";
+  month.min = 1;
+  month.max = 31;
+  month.required = true;
+  month.value = rule.MonthDay || 1;
+  const dateInput = el("label", "", "Day", month, "Shorter months use their last day.");
+  const days = div("actions");
+  const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day, i) => {
+    const check = el("input", "");
+    check.type = "checkbox";
+    check.checked = !!(rule.Weekdays & (1 << i));
+    days.append(el("label", "", check, day));
+    return check;
+  });
+  cycle.onchange = () => {
+    dateInput.hidden = cycle.value !== "month";
+    days.hidden = cycle.value !== "week";
+  };
+  cycle.onchange();
+  const email = el("input", "");
+  email.type = "email";
+  email.value = state.AlertEmail;
+  email.autocomplete = "off";
+  email.maxLength = 254;
   const allowed = el("input", "");
   allowed.type = "checkbox";
   allowed.checked = state.OnDemand;
@@ -470,7 +660,28 @@ function settings() {
   async function save() {
     if (!clock.reportValidity() || Object.values(fields).some((i) => !i.reportValidity())) return;
     const Retention = Object.fromEntries(Object.entries(fields).map(([k, i]) => [k, i.valueAsNumber]));
-    const data = { Schedule: clock.value, OnDemand: allowed.checked, Retention };
+    if (!zone.reportValidity() || (cycle.value === "month" && !month.reportValidity())) return;
+    const Weekdays =
+      cycle.value === "week" ? weekdays.reduce((bits, box, i) => bits | (box.checked ? 1 << i : 0), 0) : 0;
+    if (cycle.value === "week" && !Weekdays) {
+      notice("Select at least one weekday.", true);
+      weekdays[0].focus();
+      return;
+    }
+    const Calendar = {
+      Zone: zone.value.trim(),
+      MonthDay: cycle.value === "month" ? month.valueAsNumber : 0,
+      EveryHours: Number(repeat.value),
+      Weekdays,
+    };
+    if (!email.reportValidity()) return;
+    const data = {
+      Schedule: clock.value,
+      OnDemand: allowed.checked,
+      Retention,
+      Calendar,
+      AlertEmail: email.value.trim(),
+    };
     async function commit() {
       await api("policy", data);
       $("dialog").close();
@@ -518,7 +729,7 @@ function settings() {
       el("h2", "", "Schedule"),
       div(
         "actions",
-        el("label", "", "Daily at (UTC)", clock),
+        el("label", "", "Start time", clock),
         btn(
           "Clear",
           () => {
@@ -528,8 +739,31 @@ function settings() {
         ),
       ),
       el("p", "", "Leave the time empty to turn off scheduled backups."),
+      el(
+        "div",
+        "actions",
+        el("label", "", "Time zone", zone),
+        btn(
+          "Use my zone",
+          () => {
+            zone.value = Intl.DateTimeFormat().resolvedOptions().timeZone;
+          },
+          "link",
+        ),
+      ),
+      el("label", "", "Run on", cycle),
+      days,
+      dateInput,
+      el("label", "", "Repeat until midnight", repeat),
       el("label", "", allowed, "Allow account and reseller backups once per hour"),
-      el("h2", "", "Retention"),
+      el("h2", "", "Failure alerts"),
+      el("label", "", "Email address", email),
+      el(
+        "p",
+        "",
+        "Leave blank to turn off alerts. Failed or partial jobs trigger at most one email per account each hour.",
+      ),
+      el("h2", "subhead", "Retention"),
       el(
         "p",
         "",

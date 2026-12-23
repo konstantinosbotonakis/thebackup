@@ -18,6 +18,9 @@ import (
 )
 
 type Request struct {
+	AlertEmail                                  string
+	Targets                                     []string
+	Calendar                                    Calendar
 	Retention                                   Retention
 	Annotation                                  Annotation
 	Action, Account, ID, Path, Schedule, Before string
@@ -30,6 +33,9 @@ type Job struct {
 	Created, Finished                      time.Time
 }
 type State struct {
+	AlertEmail                    string
+	LastAlert                     time.Time
+	Calendar                      Calendar
 	Retention                     Retention
 	Notes                         map[string]Annotation
 	Points                        []Point
@@ -158,12 +164,14 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 				return invalid
 			}
 		}
-		if !q.Retention.valid() {
+		if !q.Retention.valid() || !q.Calendar.valid() || !validRecipient(q.AlertEmail) {
 			return invalid
 		}
 		if s.active() {
 			return busy
 		}
+		s.AlertEmail = q.AlertEmail
+		s.Calendar = q.Calendar
 		s.Retention = q.Retention
 		s.Schedule = q.Schedule
 		s.OnDemand = q.OnDemand
@@ -197,11 +205,11 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if uid != 0 {
 			return denied
 		}
-		day := now.UTC().Format(time.DateOnly)
-		if s.Schedule == "" || s.LastScheduled >= day || now.UTC().Format("15:04") < s.Schedule {
+		slot := s.Calendar.slot(now, s.Schedule)
+		if slot == "" || s.LastScheduled >= slot {
 			return nil
 		}
-		s.LastScheduled = day
+		s.LastScheduled = slot
 	case "check", "index", "compact":
 		if uid != 0 {
 			return denied
@@ -269,7 +277,6 @@ func (t *Tenant) run(parent context.Context) bool {
 		log.Printf("job %s %s: %v", j.ID, j.Action, err)
 	}
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	t.cancel = nil
 	s = t.state
 	s.Jobs = slices.Clone(s.Jobs)
@@ -283,8 +290,18 @@ func (t *Tenant) run(parent context.Context) bool {
 			s.Checked = j.Finished
 		}
 	}
-	if err := t.save(s); err != nil {
-		log.Printf("cannot finish job: %v", err)
+	alert := s.AlertEmail != "" && (j.State == "Failed" || j.State == "Partial") && j.Finished.Sub(s.LastAlert) >= time.Hour
+	if alert {
+		s.LastAlert = j.Finished
+	}
+	saveErr := t.save(s)
+	t.mu.Unlock()
+	if saveErr != nil {
+		log.Printf("cannot finish job: %v", saveErr)
+	} else if alert {
+		if err := notifyFailure(parent, s.AlertEmail, t.repo.Name, j); err != nil {
+			log.Printf("job %s alert delivery failed: %v", j.ID, err)
+		}
 	}
 	return true
 }
@@ -418,7 +435,6 @@ func (s *Service) work(ctx context.Context) {
 				log.Printf("schedule: %v", err)
 			}
 			if !running[t] && t.view().active() && len(running) < concurrency {
-
 				running[t] = true
 				workers.Go(func() {
 					started := t.run(ctx)

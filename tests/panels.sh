@@ -22,7 +22,12 @@ echo "File for $2" >"$dest/homedir/site/index.php"
 echo "Private config" >"$dest/mysql/db.sql"
 ln -s ../mysql "$dest/homedir/link"
 SCRIPT
-chmod 755 /usr/local/cpanel/scripts/pkgacct
+rm -f /usr/sbin/sendmail
+cat >/usr/sbin/sendmail <<'SCRIPT'
+#!/bin/sh
+cat >/tmp/captured-message
+SCRIPT
+chmod 755 /usr/sbin/sendmail /usr/local/cpanel/scripts/pkgacct
 thebackup enrol alice /tmp/repo-alice --reseller
 thebackup enrol bob /tmp/repo-bob
 thebackup serve &
@@ -52,7 +57,7 @@ expect_denied partner '{"Action":"status","Account":"bob"}'
 expect_denied alice '{"Action":"status","Account":"bob"}'
 expect_denied partner '{"Action":"policy","Account":"alice","OnDemand":true}'
 expect_denied alice '{"Action":"backup","Account":"alice"}'
-ctl root '{"Action":"policy","Account":"alice","OnDemand":true}' >/dev/null
+ctl root '{"Action":"policy","Account":"alice","OnDemand":true,"AlertEmail":"ops@example.invalid"}' >/dev/null
 ctl alice '{"Action":"backup","Account":"alice"}' >/dev/null
 waitjob
 expect_denied alice '{"Action":"backup","Account":"alice"}'
@@ -83,6 +88,10 @@ ctl alice "$(request copy homedir)" >/dev/null
 waitjob
 printf %s "$result" | grep -q '"State":"Partial"'
 test ! -L /home/alice/TheBackup-*/homedir/link
+grep -q 'To: ops@example.invalid' /tmp/captured-message
+if grep -Eq 'homedir|/tmp/repo-alice|db.sql' /tmp/captured-message; then exit 1;fi
+if printf %s "$result" | grep -q 'ops@example.invalid'; then exit 1;fi
+echo 'PASS: offline mail capture and recipient privacy'
 grep -q 'File for alice' /home/alice/TheBackup-*/homedir/site/index.php
 ctl alice "$(request download homedir/site/index.php)" >/dev/null
 waitjob
@@ -98,6 +107,7 @@ for user in alice partner root; do
  su -s /bin/sh "$user" -c "REMOTE_USER=$user REQUEST_METHOD=GET SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example perl /packaging/panel.pl" > /tmp/page
  grep -qi 'Content-Security-Policy:' /tmp/page
  grep -q '<title>TheBackup' /tmp/page
+ grep -Fq '<footer class="wrap"><span>TheBackup 0.1.0</span></footer>' /tmp/page
 done
 payload='{"Action":"list"}'
 printf %s "$payload" | su -s /bin/sh alice -c "REMOTE_USER=alice REQUEST_METHOD=POST SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example HTTPS=on HTTP_ORIGIN=https://lab.example HTTP_X_THEBACKUP=1 CONTENT_LENGTH=${#payload} CONTENT_TYPE=application/json perl /packaging/panel.pl" > /tmp/response

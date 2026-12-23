@@ -26,6 +26,7 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	Batch    []BatchResult
 	Accounts []Overview
 	Account  string
 	State    *State
@@ -35,6 +36,9 @@ type Result struct {
 
 func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, error) {
 	var res Result
+	if q.Action == "batchBackup" || q.Action == "batchCheck" {
+		return s.batch(q, uid)
+	}
 	if q.Action == "list" {
 		for _, t := range s.tenants {
 			role := t.repo.role(uid)
@@ -108,6 +112,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 	state := t.view()
 	if uid != 0 {
 		state.Notes = nil
+		state.AlertEmail = ""
 	}
 	state.Jobs = slices.Clone(state.Jobs)
 	for i := range state.Jobs {

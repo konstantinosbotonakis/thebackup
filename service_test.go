@@ -211,3 +211,39 @@ func TestInterruptedWorkspace(t *testing.T) {
 		}
 	}
 }
+
+func TestBatchAccess(t *testing.T) {
+	s := Service{tenants: map[string]*Tenant{}, wake: make(chan struct{}, 1)}
+	for _, name := range []string{"alice", "bob"} {
+		tenant, err := openTenant(Repository{Work: t.TempDir()})
+		must(t, err)
+		s.tenants[name] = tenant
+	}
+	for _, targets := range [][]string{{}, {"alice", "bob", "missing"}, {"alice", "alice"}} {
+		_, err := s.dispatch(t.Context(), Request{Action: "batchBackup", Targets: targets}, 0)
+		if err != invalid || s.tenants["alice"].view().active() {
+			t.Fatal("partially admitted malformed batch")
+		}
+	}
+	q := Request{Action: "batchCheck", Targets: []string{"alice", "bob"}}
+	if _, err := s.dispatch(t.Context(), q, 12); err != denied {
+		t.Fatal("unprivileged batch")
+	}
+	must(t, s.tenants["bob"].request(Request{Action: "backup"}, 0, "Administrator", time.Now()))
+	res, err := s.dispatch(t.Context(), q, 0)
+	must(t, err)
+	if len(res.Batch) != 2 || !res.Batch[0].Queued || res.Batch[1].Queued || s.tenants["alice"].view().Jobs[0].Action != "check" {
+		t.Fatal(res.Batch)
+	}
+}
+
+func TestNotificationRecipients(t *testing.T) {
+	for _, to := range []string{"bad", "ops@example.invalid\r\nBcc: other@example.invalid", "-option@example.invalid", "a@example.invalid,b@example.invalid", "An Example <ops@example.invalid>"} {
+		if validRecipient(to) {
+			t.Errorf("accepted %q", to)
+		}
+	}
+	if !validRecipient("") || !validRecipient("ops+backup@example.invalid") {
+		t.Fatal("valid alert setting rejected")
+	}
+}

@@ -37,6 +37,9 @@ func TestInteractivePanel(t *testing.T) {
 	tenant.state.Indexed = time.Now()
 	tenant.state.OnDemand = true
 	svc := Service{tenants: map[string]*Tenant{r.Name: tenant}, wake: make(chan struct{}, 1), reads: make(chan struct{}, 2)}
+	second, err := openTenant(Repository{Account: Account{Identity: Identity{Name: "labshop", UID: 1002, GID: 1002}, ID: token(), Repo: "sftp:lab:/demo"}, Work: t.TempDir()})
+	must(t, err)
+	svc.tenants["labshop"] = second
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method == "GET" {
 			panel(w, req)

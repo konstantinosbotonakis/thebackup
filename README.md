@@ -8,7 +8,7 @@ TheBackup 0.1.0 is a development build by Konstantinos Botonakis, licensed under
 
 ## What you can do
 
-In WHM, select an enrolled account, take a backup, set a daily UTC schedule and choose how many recovery points to keep. Open **Details** to protect a recovery point from automatic expiry, add a private note or browse its account package. A server administrator can also download individual package files, including database dumps, for inspection.
+In WHM, select an enrolled account, take a backup, set an hourly, daily, weekday or monthly schedule in your time zone and choose how many recovery points to keep. Open **Details** to protect a recovery point from automatic expiry, add a private note or browse its account package. Select several accounts to queue backups or integrity checks. A server administrator can also download individual package files, including database dumps, for inspection.
 
 In cPanel, browse a home directory by date, compare two versions or recover a file from before a change. **Restore a copy** creates a folder named `TheBackup-…` in the account's home. Review the result in **Activity**. Links and special files are skipped and the job reports a partial restore. A failed or cancelled copy can leave a partial folder. A prepared download is available to the requesting user for 30 minutes.
 
@@ -16,22 +16,23 @@ An administrator can grant a reseller access when enrolling an account. The serv
 
 ## Build and test
 
-Use Go 1.25 or newer, Bash, Perl, Node.js for the JavaScript syntax check, and restic 0.20.0. The panel assets are embedded. Building requires no npm packages.
+Use Go 1.26.12 or newer, Bash, Perl, Node.js for the JavaScript syntax check, and restic 0.20.0. The panel assets are embedded. Building requires no npm packages.
 
 ```sh
 go vet ./...
 node --check panel/app.js
 TEST_RESTIC="$(command -v restic)" go test -race -count=1 -v ./...
 bash packaging/build.sh
+bash packaging/restic.sh
 ```
 
-Set `TEST_PERFORMANCE=1` to include the 64 MiB storage test. Without `TEST_RESTIC`, Go skips repository integration tests. The build writes a Linux x86-64 archive under `dist/`. The restic executable is a separate dependency.
+Set `TEST_PERFORMANCE=1` to include the 64 MiB storage test. Without `TEST_RESTIC`, Go skips repository integration tests. The build writes a Linux x86-64 archive under `dist/`. The restic executable is a separate dependency. The second script builds [restic 0.20.0](https://github.com/restic/restic/releases/tag/v0.20.0) with Go 1.27.5 and security updates to the SFTP, networking and crypto dependencies. It writes `dist/restic-linux-amd64`. The installer verifies that build's digest. The upstream release binary has a different digest. Restic and its dependencies retain their own licences.
 
-For the isolated Linux tests, provide the absolute path to the unpacked [official restic 0.20.0 Linux amd64 executable](https://github.com/restic/restic/releases/tag/v0.20.0) in `TEST_LINUX_RESTIC` and run `bash tests/linux.sh`. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, repository recovery and the install scripts. Test doubles stand in for cPanel registration, systemd and the account packager.
+For the isolated Linux tests, run `bash tests/linux.sh`. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, repository recovery and the install scripts. Test doubles stand in for cPanel registration, systemd and the account packager.
 
 ## Lab setup
 
-Use a fresh, licensed x86-64 cPanel host with Jupiter, systemd and synthetic accounts. Extract the archive in a private directory. Run the included `install.sh` as root with the absolute path to the unpacked restic executable as its argument. It checks the binary digest, installs under `/usr/local/thebackup`, registers the WHM and Jupiter entries and starts the service. Review any partial installation before retrying.
+Use a fresh, licensed x86-64 cPanel host with Jupiter, systemd and synthetic accounts. Extract the archive in a private directory. Run the included `install.sh` as root with the absolute path to the patched restic executable as its argument. It checks the binary digest, installs under `/usr/local/thebackup`, registers the WHM and Jupiter entries and starts the service. Review any partial installation before retrying.
 
 Prepare a new, empty repository per account. For SFTP, configure a dedicated SSH alias for root with a restricted key, batch mode and a verified host key. Keep repository paths outside user-writable directories. Never put passwords in a repository URL. For a synthetic account named `labuser` and SSH alias `backup-lab`, run the following in the lab.
 
@@ -46,6 +47,8 @@ An absolute local directory works for testing. Enrolment creates a new key and i
 Keep `/etc/thebackup` and `/var/lib/thebackup` root-owned with mode 0700. Preserve credentials and keys separately from the account data. Never share them in an issue. The service identifies local callers by Linux UID. **Any process running as the enrolled user can use that user's recovery permissions**, including applications hosted by the account. Hiding a menu item does not revoke those permissions.
 
 A capture uses cPanel's `pkgacct --incremental` in a fresh private directory. Plan space for the full source package on every run. Restic deduplicates stored blocks. Preflight checks use the last known size, so allow for growth and the initial capture. Keep extra free space for exports and restores.
+
+Schedules repeat within the selected local day. Short months use the last valid date. A repeated hour runs once. Failure alerts use the local sendmail interface. Leave the address blank to keep email off.
 
 Automatic expiry starts disabled. Once enabled, the next successful backup can remove unprotected recovery points outside the policy. Protected points are excluded by local policy. This does not give the storage provider an immutable copy. **Reclaim storage** runs a separate repository prune.
 
@@ -76,10 +79,10 @@ The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and availab
 
 | Area | Current coverage | Still to verify or implement |
 | --- | --- | --- |
-| Account backup | Private package staging, encrypted deduplicated snapshots, daily and manual runs | Real cPanel captures, exclusions, advanced filters, more schedules and archive formats |
+| Account backup | Private package staging, encrypted deduplicated snapshots, calendar schedules and manual runs | Real cPanel captures, exclusions, advanced filters, multiple schedules per job and archive formats |
 | Destinations | Local disk and SFTP tested with restic | Cloud backend acceptance, destination management, replication, immutable storage and capacity controls |
 | Recovery | Home copies, downloads, comparisons, administrator package access, offline staging | Real account recovery, in-place component restores, mail, databases, grants, DNS, SSL, cron and FTP workflows |
-| Operations | Persistent queue, cancellation, activity, notes, protection, retention and integrity checks | Priority, retry policies, hooks, notifications, monitoring, MFA and advanced permissions |
+| Operations | Batch jobs, persistent queue, manual retry, email alerts, notes, protection, retention and integrity checks | Priority, automated retries, hooks, additional notification providers, monitoring, MFA and advanced permissions |
 | Disaster recovery | Separate encrypted configuration recovery and staged account recovery | Full server rebuild, directory and bare-metal jobs, cloning and multi-host recovery drills |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, reseller permissions and panel acceptance |
 

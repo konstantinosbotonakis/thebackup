@@ -1,7 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-: "${TEST_LINUX_RESTIC:?Set TEST_LINUX_RESTIC to the unpacked official restic 0.20.0 linux_amd64 binary}"
+bash packaging/restic.sh
+TEST_LINUX_RESTIC="$PWD/dist/restic-linux-amd64"
 [[ "$TEST_LINUX_RESTIC" = /* && -x "$TEST_LINUX_RESTIC" ]]
 temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT

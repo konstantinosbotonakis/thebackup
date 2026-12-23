@@ -500,3 +500,11 @@ code {
 dialog select {
   max-width: 100%;
 }
+.filters {
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.filters input {
+  flex: 1;
+  min-width: 170px;
+}
