@@ -18,6 +18,7 @@ import (
 )
 
 type Request struct {
+	OriginalRestore, Overwrite                  bool
 	DatabaseRecovery                            bool
 	Destination                                 string
 	Reseller                                    bool
@@ -30,14 +31,18 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
-	Tables                                 int    `json:",omitempty"`
-	CleanupUser                            string `json:",omitempty"`
-	CanCancel, CanFetch                    bool   `json:",omitempty"`
+	Parent                                 string      `json:",omitempty"`
+	Overwrite, CanReview, CanUndo          bool        `json:",omitempty"`
+	Totals                                 *fileTotals `json:",omitempty"`
+	Tables                                 int         `json:",omitempty"`
+	CleanupUser                            string      `json:",omitempty"`
+	CanCancel, CanFetch                    bool        `json:",omitempty"`
 	ID, Action, Point, Path, State, Result string
 	UID                                    uint32
 	Created, Finished                      time.Time
 }
 type State struct {
+	OriginalRestore               bool
 	DatabaseRecovery              bool
 	AlertEmail                    string
 	LastAlert                     time.Time
@@ -64,7 +69,7 @@ type Service struct {
 	reads      chan struct{}
 }
 
-var exportLimit = errors.New("three downloads are already available, wait for a download to expire")
+var exportLimit = errors.New("three downloads or previews are ready, apply a preview or wait for an export to expire")
 var busy = errors.New("another operation is in progress")
 var rateLimit = errors.New("on-demand backups are limited to one per hour")
 
@@ -139,6 +144,9 @@ func (s *Service) signal() {
 }
 
 func (t *Tenant) allowsExport(uid uint32, s State, action, p string) bool {
+	if action == "previewFiles" {
+		return t.fileAccess(uid, s) && validPath(p) && homePath(p)
+	}
 	if action == "restoreDatabase" || action == "downloadDatabase" {
 		return t.databaseAccess(uid, s) && databaseName(p) != ""
 	}
@@ -152,6 +160,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	if role == "" {
 		return denied
 	}
+	var source Job
 	switch q.Action {
 	case "annotate":
 		if uid != 0 {
@@ -183,7 +192,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 				return invalid
 			}
 		}
-		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery) {
+		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.OriginalRestore) {
 			return invalid
 		}
 		if !q.Retention.valid() || !q.Calendar.valid() || !validRecipient(q.AlertEmail) {
@@ -198,6 +207,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		s.Schedule = q.Schedule
 		s.OnDemand = q.OnDemand
 		s.DatabaseRecovery = q.DatabaseRecovery
+		s.OriginalRestore = q.OriginalRestore
 		return t.save(s)
 	case "cancel":
 		if !s.active() || q.ID != s.Jobs[0].ID {
@@ -240,12 +250,29 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if uid != 0 {
 			return denied
 		}
-	case "copy", "download", "restoreDatabase", "downloadDatabase":
-		if q.Action == "download" || q.Action == "downloadDatabase" {
+	case "applyFiles", "undoFiles":
+		var err error
+		source, err = t.fileSource(s, q.ID, uid, q.Action == "undoFiles", now)
+		if err != nil {
+			return err
+		}
+		if q.Action == "applyFiles" && (source.Totals == nil || source.Totals.Create+source.Totals.Folders == 0 && (!q.Overwrite || source.Totals.Replace == 0)) {
+			return invalid
+		}
+	case "copy", "download", "restoreDatabase", "downloadDatabase", "previewFiles":
+		if q.Action == "download" || q.Action == "downloadDatabase" || q.Action == "previewFiles" {
 			count := 0
 			for _, j := range s.Jobs {
-				if (j.Action == "download" || j.Action == "downloadDatabase") && j.State == "Completed" && now.Sub(j.Finished) < lifetime {
+				if j.State != "Completed" || now.Sub(j.Finished) >= lifetime {
+					continue
+				}
+				switch j.Action {
+				case "download", "downloadDatabase":
 					count++
+				case "previewFiles":
+					if _, err := os.Stat(filepath.Join(t.repo.Work, "payload-"+j.ID)); err == nil {
+						count++
+					}
 				}
 			}
 			if count >= 3 {
@@ -265,7 +292,13 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		return busy
 	}
 	j := Job{ID: token(), Action: q.Action, Created: now, State: "Queued", UID: uid}
-	if q.Action == "copy" || q.Action == "download" || q.Action == "restoreDatabase" || q.Action == "downloadDatabase" {
+	if source.ID != "" {
+		j.Parent, j.Path, j.Point, j.Totals = source.ID, source.Path, source.Point, source.Totals
+		j.Overwrite, j.Result = q.Overwrite, undoPrefix+j.ID
+		if q.Action == "undoFiles" {
+			j.Overwrite, j.Result = source.Overwrite, source.Result
+		}
+	} else if q.Action == "copy" || q.Action == "download" || q.Action == "restoreDatabase" || q.Action == "downloadDatabase" || q.Action == "previewFiles" {
 		j.Path = q.Path
 		j.Point = q.ID
 	}
@@ -297,6 +330,9 @@ func (t *Tenant) run(parent context.Context) bool {
 	j.Finished = time.Now()
 	if err != nil {
 		j.State = "Failed"
+		if errors.Is(err, changed) {
+			j.State = "Conflict"
+		}
 		if errors.Is(err, omitted) || errors.Is(err, incompleteCopy) {
 			j.State = "Partial"
 		}
@@ -363,7 +399,9 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		return r.retain(ctx, t.view())
 	case "index":
 		return r.snapshots(ctx)
-	case "copy", "download", "restoreDatabase", "downloadDatabase":
+	case "applyFiles", "undoFiles":
+		return nil, t.commitFiles(ctx, *j)
+	case "copy", "download", "restoreDatabase", "downloadDatabase", "previewFiles":
 		pts, err := r.snapshots(ctx)
 		if err != nil {
 			return nil, err
@@ -392,9 +430,8 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 				return nil, t.recoverDatabase(ctx, j, tmp)
 			}
 		}
-		if j.Action == "copy" {
+		if j.Action == "copy" || j.Action == "previewFiles" {
 			folder := "TheBackup-" + j.ID[:12]
-			j.Result = folder
 			if err := tmp.Close(); err != nil {
 				return nil, err
 			}
@@ -403,6 +440,10 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 				return nil, err
 			}
 			defer src.Close()
+			if j.Action == "previewFiles" {
+				return nil, r.prepareFiles(ctx, j, n, src)
+			}
+			j.Result = folder
 			return nil, r.deliver(ctx, src, n, folder)
 		}
 		j.Result = n.Name
@@ -439,12 +480,24 @@ func (t *Tenant) expire(now time.Time) {
 		return
 	}
 	for _, f := range files {
-		id, ok := strings.CutPrefix(f.Name(), "download-")
+		kind, id, ok := strings.Cut(f.Name(), "-")
 		if !ok || !digest.MatchString(id) {
 			continue
 		}
+		ttl := lifetime
+		switch kind {
+		case "undo":
+			ttl = undoLifetime
+		case "plan", "payload", "download":
+		default:
+			continue
+		}
+		state := t.view()
+		if state.active() && (state.Jobs[0].Parent == id || state.Jobs[0].ID == id) {
+			continue
+		}
 		info, err := f.Info()
-		if err == nil && now.Sub(info.ModTime()) >= lifetime {
+		if err == nil && now.Sub(info.ModTime()) >= ttl {
 			if err = os.Remove(filepath.Join(t.repo.Work, f.Name())); err != nil {
 				log.Printf("download cleanup: %v", err)
 			}

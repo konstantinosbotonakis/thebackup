@@ -534,3 +534,37 @@ dialog select {
     justify-content: flex-start;
   }
 }
+.restore-choice {
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+}
+.restore-choice button {
+  margin-top: 14px;
+}
+.restore-filter input {
+  min-width: 0;
+  flex: 1;
+}
+.restore-list {
+  overflow: auto;
+  max-height: 34dvh;
+  border-block: 1px solid var(--line);
+  margin: 14px 0;
+}
+.restore-list .row {
+  padding: 10px 0;
+}
+.restore-list code {
+  font-size: 13px;
+}
+.restore-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.restore-option input {
+  flex-shrink: 0;
+}

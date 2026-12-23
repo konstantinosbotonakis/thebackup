@@ -20,6 +20,9 @@ import (
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
+		if errors.Is(err, changed) {
+			os.Exit(4)
+		}
 		if errors.Is(err, omitted) {
 			os.Exit(3)
 		}
@@ -42,6 +45,8 @@ func run(args []string) error {
 			return denied
 		}
 		return cgi.Serve(http.HandlerFunc(panel))
+	case "file-worker":
+		return runFileWorker(args)
 	case "extract":
 		if os.Geteuid() == 0 || len(args) != 4 {
 			return denied

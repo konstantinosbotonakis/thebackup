@@ -32,6 +32,7 @@ type Point struct {
 	Files, Bytes, Added int64
 }
 type Node struct {
+	Mode             uint32 `json:"mode"`
 	Name, Type, Path string
 	Size             int64
 	Modified         time.Time `json:"mtime"`

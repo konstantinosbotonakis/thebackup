@@ -22,6 +22,6 @@ func peer(c *net.UnixConn) (uint32, error) {
 }
 
 // Do not leave an import client running after the service dies.
-func databaseProcess(cred *syscall.Credential) *syscall.SysProcAttr {
+func accountProcess(cred *syscall.Credential) *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{Credential: cred, Pdeathsig: syscall.SIGKILL}
 }

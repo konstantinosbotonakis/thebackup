@@ -28,6 +28,7 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	Review       *fileReview `json:",omitempty"`
 	Candidates   []Candidate
 	Destinations []Destination
 	Batch        []BatchResult
@@ -90,6 +91,10 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 	}
 	res.Account = t.repo.Name
 	switch q.Action {
+	case "fileReview":
+		review, err := t.review(q.ID, uid)
+		res.Review = &review
+		return res, err
 	case "status":
 	case "browse", "compare", "databases":
 		state := t.view()
@@ -141,16 +146,25 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		state.Notes = nil
 		state.AlertEmail = ""
 		state.DatabaseRecovery = t.databaseAccess(uid, state)
+		state.OriginalRestore = t.fileAccess(uid, state)
 	}
 	state.Jobs = slices.Clone(state.Jobs)
 	for i := range state.Jobs {
 		j := &state.Jobs[i]
 		j.CanCancel = uid == 0 || j.UID == uid
+		if j.Action == "previewFiles" || j.Action == "applyFiles" {
+			undo := j.Action == "applyFiles"
+			if _, err := t.fileSource(state, j.ID, uid, undo, time.Now()); err == nil {
+				j.CanUndo = undo
+				j.CanReview = !undo
+			}
+		}
 		j.CanFetch = j.UID == uid && (j.Action != "downloadDatabase" || t.databaseAccess(uid, state))
 		if uid != 0 {
 			j.CleanupUser = ""
 		}
 		if uid != 0 && (j.UID != uid || ((j.Action == "downloadDatabase" || j.Action == "restoreDatabase") && !state.DatabaseRecovery)) {
+			j.Totals = nil
 			j.Tables = 0
 			j.Result = ""
 			j.Path = ""

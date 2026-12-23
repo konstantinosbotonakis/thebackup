@@ -14,6 +14,16 @@ In cPanel, browse a home directory by date, compare two versions or recover a fi
 
 An administrator can grant a reseller access when enrolling an account. The service checks current ownership on each request. The reseller can access the home directory and request copies, subject to the same backup limits as the account holder.
 
+### Restore files to their original locations
+
+Choose **Restore → Prepare preview**, then open **Activity → Review changes**. The preview lists missing files, differences, unchanged paths and skipped items. A preview lasts 30 minutes. By default, the service adds missing files and folders. Select **Replace existing files that differ** to replace reviewed versions too. It leaves files found only in the current account in place.
+
+WHM administrators can enable original-location recovery for the account in **Settings**. This gives applications running as that user permission to change files through the service. A reseller's copy permission does not include that access.
+
+The service runs file operations as the account user and checks the contents again before exchanging files. It skips links, hard-linked files and special entries. If another process edits a target, prepare a new preview. Each file exchange is atomic. The service attempts to roll back earlier exchanges if a later one fails. A crash or cancellation can leave some changes applied.
+
+**Undo restore** in **Activity** checks the affected files and returns previous versions. It moves files added by the restore into the private recovery folder and leaves new directories in place. Undo is available for up to 30 days while the job remains in Activity. The hidden `.thebackup-undo-…` folder in the account's home uses disk space and stays there after the undo window. Keep it intact until you no longer need its contents. This operation requires a filesystem that supports atomic exchanges on the same volume.
+
 ### MySQL and MariaDB recovery
 
 Open **Recovery points → Databases** to download an SQL dump or restore a copy. The service creates a new database in the hosting account, imports with a temporary login limited to that database and checks the resulting base table count. **Activity** shows the new database name. Review the data in phpMyAdmin before changing an application's connection settings. An interrupted or failed recovery may leave an incomplete database. The service never drops it automatically.
@@ -101,7 +111,7 @@ The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and availab
 | --- | --- | --- |
 | Account backup | Account packages, trusted server directories, encrypted deduplicated snapshots, calendar schedules and manual runs | Real cPanel captures, exclusions, advanced filters, multiple schedules per job and archive formats |
 | Destinations | Local disk, SFTP, local S3 protocol tests and secondary copies | Cloud backend acceptance, destination management, immutable storage and capacity controls |
-| Recovery | Home copies, downloads, comparisons, SQL recovery to a new database, administrator package access, offline staging | Real account recovery, in-place component restores, mail, database users and grants, DNS, SSL, cron and FTP workflows |
+| Recovery | Home copies, original-path restore and undo, downloads, comparisons, SQL recovery to a new database, administrator package access, offline staging | Real account recovery, in-place component restores, mail, database users and grants, DNS, SSL, cron and FTP workflows |
 | Operations | Batch jobs, persistent queue, manual retry, email alerts, notes, protection, retention and integrity checks | Priority, automated retries, hooks, additional notification providers, monitoring, MFA and advanced permissions |
 | Disaster recovery | Separate encrypted configuration recovery and staged account recovery | Full server rebuild, bare-metal jobs, cloning and multi-host recovery drills |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, reseller permissions and panel acceptance |

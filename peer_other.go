@@ -9,6 +9,6 @@ import (
 
 func peer(*net.UnixConn) (uint32, error) { return 0, denied }
 
-func databaseProcess(cred *syscall.Credential) *syscall.SysProcAttr {
+func accountProcess(cred *syscall.Credential) *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{Credential: cred}
 }

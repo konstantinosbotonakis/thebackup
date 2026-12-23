@@ -71,6 +71,9 @@ const labels = {
   backup: "On-demand backup",
   scheduled: "Scheduled backup",
   copy: "Restore a copy",
+  previewFiles: "Preview file restore",
+  applyFiles: "Restore to original location",
+  undoFiles: "Undo file restore",
   download: "Prepare download",
   downloadDatabase: "Download SQL dump",
   restoreDatabase: "Restore database copy",
@@ -599,6 +602,8 @@ function jobs() {
     ) {
       tools.append(btn("Retry", () => confirmTask(j.Action === "check" ? "check" : "backup")));
     }
+    if (j.CanReview) tools.append(btn("Review changes", () => fileReview(j), "primary", "history"));
+    if (j.CanUndo) tools.append(btn("Undo restore", () => confirmUndo(j), "", "history"));
     if (j.CanCancel && ["Running", "Queued"].includes(j.State))
       tools.append(btn("Cancel", () => confirmTask("cancel", { ID: j.ID })));
     if (
@@ -618,13 +623,27 @@ function jobs() {
           el("strong", "", labels[j.Action]),
           el("small", "", when(j.Created) + " · " + j.ID.slice(0, 12) + msg),
           ...(j.Action === "restoreDatabase" && j.Result ? [databaseResult(j)] : []),
+          ...(j.Action === "applyFiles" && j.Result && j.CanUndo
+            ? [el("small", "", "Previous files · ~/" + j.Result)]
+            : []),
+          ...(j.State === "Conflict"
+            ? [
+                el(
+                  "small",
+                  "bad",
+                  j.Action === "undoFiles"
+                    ? "A restored file was edited. Check both versions before retrying."
+                    : "Files changed after the preview. Review the current files and prepare a fresh preview.",
+                ),
+              ]
+            : []),
         ),
         el(
           "strong",
-          ["Failed", "Partial"].includes(j.State) ? "bad" : j.State === "Completed" ? "ok" : "",
+          ["Failed", "Partial", "Conflict"].includes(j.State) ? "bad" : j.State === "Completed" ? "ok" : "",
           j.State === "Partial"
-            ? j.Action === "copy"
-              ? "Partial · links or special files skipped"
+            ? ["copy", "applyFiles"].includes(j.Action)
+              ? "Partial · unsupported items skipped"
               : "Partial · secondary copy failed"
             : j.State,
         ),
@@ -633,6 +652,136 @@ function jobs() {
     );
   }
   $("view").append(rows);
+}
+function confirmUndo(job) {
+  modal(
+    "Undo file restore?",
+    el("p", "", active.Name + " · " + when(job.Finished)),
+    el("code", "", job.Path),
+    el(
+      "p",
+      "",
+      "The previous files will return to their original locations. Files added by this restore will move into the recovery folder. Undo stops if a file has changed.",
+    ),
+    div(
+      "actions",
+      btn("Cancel", () => $("dialog").close()),
+      btn("Undo restore", () => submit("undoFiles", { ID: job.ID }), "primary"),
+    ),
+  );
+}
+async function fileReview(job) {
+  const seq = ++browseID;
+  modal("Review changes", el("p", "", "Loading preview…"));
+  const { Review } = await api("fileReview", { ID: job.ID });
+  if (seq !== browseID || !$("dialog").open) return;
+  const totals = Review.Totals;
+  const items = Review.Items || [];
+  const replace = el("input", "");
+  replace.type = "checkbox";
+  const choice = el("label", "restore-option", replace, "Replace existing files that differ");
+  choice.hidden = !totals.Replace;
+  const apply = btn(
+    "Restore missing files",
+    () => submit("applyFiles", { ID: job.ID, Overwrite: replace.checked }),
+    "primary",
+  );
+  const summary = el("p", "");
+  summary.setAttribute("role", "status");
+  const details = div("restore-list");
+  const search = el("input", "");
+  search.type = "search";
+  search.placeholder = "Filter by file or folder";
+  search.setAttribute("aria-label", search.placeholder);
+  const filters = el("select", "");
+  filters.setAttribute("aria-label", "Filter changes");
+  const actions = {
+    replace: "Different",
+    create: "Missing",
+    mkdir: "New folder",
+    same: "Unchanged",
+    skip: "Skipped",
+  };
+  filters.append(new Option("All changes", ""));
+  for (const [key, name] of Object.entries(actions))
+    if (items.some((i) => i.Action === key)) filters.append(new Option(name, key));
+  function draw() {
+    const shown = items.filter(
+      (i) =>
+        (!filters.value || i.Action === filters.value) &&
+        i.Path.toLowerCase().includes(search.value.toLowerCase()),
+    );
+    details.replaceChildren();
+    let index = 0;
+    function more() {
+      const end = Math.min(shown.length, index + 80);
+      for (; index < end; index++) {
+        const item = shown[index];
+        const label =
+          item.Action === "replace" ? (replace.checked ? "Replace" : "Keep current") : actions[item.Action];
+        details.append(
+          div(
+            "row",
+            div("grow", el("code", "", item.Path)),
+            el("small", item.Action === "replace" && replace.checked ? "bad" : "muted", label),
+          ),
+        );
+      }
+      if (index < shown.length) {
+        const b = btn(
+          "Show more",
+          () => {
+            b.remove();
+            more();
+          },
+          "link",
+        );
+        details.append(b);
+      }
+    }
+    more();
+    if (!shown.length)
+      details.append(el("p", "", items.length ? "No matching paths." : "This folder is empty."));
+  }
+  function update() {
+    const adding = totals.Create + totals.Folders;
+    apply.disabled = adding === 0 && !replace.checked;
+    apply.textContent = replace.checked ? "Restore and replace" : "Restore missing files";
+    summary.textContent =
+      adding +
+      " to add · " +
+      (replace.checked ? totals.Replace : 0) +
+      " to replace · " +
+      (totals.Same + (replace.checked ? 0 : totals.Replace)) +
+      " to keep · " +
+      totals.Skipped +
+      " skipped";
+    draw();
+  }
+  replace.onchange = update;
+  search.oninput = draw;
+  filters.onchange = draw;
+  update();
+  const point = state.Points?.find((p) => p.ID === job.Point);
+  modal(
+    "Review changes",
+    el("p", "", active.Name + " · " + when(point?.Time)),
+    el("code", "", job.Path),
+    summary,
+    div("actions restore-filter", search, filters),
+    details,
+    choice,
+    el(
+      "p",
+      "muted",
+      "Files outside this backup stay in place. Undo is available in Activity for up to 30 days. This preview expires 30 minutes after preparation.",
+    ),
+    div(
+      "actions",
+      btn("Cancel", () => $("dialog").close()),
+      apply,
+    ),
+  );
 }
 function databaseResult(job) {
   const result = div("database-result");
@@ -754,6 +903,9 @@ function settings() {
   const databaseRecovery = el("input", "");
   databaseRecovery.type = "checkbox";
   databaseRecovery.checked = state.DatabaseRecovery;
+  const originals = el("input", "");
+  originals.type = "checkbox";
+  originals.checked = state.OriginalRestore;
   const fields = {};
   const inputs = div("retention");
   for (const [key, max] of Object.entries({ Last: 10000, Daily: 3650, Weekly: 520, Monthly: 120 })) {
@@ -788,6 +940,7 @@ function settings() {
       Schedule: clock.value,
       OnDemand: allowed.checked,
       DatabaseRecovery: databaseRecovery.checked,
+      OriginalRestore: originals.checked,
       Retention,
       Calendar,
       AlertEmail: email.value.trim(),
@@ -869,6 +1022,12 @@ function settings() {
         ? []
         : [
             el("label", "", allowed, "Allow account and reseller backups once per hour"),
+            el("label", "", originals, "Allow this account to restore files to their original locations"),
+            el(
+              "p",
+              "",
+              "This allows the account and its applications to replace live files after a preview. Resellers retain copy-only access.",
+            ),
             el("label", "", databaseRecovery, "Allow the account to download and restore MySQL backups"),
             el(
               "p",
@@ -921,6 +1080,30 @@ $("dialog").onclose = () => {
   browseID++;
 };
 function confirmTask(action, data = {}, point) {
+  if (action === "copy" && !active.Directory && (isAdmin() || state.OriginalRestore)) {
+    modal(
+      "Restore files",
+      el("p", "", active.Name + " · " + when(point.Time)),
+      el("code", "", data.Path),
+      div(
+        "restore-choice",
+        el("h3", "", "Separate copy"),
+        el("p", "", "Write to a new folder in this account’s home directory. Existing files stay in place."),
+        btn("Restore a copy", () => submit("copy", data), "primary", "folder"),
+      ),
+      div(
+        "restore-choice",
+        el("h3", "", "Original location"),
+        el(
+          "p",
+          "",
+          "Compare this backup with the current files. Review the differences in Activity before changing anything.",
+        ),
+        btn("Prepare preview", () => submit("previewFiles", data), "", "history"),
+      ),
+    );
+    return;
+  }
   const details = {
     backup: [
       "Back up " + active.Name + "?",

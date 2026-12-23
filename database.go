@@ -168,7 +168,7 @@ func (c importer) client(ctx context.Context, in io.Reader, out io.Writer) error
 	cmd := exec.CommandContext(ctx, path, "--defaults-file=/proc/self/fd/3", "--protocol=SOCKET", "--socket="+socket, "--binary-mode", "--batch", "--skip-column-names", "--local-infile=0", "--skip-reconnect", "--database="+c.db)
 	cmd.Dir = "/"
 	cmd.Env = []string{"LANG=C", "HOME=/nonexistent", "MYSQL_HISTFILE=/dev/null"}
-	cmd.SysProcAttr = databaseProcess(&syscall.Credential{Uid: c.uid, Gid: c.gid, Groups: []uint32{}})
+	cmd.SysProcAttr = accountProcess(&syscall.Credential{Uid: c.uid, Gid: c.gid, Groups: []uint32{}})
 	cmd.ExtraFiles = []*os.File{rd}
 	cmd.Stdin = in
 	cmd.Stdout = out
