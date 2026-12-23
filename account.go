@@ -56,25 +56,33 @@ func token() string {
 	return hex.EncodeToString(b[:])
 }
 
+type accountDetails struct{ Owner, Package, Domain string }
+
 func identify(name string) (Identity, string, error) {
+	who, details, err := inspectAccount(name)
+	return who, details.Owner, err
+}
+
+func inspectAccount(name string) (Identity, accountDetails, error) {
+	var details accountDetails
 	if !username.MatchString(name) || name == "root" {
-		return Identity{}, "", denied
+		return Identity{}, accountDetails{}, denied
 	}
 	u, err := user.Lookup(name)
 	if err != nil {
-		return Identity{}, "", err
+		return Identity{}, accountDetails{}, err
 	}
 	uid, e1 := strconv.ParseUint(u.Uid, 10, 32)
 	gid, e2 := strconv.ParseUint(u.Gid, 10, 32)
 	if e1 != nil || e2 != nil || uid == 0 || gid == 0 || !filepath.IsAbs(u.HomeDir) || u.HomeDir == "/" {
-		return Identity{}, "", denied
+		return Identity{}, accountDetails{}, denied
 	}
 	f, err := os.Open("/var/cpanel/users/" + name)
 	if err != nil {
-		return Identity{}, "", err
+		return Identity{}, accountDetails{}, err
 	}
 	defer f.Close()
-	var created, owner string
+	var created string
 	s := bufio.NewScanner(f)
 	for s.Scan() {
 		k, v, _ := strings.Cut(s.Text(), "=")
@@ -82,17 +90,21 @@ func identify(name string) (Identity, string, error) {
 		case "STARTDATE":
 			created = v
 		case "OWNER":
-			owner = v
+			details.Owner = v
+		case "PLAN":
+			details.Package = v
+		case "DNS":
+			details.Domain = v
 		case "SUSPENDED":
 			if v == "1" {
-				return Identity{}, "", denied
+				return Identity{}, accountDetails{}, denied
 			}
 		}
 	}
-	if s.Err() != nil || created == "" || owner == "" {
-		return Identity{}, "", denied
+	if s.Err() != nil || created == "" || details.Owner == "" {
+		return Identity{}, accountDetails{}, denied
 	}
-	return Identity{name, uint32(uid), uint32(gid), u.HomeDir, created}, owner, nil
+	return Identity{name, uint32(uid), uint32(gid), u.HomeDir, created}, details, nil
 }
 
 // Recheck the live account generation. Neither a reused UID nor a stale

@@ -1,0 +1,188 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+)
+
+// These are cpmove paths, never shell arguments supplied by the panel.
+// A missing requested component fails the capture before promotion.
+var componentPaths = map[string][]string{
+	"mysql":    {"mysql", "mysql.sql", "mysql-timestamps"},
+	"postgres": {"psql", "pgsql", "psql.sql", "pgsql.sql"},
+	"dns":      {"dnszones"},
+	"cron":     {"cron"},
+	"ftp":      {"proftpd", "ftppasswd", "ftpquota"},
+	"ssl":      {"ssl", "sslkeys", "sslcerts", "apache_tls", "sslhosts"},
+	"settings": {"cp", "userdata", "quota", "homedir_paths", "locale"},
+}
+
+func (s CaptureScope) pkgacctArgs(name, dir string) []string {
+	args := []string{"--incremental"}
+	if len(s.Parts) > 0 && !s.has("account") {
+		if !s.has("home") && !s.has("mail") {
+			args = append(args, "--skiphomedir")
+		} else if !s.has("home") {
+			args = append(args, "--skippublichtml")
+		}
+		for _, opt := range [][2]string{{"mail", "--skipmail"}, {"mysql", "--skipmysql"}, {"postgres", "--skippgsql"}, {"dns", "--skipdnszones"}, {"cron", "--skipcron"}, {"ftp", "--skipftpusers"}, {"ssl", "--skipssl"}} {
+			if !s.has(opt[0]) {
+				args = append(args, opt[1])
+			}
+		}
+	}
+	return append(args, name, dir)
+}
+
+// Refuse symlink traversal in a selected path. For a live directory the
+// caller must also control each ancestor, just as at enrolment.
+func checkSource(root, relative string, directory bool) error {
+	p := root
+	for _, part := range strings.Split(relative, "/") {
+		p = filepath.Join(p, part)
+		st, err := os.Lstat(p)
+		if err != nil {
+			return err
+		}
+		if !st.IsDir() && !st.Mode().IsRegular() {
+			return denied
+		}
+		if directory && st.IsDir() && (st.Mode().Perm()&0022 != 0 || st.Sys().(*syscall.Stat_t).Uid != 0) {
+			return denied
+		}
+	}
+	return nil
+}
+
+func (s CaptureScope) sources(root string) ([]string, error) {
+	if s.has("account") || s.has("directory") && len(s.Include) == 0 {
+		return []string{"."}, nil
+	}
+	var paths []string
+	for _, part := range s.Parts {
+		switch part {
+		case "home", "directory":
+			prefix := ""
+			if part == "home" {
+				prefix = "homedir"
+			}
+			if len(s.Include) == 0 {
+				paths = append(paths, prefix)
+			}
+			for _, p := range s.Include {
+				paths = append(paths, filepath.Join(prefix, p))
+			}
+		case "mail":
+			if !s.has("home") || len(s.Include) > 0 {
+				paths = append(paths, "homedir/mail")
+			}
+			if err := checkSource(root, "homedir/mail", false); err != nil {
+				return nil, err
+			}
+		default:
+			start := len(paths)
+			for _, p := range componentPaths[part] {
+				if _, err := os.Lstat(filepath.Join(root, p)); errors.Is(err, os.ErrNotExist) {
+					continue
+				} else if err != nil {
+					return nil, err
+				}
+				paths = append(paths, p)
+			}
+			if start == len(paths) {
+				return nil, errors.New("requested cPanel component is absent: " + part)
+			}
+		}
+	}
+	if len(paths) == 0 {
+		return nil, invalid
+	}
+	for i, p := range paths {
+		if err := checkSource(root, p, s.has("directory")); err != nil {
+			return nil, err
+		}
+		paths[i] = "./" + p
+	}
+	return paths, nil
+}
+
+func (p BackupPlan) backupArgs(dir, kind, id string) ([]string, error) {
+	args := []string{"backup", "--quiet", "--json", "--host", id, "--tag", kind, "--one-file-system"}
+	if p.ID == "" {
+		return append(args, "."), nil
+	}
+	if !digest.MatchString(p.ID) || !p.Scope.valid(kind == "directory") {
+		return nil, invalid
+	}
+	base, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, err
+	}
+	paths, err := p.Scope.sources(base)
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, "--tag", p.tag())
+	if kind == "account" {
+		base = filepath.Join(base, "homedir")
+	}
+	escape := strings.NewReplacer("\\", "\\\\", "?", "\\?", "[", "\\[", "*", "\\*")
+	prefix := escape.Replace(base) + "/"
+	if p.Scope.has("home") && !p.Scope.has("mail") {
+		args = append(args, "--exclude", prefix+"mail")
+	}
+	for _, pattern := range p.Scope.Exclude {
+		args = append(args, "--exclude", prefix+pattern)
+	}
+	return append(append(args, "--"), paths...), nil
+}
+
+func (r Repository) storePlan(ctx context.Context, dir, kind string, p BackupPlan) error {
+	args, err := p.backupArgs(dir, kind, r.ID)
+	if err != nil {
+		return err
+	}
+	var b bounded
+	if err = r.run(ctx, dir, &b, args...); err != nil {
+		return err
+	}
+	var summary struct {
+		ID    string `json:"snapshot_id"`
+		Files int64  `json:"total_files_processed"`
+	}
+	if err = json.Unmarshal(b.Bytes(), &summary); err != nil || !digest.MatchString(summary.ID) {
+		return errors.New("backup did not produce a snapshot")
+	}
+	if p.ID != "" && summary.Files == 0 {
+		return errors.New("selection produced no files")
+	}
+	return r.run(ctx, r.Work, nil, "tag", "--add", "ready", summary.ID)
+}
+
+func (pt *Point) readTags(tags []string) error {
+	for _, tag := range tags {
+		if !strings.HasPrefix(tag, "tb-job:") {
+			continue
+		}
+		fields := strings.Split(tag, ":")
+		if len(fields) != 5 || pt.PlanID != "" || !digest.MatchString(fields[1]) || !digest.MatchString(fields[2]) || fields[4] != "all" && fields[4] != "filtered" {
+			return invalid
+		}
+		pt.PlanID = fields[1]
+		pt.Group = fields[1] + ":" + fields[2]
+		pt.Parts = strings.Split(fields[3], "+")
+		directory := slices.Contains(tags, "directory")
+		if !(CaptureScope{Parts: pt.Parts}).valid(directory) {
+			return invalid
+		}
+		pt.Partial = fields[4] == "filtered" || !directory && !slices.Contains(pt.Parts, "account")
+	}
+	pt.Account = slices.Contains(tags, "account") && !pt.Partial
+	return nil
+}

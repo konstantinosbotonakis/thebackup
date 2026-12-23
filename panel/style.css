@@ -610,3 +610,112 @@ dialog select {
   gap: 4px;
   margin-top: -10px;
 }
+.plan-editor {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+.plan-editor .settings {
+  width: 100%;
+}
+.plan-editor .path-field {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  font-weight: 600;
+}
+.path-field input,
+.path-field textarea {
+  width: 100%;
+  min-width: 0;
+  font-weight: 400;
+}
+.path-field textarea {
+  resize: vertical;
+  min-height: 74px;
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  font:
+    14px/1.5 ui-monospace,
+    monospace;
+  padding: 10px;
+}
+.path-field textarea:focus-visible {
+  outline: 3px solid #7990ff;
+  outline-offset: 3px;
+}
+.plan-parts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+.plan-parts label {
+  margin: 0;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.plan-times {
+  margin: 12px 0;
+}
+.plan-time {
+  border-top: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.plan-time .actions {
+  margin-top: 0;
+}
+.plan-time label {
+  margin: 10px 0;
+}
+.calendar-editor input,
+.calendar-editor select {
+  max-width: 100%;
+}
+.scope-label {
+  color: var(--blue);
+}
+.plan-save {
+  margin: 22px 0;
+  justify-content: flex-end;
+}
+@media (max-width: 900px) {
+  .plan-editor {
+    grid-template-columns: 1fr;
+  }
+  .plan-rows .row {
+    flex-wrap: wrap;
+  }
+  .plan-rows .actions {
+    flex-wrap: wrap;
+  }
+  .plan-rows .grow {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 440px) {
+  .plan-parts {
+    grid-template-columns: 1fr;
+  }
+}
+.plan-targets {
+  max-height: 38dvh;
+  overflow: auto;
+}
+.plan-targets label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.plan-targets input {
+  flex-shrink: 0;
+}
+.plan-rows .actions {
+  margin: 0;
+}

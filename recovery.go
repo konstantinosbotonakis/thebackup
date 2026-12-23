@@ -33,7 +33,7 @@ func (r Repository) restoreMissing(ctx context.Context, id string) error {
 	if err := requireAbsent(r.Name); err != nil {
 		return err
 	}
-	dest, err := r.recover(ctx, id)
+	dest, err := r.restoreTree(ctx, id, "cpmove-"+r.Name, true)
 	if err != nil {
 		return err
 	}
@@ -96,7 +96,7 @@ func vault(ctx context.Context, args []string) error {
 		if len(args) != 4 {
 			return invalid
 		}
-		dest, err := r.restoreTree(ctx, args[3], "configuration")
+		dest, err := r.restoreTree(ctx, args[3], "configuration", false)
 		if err != nil {
 			return err
 		}

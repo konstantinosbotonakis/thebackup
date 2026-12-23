@@ -1,0 +1,615 @@
+function calendarEditor(at = "", rule = {}, required = false) {
+  const clock = el("input", "");
+  clock.type = "time";
+  clock.value = at;
+  clock.required = required;
+  const zone = el("input", "");
+  zone.value = rule.Zone || "UTC";
+  zone.required = true;
+  const repeat = el("select", "");
+  for (const hours of [0, 1, 2, 3, 4, 6, 8, 12]) {
+    repeat.append(
+      new Option(
+        hours === 0 ? "Once" : hours === 1 ? "Every hour" : "Every " + hours + " hours",
+        hours,
+        false,
+        hours === rule.EveryHours,
+      ),
+    );
+  }
+  const cycle = el("select", "");
+  for (const [key, label] of [
+    ["day", "Every day"],
+    ["week", "Selected weekdays"],
+    ["month", "Day of the month"],
+  ]) {
+    cycle.append(new Option(label, key));
+  }
+  cycle.value = rule.MonthDay ? "month" : rule.Weekdays ? "week" : "day";
+  const month = el("input", "");
+  month.type = "number";
+  month.min = 1;
+  month.max = 31;
+  month.required = true;
+  month.value = rule.MonthDay || 1;
+  const dateInput = el("label", "", "Day", month, "Shorter months use their last day.");
+  const days = div("actions");
+  const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day, i) => {
+    const check = el("input", "");
+    check.type = "checkbox";
+    check.checked = !!(rule.Weekdays & (1 << i));
+    days.append(el("label", "", check, day));
+    return check;
+  });
+  cycle.onchange = () => {
+    dateInput.hidden = cycle.value !== "month";
+    days.hidden = cycle.value !== "week";
+  };
+  cycle.onchange();
+
+  const element = div(
+    "calendar-editor",
+    div(
+      "actions",
+      el("label", "", "Start time", clock),
+      ...(required
+        ? []
+        : [
+            btn(
+              "Clear",
+              () => {
+                clock.value = "";
+              },
+              "link",
+            ),
+          ]),
+    ),
+    ...(required ? [] : [el("p", "", "Leave the time empty to turn off the default schedule.")]),
+    el(
+      "div",
+      "actions",
+      el("label", "", "Time zone", zone),
+      btn(
+        "Use my zone",
+        () => {
+          zone.value = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        },
+        "link",
+      ),
+    ),
+    el("label", "", "Run on", cycle),
+    days,
+    dateInput,
+    el("label", "", "Repeat until midnight", repeat),
+  );
+  function read() {
+    if (!clock.reportValidity()) return;
+    if (!zone.reportValidity() || (cycle.value === "month" && !month.reportValidity())) return;
+    zone.setCustomValidity("");
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: zone.value.trim() });
+    } catch {
+      zone.setCustomValidity("Enter a time zone such as Europe/Athens.");
+      zone.reportValidity();
+      zone.oninput = () => zone.setCustomValidity("");
+      return;
+    }
+    const Weekdays =
+      cycle.value === "week" ? weekdays.reduce((bits, box, i) => bits | (box.checked ? 1 << i : 0), 0) : 0;
+    if (cycle.value === "week" && !Weekdays) {
+      notice("Select at least one weekday.", true);
+      weekdays[0].focus();
+      return;
+    }
+    const Calendar = {
+      Zone: zone.value.trim(),
+      MonthDay: cycle.value === "month" ? month.valueAsNumber : 0,
+      EveryHours: Number(repeat.value),
+      Weekdays,
+    };
+
+    return { At: clock.value, Calendar };
+  }
+  return { element, read };
+}
+function retentionEditor(values = {}) {
+  const fields = {};
+  const inputs = div("retention");
+  for (const [key, max] of Object.entries({ Last: 10000, Daily: 3650, Weekly: 520, Monthly: 120 })) {
+    const input = el("input", "");
+    input.type = "number";
+    input.min = 0;
+    input.max = max;
+    input.required = true;
+    input.value = values[key] || 0;
+    fields[key] = input;
+    inputs.append(el("label", "", key, input));
+  }
+
+  function read() {
+    if (Object.values(fields).some((i) => !i.reportValidity())) return;
+    const value = Object.fromEntries(Object.entries(fields).map(([k, i]) => [k, i.valueAsNumber]));
+    if (Object.values(value).some((n) => n > 0) && value.Last < 2) {
+      fields.Last.focus();
+      notice("Keep at least two recent backups or set every value to zero.", true);
+      return;
+    }
+    return value;
+  }
+  return { inputs, read };
+}
+function saveWithRetention(Retention, label, commit) {
+  if (Object.values(Retention).every((n) => n === 0)) return commit();
+  modal(
+    "Enable automatic expiry?",
+    el(
+      "p",
+      "",
+      "After a successful backup, TheBackup will remove unprotected recovery points outside these limits for " +
+        label +
+        ". This cannot be undone.",
+    ),
+    el(
+      "p",
+      "",
+      "Keep the last " +
+        Retention.Last +
+        " backups, plus " +
+        Retention.Daily +
+        " daily, " +
+        Retention.Weekly +
+        " weekly and " +
+        Retention.Monthly +
+        " monthly backups.",
+    ),
+    div(
+      "actions",
+      btn("Cancel", () => $("dialog").close()),
+      btn("Save and enable expiry", commit, "primary"),
+    ),
+  );
+}
+
+const partLabels = {
+  account: "Full account",
+  directory: "Server directory",
+  home: "Home files",
+  mail: "Email messages",
+  mysql: "MySQL / MariaDB",
+  postgres: "PostgreSQL",
+  dns: "DNS zones",
+  ssl: "SSL files",
+  cron: "Cron jobs",
+  ftp: "FTP accounts",
+  settings: "Account settings",
+};
+const pointPart = (p, part) => !p.Partial || p.Parts.includes("account") || p.Parts.includes(part);
+const pointFiles = (p) => ["home", "mail", "directory"].some((part) => pointPart(p, part));
+const pointGroup = (p) => (p.Partial ? p.Group : "complete");
+function pointLabel(p) {
+  const plan = state.Plans?.find((item) => item.ID === p.PlanID);
+  const parts = p.Parts?.map((k) => partLabels[k]).join(", ");
+  const contents = p.Partial
+    ? p.Parts.includes("account")
+      ? "Filtered account"
+      : parts
+    : active.Directory
+      ? "Server directory"
+      : "Full account";
+  return [plan?.Name, p.Partial ? "Partial" : null, contents].filter(Boolean).join(" · ");
+}
+function describeTime(t) {
+  const rule = t.Calendar;
+  const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].filter(
+    (d, i) => rule.Weekdays & (1 << i),
+  );
+  const cycle = rule.MonthDay ? "Day " + rule.MonthDay : weekdays.join(", ") || "Daily";
+  const freq =
+    rule.EveryHours === 1 ? " · hourly" : rule.EveryHours ? " · every " + rule.EveryHours + " hours" : "";
+  return cycle + " at " + t.At + " " + (rule.Zone || "UTC") + freq;
+}
+function describeScope(p) {
+  const parts = p.Scope.Parts.map((k) => partLabels[k]).join(", ");
+  return (p.Scope.Include?.length || p.Scope.Exclude?.length ? "Filtered · " : "") + parts;
+}
+function runPlan(p) {
+  modal(
+    "Run " + p.Name + "?",
+    el("p", "", active.Name + " · " + describeScope(p)),
+    el("p", "", "This run uses the job’s saved file rules and retention limits."),
+    div(
+      "actions",
+      btn("Cancel", () => $("dialog").close()),
+      btn("Start backup", () => submit("backup", { PlanID: p.ID }), "primary"),
+    ),
+  );
+}
+async function storePlan(Plan) {
+  await api("savePlan", { PlanID: Plan.ID, Plan });
+  $("dialog").close();
+  await load(active.Name, "plans");
+  notice("Backup job saved.");
+}
+function removePlan(p) {
+  modal(
+    "Remove " + p.Name + "?",
+    el("p", "", "This removes the job and its schedules. Existing recovery points stay in storage."),
+    div(
+      "actions",
+      btn("Cancel", () => $("dialog").close()),
+      btn(
+        "Remove job",
+        async () => {
+          await api("removePlan", { PlanID: p.ID });
+          $("dialog").close();
+          await load();
+          notice("Backup job removed. Its backups are still available.");
+        },
+        "bad",
+      ),
+    ),
+  );
+}
+async function copyPlan(p) {
+  const seq = ++browseID;
+  modal("Copy backup job", el("p", "", "Finding eligible destinations…"));
+  const { PlanTargets: targets = [] } = await api("planTargets", { PlanID: p.ID });
+  if (seq !== browseID || !$("dialog").open) return;
+  if (!targets.length) {
+    modal("Copy backup job", el("p", "", "No other enrolled targets are available for this job."));
+    return;
+  }
+  const selected = new Set();
+  const search = el("input", "");
+  search.type = "search";
+  search.placeholder = active.Directory ? "Directory name" : "Account or domain";
+  search.setAttribute("aria-label", search.placeholder);
+  function filter(key, label) {
+    const input = el("select", "");
+    input.setAttribute("aria-label", label);
+    input.append(new Option(label, ""));
+    for (const value of [...new Set(targets.map((a) => a[key]).filter(Boolean))].sort())
+      input.append(new Option(value, value));
+    input.onchange = draw;
+    input.hidden = input.options.length === 1;
+    return input;
+  }
+  const owner = filter("Owner", "All owners"),
+    pack = filter("Package", "All packages");
+  const list = div("plan-targets");
+  const review = btn(
+    "Review",
+    () => {
+      const Targets = [...selected];
+      modal(
+        "Copy " + p.Name + "?",
+        el("p", "", describeScope(p)),
+        el("p", "", Targets.join(", ")),
+        el(
+          "p",
+          "",
+          "Each copy starts paused and uses the destination account’s own storage. Existing jobs are left in place.",
+        ),
+        div(
+          "actions",
+          btn("Back", pick),
+          btn(
+            "Create paused copies",
+            async () => {
+              const { Batch } = await api("copyPlan", { PlanID: p.ID, Targets });
+              const failed = Batch.filter((item) => !item.Saved);
+              modal(
+                "Copy results",
+                el(
+                  "p",
+                  "",
+                  Batch.length -
+                    failed.length +
+                    " of " +
+                    Batch.length +
+                    " saved. Review the paths on each account before resuming the job.",
+                ),
+                ...failed.map((item) => el("p", "", item.Account + " · " + item.Reason)),
+                btn("Done", () => $("dialog").close()),
+              );
+            },
+            "primary",
+          ),
+        ),
+      );
+    },
+    "primary",
+  );
+  function update() {
+    review.disabled = !selected.size || selected.size > 200;
+    review.textContent = "Review (" + selected.size + ")";
+  }
+  function visible() {
+    const term = search.value.toLowerCase().trim();
+    return targets.filter(
+      (a) =>
+        (!owner.value || a.Owner === owner.value) &&
+        (!pack.value || a.Package === pack.value) &&
+        [a.Name, a.Domain].some((v) => v?.toLowerCase().includes(term)),
+    );
+  }
+  function draw() {
+    list.replaceChildren();
+    for (const a of visible()) {
+      const check = el("input", "");
+      check.type = "checkbox";
+      check.checked = selected.has(a.Name);
+      check.onchange = () => {
+        if (check.checked) selected.add(a.Name);
+        else selected.delete(a.Name);
+        update();
+      };
+      list.append(el("label", "", check, [a.Name, a.Domain, a.Package].filter(Boolean).join(" · ")));
+    }
+    if (!list.children.length) list.append(el("p", "", "No matches."));
+    update();
+  }
+  function pick() {
+    modal(
+      "Copy " + p.Name,
+      el("p", "", "Select up to 200 destinations. Each copy starts paused."),
+      div("actions filters", search, owner, pack),
+      list,
+      div(
+        "actions",
+        btn("Select visible", () => {
+          selected.clear();
+          visible().forEach((a) => selected.add(a.Name));
+          draw();
+        }),
+        btn(
+          "Clear",
+          () => {
+            selected.clear();
+            draw();
+          },
+          "link",
+        ),
+        review,
+      ),
+    );
+  }
+  search.oninput = draw;
+  draw();
+  pick();
+}
+function planList() {
+  head(
+    "Backup jobs",
+    "Manage additional backups for " + active.Name + ".",
+    btn("New job", () => editPlan(), "primary", "plus"),
+  );
+  const rows = div("panel plan-rows");
+  rows.append(
+    div(
+      "row",
+      div(
+        "grow",
+        el("strong", "", "Default backup"),
+        el("small", "", active.Directory ? "Server directory" : "Full account"),
+        el(
+          "small",
+          "",
+          state.Schedule ? describeTime({ At: state.Schedule, Calendar: state.Calendar }) : "Manual only",
+        ),
+      ),
+      div(
+        "actions",
+        btn("Run now", () => confirmTask("backup")),
+        btn("Settings", () => {
+          tab = "policy";
+          render();
+        }),
+      ),
+    ),
+  );
+  for (const p of state.Plans || []) {
+    const details = div("grow", el("strong", "", p.Name), el("small", "", describeScope(p)));
+    for (const time of p.Times || []) details.append(el("small", "", describeTime(time)));
+    if (!p.Times?.length) details.append(el("small", "", "Manual only"));
+    if (p.Disabled) details.append(el("strong", "bad", "Paused"));
+    rows.append(
+      div(
+        "row",
+        details,
+        div(
+          "actions",
+          ...(!p.Disabled ? [btn("Run now", () => runPlan(p))] : []),
+          btn("Edit", () => editPlan(p)),
+          btn(p.Disabled ? "Resume" : "Pause", () =>
+            p.Disabled
+              ? saveWithRetention(p.Retention, p.Name, () => storePlan({ ...p, Disabled: false }))
+              : storePlan({ ...p, Disabled: true }),
+          ),
+          btn("Duplicate", () => editPlan({ ...p, ID: "", Name: p.Name + " copy", Disabled: true })),
+          ...(accounts.some((a) => a.Name !== active.Name && a.Directory === active.Directory)
+            ? [btn("Copy to…", () => copyPlan(p))]
+            : []),
+          btn("Remove", () => removePlan(p), "link bad"),
+        ),
+      ),
+    );
+  }
+  $("view").append(rows);
+}
+function editPlan(p = {}) {
+  clearTimeout(timer);
+  $("view").replaceChildren();
+  notice();
+  head(
+    p.ID ? "Edit backup job" : "New backup job",
+    active.Name + " · " + active.Destination,
+    btn("Cancel", render),
+  );
+  const name = el("input", "");
+  name.value = p.Name || "";
+  name.required = true;
+  name.maxLength = 80;
+  const enabled = el("input", "");
+  enabled.type = "checkbox";
+  enabled.checked = !p.Disabled;
+  const full = el("input", "");
+  full.type = "checkbox";
+  full.checked = !p.Scope || p.Scope.Parts.includes("account");
+  const parts = div("plan-parts"),
+    checks = {};
+  for (const [key, label] of Object.entries(partLabels)) {
+    if (key === "account" || key === "directory") continue;
+    const checkbox = el("input", "");
+    checkbox.type = "checkbox";
+    checkbox.checked = !!p.Scope?.Parts.includes(key);
+    checks[key] = checkbox;
+    parts.append(el("label", "", checkbox, label));
+  }
+  const inputList = (list, example) => {
+    const area = el("textarea", "");
+    area.rows = 3;
+    area.maxLength = 4200;
+    area.placeholder = example;
+    area.spellcheck = false;
+    area.value = (list || []).join("\n");
+    return area;
+  };
+  const include = inputList(
+    p.Scope?.Include,
+    active.Directory ? "reports\nexports" : "public_html\nprivate/documents",
+  );
+  const exclude = inputList(
+    p.Scope?.Exclude,
+    active.Directory ? "cache\n**/*.log" : "public_html/cache\n**/*.log",
+  );
+  const includeBox = el("label", "path-field", "Include only these paths", include);
+  const excludeBox = el("label", "path-field", "Exclude paths or patterns", exclude);
+  const note = el("p", "muted", "");
+  const summary = el("p", "scope-label", "");
+  function sync() {
+    parts.hidden = active.Directory || full.checked;
+    includeBox.hidden = !active.Directory && (full.checked || !checks.home.checked);
+    excludeBox.hidden = !active.Directory && !full.checked && !checks.home.checked && !checks.mail.checked;
+    note.hidden = excludeBox.hidden;
+    note.textContent =
+      "Enter one path per line, relative to the " +
+      (active.Directory ? "server directory" : "account home") +
+      ". Leave blank to include everything selected. Exclusions accept * and **. Do not start a path with /.";
+    const partial =
+      (!active.Directory && !full.checked) ||
+      (!includeBox.hidden && include.value.trim()) ||
+      (!excludeBox.hidden && exclude.value.trim());
+    summary.textContent = partial
+      ? "Partial backup. Rebuilding an entire account requires a separate full backup."
+      : "";
+  }
+  full.onchange = include.oninput = exclude.oninput = sync;
+  parts.onchange = sync;
+  sync();
+  const content = div(
+    "panel settings",
+    el("label", "path-field", "Job name", name),
+    el("label", "", enabled, "Job enabled"),
+    el("h2", "subhead", "What to back up"),
+    ...(active.Directory
+      ? []
+      : [
+          el("label", "", full, "Full account"),
+          parts,
+          el("p", "muted", "For a custom selection, choose home files and email messages separately."),
+        ]),
+    includeBox,
+    excludeBox,
+    note,
+    summary,
+  );
+  const schedules = div("plan-times");
+  const rules = new Map();
+  function add(rule = {}) {
+    const field = calendarEditor(rule.At || "02:00", rule.Calendar || { Zone: "UTC" }, true);
+    const row = div("plan-time", field.element);
+    row.append(
+      btn(
+        "Remove schedule",
+        () => {
+          rules.delete(row);
+          row.remove();
+        },
+        "link",
+      ),
+    );
+    schedules.append(row);
+    rules.set(row, field);
+  }
+  for (const time of p.Times || []) add(time);
+  const retention = retentionEditor(p.Retention);
+  const timing = div(
+    "panel settings",
+    el("h2", "", "Schedules"),
+    el(
+      "p",
+      "",
+      "Without a schedule this job runs manually. If today’s start time has passed, an enabled job can start as soon as you save.",
+    ),
+    schedules,
+    btn("Add schedule", () => add(), "", "plus"),
+    el("h2", "subhead", "Retention"),
+    el(
+      "p",
+      "",
+      "Zeroes keep everything. Expiry applies only to recovery points made by this job with the same contents and path rules.",
+    ),
+    retention.inputs,
+  );
+  const lines = (box) =>
+    box.hidden
+      ? []
+      : box
+          .querySelector("textarea")
+          .value.split("\n")
+          .map((v) => v.trim())
+          .filter(Boolean);
+  async function save() {
+    if (!name.reportValidity()) return;
+    const Name = name.value.trim();
+    if (
+      !Name ||
+      state.Plans?.some((item) => item.ID !== p.ID && item.Name.toLowerCase() === Name.toLowerCase())
+    ) {
+      notice("Use a unique job name.", true);
+      name.focus();
+      return;
+    }
+    const Parts = active.Directory
+      ? ["directory"]
+      : full.checked
+        ? ["account"]
+        : Object.keys(checks).filter((k) => checks[k].checked);
+    if (!Parts.length) {
+      notice("Select at least one component.", true);
+      checks.home.focus();
+      return;
+    }
+    const Scope = { Parts, Include: lines(includeBox), Exclude: lines(excludeBox) };
+    const Times = [];
+    for (const field of rules.values()) {
+      const value = field.read();
+      if (!value) return;
+      if (Times.some((t) => JSON.stringify(t) === JSON.stringify(value))) {
+        notice("Each schedule must be different.", true);
+        return;
+      }
+      Times.push(value);
+    }
+    const Retention = retention.read();
+    if (!Retention) return;
+    const plan = { ID: p.ID || "", Name, Scope, Times, Retention, Disabled: !enabled.checked };
+    return saveWithRetention(Retention, Name, () => storePlan(plan));
+  }
+  $("view").append(
+    div("plan-editor", content, timing),
+    div("actions plan-save", btn("Cancel", render), btn("Save job", save, "primary")),
+  );
+  name.focus();
+}

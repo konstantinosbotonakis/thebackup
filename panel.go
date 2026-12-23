@@ -20,11 +20,14 @@ var css string
 //go:embed panel/app.js
 var javascript string
 
+//go:embed panel/plans.js
+var planScript string
+
 //go:embed brand/icon.svg
 var icon []byte
 
 func page(nonce string) string {
-	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", javascript).Replace(layout)
+	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", javascript+"\n"+planScript).Replace(layout)
 }
 
 func panel(w http.ResponseWriter, r *http.Request) {

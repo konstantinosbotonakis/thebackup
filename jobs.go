@@ -18,6 +18,8 @@ import (
 )
 
 type Request struct {
+	Plan                                        *BackupPlan
+	PlanID                                      string
 	Search, MessageKey                          string
 	Cursor                                      uint32
 	Merge                                       bool
@@ -36,6 +38,7 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
+	PlanID, PlanName                       string      `json:",omitempty"`
 	MessageKey                             string      `json:",omitempty"`
 	Merge                                  bool        `json:",omitempty"`
 	Target, Folder                         string      `json:",omitempty"`
@@ -52,6 +55,8 @@ type Job struct {
 	Created, Finished                      time.Time
 }
 type State struct {
+	NextSchedule                  string       `json:",omitempty"`
+	Plans                         []BackupPlan `json:",omitempty"`
 	MailRecovery                  bool
 	OriginalRestore               bool
 	DatabaseRecovery              bool
@@ -175,7 +180,20 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		return denied
 	}
 	var source Job
+	var plan BackupPlan
 	switch q.Action {
+	case "savePlan", "removePlan":
+		if uid != 0 {
+			return denied
+		}
+		if s.active() {
+			return busy
+		}
+		updated, err := s.changePlan(q, t.repo.Directory != "")
+		if err != nil {
+			return err
+		}
+		return t.save(updated)
 	case "annotate":
 		if uid != 0 {
 			return denied
@@ -240,6 +258,19 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		s.Jobs[0].Finished = now
 		return t.save(s)
 	case "backup":
+		if q.PlanID != "" {
+			if uid != 0 {
+				return denied
+			}
+			var err error
+			plan, err = s.plan(q.PlanID)
+			if err != nil {
+				return err
+			}
+			if plan.Disabled {
+				return invalid
+			}
+		}
 		if uid != 0 {
 			if !s.OnDemand {
 				return denied
@@ -253,11 +284,18 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if uid != 0 {
 			return denied
 		}
-		slot := s.Calendar.slot(now, s.Schedule)
-		if slot == "" || s.LastScheduled >= slot {
+		if s.active() {
+			return busy
+		}
+		id, due := s.due(now)
+		if !due {
 			return nil
 		}
-		s.LastScheduled = slot
+		var err error
+		plan, err = s.plan(id)
+		if err != nil {
+			return err
+		}
 	case "check", "index", "compact", "sync":
 		if q.Action == "sync" && len(t.repo.Copies) == 0 {
 			return invalid
@@ -325,7 +363,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	if s.active() {
 		return busy
 	}
-	j := Job{ID: token(), Action: q.Action, Created: now, State: "Queued", UID: uid}
+	j := Job{ID: token(), Action: q.Action, Created: now, State: "Queued", UID: uid, PlanID: plan.ID, PlanName: plan.Name}
 	if source.ID != "" {
 		j.Parent, j.Path, j.Point, j.Totals = source.ID, source.Path, source.Point, source.Totals
 		switch q.Action {
@@ -420,21 +458,35 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 	case "check":
 		return nil, r.run(ctx, r.Work, nil, "check", "--read-data")
 	case "backup", "scheduled":
+		state := t.view()
+		plan, err := state.plan(j.PlanID)
+		if err != nil {
+			return nil, err
+		}
+		if plan.Disabled || plan.ID != "" && !plan.Scope.valid(r.Directory != "") {
+			return nil, invalid
+		}
 		var need int64
-		if pts := t.view().Points; len(pts) > 0 && r.Directory == "" {
-			need = pts[0].Bytes
+		if r.Directory == "" {
+			group := plan.group()
+			for _, pt := range state.Points {
+				if pt.Group == group {
+					need = pt.Bytes
+					break
+				}
+			}
 		}
 		if err := checkSpace(r.Work, need); err != nil {
 			return nil, err
 		}
-		if err := r.capture(ctx); err != nil {
+		if err := r.capture(ctx, plan); err != nil {
 			return nil, err
 		}
 		if err := r.replicate(ctx); err != nil {
 			pts, lookup := r.snapshots(ctx)
 			return pts, errors.Join(err, lookup)
 		}
-		return r.retain(ctx, t.view())
+		return r.retainPlan(ctx, state, plan)
 	case "index":
 		return r.snapshots(ctx)
 	case "restoreMail":

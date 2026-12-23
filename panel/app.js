@@ -4,6 +4,7 @@ const art = {
   history: "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2",
   accounts:
     "M3 20v-2a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v2M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M17 4q6 3 0 6M18 14q4 1 3 6",
+  plans: "M4 5h16v16H4zM8 3v4M16 3v4M4 10h16M8 15h3M8 18h6",
   activity: "M2 12h5l3-9 4 18 3-9h5",
   policy: "M4 6h8m4 0h4M4 18h4m4 0h8M14 4v4M10 16v4M4 12h3m4 0h9M9 10v4",
   lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3",
@@ -81,7 +82,13 @@ const labels = {
   prepareMail: "Read mailbox backup",
   restoreMail: "Recover messages",
 };
-const tabs = { accounts: "Accounts", history: "Recovery points", activity: "Activity", policy: "Settings" };
+const tabs = {
+  accounts: "Accounts",
+  history: "Recovery points",
+  plans: "Backup jobs",
+  activity: "Activity",
+  policy: "Settings",
+};
 let accounts = [],
   active,
   state,
@@ -108,6 +115,9 @@ function notice(text = "", bad = false) {
   $("notice").replaceChildren(text);
 }
 function report(err) {
+  $("view").inert = false;
+  $("nav").inert = false;
+  if (active) $("account").value = active.Name;
   if ($("dialog").open) $("dialog").close();
   $("view").setAttribute("aria-busy", "false");
   notice(err.message || "Unable to reach the backup service.", true);
@@ -116,17 +126,23 @@ function report(err) {
 async function load(name = active?.Name, next = tab) {
   clearTimeout(timer);
   const seq = ++revision;
+  if (name !== active?.Name) {
+    $("view").inert = true;
+    $("nav").inert = true;
+  }
   $("view").setAttribute("aria-busy", "true");
   const list = (await api("list")).Accounts || [];
   if (seq !== revision) return;
-  accounts = list;
   const chosen = list.find((a) => a.Name === name) || list[0];
   const detail = chosen ? (await api("status", {}, chosen.Name)).State : null;
   if (seq !== revision) return;
+  accounts = list;
   state = detail;
   active = chosen;
+  $("view").inert = false;
+  $("nav").inert = false;
   tab = next || (accounts.length > 1 ? "accounts" : "history");
-  if (tab === "policy" && !isAdmin()) tab = "history";
+  if ((tab === "policy" || tab === "plans") && !isAdmin()) tab = "history";
   $("account").hidden = !active;
   $("account").replaceChildren(...list.map((a) => new Option(a.Name, a.Name, false, a === chosen)));
   $("role").textContent = active?.Role || "Administrator";
@@ -143,7 +159,7 @@ function render() {
   for (const [key, title] of Object.entries(tabs)) {
     if (
       (key === "accounts" && accounts.length < 2 && !isAdmin()) ||
-      (key === "policy" && !isAdmin()) ||
+      ((key === "policy" || key === "plans") && !isAdmin()) ||
       !active
     )
       continue;
@@ -172,8 +188,11 @@ function render() {
       .append(btn("Enrol account", enrol, "primary", "plus"));
     return;
   }
-  ({ history: points, activity: jobs, accounts: overview, policy: settings })[tab]();
-  if ((working() && tab !== "policy") || (tab === "accounts" && accounts.some((a) => a.Active))) {
+  ({ history: points, activity: jobs, accounts: overview, plans: planList, policy: settings })[tab]();
+  if (
+    (working() && tab !== "policy" && tab !== "plans") ||
+    (tab === "accounts" && accounts.some((a) => a.Active))
+  ) {
     renderLater();
   }
 }
@@ -198,16 +217,17 @@ function points() {
   const list = state.Points || [],
     last = list[0];
   const actions = [btn("Refresh", () => load())];
-  if (list.length > 1) actions.push(btn("Compare", () => compare(list), "", "activity"));
+  const files = list.filter(pointFiles);
+  const groups = new Map();
+  for (const p of files) {
+    const group = pointGroup(p);
+    groups.set(group, (groups.get(group) || 0) + 1);
+  }
+  const comparable = files.filter((p) => groups.get(pointGroup(p)) > 1);
+  if (comparable.length > 1) actions.push(btn("Compare", () => compare(comparable), "", "activity"));
   if (isAdmin() || state.OnDemand)
     actions.push(btn("Back up now", () => confirmTask("backup"), "primary", "plus"));
-  head(
-    "Recovery points",
-    active.Directory
-      ? "Browse saved files for " + active.Name + "."
-      : "Browse saved files or recover a separate copy for " + active.Name + ".",
-    ...actions,
-  );
+  head("Recovery points", "Choose a backup to recover data for " + active.Name + ".", ...actions);
   if (working())
     $("view").append(
       btn(
@@ -223,8 +243,10 @@ function points() {
   $("view").append(
     div(
       "panel summary",
-      metric("Last backup", when(last?.Time), "history"),
-      metric("Latest backup size", last ? bytes(last.Bytes) : "No snapshot", "folder"),
+      metric("Last full backup", when(active.Full?.Time), "history"),
+      last?.Partial
+        ? metric("Latest partial backup", when(last.Time), "folder")
+        : metric("Latest backup size", last ? bytes(last.Bytes) : "No snapshot", "folder"),
       metric("Encrypted storage", active.Destination, "lock"),
     ),
   );
@@ -243,7 +265,12 @@ function points() {
     rows.append(
       div(
         "row",
-        div("stamp", el("strong", "", when(p.Time)), el("small", "", p.ID.slice(0, 12))),
+        div(
+          "stamp",
+          el("strong", "", when(p.Time)),
+          el("small", p.Partial ? "scope-label" : "", pointLabel(p)),
+          el("small", "", p.ID.slice(0, 12)),
+        ),
         div(
           "numbers",
           el("strong", "", bytes(p.Bytes)),
@@ -261,14 +288,16 @@ function points() {
                 ),
               ]
             : []),
-          btn("Browse files", () => browse(p, active.Directory ? "" : "homedir"), "", "folder"),
-          ...(!active.Directory && (isAdmin() || state.MailRecovery)
+          ...(pointFiles(p)
+            ? [btn("Browse files", () => browse(p, active.Directory ? "" : "homedir"), "", "folder")]
+            : []),
+          ...(!active.Directory && pointPart(p, "mail") && (isAdmin() || state.MailRecovery)
             ? [btn("Email", () => mailboxes(p), "", "mail")]
             : []),
-          ...(!active.Directory && (isAdmin() || state.DatabaseRecovery)
+          ...(!active.Directory && pointPart(p, "mysql") && (isAdmin() || state.DatabaseRecovery)
             ? [btn("Databases", () => databases(p), "", "database")]
             : []),
-          ...(active.Directory
+          ...(active.Directory || !pointFiles(p)
             ? []
             : [
                 btn(
@@ -289,9 +318,16 @@ function compare(list) {
     later = el("select", "");
   for (const p of list) {
     for (const input of [earlier, later])
-      input.append(new Option(when(p.Time) + " · " + p.ID.slice(0, 8), p.ID));
+      input.append(new Option(when(p.Time) + " · " + pointLabel(p) + " · " + p.ID.slice(0, 8), p.ID));
   }
-  earlier.selectedIndex = 1;
+  function pair() {
+    const group = pointGroup(list[later.selectedIndex]);
+    for (const [i, opt] of Array.from(earlier.options).entries())
+      opt.disabled = pointGroup(list[i]) !== group || i === later.selectedIndex;
+    earlier.selectedIndex = Array.from(earlier.options).findIndex((opt) => !opt.disabled);
+  }
+  pair();
+  later.onchange = pair;
   const output = div("changes");
   const labels = {
     "+": "Added",
@@ -434,7 +470,8 @@ function overview() {
   for (const [key, text] of Object.entries({
     all: "All accounts",
     empty: "No backup",
-    stale: "Over 24 hours old",
+    partial: "Partial backups only",
+    stale: "Full backup over 24 hours old",
     busy: "In progress",
     failed: "Last operation failed",
   })) {
@@ -464,7 +501,8 @@ function overview() {
         {
           all: true,
           empty: !a.Latest,
-          stale: a.Latest && Date.now() - Date.parse(a.Latest.Time) > 86400000,
+          partial: a.Latest && !a.Full,
+          stale: a.Full && Date.now() - Date.parse(a.Full.Time) > 86400000,
           busy: a.Active,
           failed: a.Failed,
         }[filterState],
@@ -510,11 +548,13 @@ function overview() {
                 ? "In progress"
                 : a.Failed
                   ? "Last operation failed"
-                  : a.Latest
-                    ? "Latest backup"
-                    : "No backup",
+                  : a.Full
+                    ? "Last full backup"
+                    : a.Latest
+                      ? "Partial backups only"
+                      : "No backup",
             ),
-            el("small", "", when(a.Latest?.Time)),
+            el("small", "", when(a.Full?.Time || a.Latest?.Time)),
           ),
           btn("Open", () => load(a.Name, "history"), "", "arrow"),
         ),
@@ -606,7 +646,9 @@ function jobs() {
       ["Failed", "Cancelled", "Interrupted"].includes(j.State) &&
       ["backup", "scheduled", "check"].includes(j.Action)
     ) {
-      tools.append(btn("Retry", () => confirmTask(j.Action === "check" ? "check" : "backup")));
+      const original = state.Plans?.find((p) => p.ID === j.PlanID);
+      if (!j.PlanID) tools.append(btn("Retry", () => confirmTask(j.Action === "check" ? "check" : "backup")));
+      else if (original && !original.Disabled) tools.append(btn("Run job", () => runPlan(original)));
     }
     if (j.CanRestoreMail) tools.append(btn("Choose messages", () => mailReview(j), "primary", "mail"));
     if (j.CanReview) tools.append(btn("Review changes", () => fileReview(j), "primary", "history"));
@@ -627,7 +669,7 @@ function jobs() {
         "row",
         div(
           "",
-          el("strong", "", labels[j.Action]),
+          el("strong", "", j.PlanName || labels[j.Action]),
           el("small", "", when(j.Created) + " · " + j.ID.slice(0, 12) + msg),
           ...(j.Action === "restoreDatabase" && j.Result ? [databaseResult(j)] : []),
           ...((j.Action === "prepareMail" || j.Action === "restoreMail") && j.Path ? [mailResult(j)] : []),
@@ -823,6 +865,16 @@ function annotate(p) {
     "Recovery point details",
     el("p", "", active.Name + " · " + when(p.Time)),
     el("code", "", p.ID),
+    el("p", "", pointLabel(p)),
+    ...(p.Partial
+      ? [
+          el(
+            "p",
+            "",
+            "This recovery point cannot recreate a complete account. Browse the saved components to recover individual items.",
+          ),
+        ]
+      : []),
     el("p", "", bytes(p.Added) + " added to storage"),
     btn(
       active.Directory ? "Browse directory" : "Browse account package",
@@ -853,53 +905,8 @@ function annotate(p) {
 }
 function settings() {
   head("Settings", active.Name + " · backup policy");
-  const clock = el("input", "");
-  clock.type = "time";
-  clock.value = state.Schedule;
-  const rule = state.Calendar;
-  const zone = el("input", "");
-  zone.value = rule.Zone || "UTC";
-  zone.required = true;
-  const repeat = el("select", "");
-  for (const hours of [0, 1, 2, 3, 4, 6, 8, 12]) {
-    repeat.append(
-      new Option(
-        hours === 0 ? "Once" : hours === 1 ? "Every hour" : "Every " + hours + " hours",
-        hours,
-        false,
-        hours === rule.EveryHours,
-      ),
-    );
-  }
-  const cycle = el("select", "");
-  for (const [key, label] of [
-    ["day", "Every day"],
-    ["week", "Selected weekdays"],
-    ["month", "Day of the month"],
-  ]) {
-    cycle.append(new Option(label, key));
-  }
-  cycle.value = rule.MonthDay ? "month" : rule.Weekdays ? "week" : "day";
-  const month = el("input", "");
-  month.type = "number";
-  month.min = 1;
-  month.max = 31;
-  month.required = true;
-  month.value = rule.MonthDay || 1;
-  const dateInput = el("label", "", "Day", month, "Shorter months use their last day.");
-  const days = div("actions");
-  const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day, i) => {
-    const check = el("input", "");
-    check.type = "checkbox";
-    check.checked = !!(rule.Weekdays & (1 << i));
-    days.append(el("label", "", check, day));
-    return check;
-  });
-  cycle.onchange = () => {
-    dateInput.hidden = cycle.value !== "month";
-    days.hidden = cycle.value !== "week";
-  };
-  cycle.onchange();
+  const schedule = calendarEditor(state.Schedule, state.Calendar);
+  const retention = retentionEditor(state.Retention);
   const email = el("input", "");
   email.type = "email";
   email.value = state.AlertEmail;
@@ -917,38 +924,14 @@ function settings() {
   const originals = el("input", "");
   originals.type = "checkbox";
   originals.checked = state.OriginalRestore;
-  const fields = {};
-  const inputs = div("retention");
-  for (const [key, max] of Object.entries({ Last: 10000, Daily: 3650, Weekly: 520, Monthly: 120 })) {
-    const input = el("input", "");
-    input.type = "number";
-    input.min = 0;
-    input.max = max;
-    input.required = true;
-    input.value = state.Retention[key];
-    fields[key] = input;
-    inputs.append(el("label", "", key, input));
-  }
   async function save() {
-    if (!clock.reportValidity() || Object.values(fields).some((i) => !i.reportValidity())) return;
-    const Retention = Object.fromEntries(Object.entries(fields).map(([k, i]) => [k, i.valueAsNumber]));
-    if (!zone.reportValidity() || (cycle.value === "month" && !month.reportValidity())) return;
-    const Weekdays =
-      cycle.value === "week" ? weekdays.reduce((bits, box, i) => bits | (box.checked ? 1 << i : 0), 0) : 0;
-    if (cycle.value === "week" && !Weekdays) {
-      notice("Select at least one weekday.", true);
-      weekdays[0].focus();
-      return;
-    }
-    const Calendar = {
-      Zone: zone.value.trim(),
-      MonthDay: cycle.value === "month" ? month.valueAsNumber : 0,
-      EveryHours: Number(repeat.value),
-      Weekdays,
-    };
+    const trigger = schedule.read();
+    const Retention = retention.read();
+    if (!trigger || !Retention) return;
+    const { At, Calendar } = trigger;
     if (!email.reportValidity()) return;
     const data = {
-      Schedule: clock.value,
+      Schedule: At,
       OnDemand: allowed.checked,
       DatabaseRecovery: databaseRecovery.checked,
       MailRecovery: mailRecovery.checked,
@@ -963,73 +946,13 @@ function settings() {
       await load();
       notice("Settings saved.");
     }
-    if (Object.values(Retention).every((n) => n === 0)) return commit();
-    if (Retention.Last < 2) {
-      fields.Last.focus();
-      notice("Keep at least two recent backups or set every value to zero.", true);
-      return;
-    }
-    modal(
-      "Enable automatic expiry?",
-      el(
-        "p",
-        "",
-        "After a successful backup, TheBackup will remove unprotected recovery points outside these limits for " +
-          active.Name +
-          ". This cannot be undone.",
-      ),
-      el(
-        "p",
-        "",
-        "Keep the last " +
-          Retention.Last +
-          " backups, plus " +
-          Retention.Daily +
-          " daily, " +
-          Retention.Weekly +
-          " weekly and " +
-          Retention.Monthly +
-          " monthly backups.",
-      ),
-      div(
-        "actions",
-        btn("Cancel", () => $("dialog").close()),
-        btn("Save and enable expiry", commit, "primary"),
-      ),
-    );
+    return saveWithRetention(Retention, "the default backup of " + active.Name, commit);
   }
   $("view").append(
     div(
       "panel settings",
-      el("h2", "", "Schedule"),
-      div(
-        "actions",
-        el("label", "", "Start time", clock),
-        btn(
-          "Clear",
-          () => {
-            clock.value = "";
-          },
-          "link",
-        ),
-      ),
-      el("p", "", "Leave the time empty to turn off scheduled backups."),
-      el(
-        "div",
-        "actions",
-        el("label", "", "Time zone", zone),
-        btn(
-          "Use my zone",
-          () => {
-            zone.value = Intl.DateTimeFormat().resolvedOptions().timeZone;
-          },
-          "link",
-        ),
-      ),
-      el("label", "", "Run on", cycle),
-      days,
-      dateInput,
-      el("label", "", "Repeat until midnight", repeat),
+      el("h2", "", "Default backup schedule"),
+      schedule.element,
       ...(active.Directory
         ? []
         : [
@@ -1066,7 +989,7 @@ function settings() {
         "",
         "Set all values to zero to keep everything. Otherwise keep at least two recent backups. Each calendar window keeps its newest recovery point in UTC.",
       ),
-      inputs,
+      retention.inputs,
       btn("Save settings", save, "primary"),
     ),
   );
@@ -1102,6 +1025,7 @@ function confirmTask(action, data = {}, point) {
     action === "copy" &&
     !active.Directory &&
     (isAdmin() || state.OriginalRestore) &&
+    (!point || pointPart(point, "home")) &&
     data.Path !== "homedir/mail" &&
     !data.Path.startsWith("homedir/mail/")
   ) {

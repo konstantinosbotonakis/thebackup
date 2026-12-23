@@ -14,6 +14,20 @@ In cPanel, browse a home directory by date, compare two versions or recover a fi
 
 An administrator can grant a reseller access when enrolling an account. The service checks current ownership on each request. The reseller can access the home directory and request copies, subject to the same backup limits as the account holder.
 
+### Backup jobs in WHM
+
+The default job still captures a full account or its enrolled server directory. In **Backup jobs → New job**, give the job a name and choose its contents. Clear **Full account** to select home files, email messages, MySQL or MariaDB, PostgreSQL, DNS zones, SSL files, cron jobs, FTP accounts or account settings. The component choices use cPanel’s package layout. Confirm that your cPanel version produces the expected files before relying on them.
+
+For a website-only job, select **Home files** and put `public_html` in the inclusion list. Enter `public_html/cache` and `**/*.log` on separate lines in the exclusion list to skip that directory and matching log files. Include paths are literal. Exclusions accept wildcard patterns. Paths are relative to the account home or the selected server directory. Do not start a path with a slash. Home files and email messages are separate component choices. A missing inclusion path or missing requested component fails the job.
+
+Use **Add schedule** for each run time. A job without a schedule runs manually. Enabled jobs can catch up a missed time on the same local day. If several schedules for one job are due at once, they produce one capture. Different jobs take turns when the previous operation finishes.
+
+**Copy to…** lets an administrator select other enrolled accounts by account name, domain, owner or hosting package. Each copy starts paused with its own storage and history. Review paths and retention before resuming it. These are independent copies. Future edits do not propagate to them.
+
+**Partial** recovery points contain selected components or use path filters. A partial backup never counts as a full backup on the account overview. Only the available recovery actions appear. A partial point can be staged for inspection, but cannot be used to recreate a missing account. Compare partial file sets only when the same job and path rules produced them.
+
+Each job has its own retention settings. A selection change starts a separate retention history. Removing a job leaves its recovery points in the repository. The account’s default expiry rules do not delete recovery points from named jobs. Review older histories when planning storage capacity.
+
 ### Restore files to their original locations
 
 Choose **Restore → Prepare preview**, then open **Activity → Review changes**. The preview lists missing files, differences, unchanged paths and skipped items. A preview lasts 30 minutes. By default, the service adds missing files and folders. Select **Replace existing files that differ** to replace reviewed versions too. It leaves files found only in the current account in place.
@@ -51,6 +65,7 @@ Use Go 1.26.12 or newer, Bash, Perl, Node.js for the JavaScript syntax check, an
 ```sh
 go vet ./...
 node --check panel/app.js
+node --check panel/plans.js
 TEST_RESTIC="$(command -v restic)" go test -race -count=1 -v ./...
 bash packaging/build.sh
 bash packaging/restic.sh
@@ -58,7 +73,7 @@ bash packaging/restic.sh
 
 Set `TEST_PERFORMANCE=1` to include the 64 MiB storage test. Without `TEST_RESTIC`, Go skips repository integration tests. The build writes a Linux x86-64 archive under `dist/`. The restic executable is a separate dependency. The second script builds [restic 0.20.0](https://github.com/restic/restic/releases/tag/v0.20.0) with Go 1.27.5 and security updates to the SFTP, networking and crypto dependencies. It writes `dist/restic-linux-amd64`. The installer verifies that build's digest. The upstream release binary has a different digest. Restic and its dependencies retain their own licences.
 
-For the isolated Linux tests, run `bash tests/linux.sh`. Set `TEST_RCLONE` to an absolute path to the Linux amd64 rclone 1.76.1 executable to include the authenticated, loopback-only S3 test. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, repository recovery and the install scripts. The mail tests run Dovecot locally with synthetic messages and no network listeners. Test doubles stand in for cPanel registration, the cPanel address list, systemd and the account packager.
+For the isolated Linux tests, run `bash tests/linux.sh`. Set `TEST_RCLONE` to an absolute path to the Linux amd64 rclone 1.76.1 executable to include the authenticated, loopback-only S3 test. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, scoped jobs, account filters, repository recovery and the install scripts. The mail tests run Dovecot locally with synthetic messages and no network listeners. Test doubles stand in for cPanel registration, the cPanel address list, systemd and the account packager.
 
 Run `bash tests/databases.sh` for the database checks. It runs real MySQL 8.0 and MariaDB 10.11 engines without network access. The MariaDB queue test uses a stand-in for the WHM API and a synthetic cPanel package. It covers permission revocation, cancellation, service interruption, temporary login cleanup and cross-account isolation.
 
@@ -121,7 +136,7 @@ The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and availab
 
 | Area | Current coverage | Still to verify or implement |
 | --- | --- | --- |
-| Account backup | Account packages, trusted server directories, encrypted deduplicated snapshots, calendar schedules and manual runs | Real cPanel captures, exclusions, advanced filters, multiple schedules per job and archive formats |
+| Account backup | Named jobs, selected components, file rules, multiple schedules, independent retention, encrypted snapshots and directory jobs | Real cPanel package coverage, automatic account filters, archive formats and per-database filters |
 | Destinations | Local disk, SFTP, local S3 protocol tests and secondary copies | Cloud backend acceptance, destination management, immutable storage and capacity controls |
 | Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, SQL recovery to a new database, administrator package access, offline staging | Real account recovery, in-place component restores, email account settings and rules, database users and grants, DNS, SSL, cron and FTP workflows |
 | Operations | Batch jobs, persistent queue, manual retry, email alerts, notes, protection, retention and integrity checks | Priority, automated retries, hooks, additional notification providers, monitoring, MFA and advanced permissions |

@@ -1,0 +1,277 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"path"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+type CaptureScope struct {
+	Parts   []string
+	Include []string
+	Exclude []string
+}
+
+type Trigger struct {
+	At       string
+	Calendar Calendar
+	Last     string `json:",omitempty"`
+}
+
+type BackupPlan struct {
+	ID, Name  string
+	Disabled  bool
+	Scope     CaptureScope
+	Times     []Trigger
+	Retention Retention
+}
+
+func (s State) plan(id string) (BackupPlan, error) {
+	if id == "" {
+		return BackupPlan{Retention: s.Retention}, nil
+	}
+	for _, p := range s.Plans {
+		if p.ID == id {
+			return p, nil
+		}
+	}
+	return BackupPlan{}, missing
+}
+
+func (s CaptureScope) has(part string) bool { return slices.Contains(s.Parts, part) }
+
+func normalized(list []string) []string {
+	if len(list) == 0 {
+		return nil
+	}
+	result := slices.Clone(list)
+	slices.Sort(result)
+	return slices.Compact(result)
+}
+
+func normalizePaths(paths []string) []string {
+	out := slices.Clone(paths)
+	for i, p := range out {
+		out[i] = strings.TrimSuffix(p, "/")
+	}
+	return normalized(out)
+}
+
+func validRule(name string, pattern bool) bool {
+	if !validPath(name) || name != strings.TrimSpace(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 || strings.ContainsAny(name, "!$\\") {
+		return false
+	}
+	if !pattern {
+		return !strings.ContainsAny(name, "*?[]")
+	}
+	_, err := path.Match(name, "")
+	return err == nil
+}
+
+func (s CaptureScope) valid(directory bool) bool {
+	if len(s.Parts) == 0 {
+		return false
+	}
+	for _, part := range s.Parts {
+		if directory != (part == "directory") {
+			return false
+		}
+		if part == "account" || part == "directory" {
+			if len(s.Parts) != 1 {
+				return false
+			}
+			continue
+		}
+		if part != "home" && part != "mail" && len(componentPaths[part]) == 0 {
+			return false
+		}
+	}
+	if len(s.Include) > 0 && !directory && !s.has("home") {
+		return false
+	}
+	if len(s.Exclude) > 0 && !directory && !s.has("home") && !s.has("mail") && !s.has("account") {
+		return false
+	}
+	for _, name := range s.Include {
+		if !validRule(name, false) || !directory && inside("mail", name) {
+			return false
+		}
+	}
+	for _, name := range s.Exclude {
+		if !validRule(name, true) {
+			return false
+		}
+	}
+	return true
+}
+
+func (p BackupPlan) group() string {
+	if p.ID == "" {
+		return ""
+	}
+	b, _ := json.Marshal(p.Scope)
+	sum := sha256.Sum256(b)
+	return p.ID + ":" + hex.EncodeToString(sum[:])
+}
+
+func (p BackupPlan) tag() string {
+	filter := "all"
+	if len(p.Scope.Include)+len(p.Scope.Exclude) > 0 {
+		filter = "filtered"
+	}
+	return "tb-job:" + p.group() + ":" + strings.Join(p.Scope.Parts, "+") + ":" + filter
+}
+
+func (s State) changePlan(q Request, directory bool) (State, error) {
+	s.Plans = slices.Clone(s.Plans)
+	i := slices.IndexFunc(s.Plans, func(p BackupPlan) bool { return p.ID == q.PlanID })
+	if q.Action == "removePlan" {
+		if i < 0 {
+			return s, missing
+		}
+		s.Plans = slices.Delete(s.Plans, i, i+1)
+		return s, nil
+	}
+	if q.Plan == nil || q.Plan.ID != q.PlanID || i < 0 && q.PlanID != "" {
+		return s, invalid
+	}
+	p := *q.Plan
+	p.Name = strings.TrimSpace(p.Name)
+	if p.Name == "" || utf8.RuneCountInString(p.Name) > 80 || strings.IndexFunc(p.Name, unicode.IsControl) >= 0 || !p.Retention.valid() {
+		return s, invalid
+	}
+	for n, plan := range s.Plans {
+		if n != i && strings.EqualFold(p.Name, plan.Name) {
+			return s, invalid
+		}
+	}
+	p.Scope = CaptureScope{normalized(p.Scope.Parts), normalizePaths(p.Scope.Include), normalizePaths(p.Scope.Exclude)}
+	if !p.Scope.valid(directory) {
+		return s, invalid
+	}
+	p.Times = slices.Clone(p.Times)
+	for n := range p.Times {
+		rule := &p.Times[n]
+		ts, err := time.Parse("15:04", rule.At)
+		if err != nil || ts.Format("15:04") != rule.At || !rule.Calendar.valid() {
+			return s, invalid
+		}
+		if rule.Calendar.Zone == "" {
+			rule.Calendar.Zone = "UTC"
+		}
+		rule.Last = ""
+		for _, prev := range p.Times[:n] {
+			if rule.At == prev.At && rule.Calendar == prev.Calendar {
+				return s, invalid
+			}
+		}
+		if i >= 0 {
+			for _, prev := range s.Plans[i].Times {
+				if rule.At == prev.At && rule.Calendar == prev.Calendar {
+					rule.Last = prev.Last
+					break
+				}
+			}
+		}
+	}
+	if i < 0 {
+		p.ID = token()
+		s.Plans = append(s.Plans, p)
+	} else {
+		s.Plans[i] = p
+	}
+	return s, nil
+}
+
+// Coalesce overlapping schedules within a plan. The next worker pass
+// picks up any other plans due at the same time. Only save slot markers
+// in the same durable state update as the queued job.
+func (s *State) due(now time.Time) (string, bool) {
+	// Rotate after admission so an hourly job that runs for over an hour
+	// cannot monopolise an account with several due schedules.
+	start := slices.IndexFunc(s.Plans, func(p BackupPlan) bool { return p.ID == s.NextSchedule }) + 1
+	for step := 0; step <= len(s.Plans); step++ {
+		pos := (start + step) % (len(s.Plans) + 1)
+		id := ""
+		if pos == 0 {
+			slot := s.Calendar.slot(now, s.Schedule)
+			if slot == "" || s.LastScheduled >= slot {
+				continue
+			}
+			s.LastScheduled = slot
+		} else {
+			p := s.Plans[pos-1]
+			if p.Disabled {
+				continue
+			}
+			due := false
+			for k, tr := range p.Times {
+				slot := tr.Calendar.slot(now, tr.At)
+				if slot == "" || tr.Last >= slot {
+					continue
+				}
+				if !due {
+					p.Times = slices.Clone(p.Times)
+					due = true
+				}
+				p.Times[k].Last = slot
+			}
+			if !due {
+				continue
+			}
+			s.Plans = slices.Clone(s.Plans)
+			s.Plans[pos-1] = p
+			id = p.ID
+		}
+		s.NextSchedule = ""
+		if pos < len(s.Plans) {
+			s.NextSchedule = s.Plans[pos].ID
+		}
+		return id, true
+	}
+	return "", false
+}
+
+func (p Point) supports(part string) bool {
+	return !p.Partial || slices.Contains(p.Parts, "account") || slices.Contains(p.Parts, part)
+}
+
+func (p Point) files() bool {
+	return p.supports("home") || p.supports("mail") || p.supports("directory")
+}
+
+func (p Point) comparable(other Point) bool {
+	return p.files() && other.files() && p.Partial == other.Partial && (!p.Partial || p.Group == other.Group)
+}
+
+func findPoint(points []Point, id string) (Point, bool) {
+	if digest.MatchString(id) {
+		for _, p := range points {
+			if p.ID == id {
+				return p, true
+			}
+		}
+	}
+	return Point{}, false
+}
+
+func (t *Tenant) visiblePoints(uid uint32, s State) []Point {
+	if uid == 0 {
+		return s.Points
+	}
+	var out []Point
+	for _, p := range s.Points {
+		if !p.files() && !(p.supports("mysql") && t.databaseAccess(uid, s)) {
+			continue
+		}
+		p.PlanID = ""
+		out = append(out, p)
+	}
+	return out
+}

@@ -65,11 +65,22 @@ func (p Retention) expired(points []Point, notes map[string]Annotation) []string
 }
 
 func (r Repository) retain(ctx context.Context, s State) ([]Point, error) {
+	return r.retainPlan(ctx, s, BackupPlan{Retention: s.Retention})
+}
+
+func (r Repository) retainPlan(ctx context.Context, s State, p BackupPlan) ([]Point, error) {
 	pts, err := r.snapshots(ctx)
 	if err != nil {
 		return nil, err
 	}
-	ids := s.Retention.expired(pts, s.Notes)
+	group := p.group()
+	var owned []Point
+	for _, pt := range pts {
+		if pt.Group == group {
+			owned = append(owned, pt)
+		}
+	}
+	ids := p.Retention.expired(owned, s.Notes)
 	if len(ids) == 0 {
 		return pts, nil
 	}

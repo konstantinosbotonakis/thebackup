@@ -27,6 +27,9 @@ type Repository struct {
 }
 
 type Point struct {
+	PlanID, Group       string   `json:",omitempty"`
+	Parts               []string `json:",omitempty"`
+	Partial, Account    bool     `json:",omitempty"`
 	ID                  string
 	Time                time.Time
 	Files, Bytes, Added int64
@@ -135,7 +138,11 @@ func (r Repository) snapshots(ctx context.Context) ([]Point, error) {
 		if p.Hostname != r.ID || !digest.MatchString(p.ID) || !slices.Contains(p.Tags, "ready") {
 			return nil, denied
 		}
-		points = append(points, Point{p.ID, p.Time, p.Summary.Files, p.Summary.Bytes, p.Summary.Added})
+		pt := Point{ID: p.ID, Time: p.Time, Files: p.Summary.Files, Bytes: p.Summary.Bytes, Added: p.Summary.Added}
+		if err := pt.readTags(p.Tags); err != nil {
+			return nil, err
+		}
+		points = append(points, pt)
 	}
 	sort.Slice(points, func(i, j int) bool {
 		if points[i].Time.Equal(points[j].Time) {
@@ -157,25 +164,15 @@ func (r Repository) backup(ctx context.Context, dir string) error {
 }
 
 func (r Repository) store(ctx context.Context, dir, kind string) error {
-	var b bounded
-	if err := r.run(ctx, dir, &b, "backup", "--quiet", "--json", "--host", r.ID, "--tag", kind, "--one-file-system", "."); err != nil {
-		return err
-	}
-	var summary struct {
-		ID string `json:"snapshot_id"`
-	}
-	if err := json.Unmarshal(b.Bytes(), &summary); err != nil || !digest.MatchString(summary.ID) {
-		return errors.New("backup did not produce a snapshot")
-	}
-	return r.run(ctx, r.Work, nil, "tag", "--add", "ready", summary.ID)
+	return r.storePlan(ctx, dir, kind, BackupPlan{})
 }
 
-func (r Repository) capture(ctx context.Context) error {
+func (r Repository) capture(ctx context.Context, p BackupPlan) error {
 	if r.Directory != "" {
 		if err := checkDirectory(r.Directory, r.Repo); err != nil {
 			return err
 		}
-		return r.store(ctx, r.Directory, "directory")
+		return r.storePlan(ctx, r.Directory, "directory", p)
 	}
 	live, _, err := identify(r.Name)
 	if err != nil || live != r.Identity {
@@ -186,7 +183,7 @@ func (r Repository) capture(ctx context.Context) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	cmd := exec.CommandContext(ctx, "/usr/local/cpanel/scripts/pkgacct", "--incremental", r.Name, tmp)
+	cmd := exec.CommandContext(ctx, "/usr/local/cpanel/scripts/pkgacct", p.Scope.pkgacctArgs(r.Name, tmp)...)
 	isolate(cmd)
 	cmd.Env = []string{"PATH=/usr/local/cpanel/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/bin", "HOME=/root", "LANG=C"}
 	if err = cmd.Run(); err != nil {
@@ -204,7 +201,15 @@ func (r Repository) capture(ctx context.Context) error {
 	if err != nil || live != r.Identity {
 		return denied
 	}
-	return r.backup(ctx, dir)
+	if p.ID == "" {
+		return r.backup(ctx, dir)
+	}
+	if p.Scope.has("account") {
+		if st, e := os.Lstat(filepath.Join(dir, "homedir")); e != nil || !st.IsDir() {
+			return errors.New("missing account home in package")
+		}
+	}
+	return r.storePlan(ctx, dir, "account", p)
 }
 
 func validPath(p string) bool {
@@ -282,11 +287,11 @@ func (r Repository) export(ctx context.Context, id, p string, out *os.File) (Nod
 
 func (r Repository) recover(ctx context.Context, id string) (string, error) {
 	if r.Directory != "" {
-		return r.restoreTree(ctx, id, r.Name)
+		return r.restoreTree(ctx, id, r.Name, false)
 	}
-	return r.restoreTree(ctx, id, "cpmove-"+r.Name)
+	return r.restoreTree(ctx, id, "cpmove-"+r.Name, false)
 }
-func (r Repository) restoreTree(ctx context.Context, id, name string) (string, error) {
+func (r Repository) restoreTree(ctx context.Context, id, name string, requireAccount bool) (string, error) {
 	pts, err := r.snapshots(ctx)
 	if err != nil {
 		return "", err
@@ -296,6 +301,12 @@ func (r Repository) restoreTree(ctx context.Context, id, name string) (string, e
 	}
 	for _, p := range pts {
 		if p.ID == id {
+			if requireAccount && !p.Account {
+				return "", errors.New("full account restore requires a complete account snapshot")
+			}
+			if p.Partial {
+				name = "partial-" + r.Name
+			}
 			if err := checkSpace(r.Work, p.Bytes); err != nil {
 				return "", err
 			}
@@ -314,7 +325,8 @@ func (r Repository) restoreTree(ctx context.Context, id, name string) (string, e
 }
 
 func hasPoint(pts []Point, id string) bool {
-	return digest.MatchString(id) && slices.ContainsFunc(pts, func(p Point) bool { return p.ID == id })
+	_, ok := findPoint(pts, id)
+	return ok
 }
 
 func (r Repository) deliver(ctx context.Context, src *os.File, n Node, folder string) error {

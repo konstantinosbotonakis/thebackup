@@ -2,13 +2,52 @@ package main
 
 import (
 	"errors"
+	"slices"
+	"strings"
 	"time"
 )
 
 type BatchResult struct {
 	Account string
+	Saved   bool `json:",omitempty"`
 	Queued  bool
 	Reason  string
+}
+
+type PlanTarget struct {
+	Name string
+	accountDetails
+}
+
+func (s *Service) planTargets(q Request, uid uint32) (Result, error) {
+	var res Result
+	if uid != 0 {
+		return res, denied
+	}
+	tenants := s.registry()
+	source := tenants[q.Account]
+	if source == nil || q.PlanID == "" {
+		return res, invalid
+	}
+	if _, err := source.view().plan(q.PlanID); err != nil {
+		return res, err
+	}
+	for name, tenant := range tenants {
+		if name == q.Account || (tenant.repo.Directory == "") != (source.repo.Directory == "") {
+			continue
+		}
+		target := PlanTarget{Name: name}
+		if tenant.repo.Directory == "" {
+			who, details, err := inspectAccount(name)
+			if err != nil || who != tenant.repo.Identity {
+				continue
+			}
+			target.accountDetails = details
+		}
+		res.PlanTargets = append(res.PlanTargets, target)
+	}
+	slices.SortFunc(res.PlanTargets, func(a, b PlanTarget) int { return strings.Compare(a.Name, b.Name) })
+	return res, nil
 }
 
 // Validate every target before the first enqueue. One busy account does
@@ -22,27 +61,59 @@ func (s *Service) batch(q Request, uid uint32) (Result, error) {
 		return res, invalid
 	}
 	tenants := s.registry()
+	var template *BackupPlan
+	if q.Action == "copyPlan" {
+		source := tenants[q.Account]
+		if source == nil || q.PlanID == "" {
+			return res, invalid
+		}
+		p, err := source.view().plan(q.PlanID)
+		if err != nil {
+			return res, err
+		}
+		p.ID = ""
+		p.Disabled = true
+		template = &p
+	}
 	seen := make(map[string]bool, len(q.Targets))
 	for _, name := range q.Targets {
 		if seen[name] || tenants[name] == nil {
 			return res, invalid
 		}
+		if template != nil {
+			target := tenants[name].repo
+			if name == q.Account || !template.Scope.valid(target.Directory != "") {
+				return res, invalid
+			}
+			if target.Directory == "" {
+				who, _, err := identify(name)
+				if err != nil || who != target.Identity {
+					return res, denied
+				}
+			}
+		}
 		seen[name] = true
 	}
-	action := "backup"
-	if q.Action == "batchCheck" {
-		action = "check"
+	request := Request{Action: "backup"}
+	switch q.Action {
+	case "batchCheck":
+		request.Action = "check"
+	case "copyPlan":
+		request = Request{Action: "savePlan", Plan: template}
 	}
 	for _, name := range q.Targets {
 		item := BatchResult{Account: name}
-		err := tenants[name].request(Request{Action: action}, uid, "Administrator", time.Now())
+		err := tenants[name].request(request, uid, "Administrator", time.Now())
 		switch {
 		case err == nil:
-			item.Queued = true
+			item.Queued = template == nil
+			item.Saved = template != nil
+		case template != nil && errors.Is(err, invalid):
+			item.Reason = "Job name already in use"
 		case errors.Is(err, busy):
 			item.Reason = "Already busy"
 		default:
-			item.Reason = "Could not queue job"
+			item.Reason = "Could not save job"
 		}
 		res.Batch = append(res.Batch, item)
 	}

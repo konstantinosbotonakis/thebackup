@@ -24,10 +24,11 @@ type Overview struct {
 	Directory               bool
 	Name, Role, Destination string
 	Count                   int
-	Latest                  *Point
+	Latest, Full            *Point
 	Active, Failed          bool
 }
 type Result struct {
+	PlanTargets  []PlanTarget `json:",omitempty"`
 	Page         *messagePage `json:",omitempty"`
 	Mailboxes    []string     `json:",omitempty"`
 	Mail         *mailReview  `json:",omitempty"`
@@ -53,7 +54,10 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		}
 		return res, s.provision(ctx, q)
 	}
-	if q.Action == "batchBackup" || q.Action == "batchCheck" {
+	if q.Action == "planTargets" {
+		return s.planTargets(q, uid)
+	}
+	if q.Action == "batchBackup" || q.Action == "batchCheck" || q.Action == "copyPlan" {
 		return s.batch(q, uid)
 	}
 	if q.Action == "list" {
@@ -63,6 +67,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 				continue
 			}
 			state := t.view()
+			state.Points = t.visiblePoints(uid, state)
 			dest, _, remote := strings.Cut(t.repo.Repo, ":")
 			if strings.HasPrefix(t.repo.Repo, "/") || !remote {
 				dest = "local"
@@ -75,6 +80,12 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 			}
 			if item.Count > 0 {
 				item.Latest = &state.Points[0]
+				for i, pt := range state.Points {
+					if !pt.Partial {
+						item.Full = &state.Points[i]
+						break
+					}
+				}
 			}
 			res.Accounts = append(res.Accounts, item)
 		}
@@ -151,8 +162,18 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		if q.Action == "databases" && !t.databaseAccess(uid, state) {
 			return res, denied
 		}
-		pts := state.Points
-		if !hasPoint(pts, q.ID) || q.Action == "browse" && !allowedPath(uid, q.Action, q.Path) || q.Action == "compare" && !hasPoint(pts, q.Before) {
+		pts := t.visiblePoints(uid, state)
+		point, ok := findPoint(pts, q.ID)
+		if !ok || q.Action == "browse" && !allowedPath(uid, q.Action, q.Path) {
+			return res, invalid
+		}
+		if q.Action == "compare" {
+			previous, ok := findPoint(pts, q.Before)
+			if !ok || !point.comparable(previous) {
+				return res, invalid
+			}
+		}
+		if q.Action == "databases" && !point.supports("mysql") || q.Action == "mailboxes" && !point.supports("mail") {
 			return res, invalid
 		}
 		if q.Action == "mailboxes" {
@@ -184,6 +205,9 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 	}
 	state := t.view()
 	if uid != 0 {
+		state.Points = t.visiblePoints(uid, state)
+		state.Plans = nil
+		state.NextSchedule = ""
 		state.Notes = nil
 		state.AlertEmail = ""
 		state.DatabaseRecovery = t.databaseAccess(uid, state)
@@ -207,6 +231,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		}
 		j.CanFetch = j.UID == uid && (j.Action != "downloadDatabase" || t.databaseAccess(uid, state))
 		if uid != 0 {
+			j.PlanID, j.PlanName = "", ""
 			j.CleanupUser = ""
 		}
 		if uid != 0 && (j.UID != uid || ((j.Action == "prepareMail" || j.Action == "restoreMail") && !state.MailRecovery) || ((j.Action == "downloadDatabase" || j.Action == "restoreDatabase") && !state.DatabaseRecovery)) {
