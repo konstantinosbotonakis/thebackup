@@ -40,6 +40,7 @@ type Identity struct {
 }
 
 type Account struct {
+	Directory string `json:",omitempty"`
 	Identity
 	ID       string
 	Repo     string
@@ -98,6 +99,9 @@ func identify(name string) (Identity, string, error) {
 func (a Account) role(uid uint32) string {
 	if uid == 0 {
 		return "Administrator"
+	}
+	if a.Directory != "" {
+		return ""
 	}
 	if uid != a.UID && (a.Reseller == nil || a.Reseller.UID != uid) {
 		return ""
@@ -185,7 +189,14 @@ func loadAccount(name string) (Account, error) {
 	if err = readJSON(f, &a); err != nil {
 		return a, err
 	}
-	if a.Name != name || !digest.MatchString(a.ID) || a.UID == 0 || !validRepo(a.Repo) {
+	if a.Directory != "" {
+		if a.UID != 0 || a.Reseller != nil || validDirectory(a.Directory, a.Repo) != nil {
+			return a, invalid
+		}
+	} else if a.UID == 0 {
+		return a, invalid
+	}
+	if a.Name != name || !digest.MatchString(a.ID) || !validRepo(a.Repo) {
 		return a, invalid
 	}
 	return a, private(keyPath(a), false)

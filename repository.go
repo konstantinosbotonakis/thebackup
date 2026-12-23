@@ -170,6 +170,12 @@ func (r Repository) store(ctx context.Context, dir, kind string) error {
 }
 
 func (r Repository) capture(ctx context.Context) error {
+	if r.Directory != "" {
+		if err := checkDirectory(r.Directory, r.Repo); err != nil {
+			return err
+		}
+		return r.store(ctx, r.Directory, "directory")
+	}
 	live, _, err := identify(r.Name)
 	if err != nil || live != r.Identity {
 		return denied
@@ -274,6 +280,9 @@ func (r Repository) export(ctx context.Context, id, p string, out *os.File) (Nod
 }
 
 func (r Repository) recover(ctx context.Context, id string) (string, error) {
+	if r.Directory != "" {
+		return r.restoreTree(ctx, id, r.Name)
+	}
 	return r.restoreTree(ctx, id, "cpmove-"+r.Name)
 }
 func (r Repository) restoreTree(ctx context.Context, id, name string) (string, error) {
@@ -340,7 +349,11 @@ func (r Repository) compare(ctx context.Context, before, after string) ([]Change
 		return nil, invalid
 	}
 	var buf bounded
-	if err := r.run(ctx, r.Work, &buf, "diff", "--json", before+":/homedir", after+":/homedir"); err != nil {
+	suffix := ":/homedir"
+	if r.Directory != "" {
+		suffix = ""
+	}
+	if err := r.run(ctx, r.Work, &buf, "diff", "--json", before+suffix, after+suffix); err != nil {
 		return nil, err
 	}
 	var changes []Change

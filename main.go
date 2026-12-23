@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -30,7 +31,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: thebackup version | panel | ctl | serve | enrol USER REPOSITORY [--reseller] | points USER | recover USER SNAPSHOT | restore-missing USER SNAPSHOT --confirm-new-account | vault init|backup|points|recover REPO PASSWORD_FILE [SNAPSHOT]")
+		return errors.New("usage: thebackup version | panel | ctl | serve | enrol USER REPOSITORY [--reseller] | enrol-directory NAME PATH REPOSITORY | points USER | recover USER SNAPSHOT | restore-missing USER SNAPSHOT --confirm-new-account | vault init|backup|points|recover REPO PASSWORD_FILE [SNAPSHOT]")
 	}
 	switch args[0] {
 	case "version":
@@ -73,8 +74,8 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	switch args[0] {
-	case "serve", "enrol":
-		lock, err := os.OpenFile(filepath.Join(dataDir, args[0]+".lock"), os.O_CREATE|os.O_RDWR, 0600)
+	case "serve", "enrol", "enrol-directory":
+		lock, err := os.OpenFile(filepath.Join(dataDir, strings.TrimSuffix(args[0], "-directory")+".lock"), os.O_CREATE|os.O_RDWR, 0600)
 		if err != nil {
 			return err
 		}
@@ -84,6 +85,12 @@ func run(args []string) error {
 		}
 		if args[0] == "serve" {
 			return serve(ctx)
+		}
+		if args[0] == "enrol-directory" {
+			if len(args) != 4 {
+				return invalid
+			}
+			return enrolDirectory(ctx, args[1], args[2], args[3])
 		}
 		if len(args) != 3 && (len(args) != 4 || args[3] != "--reseller") {
 			return invalid
@@ -111,7 +118,7 @@ func run(args []string) error {
 			return json.NewEncoder(os.Stdout).Encode(pts)
 		}
 		if args[0] == "restore-missing" {
-			if len(args) != 4 || args[3] != "--confirm-new-account" {
+			if a.Directory != "" || len(args) != 4 || args[3] != "--confirm-new-account" {
 				return invalid
 			}
 			return r.restoreMissing(ctx, args[2])

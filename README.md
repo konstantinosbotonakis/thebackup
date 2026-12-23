@@ -42,6 +42,8 @@ cd /usr/local/thebackup
 systemctl restart thebackup
 ```
 
+For an administrator-only directory, use `./thebackup enrol-directory reports /srv/reports sftp:backup-lab:/backups/reports`. Use a trusted tree with a root-owned path. The source must be separate from the repository. The capture stays on one filesystem. Administrators can browse and download the content or run `./thebackup recover reports "$POINT"` to recover it privately.
+
 An absolute local directory works for testing. Enrolment creates a new key and initialises a repository. It does not import an existing backup set. Add `--reseller` only if you intend to give the current reseller access. Restarting interrupts active work, so enrol accounts before scheduling jobs.
 
 Keep `/etc/thebackup` and `/var/lib/thebackup` root-owned with mode 0700. Preserve credentials and keys separately from the account data. Never share them in an issue. The service identifies local callers by Linux UID. **Any process running as the enrolled user can use that user's recovery permissions**, including applications hosted by the account. Hiding a menu item does not revoke those permissions.
@@ -79,11 +81,11 @@ The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and availab
 
 | Area | Current coverage | Still to verify or implement |
 | --- | --- | --- |
-| Account backup | Private package staging, encrypted deduplicated snapshots, calendar schedules and manual runs | Real cPanel captures, exclusions, advanced filters, multiple schedules per job and archive formats |
+| Account backup | Account packages, trusted server directories, encrypted deduplicated snapshots, calendar schedules and manual runs | Real cPanel captures, exclusions, advanced filters, multiple schedules per job and archive formats |
 | Destinations | Local disk and SFTP tested with restic | Cloud backend acceptance, destination management, replication, immutable storage and capacity controls |
 | Recovery | Home copies, downloads, comparisons, administrator package access, offline staging | Real account recovery, in-place component restores, mail, databases, grants, DNS, SSL, cron and FTP workflows |
 | Operations | Batch jobs, persistent queue, manual retry, email alerts, notes, protection, retention and integrity checks | Priority, automated retries, hooks, additional notification providers, monitoring, MFA and advanced permissions |
-| Disaster recovery | Separate encrypted configuration recovery and staged account recovery | Full server rebuild, directory and bare-metal jobs, cloning and multi-host recovery drills |
+| Disaster recovery | Separate encrypted configuration recovery and staged account recovery | Full server rebuild, bare-metal jobs, cloning and multi-host recovery drills |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, reseller permissions and panel acceptance |
 
 Release requires the missing workflows, measured performance at hosting scale and acceptance on a disposable licensed host. The project is unaffiliated with cPanel, WebPros and JetApps.

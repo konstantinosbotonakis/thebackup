@@ -30,6 +30,11 @@ SCRIPT
 chmod 755 /usr/sbin/sendmail /usr/local/cpanel/scripts/pkgacct
 thebackup enrol alice /tmp/repo-alice --reseller
 thebackup enrol bob /tmp/repo-bob
+mkdir -p /srv/reports
+echo "server file" >/srv/reports/totals
+ln -s /srv/reports /srv/link
+if thebackup enrol-directory bad /srv/link /tmp/dirrepo 2>/dev/null; then exit 1;fi
+thebackup enrol-directory reports /srv/reports /tmp/dirrepo
 thebackup serve &
 pid=$!
 trap 'kill "$pid"; wait "$pid"' EXIT
@@ -52,6 +57,9 @@ waitjob(){
 ctl alice '{"Action":"list"}' | grep -q '"Role":"Account"'
 ctl partner '{"Action":"list"}' | grep -q '"Role":"Reseller"'
 ctl root '{"Action":"list"}' | grep -q '"Name":"bob"'
+expect_denied alice '{"Action":"status","Account":"reports"}'
+expect_denied partner '{"Action":"status","Account":"reports"}'
+ctl root '{"Action":"batchBackup","Targets":["reports","bob"]}' | grep -q '"Queued":true'
 expect_denied stranger '{"Action":"list"}'
 expect_denied partner '{"Action":"status","Account":"bob"}'
 expect_denied alice '{"Action":"status","Account":"bob"}'
@@ -118,6 +126,12 @@ sed -i s/partner/stranger/ /var/cpanel/users/alice
 expect_denied partner '{"Action":"status","Account":"alice"}'
 sed -i s/123/124/ /var/cpanel/users/alice
 expect_denied alice '{"Action":"status","Account":"alice"}'
+report=$(thebackup points reports | perl -MJSON::PP -0777 -ne 'print decode_json($_)->[0]{ID}')
+test "${#report}" = 64
+dircopy=$(thebackup recover reports "$report")
+cmp /srv/reports/totals "$dircopy/totals"
+if thebackup restore-missing reports "$report" --confirm-new-account 2>/dev/null; then exit 1;fi
+echo 'PASS: trusted server directory, root-only scope, batch capture and verification'
 umask 077
 head -c 36 /dev/urandom | base64 >/root/vault.key
 thebackup vault init /tmp/recovery-vault /root/vault.key

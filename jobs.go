@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
+
 	"strings"
 	"sync"
 	"time"
@@ -164,6 +164,9 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 				return invalid
 			}
 		}
+		if t.repo.Directory != "" && q.OnDemand {
+			return invalid
+		}
 		if !q.Retention.valid() || !q.Calendar.valid() || !validRecipient(q.AlertEmail) {
 			return invalid
 		}
@@ -225,6 +228,9 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 			if count >= 3 {
 				return exportLimit
 			}
+		}
+		if q.Action == "copy" && t.repo.Directory != "" {
+			return denied
 		}
 		if !hasPoint(s.Points, q.ID) || !allowedPath(uid, q.Action, q.Path) {
 			return invalid
@@ -318,7 +324,7 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		return nil, r.run(ctx, r.Work, nil, "check", "--read-data")
 	case "backup", "scheduled":
 		var need int64
-		if pts := t.view().Points; len(pts) > 0 {
+		if pts := t.view().Points; len(pts) > 0 && r.Directory == "" {
 			need = pts[0].Bytes
 		}
 		if err := checkSpace(r.Work, need); err != nil {
@@ -334,6 +340,9 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		pts, err := r.snapshots(ctx)
 		if err != nil {
 			return nil, err
+		}
+		if j.Action == "copy" && r.Directory != "" {
+			return nil, denied
 		}
 		if !hasPoint(pts, j.Point) || !allowedPath(j.UID, j.Action, j.Path) {
 			return nil, missing
@@ -474,7 +483,11 @@ func enrol(ctx context.Context, name, repo string, allowReseller bool) error {
 		}
 		a.Reseller = &res
 	}
-	p := filepath.Join(configDir, name+".json")
+	return initialise(ctx, a)
+}
+
+func initialise(ctx context.Context, a Account) error {
+	p := filepath.Join(configDir, a.Name+".json")
 	if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("account already configured or inaccessible")
 	}
@@ -504,6 +517,6 @@ func enrol(ctx context.Context, name, repo string, allowReseller bool) error {
 	if err = writeJSON(p, a); err != nil {
 		return err
 	}
-	fmt.Println("Enrolled", name, "(UID "+strconv.Itoa(int(who.UID))+"). Preserve the private configuration and key off site before scheduling backups.")
+	fmt.Println("Enrolled", a.Name+". Preserve the private configuration and key off site before scheduling backups.")
 	return nil
 }

@@ -185,7 +185,9 @@ function points() {
     actions.push(btn("Back up now", () => confirmTask("backup"), "primary", "plus"));
   head(
     "Recovery points",
-    "Browse saved files or recover a separate copy for " + active.Name + ".",
+    active.Directory
+      ? "Browse saved files for " + active.Name + "."
+      : "Browse saved files or recover a separate copy for " + active.Name + ".",
     ...actions,
   );
   if (working())
@@ -204,7 +206,7 @@ function points() {
     div(
       "panel summary",
       metric("Last backup", when(last?.Time), "history"),
-      metric("Latest account size", last ? bytes(last.Bytes) : "No snapshot", "folder"),
+      metric("Latest backup size", last ? bytes(last.Bytes) : "No snapshot", "folder"),
       metric("Encrypted storage", active.Destination, "lock"),
     ),
   );
@@ -241,8 +243,17 @@ function points() {
                 ),
               ]
             : []),
-          btn("Browse files", () => browse(p, "homedir"), "", "folder"),
-          btn("Restore", () => confirmTask("copy", { ID: p.ID, Path: "homedir" }, p), "primary", "history"),
+          btn("Browse files", () => browse(p, active.Directory ? "" : "homedir"), "", "folder"),
+          ...(active.Directory
+            ? []
+            : [
+                btn(
+                  "Restore",
+                  () => confirmTask("copy", { ID: p.ID, Path: "homedir" }, p),
+                  "primary",
+                  "history",
+                ),
+              ]),
         ),
       ),
     );
@@ -274,7 +285,7 @@ function compare(list) {
     const [before, after] = [earlier, later]
       .sort((a, b) => b.selectedIndex - a.selectedIndex)
       .map((i) => list[i.selectedIndex]);
-    output.textContent = "Comparing home directories…";
+    output.textContent = "Comparing recovery points…";
     const { Changes } = await api("compare", { Before: before.ID, ID: after.ID });
     const changes = Changes || [];
     output.replaceChildren(
@@ -294,7 +305,7 @@ function compare(list) {
       const end = Math.min(changes.length, cursor + 50);
       for (; cursor < end; cursor++) {
         const c = changes[cursor];
-        const restore = c.Modifier === "-" || c.Modifier === "M";
+        const restore = !active.Directory && (c.Modifier === "-" || c.Modifier === "M");
         output.append(
           div(
             "row",
@@ -413,7 +424,11 @@ function overview() {
             el(
               "small",
               "",
-              a.Destination + " · " + a.Count + (a.Count === 1 ? " recovery point" : " recovery points"),
+              (a.Directory ? "Directory · " : "") +
+                a.Destination +
+                " · " +
+                a.Count +
+                (a.Count === 1 ? " recovery point" : " recovery points"),
             ),
           ),
           div(
@@ -566,7 +581,12 @@ function annotate(p) {
     el("p", "", active.Name + " · " + when(p.Time)),
     el("code", "", p.ID),
     el("p", "", bytes(p.Added) + " added to storage"),
-    btn("Browse account package", () => browse(p, ""), "link", "folder"),
+    btn(
+      active.Directory ? "Browse directory" : "Browse account package",
+      () => browse(p, ""),
+      "link",
+      "folder",
+    ),
     div(
       "settings",
       el("label", "", "Administrator note", note),
@@ -755,7 +775,9 @@ function settings() {
       days,
       dateInput,
       el("label", "", "Repeat until midnight", repeat),
-      el("label", "", allowed, "Allow account and reseller backups once per hour"),
+      ...(active.Directory
+        ? []
+        : [el("label", "", allowed, "Allow account and reseller backups once per hour")]),
       el("h2", "", "Failure alerts"),
       el("label", "", "Email address", email),
       el(
@@ -803,7 +825,9 @@ function confirmTask(action, data = {}, point) {
   const details = {
     backup: [
       "Back up " + active.Name + "?",
-      "This queues a full account capture. Only new blocks are added to storage.",
+      active.Directory
+        ? "This saves the configured server directory."
+        : "This queues a full account capture. Only new blocks are added to storage.",
       "Start backup",
     ],
     compact: [
@@ -855,7 +879,8 @@ async function browse(point, path) {
   const { Entries } = await api("browse", { ID: point.ID, Path: path });
   if (seq !== browseID || !$("dialog").open) return;
   const trail = div("trail");
-  if (isAdmin()) trail.append(btn("Account package", () => browse(point, ""), "link"));
+  if (isAdmin())
+    trail.append(btn(active.Directory ? "Directory" : "Account package", () => browse(point, ""), "link"));
   const parts = path ? path.split("/") : [];
   parts.forEach((s, i) => {
     if (i || isAdmin()) trail.append("/");
@@ -887,7 +912,7 @@ async function browse(point, path) {
             ["download", "Download"],
             ["copy", "Restore"],
           ]) {
-            if (action === "download" || p === "homedir" || p.startsWith("homedir/"))
+            if (action === "download" || (!active.Directory && (p === "homedir" || p.startsWith("homedir/"))))
               tools.append(btn(label, () => confirmTask(action, { ID: point.ID, Path: p }, point)));
           }
         }

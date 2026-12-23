@@ -20,6 +20,7 @@ import (
 
 type peerKey struct{}
 type Overview struct {
+	Directory               bool
 	Name, Role, Destination string
 	Count                   int
 	Latest                  *Point
@@ -50,7 +51,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 			if strings.HasPrefix(t.repo.Repo, "/") || !remote {
 				dest = "local"
 			}
-			item := Overview{Name: t.repo.Name, Role: role, Destination: strings.ToUpper(dest), Count: len(state.Points), Active: state.active(), Failed: len(state.Jobs) > 0 && state.Jobs[0].State == "Failed"}
+			item := Overview{Directory: t.repo.Directory != "", Name: t.repo.Name, Role: role, Destination: strings.ToUpper(dest), Count: len(state.Points), Active: state.active(), Failed: len(state.Jobs) > 0 && state.Jobs[0].State == "Failed"}
 			if item.Count > 0 {
 				item.Latest = &state.Points[0]
 			}
