@@ -21,9 +21,10 @@ func (s *Service) batch(q Request, uid uint32) (Result, error) {
 	if len(q.Targets) == 0 || len(q.Targets) > 200 {
 		return res, invalid
 	}
+	tenants := s.registry()
 	seen := make(map[string]bool, len(q.Targets))
 	for _, name := range q.Targets {
-		if seen[name] || s.tenants[name] == nil {
+		if seen[name] || tenants[name] == nil {
 			return res, invalid
 		}
 		seen[name] = true
@@ -34,7 +35,7 @@ func (s *Service) batch(q Request, uid uint32) (Result, error) {
 	}
 	for _, name := range q.Targets {
 		item := BatchResult{Account: name}
-		err := s.tenants[name].request(Request{Action: action}, uid, "Administrator", time.Now())
+		err := tenants[name].request(Request{Action: action}, uid, "Administrator", time.Now())
 		switch {
 		case err == nil:
 			item.Queued = true

@@ -132,7 +132,12 @@ function render() {
   $("view").setAttribute("aria-busy", "false");
   $("nav").replaceChildren();
   for (const [key, title] of Object.entries(tabs)) {
-    if ((key === "accounts" && accounts.length < 2) || (key === "policy" && !isAdmin()) || !active) continue;
+    if (
+      (key === "accounts" && accounts.length < 2 && !isAdmin()) ||
+      (key === "policy" && !isAdmin()) ||
+      !active
+    )
+      continue;
     const b = btn(
       title,
       () => {
@@ -151,8 +156,11 @@ function render() {
   if (!active) {
     empty(
       "Enrol your first account",
-      "Use the server command line to set up a private repository and key for each account.",
+      "Choose a cPanel account and a storage destination. TheBackup creates a separate encrypted repository for the account.",
     );
+    $("view")
+      .querySelector(".empty")
+      .append(btn("Enrol account", enrol, "primary", "plus"));
     return;
   }
   ({ history: points, activity: jobs, accounts: overview, policy: settings })[tab]();
@@ -348,11 +356,57 @@ function compare(list) {
 let filterName = "",
   filterState = "all";
 const selected = new Set();
+async function enrol() {
+  const { Candidates, Destinations } = await api("discover");
+  if (!Candidates?.length) {
+    modal("Enrol account", el("p", "", "No other active cPanel accounts are available."));
+    return;
+  }
+  const who = el("select", ""),
+    dest = el("select", "");
+  for (const a of Candidates) who.append(new Option(a.Name, a.Name));
+  for (const d of Destinations) dest.append(new Option(d.Name + " · " + d.Type, d.Name));
+  const share = el("input", "");
+  share.type = "checkbox";
+  const grant = el("label", "");
+  who.onchange = () => {
+    share.checked = false;
+    const owner = Candidates[who.selectedIndex].Reseller;
+    grant.hidden = !owner;
+    grant.replaceChildren(share, "Give reseller " + owner + " access to this account’s home backups");
+  };
+  who.onchange();
+  const details = el("p", "");
+  dest.onchange = () => {
+    details.textContent =
+      Destinations[dest.selectedIndex].Type === "LOCAL"
+        ? "This destination is on the same server. Keep another copy off site."
+        : "Check the destination before continuing. This creates a repository with a new key.";
+  };
+  dest.onchange();
+  async function create() {
+    const name = who.value;
+    await api("enrol", { Destination: dest.value, Reseller: share.checked }, name);
+    $("dialog").close();
+    await load(name, "policy");
+    notice("Enrolled " + name + ". Update the recovery vault before starting backups.");
+  }
+  modal(
+    "Enrol account",
+    div("settings", el("label", "", "Account", who), el("label", "", "Destination", dest), grant, details),
+    div(
+      "actions",
+      btn("Cancel", () => $("dialog").close()),
+      btn("Create repository", create, "primary"),
+    ),
+  );
+}
 function overview() {
   head(
     "Accounts",
     "Accounts you can manage on this server.",
     btn("Refresh", () => load()),
+    ...(isAdmin() ? [btn("Enrol account", enrol, "primary", "plus")] : []),
   );
   const rows = div("panel");
   const query = el("input", "");

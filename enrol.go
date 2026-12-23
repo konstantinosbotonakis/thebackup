@@ -1,0 +1,157 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+type Candidate struct {
+	Name     string
+	Reseller string
+}
+type Destination struct {
+	Name, Type string
+}
+
+func acquire(name string) (*os.File, error) {
+	lock, err := os.OpenFile(filepath.Join(dataDir, name), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		lock.Close()
+		return nil, busy
+	}
+	return lock, nil
+}
+
+// Only root-managed profiles can supply a path or remote address.
+// The browser sends the label. It cannot supply options to SSH or restic.
+func profiles() (map[string]string, error) {
+	dests := map[string]string{}
+	file := filepath.Join(configDir, "destinations")
+	if err := private(file, false); err == nil {
+		f, err := os.Open(file)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		if err = readJSON(f, &dests); err != nil {
+			return nil, err
+		}
+		if dests == nil {
+			return nil, invalid
+		}
+		for label, p := range dests {
+			if !username.MatchString(label) || label == "local" || !validRepo(p) {
+				return nil, invalid
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	dests["local"] = filepath.Join(dataDir, "repositories")
+	return dests, nil
+}
+
+// Published maps are immutable. Enrolment replaces the map once, after
+// repository creation. Other accounts can continue serving requests.
+func (s *Service) registry() map[string]*Tenant {
+	s.registryMu.Lock()
+	defer s.registryMu.Unlock()
+	return s.tenants
+}
+
+func (s *Service) discover() (Result, error) {
+	var res Result
+	dests, err := profiles()
+	if err != nil {
+		return res, err
+	}
+	for label, addr := range dests {
+		kind, _, _ := strings.Cut(addr, ":")
+		if filepath.IsAbs(addr) {
+			kind = "local"
+		}
+		res.Destinations = append(res.Destinations, Destination{label, strings.ToUpper(kind)})
+	}
+	files, err := os.ReadDir("/var/cpanel/users")
+	if err != nil {
+		return res, err
+	}
+	existing := s.registry()
+	for _, file := range files {
+		name := file.Name()
+		if !file.Type().IsRegular() || existing[name] != nil {
+			continue
+		}
+		_, owner, err := identify(name)
+		if err != nil {
+			continue
+		}
+		if owner == "root" || owner == name {
+			owner = ""
+		}
+		res.Candidates = append(res.Candidates, Candidate{name, owner})
+	}
+	return res, nil
+}
+
+func (s *Service) provision(ctx context.Context, q Request) error {
+	if !username.MatchString(q.Account) {
+		return invalid
+	}
+	lock, err := acquire("enrol.lock")
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if s.registry()[q.Account] != nil {
+		return busy
+	}
+	dests, err := profiles()
+	if err != nil {
+		return err
+	}
+	base, ok := dests[q.Destination]
+	if !ok {
+		return invalid
+	}
+	if q.Destination == "local" {
+		if err = os.MkdirAll(base, 0700); err != nil {
+			return err
+		}
+		if err = private(base, true); err != nil {
+			return err
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if err = enrol(ctx, q.Account, strings.TrimSuffix(base, "/")+"/"+q.Account, q.Reseller); err != nil {
+		return err
+	}
+	a, err := loadAccount(q.Account)
+	if err != nil {
+		return err
+	}
+	r, err := repository(a)
+	if err != nil {
+		return err
+	}
+	t, err := openTenant(r)
+	if err != nil {
+		return err
+	}
+	s.registryMu.Lock()
+	defer s.registryMu.Unlock()
+	updated := maps.Clone(s.tenants)
+	updated[q.Account] = t
+	s.tenants = updated
+	return nil
+}

@@ -29,7 +29,8 @@ cat >/tmp/captured-message
 SCRIPT
 chmod 755 /usr/sbin/sendmail /usr/local/cpanel/scripts/pkgacct
 thebackup enrol alice /tmp/repo-alice --reseller
-thebackup enrol bob /tmp/repo-bob
+echo '{"archive":"/srv/archives"}' > /etc/thebackup/destinations
+chmod 600 /etc/thebackup/destinations
 mkdir -p /srv/reports
 echo "server file" >/srv/reports/totals
 ln -s /srv/reports /srv/link
@@ -58,7 +59,14 @@ waitjob(){
 }
 ctl alice '{"Action":"list"}' | grep -q '"Role":"Account"'
 ctl partner '{"Action":"list"}' | grep -q '"Role":"Reseller"'
+expect_denied alice '{"Action":"discover"}'
+expect_denied partner '{"Action":"enrol","Account":"bob","Destination":"archive"}'
+expect_denied root '{"Action":"enrol","Account":"bob","Destination":"/tmp/untrusted"}'
+ctl root '{"Action":"discover"}' | grep -q '"Name":"bob"'
+ctl root '{"Action":"enrol","Account":"bob","Destination":"archive"}' >/dev/null
+test -e /srv/archives/bob/config
 ctl root '{"Action":"list"}' | grep -q '"Name":"bob"'
+echo 'PASS: WHM discovery and account enrolment without restarting the service'
 expect_denied alice '{"Action":"status","Account":"reports"}'
 expect_denied partner '{"Action":"status","Account":"reports"}'
 ctl root '{"Action":"batchBackup","Targets":["reports","bob"]}' | grep -q '"Queued":true'

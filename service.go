@@ -28,21 +28,32 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
-	Batch    []BatchResult
-	Accounts []Overview
-	Account  string
-	State    *State
-	Entries  []Node
-	Changes  []Change
+	Candidates   []Candidate
+	Destinations []Destination
+	Batch        []BatchResult
+	Accounts     []Overview
+	Account      string
+	State        *State
+	Entries      []Node
+	Changes      []Change
 }
 
 func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, error) {
 	var res Result
+	if q.Action == "discover" || q.Action == "enrol" {
+		if uid != 0 {
+			return res, denied
+		}
+		if q.Action == "discover" {
+			return s.discover()
+		}
+		return res, s.provision(ctx, q)
+	}
 	if q.Action == "batchBackup" || q.Action == "batchCheck" {
 		return s.batch(q, uid)
 	}
 	if q.Action == "list" {
-		for _, t := range s.tenants {
+		for _, t := range s.registry() {
 			role := t.repo.role(uid)
 			if role == "" {
 				continue
@@ -69,7 +80,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		sort.Slice(res.Accounts, func(i, j int) bool { return res.Accounts[i].Name < res.Accounts[j].Name })
 		return res, nil
 	}
-	t := s.tenants[q.Account]
+	t := s.registry()[q.Account]
 	if t == nil {
 		return res, denied
 	}
@@ -150,7 +161,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if q.Action == "fetch" {
-		t := s.tenants[q.Account]
+		t := s.registry()[q.Account]
 		if t == nil || t.repo.role(uid) == "" {
 			http.Error(w, "Access denied", 403)
 			return

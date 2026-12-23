@@ -18,6 +18,8 @@ import (
 )
 
 type Request struct {
+	Destination                                 string
+	Reseller                                    bool
 	AlertEmail                                  string
 	Targets                                     []string
 	Calendar                                    Calendar
@@ -52,9 +54,10 @@ type Tenant struct {
 	browsing chan struct{}
 }
 type Service struct {
-	tenants map[string]*Tenant
-	wake    chan struct{}
-	reads   chan struct{}
+	registryMu sync.Mutex
+	tenants    map[string]*Tenant
+	wake       chan struct{}
+	reads      chan struct{}
 }
 
 var exportLimit = errors.New("three downloads are already available, wait for a download to expire")
@@ -441,7 +444,7 @@ func (s *Service) work(ctx context.Context) {
 			delete(running, t)
 		case <-ticker.C:
 		}
-		for _, t := range s.tenants {
+		for _, t := range s.registry() {
 			if ctx.Err() != nil {
 				return
 			}

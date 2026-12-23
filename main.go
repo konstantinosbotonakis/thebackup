@@ -13,7 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"os/user"
-	"path/filepath"
+
 	"syscall"
 	"time"
 )
@@ -78,14 +78,11 @@ func run(args []string) error {
 		if args[0] == "serve" {
 			lockName = "serve.lock"
 		}
-		lock, err := os.OpenFile(filepath.Join(dataDir, lockName), os.O_CREATE|os.O_RDWR, 0600)
+		lock, err := acquire(lockName)
 		if err != nil {
 			return err
 		}
 		defer lock.Close()
-		if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-			return busy
-		}
 		if args[0] == "serve" {
 			return serve(ctx)
 		}

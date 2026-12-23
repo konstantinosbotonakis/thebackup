@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -49,6 +52,25 @@ func TestInteractivePanel(t *testing.T) {
 			http.Error(w, "Invalid request", 403)
 			return
 		}
+		var q Request
+		if err := readJSON(http.MaxBytesReader(w, req.Body, 16384), &q); err != nil {
+			http.Error(w, "Invalid request", 400)
+			return
+		}
+		switch q.Action {
+		case "discover":
+			json.NewEncoder(w).Encode(Result{Candidates: []Candidate{{Name: "labaccount", Reseller: "labpartner"}}, Destinations: []Destination{{"local", "LOCAL"}, {"archive", "SFTP"}}})
+			return
+		case "enrol":
+			http.Error(w, "Enrolment is disabled in this browser fixture.", 403)
+			return
+		}
+		body, err := json.Marshal(q)
+		if err != nil {
+			http.Error(w, "Invalid request", 400)
+			return
+		}
+		req.Body = io.NopCloser(bytes.NewReader(body))
 		svc.ServeHTTP(w, req.WithContext(context.WithValue(req.Context(), peerKey{}, uint32(0))))
 	}))
 	defer server.Close()
