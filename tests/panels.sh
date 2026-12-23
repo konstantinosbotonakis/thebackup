@@ -1,0 +1,120 @@
+#!/bin/sh
+# Exercise real Linux UID boundaries with a synthetic cpmove producer.
+set -eu
+test -f /.dockerenv
+test ! -e /usr/local/cpanel
+mkdir -p /usr/local/thebackup /usr/local/cpanel/scripts /run/thebackup /var/cpanel/users
+mkdir -m 700 /etc/thebackup /var/lib/thebackup
+cp /thebackup /usr/local/thebackup/thebackup
+cp /restic /usr/local/thebackup/restic
+export PATH=/usr/local/thebackup:$PATH
+for u in alice bob partner stranger; do
+ adduser -D "$u"
+ printf 'STARTDATE=123\nOWNER=partner\n' >"/var/cpanel/users/$u"
+done
+cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
+#!/bin/sh
+set -eu
+test "$1" = --incremental
+dest="$3/cpmove-$2"
+mkdir -p "$dest/homedir/site" "$dest/mysql"
+echo "File for $2" >"$dest/homedir/site/index.php"
+echo "Private config" >"$dest/mysql/db.sql"
+ln -s ../mysql "$dest/homedir/link"
+SCRIPT
+chmod 755 /usr/local/cpanel/scripts/pkgacct
+thebackup enrol alice /tmp/repo-alice --reseller
+thebackup enrol bob /tmp/repo-bob
+thebackup serve &
+pid=$!
+trap 'kill "$pid"; wait "$pid"' EXIT
+for n in $(seq 100); do test ! -S /run/thebackup/panel.sock || break; sleep .1; done
+ctl(){ printf '%s' "$2" | su -s /bin/sh "$1" -c '/usr/local/thebackup/thebackup ctl'; }
+expect_denied(){ if ctl "$1" "$2" >/dev/null 2>&1; then echo 'UNEXPECTED GRANT'; exit 1;fi; }
+waitjob(){
+ for n in $(seq 150); do
+  result=$(ctl alice '{"Action":"status","Account":"alice"}')
+  latest=$(printf %s "$result" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Jobs}[0]{State}')
+  case "$latest" in
+   Failed) echo 'Job failed';exit 1;;
+   Running|Queued) sleep 1;;
+   Completed|Partial) return;;
+   *) exit 1;;
+  esac
+ done
+ exit 1
+}
+ctl alice '{"Action":"list"}' | grep -q '"Role":"Account"'
+ctl partner '{"Action":"list"}' | grep -q '"Role":"Reseller"'
+ctl root '{"Action":"list"}' | grep -q '"Name":"bob"'
+expect_denied stranger '{"Action":"list"}'
+expect_denied partner '{"Action":"status","Account":"bob"}'
+expect_denied alice '{"Action":"status","Account":"bob"}'
+expect_denied partner '{"Action":"policy","Account":"alice","OnDemand":true}'
+expect_denied alice '{"Action":"backup","Account":"alice"}'
+ctl root '{"Action":"policy","Account":"alice","OnDemand":true}' >/dev/null
+ctl alice '{"Action":"backup","Account":"alice"}' >/dev/null
+waitjob
+expect_denied alice '{"Action":"backup","Account":"alice"}'
+point=$(printf %s "$result" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
+test "${#point}" = 64
+request(){ printf '{"Account":"alice","Action":"%s","ID":"%s","Path":"%s"}' "$1" "$point" "$2"; }
+expect_denied bob "$(request browse homedir)"
+expect_denied alice "$(request browse mysql)"
+expect_denied partner "$(request browse mysql)"
+expect_denied alice "$(request download mysql/db.sql)"
+expect_denied root "$(request copy mysql/db.sql)"
+ctl root "$(request browse mysql)" | grep -q db.sql
+expect_denied alice "$(request browse homedir/link)"
+expect_denied alice "$(request browse homedir/link/db.sql)"
+ctl root "$(request download mysql/db.sql)" >/dev/null
+waitjob
+adminfile=$(printf %s "$result" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Jobs}[0]{ID}')
+if printf %s "$result" | grep -q db.sql; then exit 1;fi
+adminfetch=$(printf '{"Action":"fetch","Account":"alice","ID":"%s"}' "$adminfile")
+expect_denied alice "$adminfetch"
+ctl root "$adminfetch" | grep -q 'Private config'
+ctl alice "$(request browse homedir/site)" | grep -q index.php
+ctl alice "$(request copy homedir/site)" >/dev/null
+waitjob
+grep -q 'File for alice' /home/alice/TheBackup-*/site/index.php
+test "$(stat -c %U /home/alice/TheBackup-*/site/index.php)" = alice
+ctl alice "$(request copy homedir)" >/dev/null
+waitjob
+printf %s "$result" | grep -q '"State":"Partial"'
+test ! -L /home/alice/TheBackup-*/homedir/link
+grep -q 'File for alice' /home/alice/TheBackup-*/homedir/site/index.php
+ctl alice "$(request download homedir/site/index.php)" >/dev/null
+waitjob
+id=$(printf %s "$result" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Jobs}[0]{ID}')
+fetch=$(printf '{"Action":"fetch","Account":"alice","ID":"%s"}' "$id")
+expect_denied partner "$fetch"
+ctl alice "$fetch" | grep -q 'File for alice'
+if thebackup restore-missing alice "$point" --confirm-new-account 2>/dev/null; then exit 1;fi
+out=$(thebackup recover alice "$point")
+grep -q 'Private config' "$out/mysql/db.sql"
+test "$(stat -c %U "$out")" = root
+for user in alice partner root; do
+ su -s /bin/sh "$user" -c "REMOTE_USER=$user REQUEST_METHOD=GET SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example perl /packaging/panel.pl" > /tmp/page
+ grep -qi 'Content-Security-Policy:' /tmp/page
+ grep -q '<title>TheBackup' /tmp/page
+done
+payload='{"Action":"list"}'
+printf %s "$payload" | su -s /bin/sh alice -c "REMOTE_USER=alice REQUEST_METHOD=POST SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example HTTPS=on HTTP_ORIGIN=https://lab.example HTTP_X_THEBACKUP=1 CONTENT_LENGTH=${#payload} CONTENT_TYPE=application/json perl /packaging/panel.pl" > /tmp/response
+grep -q '"Role":"Account"' /tmp/response
+if grep -q '"Name":"bob"' /tmp/response; then exit 1;fi
+if su -s /bin/sh alice -c 'REMOTE_USER=root perl /packaging/panel.pl' 2>/dev/null; then exit 1; fi
+sed -i s/partner/stranger/ /var/cpanel/users/alice
+expect_denied partner '{"Action":"status","Account":"alice"}'
+sed -i s/123/124/ /var/cpanel/users/alice
+expect_denied alice '{"Action":"status","Account":"alice"}'
+umask 077
+head -c 36 /dev/urandom | base64 >/root/vault.key
+thebackup vault init /tmp/recovery-vault /root/vault.key
+thebackup vault backup /tmp/recovery-vault /root/vault.key
+vaultpoint=$(thebackup vault points /tmp/recovery-vault /root/vault.key | perl -MJSON::PP -0777 -ne 'print decode_json($_)->[0]{ID}')
+copy=$(thebackup vault recover /tmp/recovery-vault /root/vault.key "$vaultpoint")
+cmp /etc/thebackup/alice.json "$copy/alice.json"
+for key in /etc/thebackup/*.key; do cmp "$key" "$copy/$(basename "$key")"; done
+echo 'PASS: standalone encrypted configuration recovery'
+echo 'PASS: Linux socket, roles, owner changes, account reuse, CGI, access limits, browse, copy, download, offline recovery'

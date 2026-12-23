@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 352 72" width="352" height="72" role="img" aria-label="TheBackup">
+ <g transform="translate(2 4)">
+  <rect x="2" y="2" width="60" height="60" rx="17" fill="#354DE8"/>
+  <path d="M17 15h19c12 0 16 11 10 18l-7-5c2-3 0-5-4-5H17z" fill="#AEBFFF"/>
+  <path d="M17 29h21c17 0 17 21 0 21H25v5L13 46l12-10v6h13a2.5 2.5 0 0 0 0-5h-8l-13-8Z" fill="white"/>
+ </g>
+ <text x="78" y="52" font-family="Helvetica Neue, Arial, sans-serif" font-weight="700" font-size="49" letter-spacing="-2" fill="#172341">TheBackup</text>
+</svg>

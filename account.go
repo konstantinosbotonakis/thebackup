@@ -1,0 +1,204 @@
+package main
+
+import (
+	"bufio"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/user"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
+)
+
+const (
+	version   = "0.1.0"
+	configDir = "/etc/thebackup"
+	dataDir   = "/var/lib/thebackup"
+	socket    = "/run/thebackup/panel.sock"
+	binary    = "/usr/local/thebackup/thebackup"
+	resticBin = "/usr/local/thebackup/restic"
+)
+
+var (
+	username = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}$`)
+	digest   = regexp.MustCompile("^[0-9a-f]{64}$")
+	denied   = errors.New("access denied")
+	invalid  = errors.New("invalid request")
+)
+
+type Identity struct {
+	Name          string
+	UID, GID      uint32
+	Home, Created string
+}
+
+type Account struct {
+	Identity
+	ID       string
+	Repo     string
+	Reseller *Identity
+}
+
+func token() string {
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b[:])
+}
+
+func identify(name string) (Identity, string, error) {
+	if !username.MatchString(name) || name == "root" {
+		return Identity{}, "", denied
+	}
+	u, err := user.Lookup(name)
+	if err != nil {
+		return Identity{}, "", err
+	}
+	uid, e1 := strconv.ParseUint(u.Uid, 10, 32)
+	gid, e2 := strconv.ParseUint(u.Gid, 10, 32)
+	if e1 != nil || e2 != nil || uid == 0 || gid == 0 || !filepath.IsAbs(u.HomeDir) || u.HomeDir == "/" {
+		return Identity{}, "", denied
+	}
+	f, err := os.Open("/var/cpanel/users/" + name)
+	if err != nil {
+		return Identity{}, "", err
+	}
+	defer f.Close()
+	var created, owner string
+	s := bufio.NewScanner(f)
+	for s.Scan() {
+		k, v, _ := strings.Cut(s.Text(), "=")
+		switch k {
+		case "STARTDATE":
+			created = v
+		case "OWNER":
+			owner = v
+		case "SUSPENDED":
+			if v == "1" {
+				return Identity{}, "", denied
+			}
+		}
+	}
+	if s.Err() != nil || created == "" || owner == "" {
+		return Identity{}, "", denied
+	}
+	return Identity{name, uint32(uid), uint32(gid), u.HomeDir, created}, owner, nil
+}
+
+// Recheck the live account generation. Neither a reused UID nor a stale
+// reseller assignment should grant access to a former customer's data.
+func (a Account) role(uid uint32) string {
+	if uid == 0 {
+		return "Administrator"
+	}
+	if uid != a.UID && (a.Reseller == nil || a.Reseller.UID != uid) {
+		return ""
+	}
+	current, owner, err := identify(a.Name)
+	if err != nil || current != a.Identity {
+		return ""
+	}
+	if uid == a.UID {
+		return "Account"
+	}
+	if owner == a.Reseller.Name {
+		r, _, err := identify(owner)
+		if err == nil && r == *a.Reseller {
+			return "Reseller"
+		}
+	}
+	return ""
+}
+
+func private(path string, dir bool) error {
+	st, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if st.IsDir() != dir || (!dir && !st.Mode().IsRegular()) || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Uid != 0 {
+		return fmt.Errorf("%s must be private and root-owned", path)
+	}
+	return nil
+}
+
+func readJSON(r io.Reader, dst any) error {
+	dec := json.NewDecoder(r)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	if err := dec.Decode(new(any)); err != io.EOF {
+		return invalid
+	}
+	return nil
+}
+
+func writeJSON(path string, value any) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".state-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if err = json.NewEncoder(f).Encode(value); err != nil {
+		return err
+	}
+	if err = f.Sync(); err != nil {
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	if err = os.Rename(f.Name(), path); err != nil {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
+}
+
+func loadAccount(name string) (Account, error) {
+	var a Account
+	if !username.MatchString(name) {
+		return a, invalid
+	}
+	path := filepath.Join(configDir, name+".json")
+	if err := private(path, false); err != nil {
+		return a, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return a, err
+	}
+	defer f.Close()
+	if err = readJSON(f, &a); err != nil {
+		return a, err
+	}
+	if a.Name != name || !digest.MatchString(a.ID) || a.UID == 0 || !validRepo(a.Repo) {
+		return a, invalid
+	}
+	return a, private(keyPath(a), false)
+}
+
+func keyPath(a Account) string { return filepath.Join(configDir, a.ID+".key") }
+
+func validRepo(repo string) bool {
+	if strings.ContainsAny(repo, "\r\n\x00") {
+		return false
+	}
+	if filepath.IsAbs(repo) {
+		return filepath.Clean(repo) == repo && repo != "/"
+	}
+	return strings.HasPrefix(repo, "sftp:") || strings.HasPrefix(repo, "s3:") || strings.HasPrefix(repo, "b2:") || strings.HasPrefix(repo, "azure:") || strings.HasPrefix(repo, "gs:")
+}

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TheBackup · Recovery points</title>
+<link rel="icon" href="data:image/svg+xml;base64,@icon">
+<style nonce="@nonce">@style</style>
+</head>
+<body>
+<header><div class="wrap bar">
+ <div class="brand"><img src="data:image/svg+xml;base64,@icon" width="39" height="39" alt="">TheBackup</div>
+ <div class="identity"><span id="role"></span><select id="account" aria-label="Account" hidden></select></div>
+</div></header>
+<main class="wrap">
+<nav aria-label="Workspace" id="nav"></nav>
+<div role="status" id="notice"></div>
+<section id="view" aria-busy="true"><p>Loading accounts…</p></section>
+</main>
+<footer class="wrap"><span>TheBackup @version</span><span>Konstantinos Botonakis</span></footer>
+<dialog id="dialog" aria-labelledby="modalTitle">
+ <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+ <div id="body"></div>
+</dialog>
+<script nonce="@nonce">@app</script>
+</body></html>

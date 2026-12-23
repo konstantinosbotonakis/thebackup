@@ -1,0 +1,15 @@
+[
+  {
+    "type": "link",
+    "id": "thebackup",
+    "name": "TheBackup",
+    "key": "thebackup",
+    "group_id": "files",
+    "order": 12,
+    "uri": "thebackup/index.live.pl",
+    "icon": "thebackup.svg",
+    "featuremanager": 1,
+    "feature": "thebackup",
+    "description": "Browse backups, download files and recover a copy."
+  }
+]

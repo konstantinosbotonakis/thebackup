@@ -1,0 +1,493 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+type Request struct {
+	Retention                                   Retention
+	Annotation                                  Annotation
+	Action, Account, ID, Path, Schedule, Before string
+	OnDemand                                    bool
+}
+type Job struct {
+	CanCancel, CanFetch                    bool `json:",omitempty"`
+	ID, Action, Point, Path, State, Result string
+	UID                                    uint32
+	Created, Finished                      time.Time
+}
+type State struct {
+	Retention                     Retention
+	Notes                         map[string]Annotation
+	Points                        []Point
+	Jobs                          []Job
+	Schedule, LastScheduled       string
+	OnDemand                      bool
+	LastRequest, Checked, Indexed time.Time
+}
+type Tenant struct {
+	repo     Repository
+	mu       sync.Mutex
+	state    State
+	cancel   context.CancelFunc
+	browsing chan struct{}
+}
+type Service struct {
+	tenants map[string]*Tenant
+	wake    chan struct{}
+	reads   chan struct{}
+}
+
+var exportLimit = errors.New("three downloads are already available, wait for a download to expire")
+var busy = errors.New("another operation is in progress")
+var rateLimit = errors.New("on-demand backups are limited to one per hour")
+
+const lifetime = 30 * time.Minute
+
+var transient = regexp.MustCompile(`^(capture|export)-[0-9]+$`)
+
+func openTenant(r Repository) (*Tenant, error) {
+	// Only the daemon owns these random staging paths. Offline recoveries
+	// and completed downloads have separate names and lifetimes.
+	files, err := os.ReadDir(r.Work)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range files {
+		if transient.MatchString(f.Name()) {
+			if err = os.RemoveAll(filepath.Join(r.Work, f.Name())); err != nil {
+				return nil, err
+			}
+		}
+	}
+	t := &Tenant{repo: r, browsing: make(chan struct{}, 1)}
+	data, err := os.ReadFile(filepath.Join(r.Work, "state.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return t, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err = json.Unmarshal(data, &t.state); err != nil {
+		return nil, err
+	}
+	if len(t.state.Jobs) > 0 && t.state.Jobs[0].State == "Running" {
+		j := &t.state.Jobs[0]
+		j.State = "Interrupted"
+		j.Finished = time.Now()
+		if err := t.save(t.state); err != nil {
+			return nil, err
+		}
+	}
+	return t, nil
+}
+
+func (t *Tenant) save(s State) error {
+	if err := writeJSON(filepath.Join(t.repo.Work, "state.json"), s); err != nil {
+		return err
+	}
+	t.state = s
+	return nil
+}
+
+func (s State) active() bool {
+	return len(s.Jobs) > 0 && (s.Jobs[0].State == "Queued" || s.Jobs[0].State == "Running")
+}
+
+func (t *Tenant) view() State {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.state
+}
+
+func (s *Service) signal() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	s := t.state
+	if role == "" {
+		return denied
+	}
+	switch q.Action {
+	case "annotate":
+		if uid != 0 {
+			return denied
+		}
+		if s.active() {
+			return busy
+		}
+		if !hasPoint(s.Points, q.ID) || len(q.Annotation.Note) > 400 {
+			return invalid
+		}
+		s.Notes = maps.Clone(s.Notes)
+		if s.Notes == nil {
+			s.Notes = make(map[string]Annotation)
+		}
+		if q.Annotation == (Annotation{}) {
+			delete(s.Notes, q.ID)
+		} else {
+			s.Notes[q.ID] = q.Annotation
+		}
+		return t.save(s)
+	case "policy":
+		if uid != 0 {
+			return denied
+		}
+		if q.Schedule != "" {
+			stamp, err := time.Parse("15:04", q.Schedule)
+			if err != nil || stamp.Format("15:04") != q.Schedule {
+				return invalid
+			}
+		}
+		if !q.Retention.valid() {
+			return invalid
+		}
+		if s.active() {
+			return busy
+		}
+		s.Retention = q.Retention
+		s.Schedule = q.Schedule
+		s.OnDemand = q.OnDemand
+		return t.save(s)
+	case "cancel":
+		if !s.active() || q.ID != s.Jobs[0].ID {
+			return missing
+		}
+		if uid != 0 && s.Jobs[0].UID != uid {
+			return denied
+		}
+		if t.cancel != nil {
+			t.cancel()
+			return nil
+		}
+		s.Jobs = slices.Clone(s.Jobs)
+		s.Jobs[0].State = "Cancelled"
+		s.Jobs[0].Finished = now
+		return t.save(s)
+	case "backup":
+		if uid != 0 {
+			if !s.OnDemand {
+				return denied
+			}
+			if now.Sub(s.LastRequest) < time.Hour {
+				return rateLimit
+			}
+			s.LastRequest = now
+		}
+	case "scheduled":
+		if uid != 0 {
+			return denied
+		}
+		day := now.UTC().Format(time.DateOnly)
+		if s.Schedule == "" || s.LastScheduled >= day || now.UTC().Format("15:04") < s.Schedule {
+			return nil
+		}
+		s.LastScheduled = day
+	case "check", "index", "compact":
+		if uid != 0 {
+			return denied
+		}
+	case "copy", "download":
+		if q.Action == "download" {
+			count := 0
+			for _, j := range s.Jobs {
+				if j.Action == "download" && j.State == "Completed" && now.Sub(j.Finished) < lifetime {
+					count++
+				}
+			}
+			if count >= 3 {
+				return exportLimit
+			}
+		}
+		if !hasPoint(s.Points, q.ID) || !allowedPath(uid, q.Action, q.Path) {
+			return invalid
+		}
+	default:
+		return invalid
+	}
+	if s.active() {
+		return busy
+	}
+	j := Job{ID: token(), Action: q.Action, Created: now, State: "Queued", UID: uid}
+	if q.Action == "copy" || q.Action == "download" {
+		j.Path = q.Path
+		j.Point = q.ID
+	}
+	s.Jobs = append([]Job{j}, s.Jobs[:min(99, len(s.Jobs))]...)
+	return t.save(s)
+}
+
+func (t *Tenant) run(parent context.Context) bool {
+	t.mu.Lock()
+	s := t.state
+	if len(s.Jobs) == 0 || s.Jobs[0].State != "Queued" {
+		t.mu.Unlock()
+		return false
+	}
+	s.Jobs = slices.Clone(s.Jobs)
+	s.Jobs[0].State = "Running"
+	if err := t.save(s); err != nil {
+		t.mu.Unlock()
+		log.Printf("cannot start job: %v", err)
+		return false
+	}
+	ctx, cancel := context.WithTimeout(parent, 12*time.Hour)
+	t.cancel = cancel
+	t.mu.Unlock()
+	defer cancel()
+	j := s.Jobs[0]
+	points, err := t.execute(ctx, &j)
+	j.State = "Completed"
+	j.Finished = time.Now()
+	if err != nil {
+		j.State = "Failed"
+		if errors.Is(err, omitted) {
+			j.State = "Partial"
+		}
+		if errors.Is(ctx.Err(), context.Canceled) {
+			j.State = "Cancelled"
+		}
+		log.Printf("job %s %s: %v", j.ID, j.Action, err)
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.cancel = nil
+	s = t.state
+	s.Jobs = slices.Clone(s.Jobs)
+	s.Jobs[0] = j
+	if err == nil {
+		if points != nil {
+			s.Points = points
+			s.Indexed = j.Finished
+		}
+		if j.Action == "check" {
+			s.Checked = j.Finished
+		}
+	}
+	if err := t.save(s); err != nil {
+		log.Printf("cannot finish job: %v", err)
+	}
+	return true
+}
+
+func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
+	r := t.repo
+	if r.role(j.UID) == "" {
+		return nil, denied
+	}
+	switch j.Action {
+	case "compact":
+		return nil, r.run(ctx, r.Work, nil, "prune")
+	case "check":
+		return nil, r.run(ctx, r.Work, nil, "check", "--read-data")
+	case "backup", "scheduled":
+		var need int64
+		if pts := t.view().Points; len(pts) > 0 {
+			need = pts[0].Bytes
+		}
+		if err := checkSpace(r.Work, need); err != nil {
+			return nil, err
+		}
+		if err := r.capture(ctx); err != nil {
+			return nil, err
+		}
+		return r.retain(ctx, t.view())
+	case "index":
+		return r.snapshots(ctx)
+	case "copy", "download":
+		pts, err := r.snapshots(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !hasPoint(pts, j.Point) || !allowedPath(j.UID, j.Action, j.Path) {
+			return nil, missing
+		}
+		tmp, err := os.CreateTemp(r.Work, "export-")
+		if err != nil {
+			return nil, err
+		}
+		defer os.Remove(tmp.Name())
+		defer tmp.Close()
+		n, err := r.export(ctx, j.Point, j.Path, tmp)
+		if err != nil {
+			return nil, err
+		}
+		if j.Action == "copy" {
+			folder := "TheBackup-" + j.ID[:12]
+			j.Result = folder
+			if err := tmp.Close(); err != nil {
+				return nil, err
+			}
+			src, err := os.Open(tmp.Name())
+			if err != nil {
+				return nil, err
+			}
+			defer src.Close()
+			return nil, r.deliver(ctx, src, n, folder)
+		}
+		j.Result = n.Name
+		if n.Type == "dir" {
+			j.Result += ".tar"
+		}
+		if err = tmp.Close(); err != nil {
+			return nil, err
+		}
+		return nil, os.Rename(tmp.Name(), filepath.Join(r.Work, "download-"+j.ID))
+	default:
+		return nil, invalid
+	}
+}
+
+func (t *Tenant) download(id string, uid uint32, now time.Time) (*os.File, string, error) {
+	if !digest.MatchString(id) {
+		return nil, "", invalid
+	}
+	for _, j := range t.view().Jobs {
+		if j.ID == id && j.Action == "download" && j.State == "Completed" && uid == j.UID && now.Before(j.Finished.Add(lifetime)) {
+			f, err := os.Open(filepath.Join(t.repo.Work, "download-"+id))
+			return f, j.Result, err
+		}
+	}
+	return nil, "", missing
+}
+
+func (t *Tenant) expire(now time.Time) {
+	files, err := os.ReadDir(t.repo.Work)
+	if err != nil {
+		log.Printf("download cleanup: %v", err)
+		return
+	}
+	for _, f := range files {
+		id, ok := strings.CutPrefix(f.Name(), "download-")
+		if !ok || !digest.MatchString(id) {
+			continue
+		}
+		info, err := f.Info()
+		if err == nil && now.Sub(info.ModTime()) >= lifetime {
+			if err = os.Remove(filepath.Join(t.repo.Work, f.Name())); err != nil {
+				log.Printf("download cleanup: %v", err)
+			}
+		}
+	}
+}
+
+func (s *Service) work(ctx context.Context) {
+	var workers sync.WaitGroup
+	defer workers.Wait()
+	const concurrency = 2
+	running := make(map[*Tenant]bool)
+	done := make(chan *Tenant, concurrency)
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	s.signal()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.wake:
+		case t := <-done:
+			delete(running, t)
+		case <-ticker.C:
+		}
+		for _, t := range s.tenants {
+			if ctx.Err() != nil {
+				return
+			}
+			now := time.Now()
+			t.expire(now)
+			if err := t.request(Request{Action: "scheduled"}, 0, "Administrator", now); err != nil && !errors.Is(err, busy) {
+				log.Printf("schedule: %v", err)
+			}
+			if !running[t] && t.view().active() && len(running) < concurrency {
+
+				running[t] = true
+				workers.Go(func() {
+					started := t.run(ctx)
+					if !started {
+						select {
+						case <-time.After(time.Minute):
+						case <-ctx.Done():
+						}
+					}
+
+					select {
+					case done <- t:
+					case <-ctx.Done():
+					}
+				})
+			}
+		}
+	}
+}
+
+func enrol(ctx context.Context, name, repo string, allowReseller bool) error {
+	if !validRepo(repo) {
+		return invalid
+	}
+	who, owner, err := identify(name)
+	if err != nil {
+		return err
+	}
+	a := Account{Identity: who, Repo: repo, ID: token()}
+	if allowReseller {
+		if owner == "root" {
+			return errors.New("no reseller owns this account")
+		}
+		res, _, err := identify(owner)
+		if err != nil {
+			return err
+		}
+		a.Reseller = &res
+	}
+	p := filepath.Join(configDir, name+".json")
+	if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("account already configured or inaccessible")
+	}
+	r, err := repository(a)
+	if err != nil {
+		return err
+	}
+	key, err := os.OpenFile(r.Key, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = key.WriteString(token() + "\n")
+	if err != nil {
+		key.Close()
+		return err
+	}
+	if err = key.Sync(); err != nil {
+		key.Close()
+		return err
+	}
+	if err = key.Close(); err != nil {
+		return err
+	}
+	if err = r.run(ctx, r.Work, nil, "init"); err != nil {
+		return fmt.Errorf("repository initialisation failed, key retained in %s: %w", r.Key, err)
+	}
+	if err = writeJSON(p, a); err != nil {
+		return err
+	}
+	fmt.Println("Enrolled", name, "(UID "+strconv.Itoa(int(who.UID))+"). Preserve the private configuration and key off site before scheduling backups.")
+	return nil
+}

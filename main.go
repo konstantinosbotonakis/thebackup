@@ -1,0 +1,145 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/cgi"
+	"os"
+	"os/signal"
+	"os/user"
+	"path/filepath"
+	"syscall"
+	"time"
+)
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		if errors.Is(err, omitted) {
+			os.Exit(3)
+		}
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: thebackup version | panel | ctl | serve | enrol USER REPOSITORY [--reseller] | points USER | recover USER SNAPSHOT | restore-missing USER SNAPSHOT --confirm-new-account | vault init|backup|points|recover REPO PASSWORD_FILE [SNAPSHOT]")
+	}
+	switch args[0] {
+	case "version":
+		fmt.Println(version)
+		return nil
+	case "panel":
+		u, err := user.Current()
+		if err != nil || u.Username != os.Getenv("REMOTE_USER") {
+			return denied
+		}
+		return cgi.Serve(http.HandlerFunc(panel))
+	case "extract":
+		if os.Geteuid() == 0 || len(args) != 4 {
+			return denied
+		}
+		return extract(os.Stdin, args[1], args[2], args[3])
+	case "ctl":
+		resp, err := call(context.Background(), os.Stdin)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if _, err = io.Copy(os.Stdout, resp.Body); err != nil {
+			return err
+		}
+		if resp.StatusCode != 200 {
+			return errors.New(resp.Status)
+		}
+		return nil
+	}
+	if os.Geteuid() != 0 {
+		return denied
+	}
+	syscall.Umask(0077)
+	for _, p := range []string{configDir, dataDir} {
+		if err := private(p, true); err != nil {
+			return err
+		}
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	switch args[0] {
+	case "serve", "enrol":
+		lock, err := os.OpenFile(filepath.Join(dataDir, args[0]+".lock"), os.O_CREATE|os.O_RDWR, 0600)
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+		if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+			return busy
+		}
+		if args[0] == "serve" {
+			return serve(ctx)
+		}
+		if len(args) != 3 && (len(args) != 4 || args[3] != "--reseller") {
+			return invalid
+		}
+		return enrol(ctx, args[1], args[2], len(args) == 4)
+	case "vault":
+		return vault(ctx, args[1:])
+	case "points", "recover", "restore-missing":
+		if len(args) < 2 {
+			return invalid
+		}
+		a, err := loadAccount(args[1])
+		if err != nil {
+			return err
+		}
+		r, err := repository(a)
+		if err != nil {
+			return err
+		}
+		if args[0] == "points" {
+			pts, err := r.snapshots(ctx)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(pts)
+		}
+		if args[0] == "restore-missing" {
+			if len(args) != 4 || args[3] != "--confirm-new-account" {
+				return invalid
+			}
+			return r.restoreMissing(ctx, args[2])
+		}
+		if len(args) != 3 {
+			return invalid
+		}
+		dest, err := r.recover(ctx, args[2])
+		if err != nil {
+			return err
+		}
+		fmt.Println(dest)
+		return nil
+	}
+	return invalid
+}
+
+func call(ctx context.Context, body io.Reader) (*http.Response, error) {
+	data, err := io.ReadAll(io.LimitReader(body, 16385))
+	if err != nil || len(data) > 16384 {
+		return nil, invalid
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", "http://localhost/", bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	tr := http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", socket)
+	}}
+	return tr.RoundTrip(req)
+}

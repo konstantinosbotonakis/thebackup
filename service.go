@@ -1,0 +1,243 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"mime"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+)
+
+type peerKey struct{}
+type Overview struct {
+	Name, Role, Destination string
+	Count                   int
+	Latest                  *Point
+	Active, Failed          bool
+}
+type Result struct {
+	Accounts []Overview
+	Account  string
+	State    *State
+	Entries  []Node
+	Changes  []Change
+}
+
+func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, error) {
+	var res Result
+	if q.Action == "list" {
+		for _, t := range s.tenants {
+			role := t.repo.role(uid)
+			if role == "" {
+				continue
+			}
+			state := t.view()
+			dest, _, remote := strings.Cut(t.repo.Repo, ":")
+			if strings.HasPrefix(t.repo.Repo, "/") || !remote {
+				dest = "local"
+			}
+			item := Overview{Name: t.repo.Name, Role: role, Destination: strings.ToUpper(dest), Count: len(state.Points), Active: state.active(), Failed: len(state.Jobs) > 0 && state.Jobs[0].State == "Failed"}
+			if item.Count > 0 {
+				item.Latest = &state.Points[0]
+			}
+			res.Accounts = append(res.Accounts, item)
+		}
+		if len(res.Accounts) == 0 && uid != 0 {
+			return res, denied
+		}
+		sort.Slice(res.Accounts, func(i, j int) bool { return res.Accounts[i].Name < res.Accounts[j].Name })
+		return res, nil
+	}
+	t := s.tenants[q.Account]
+	if t == nil {
+		return res, denied
+	}
+	role := t.repo.role(uid)
+	if role == "" {
+		return res, denied
+	}
+	res.Account = t.repo.Name
+	switch q.Action {
+	case "status":
+	case "browse", "compare":
+		pts := t.view().Points
+		if !hasPoint(pts, q.ID) || q.Action == "browse" && !allowedPath(uid, q.Action, q.Path) || q.Action == "compare" && !hasPoint(pts, q.Before) {
+			return res, invalid
+		}
+		select {
+		case t.browsing <- struct{}{}:
+			defer func() { <-t.browsing }()
+		default:
+			return res, busy
+		}
+		select {
+		case s.reads <- struct{}{}:
+			defer func() { <-s.reads }()
+		default:
+			return res, busy
+		}
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		if q.Action == "compare" {
+			changes, err := t.repo.compare(ctx, q.Before, q.ID)
+			res.Changes = changes
+			return res, err
+		}
+		_, nodes, err := t.repo.browse(ctx, q.ID, q.Path)
+		if err != nil {
+			return res, err
+		}
+		res.Entries = nodes
+		return res, nil
+	default:
+		if err := t.request(q, uid, role, time.Now()); err != nil {
+			return res, err
+		}
+		s.signal()
+	}
+	state := t.view()
+	if uid != 0 {
+		state.Notes = nil
+	}
+	state.Jobs = slices.Clone(state.Jobs)
+	for i := range state.Jobs {
+		j := &state.Jobs[i]
+		j.CanCancel = uid == 0 || j.UID == uid
+		j.CanFetch = j.UID == uid
+		if uid != 0 && j.UID != uid {
+			j.Result = ""
+			j.Path = ""
+		}
+		j.UID = 0
+	}
+	res.State = &state
+	return res, nil
+}
+
+func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	uid, ok := r.Context().Value(peerKey{}).(uint32)
+	if !ok || r.Method != "POST" || r.URL.Path != "/" {
+		http.Error(w, "Access denied", 403)
+		return
+	}
+	var q Request
+	if err := readJSON(http.MaxBytesReader(w, r.Body, 16384), &q); err != nil {
+		http.Error(w, "Invalid request", 400)
+		return
+	}
+	if q.Action == "fetch" {
+		t := s.tenants[q.Account]
+		if t == nil || t.repo.role(uid) == "" {
+			http.Error(w, "Access denied", 403)
+			return
+		}
+		file, name, err := t.download(q.ID, uid, time.Now())
+		if err != nil {
+			http.Error(w, "Download unavailable", 404)
+			return
+		}
+		defer file.Close()
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+		if info, err := file.Stat(); err == nil {
+			w.Header().Set("Content-Length", fmt.Sprint(info.Size()))
+		}
+		if _, err := io.Copy(w, file); err != nil {
+			log.Print("download interrupted")
+		}
+		return
+	}
+	res, err := s.dispatch(r.Context(), q, uid)
+	if err != nil {
+		switch err {
+		case denied:
+			http.Error(w, err.Error(), 403)
+		case invalid, missing:
+			http.Error(w, err.Error(), 400)
+		case busy, rateLimit, exportLimit:
+			http.Error(w, err.Error(), 409)
+		default:
+			http.Error(w, "Operation unavailable. Check the service log.", 500)
+			log.Printf("operation failed: %v", err)
+		}
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(res)
+}
+
+func serve(ctx context.Context) error {
+	svc := Service{tenants: map[string]*Tenant{}, wake: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
+	files, err := filepath.Glob(configDir + "/*.json")
+	if err != nil {
+		return err
+	}
+	ids := map[string]bool{}
+	for _, p := range files {
+		a, err := loadAccount(strings.TrimSuffix(filepath.Base(p), ".json"))
+		if err != nil {
+			return err
+		}
+		if ids[a.ID] {
+			return errors.New("duplicate repository identity")
+		}
+		ids[a.ID] = true
+		r, err := repository(a)
+		if err != nil {
+			return err
+		}
+		t, err := openTenant(r)
+		if err != nil {
+			return err
+		}
+		svc.tenants[a.Name] = t
+	}
+	if st, err := os.Lstat(socket); err == nil {
+		if st.Mode()&os.ModeSocket == 0 {
+			return invalid
+		}
+		if err = os.Remove(socket); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	if err = os.Chmod(socket, 0666); err != nil {
+		return err
+	}
+	server := http.Server{Handler: &svc, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Minute, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192,
+		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+			uid, err := peer(c.(*net.UnixConn))
+			if err != nil {
+				c.Close()
+				return ctx
+			}
+			return context.WithValue(ctx, peerKey{}, uid)
+		}}
+	done := make(chan struct{})
+	go func() { svc.work(ctx); close(done) }()
+	go func() { <-ctx.Done(); server.Close() }()
+	if err = server.Serve(listener); err != nil && err != http.ErrServerClosed {
+		return err
+	}
+	<-done
+	return nil
+}

@@ -1,0 +1,79 @@
+package main
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+)
+
+//go:embed panel/index.html
+var layout string
+
+//go:embed panel/style.css
+var css string
+
+//go:embed panel/app.js
+var javascript string
+
+//go:embed brand/icon.svg
+var icon []byte
+
+func page(nonce string) string {
+	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", javascript).Replace(layout)
+}
+
+func panel(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("Referrer-Policy", "same-origin")
+	h.Set("X-Content-Type-Options", "nosniff")
+	nonce := token()
+	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; img-src data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'")
+	if r.Method == "GET" {
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		io.WriteString(w, page(nonce))
+		return
+	}
+	origin, err := url.Parse(r.Header.Get("Origin"))
+	if r.Method != "POST" || err != nil || origin.Scheme != "https" || origin.Host == "" || origin.Host != r.Host || origin.User != nil || origin.Path != "" {
+		http.Error(w, "Invalid origin", 403)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 16384)
+	var body io.Reader = r.Body
+	switch r.Header.Get("Content-Type") {
+	case "application/json":
+		if r.Header.Get("X-TheBackup") != "1" {
+			http.Error(w, "Missing request header", 403)
+			return
+		}
+	case "application/x-www-form-urlencoded":
+		if err = r.ParseForm(); err != nil {
+			http.Error(w, "Invalid form", 400)
+			return
+		}
+		b, _ := json.Marshal(Request{Action: "fetch", Account: r.PostForm.Get("account"), ID: r.PostForm.Get("id")})
+		body = bytes.NewReader(b)
+	default:
+		http.Error(w, "Invalid content type", 415)
+		return
+	}
+	resp, err := call(r.Context(), body)
+	if err != nil {
+		http.Error(w, "The backup service is unavailable.", 503)
+		return
+	}
+	defer resp.Body.Close()
+	for _, k := range []string{"Content-Type", "Content-Length", "Content-Disposition", "Content-Security-Policy"} {
+		if v := resp.Header.Get(k); v != "" {
+			h.Set(k, v)
+		}
+	}
+	w.WriteHeader(resp.StatusCode)
+	io.Copy(w, resp.Body)
+}

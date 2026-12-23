@@ -1,0 +1,368 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+)
+
+type Repository struct {
+	Account
+	Restic, Key, Work string
+	Env               []string
+}
+
+type Point struct {
+	ID                  string
+	Time                time.Time
+	Files, Bytes, Added int64
+}
+type Node struct {
+	Name, Type, Path string
+	Size             int64
+	Modified         time.Time `json:"mtime"`
+}
+
+var missing = errors.New("item unavailable")
+var tooLarge = errors.New("result too large")
+
+func repository(a Account) (Repository, error) {
+	r := Repository{a, resticBin, keyPath(a), filepath.Join(dataDir, a.ID), nil}
+	if err := os.MkdirAll(r.Work, 0700); err != nil {
+		return r, err
+	}
+	if err := private(r.Work, true); err != nil {
+		return r, err
+	}
+	p := filepath.Join(configDir, a.Name+".env")
+	if err := private(p, false); errors.Is(err, os.ErrNotExist) {
+		return r, nil
+	} else if err != nil {
+		return r, err
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return r, err
+	}
+	defer f.Close()
+	s := bufio.NewScanner(f)
+	for s.Scan() {
+		line := s.Text()
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		name, _, ok := strings.Cut(line, "=")
+		if !ok {
+			return r, invalid
+		}
+		switch name {
+		case "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_DEFAULT_REGION", "B2_ACCOUNT_ID", "B2_ACCOUNT_KEY", "AZURE_ACCOUNT_NAME", "AZURE_ACCOUNT_KEY", "GOOGLE_PROJECT_ID", "GOOGLE_APPLICATION_CREDENTIALS":
+			r.Env = append(r.Env, line)
+		default:
+			return r, invalid
+		}
+	}
+	return r, s.Err()
+}
+
+func (r Repository) run(ctx context.Context, dir string, out io.Writer, args ...string) error {
+	cmd := exec.CommandContext(ctx, r.Restic, args...)
+	cmd.Dir = dir
+	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "HOME=/root", "LANG=C", "GOMAXPROCS=2", "RESTIC_REPOSITORY=" + r.Repo, "RESTIC_PASSWORD_FILE=" + r.Key, "RESTIC_CACHE_DIR=" + r.Work + "/cache", "TMPDIR=" + r.Work}, r.Env...)
+	isolate(cmd)
+	cmd.Stdout = out
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(err, tooLarge) {
+			return tooLarge
+		}
+		// Backends can include secrets or customer filenames in stderr.
+		return fmt.Errorf("restic %s failed (%w)", args[0], err)
+	}
+	return nil
+}
+
+type bounded struct{ bytes.Buffer }
+
+func (b *bounded) ReadFrom(reader io.Reader) (int64, error) {
+	return io.Copy(struct{ io.Writer }{b}, reader)
+}
+
+func (b *bounded) Write(p []byte) (int, error) {
+	if b.Len()+len(p) > 32<<20 {
+		return 0, tooLarge
+	}
+	return b.Buffer.Write(p)
+}
+
+func (r Repository) snapshots(ctx context.Context) ([]Point, error) {
+	var buf bounded
+	if err := r.run(ctx, r.Work, &buf, "snapshots", "--json", "--host", r.ID, "--tag", "ready"); err != nil {
+		return nil, err
+	}
+	var raw []struct {
+		ID, Hostname string
+		Time         time.Time
+		Tags         []string
+		Summary      struct {
+			Files int64 `json:"total_files_processed"`
+			Bytes int64 `json:"total_bytes_processed"`
+			Added int64 `json:"data_added_packed"`
+		}
+	}
+	if err := json.Unmarshal(buf.Bytes(), &raw); err != nil {
+		return nil, err
+	}
+	points := make([]Point, 0, len(raw))
+	for _, p := range raw {
+		if p.Hostname != r.ID || !digest.MatchString(p.ID) || !slices.Contains(p.Tags, "ready") {
+			return nil, denied
+		}
+		points = append(points, Point{p.ID, p.Time, p.Summary.Files, p.Summary.Bytes, p.Summary.Added})
+	}
+	sort.Slice(points, func(i, j int) bool {
+		if points[i].Time.Equal(points[j].Time) {
+			return points[i].ID < points[j].ID
+		}
+		return points[i].Time.After(points[j].Time)
+	})
+	return points, nil
+}
+
+// Only promote a snapshot after a clean exit. restic can create a partial
+// snapshot when source files cannot be read (exit status 3).
+func (r Repository) backup(ctx context.Context, dir string) error {
+	st, err := os.Lstat(filepath.Join(dir, "homedir"))
+	if err != nil || !st.IsDir() {
+		return errors.New("missing account home in package")
+	}
+	return r.store(ctx, dir, "account")
+}
+
+func (r Repository) store(ctx context.Context, dir, kind string) error {
+	var b bounded
+	if err := r.run(ctx, dir, &b, "backup", "--quiet", "--json", "--host", r.ID, "--tag", kind, "--one-file-system", "."); err != nil {
+		return err
+	}
+	var summary struct {
+		ID string `json:"snapshot_id"`
+	}
+	if err := json.Unmarshal(b.Bytes(), &summary); err != nil || !digest.MatchString(summary.ID) {
+		return errors.New("backup did not produce a snapshot")
+	}
+	return r.run(ctx, r.Work, nil, "tag", "--add", "ready", summary.ID)
+}
+
+func (r Repository) capture(ctx context.Context) error {
+	live, _, err := identify(r.Name)
+	if err != nil || live != r.Identity {
+		return denied
+	}
+	tmp, err := os.MkdirTemp(r.Work, "capture-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	cmd := exec.CommandContext(ctx, "/usr/local/cpanel/scripts/pkgacct", "--incremental", r.Name, tmp)
+	isolate(cmd)
+	cmd.Env = []string{"PATH=/usr/local/cpanel/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/bin", "HOME=/root", "LANG=C"}
+	if err = cmd.Run(); err != nil {
+		return fmt.Errorf("pkgacct failed (%w)", err)
+	}
+	dir := filepath.Join(tmp, "cpmove-"+r.Name)
+	if err = private(tmp, true); err != nil {
+		return err
+	}
+	st, err := os.Lstat(dir)
+	if err != nil || !st.IsDir() {
+		return errors.New("pkgacct did not produce a directory")
+	}
+	live, _, err = identify(r.Name)
+	if err != nil || live != r.Identity {
+		return denied
+	}
+	return r.backup(ctx, dir)
+}
+
+func validPath(p string) bool {
+	return fs.ValidPath(p) && p != "." && len(p) <= 4096 && !strings.ContainsAny(p, "\x00\r\n\\")
+}
+
+func homePath(p string) bool { return p == "homedir" || strings.HasPrefix(p, "homedir/") }
+
+func allowedPath(uid uint32, action, p string) bool {
+	if uid == 0 && p == "" && action == "browse" {
+		return true
+	}
+	if !validPath(p) {
+		return false
+	}
+	if homePath(p) {
+		return true
+	}
+	return uid == 0 && (action == "browse" || action == "download")
+}
+
+func (r Repository) browse(ctx context.Context, id, p string) (Node, []Node, error) {
+	if !digest.MatchString(id) || (p != "" && !validPath(p)) {
+		return Node{}, nil, invalid
+	}
+	var b bounded
+	if err := r.run(ctx, r.Work, &b, "ls", "--json", id, "/"+p); err != nil {
+		return Node{}, nil, err
+	}
+	var current Node
+	if p == "" {
+		current = Node{Type: "dir", Path: "/"}
+	}
+	var nodes []Node
+	d := json.NewDecoder(&b)
+	for {
+		var n Node
+		if err := d.Decode(&n); err == io.EOF {
+			break
+		} else if err != nil {
+			return Node{}, nil, err
+		}
+		if n.Path == "/"+p {
+			current = n
+			continue
+		}
+		if single(n.Name) && path.Dir(n.Path) == "/"+p && n.Path == path.Join("/", p, n.Name) && validPath(strings.TrimPrefix(n.Path, "/")) {
+			nodes = append(nodes, n)
+		}
+	}
+	if current.Type != "dir" && current.Type != "file" {
+		return Node{}, nil, missing
+	}
+	return current, nodes, nil
+}
+
+func (r Repository) export(ctx context.Context, id, p string, out *os.File) (Node, error) {
+	node, _, err := r.browse(ctx, id, p)
+	if err != nil {
+		return Node{}, err
+	}
+	if err = r.run(ctx, r.Work, &guardedFile{file: out}, "dump", id, "/"+p); err != nil {
+		return Node{}, err
+	}
+	info, err := out.Stat()
+	if err != nil {
+		return Node{}, err
+	}
+	if node.Type == "file" && info.Size() != node.Size {
+		return Node{}, errors.New("incomplete export")
+	}
+	_, err = out.Seek(0, 0)
+	return node, err
+}
+
+func (r Repository) recover(ctx context.Context, id string) (string, error) {
+	return r.restoreTree(ctx, id, "cpmove-"+r.Name)
+}
+func (r Repository) restoreTree(ctx context.Context, id, name string) (string, error) {
+	pts, err := r.snapshots(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !hasPoint(pts, id) {
+		return "", missing
+	}
+	for _, p := range pts {
+		if p.ID == id {
+			if err := checkSpace(r.Work, p.Bytes); err != nil {
+				return "", err
+			}
+		}
+	}
+	tmp, err := os.MkdirTemp(r.Work, "recovery-")
+	if err != nil {
+		return "", err
+	}
+	dest := filepath.Join(tmp, name)
+	if err = r.run(ctx, r.Work, nil, "restore", "--verify", "--target", dest, id); err != nil {
+		os.RemoveAll(tmp)
+		return "", err
+	}
+	return dest, nil
+}
+
+func hasPoint(pts []Point, id string) bool {
+	return digest.MatchString(id) && slices.ContainsFunc(pts, func(p Point) bool { return p.ID == id })
+}
+
+func (r Repository) deliver(ctx context.Context, src *os.File, n Node, folder string) error {
+	u, _, err := identify(r.Name)
+	if err != nil || u != r.Identity {
+		return denied
+	}
+	cmd := exec.CommandContext(ctx, binary, "extract", folder, n.Type, strings.TrimPrefix(n.Path, "/"))
+	cmd.Dir = u.Home
+	cmd.Env = []string{"HOME=" + u.Home}
+	cmd.Stdin = src
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: u.UID, Gid: u.GID, Groups: []uint32{}}}
+	isolate(cmd)
+	if err := cmd.Run(); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 3 {
+			return omitted
+		}
+		return errors.New("could not write recovery folder")
+	}
+	return nil
+}
+
+type Change struct {
+	Path     string
+	Modifier string
+}
+
+// Scope the comparison at the storage layer, so cPanel never receives
+// the names or change counts of admin-only account metadata.
+func (r Repository) compare(ctx context.Context, before, after string) ([]Change, error) {
+	if !digest.MatchString(before) || !digest.MatchString(after) || before == after {
+		return nil, invalid
+	}
+	var buf bounded
+	if err := r.run(ctx, r.Work, &buf, "diff", "--json", before+":/homedir", after+":/homedir"); err != nil {
+		return nil, err
+	}
+	var changes []Change
+	d := json.NewDecoder(&buf)
+	for {
+		var row struct {
+			Change
+			Type string `json:"message_type"`
+		}
+		if err := d.Decode(&row); err == io.EOF {
+			break
+		} else if err != nil {
+			return nil, err
+		}
+		if row.Type != "change" {
+			continue
+		}
+		name := strings.TrimSuffix(row.Path, "/")
+		if !strings.HasPrefix(name, "/") || !validPath("homedir"+name) {
+			return nil, invalid
+		}
+		changes = append(changes, row.Change)
+	}
+	return changes, nil
+}
