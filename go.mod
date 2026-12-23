@@ -1,3 +1,3 @@
-module github.com/konstantinosbotonakis/thebackup
+module thebackup
 
 go 1.25.0
