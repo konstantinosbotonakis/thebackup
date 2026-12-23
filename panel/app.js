@@ -64,6 +64,7 @@ function bytes(n) {
 }
 const labels = {
   compact: "Reclaim storage",
+  sync: "Sync copies",
   index: "Refresh catalogue",
   check: "Integrity check",
   backup: "On-demand backup",
@@ -560,7 +561,11 @@ function jobs() {
         el(
           "strong",
           ["Failed", "Partial"].includes(j.State) ? "bad" : j.State === "Completed" ? "ok" : "",
-          j.State === "Partial" ? "Partial · links or special files skipped" : j.State,
+          j.State === "Partial"
+            ? j.Action === "copy"
+              ? "Partial · links or special files skipped"
+              : "Partial · secondary copy failed"
+            : j.State,
         ),
         tools,
       ),
@@ -806,6 +811,7 @@ function settings() {
         btn("Refresh catalogue", () => submit("index", {})),
         btn("Check all data", () => confirmTask("check")),
         btn("Reclaim storage", () => confirmTask("compact")),
+        ...(active.Copies?.length ? [btn("Sync copies", () => confirmTask("sync"))] : []),
       ),
     ),
   );
@@ -829,6 +835,13 @@ function confirmTask(action, data = {}, point) {
         ? "This saves the configured server directory."
         : "This queues a full account capture. Only new blocks are added to storage.",
       "Start backup",
+    ],
+    sync: [
+      "Sync secondary repositories?",
+      "Copy available recovery points to " +
+        active.Copies?.join(", ") +
+        ". This may use significant bandwidth.",
+      "Sync copies",
     ],
     compact: [
       "Reclaim unused storage?",

@@ -213,7 +213,10 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 			return nil
 		}
 		s.LastScheduled = slot
-	case "check", "index", "compact":
+	case "check", "index", "compact", "sync":
+		if q.Action == "sync" && len(t.repo.Copies) == 0 {
+			return invalid
+		}
 		if uid != 0 {
 			return denied
 		}
@@ -274,7 +277,7 @@ func (t *Tenant) run(parent context.Context) bool {
 	j.Finished = time.Now()
 	if err != nil {
 		j.State = "Failed"
-		if errors.Is(err, omitted) {
+		if errors.Is(err, omitted) || errors.Is(err, incompleteCopy) {
 			j.State = "Partial"
 		}
 		if errors.Is(ctx.Err(), context.Canceled) {
@@ -287,14 +290,12 @@ func (t *Tenant) run(parent context.Context) bool {
 	s = t.state
 	s.Jobs = slices.Clone(s.Jobs)
 	s.Jobs[0] = j
-	if err == nil {
-		if points != nil {
-			s.Points = points
-			s.Indexed = j.Finished
-		}
-		if j.Action == "check" {
-			s.Checked = j.Finished
-		}
+	if points != nil {
+		s.Points = points
+		s.Indexed = j.Finished
+	}
+	if err == nil && j.Action == "check" {
+		s.Checked = j.Finished
 	}
 	alert := s.AlertEmail != "" && (j.State == "Failed" || j.State == "Partial") && j.Finished.Sub(s.LastAlert) >= time.Hour
 	if alert {
@@ -318,6 +319,8 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		return nil, denied
 	}
 	switch j.Action {
+	case "sync":
+		return nil, r.replicate(ctx)
 	case "compact":
 		return nil, r.run(ctx, r.Work, nil, "prune")
 	case "check":
@@ -332,6 +335,10 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		}
 		if err := r.capture(ctx); err != nil {
 			return nil, err
+		}
+		if err := r.replicate(ctx); err != nil {
+			pts, lookup := r.snapshots(ctx)
+			return pts, errors.Join(err, lookup)
 		}
 		return r.retain(ctx, t.view())
 	case "index":
@@ -495,7 +502,21 @@ func initialise(ctx context.Context, a Account) error {
 	if err != nil {
 		return err
 	}
-	key, err := os.OpenFile(r.Key, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err = createKey(r.Key); err != nil {
+		return err
+	}
+	if err = r.run(ctx, r.Work, nil, "init"); err != nil {
+		return fmt.Errorf("repository initialisation failed, key retained in %s: %w", r.Key, err)
+	}
+	if err = writeJSON(p, a); err != nil {
+		return err
+	}
+	fmt.Println("Enrolled", a.Name+". Preserve the private configuration and key off site before scheduling backups.")
+	return nil
+}
+
+func createKey(path string) error {
+	key, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
 	}
@@ -511,12 +532,5 @@ func initialise(ctx context.Context, a Account) error {
 	if err = key.Close(); err != nil {
 		return err
 	}
-	if err = r.run(ctx, r.Work, nil, "init"); err != nil {
-		return fmt.Errorf("repository initialisation failed, key retained in %s: %w", r.Key, err)
-	}
-	if err = writeJSON(p, a); err != nil {
-		return err
-	}
-	fmt.Println("Enrolled", a.Name+". Preserve the private configuration and key off site before scheduling backups.")
 	return nil
 }

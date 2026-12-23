@@ -35,6 +35,8 @@ echo "server file" >/srv/reports/totals
 ln -s /srv/reports /srv/link
 if thebackup enrol-directory bad /srv/link /tmp/dirrepo 2>/dev/null; then exit 1;fi
 thebackup enrol-directory reports /srv/reports /tmp/dirrepo
+thebackup add-copy reports mirror /tmp/report-copy
+if thebackup add-copy reports mirror /tmp/repeated 2>/dev/null; then exit 1;fi
 thebackup serve &
 pid=$!
 trap 'kill "$pid"; wait "$pid"' EXIT
@@ -131,6 +133,12 @@ test "${#report}" = 64
 dircopy=$(thebackup recover reports "$report")
 cmp /srv/reports/totals "$dircopy/totals"
 if thebackup restore-missing reports "$report" --confirm-new-account 2>/dev/null; then exit 1;fi
+mv /tmp/dirrepo /tmp/primary-offline
+copyid=$(thebackup points reports mirror | perl -MJSON::PP -0777 -ne 'print decode_json($_)->[0]{ID}')
+test "${#copyid}" = 64
+mirrored=$(thebackup recover reports "$copyid" mirror)
+cmp /srv/reports/totals "$mirrored/totals"
+echo 'PASS: recovery from independently encrypted secondary with primary absent'
 echo 'PASS: trusted server directory, root-only scope, batch capture and verification'
 umask 077
 head -c 36 /dev/urandom | base64 >/root/vault.key

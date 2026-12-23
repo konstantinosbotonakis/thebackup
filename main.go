@@ -14,7 +14,6 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -31,7 +30,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: thebackup version | panel | ctl | serve | enrol USER REPOSITORY [--reseller] | enrol-directory NAME PATH REPOSITORY | points USER | recover USER SNAPSHOT | restore-missing USER SNAPSHOT --confirm-new-account | vault init|backup|points|recover REPO PASSWORD_FILE [SNAPSHOT]")
+		return errors.New("usage: thebackup version | panel | ctl | serve | enrol USER REPOSITORY [--reseller] | enrol-directory NAME PATH REPOSITORY | add-copy USER LABEL REPOSITORY | points USER [LABEL] | recover USER SNAPSHOT [LABEL] | restore-missing USER SNAPSHOT --confirm-new-account | vault init|backup|points|recover REPO PASSWORD_FILE [SNAPSHOT]")
 	}
 	switch args[0] {
 	case "version":
@@ -74,8 +73,12 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	switch args[0] {
-	case "serve", "enrol", "enrol-directory":
-		lock, err := os.OpenFile(filepath.Join(dataDir, strings.TrimSuffix(args[0], "-directory")+".lock"), os.O_CREATE|os.O_RDWR, 0600)
+	case "serve", "enrol", "enrol-directory", "add-copy":
+		lockName := "enrol.lock"
+		if args[0] == "serve" {
+			lockName = "serve.lock"
+		}
+		lock, err := os.OpenFile(filepath.Join(dataDir, lockName), os.O_CREATE|os.O_RDWR, 0600)
 		if err != nil {
 			return err
 		}
@@ -85,6 +88,12 @@ func run(args []string) error {
 		}
 		if args[0] == "serve" {
 			return serve(ctx)
+		}
+		if args[0] == "add-copy" {
+			if len(args) != 4 {
+				return invalid
+			}
+			return addCopy(ctx, args[1], args[2], args[3])
 		}
 		if args[0] == "enrol-directory" {
 			if len(args) != 4 {
@@ -110,7 +119,28 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
+		if (args[0] == "points" && len(args) == 3) || (args[0] == "recover" && len(args) == 4) {
+			label := args[len(args)-1]
+			match := false
+			for _, cp := range a.Copies {
+				if cp.Label == label {
+					r = r.secondary(cp)
+					match = true
+					break
+				}
+			}
+			if !match {
+				return missing
+			}
+			args = args[:len(args)-1]
+		}
+		if err = private(r.Key, false); err != nil {
+			return err
+		}
 		if args[0] == "points" {
+			if len(args) != 2 {
+				return invalid
+			}
 			pts, err := r.snapshots(ctx)
 			if err != nil {
 				return err

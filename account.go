@@ -40,7 +40,8 @@ type Identity struct {
 }
 
 type Account struct {
-	Directory string `json:",omitempty"`
+	Copies    []Replica `json:",omitempty"`
+	Directory string    `json:",omitempty"`
 	Identity
 	ID       string
 	Repo     string
@@ -199,7 +200,10 @@ func loadAccount(name string) (Account, error) {
 	if a.Name != name || !digest.MatchString(a.ID) || !validRepo(a.Repo) {
 		return a, invalid
 	}
-	return a, private(keyPath(a), false)
+	if err = a.validateCopies(); err != nil {
+		return a, err
+	}
+	return a, nil
 }
 
 func keyPath(a Account) string { return filepath.Join(configDir, a.ID+".key") }

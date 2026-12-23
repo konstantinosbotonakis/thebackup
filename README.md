@@ -44,6 +44,8 @@ systemctl restart thebackup
 
 For an administrator-only directory, use `./thebackup enrol-directory reports /srv/reports sftp:backup-lab:/backups/reports`. Use a trusted tree with a root-owned path. The source must be separate from the repository. The capture stays on one filesystem. Administrators can browse and download the content or run `./thebackup recover reports "$POINT"` to recover it privately.
 
+To add another destination, run `./thebackup add-copy labuser mirror sftp:second-lab:/backups/labuser`. Update the recovery vault and restart the service. In Settings, choose **Sync copies**. Each new backup copies available recovery points before expiry runs. If a copy fails, the primary keeps its history. Each secondary uses its own key. Primary expiry never removes secondary data, so monitor storage separately.
+
 An absolute local directory works for testing. Enrolment creates a new key and initialises a repository. It does not import an existing backup set. Add `--reseller` only if you intend to give the current reseller access. Restarting interrupts active work, so enrol accounts before scheduling jobs.
 
 Keep `/etc/thebackup` and `/var/lib/thebackup` root-owned with mode 0700. Preserve credentials and keys separately from the account data. Never share them in an issue. The service identifies local callers by Linux UID. **Any process running as the enrolled user can use that user's recovery permissions**, including applications hosted by the account. Hiding a menu item does not revoke those permissions.
@@ -71,6 +73,8 @@ Initialise once. Repeat the configuration backup after enrolment or key changes.
 
 Use `./thebackup points labuser` to read the repository without the daemon. Pass a full snapshot ID to `./thebackup recover labuser "$POINT"` to stage and verify an account package. This leaves live account data untouched.
 
+When the primary is unavailable, `./thebackup points labuser mirror` lists the secondary's own identifiers. Use `./thebackup recover labuser "$POINT" mirror` to verify a copy from that destination.
+
 The experimental `restore-missing` command delegates account creation to cPanel's [restricted restore](https://docs.cpanel.net/whm/scripts/the-restorepkg-script/). It refuses an existing account and requires an explicit creation flag. Restricted restore may skip components, including addon domains. Review the cPanel report and verify files, databases, mail, DNS, access and account ownership separately. Do not treat process exit as proof of recovery.
 
 The included uninstall script removes the plugin and service. It retains keys, state and repositories.
@@ -82,7 +86,7 @@ The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and availab
 | Area | Current coverage | Still to verify or implement |
 | --- | --- | --- |
 | Account backup | Account packages, trusted server directories, encrypted deduplicated snapshots, calendar schedules and manual runs | Real cPanel captures, exclusions, advanced filters, multiple schedules per job and archive formats |
-| Destinations | Local disk and SFTP tested with restic | Cloud backend acceptance, destination management, replication, immutable storage and capacity controls |
+| Destinations | Local disk, SFTP and secondary copies | Cloud backend acceptance, destination management, immutable storage and capacity controls |
 | Recovery | Home copies, downloads, comparisons, administrator package access, offline staging | Real account recovery, in-place component restores, mail, databases, grants, DNS, SSL, cron and FTP workflows |
 | Operations | Batch jobs, persistent queue, manual retry, email alerts, notes, protection, retention and integrity checks | Priority, automated retries, hooks, additional notification providers, monitoring, MFA and advanced permissions |
 | Disaster recovery | Separate encrypted configuration recovery and staged account recovery | Full server rebuild, bare-metal jobs, cloning and multi-host recovery drills |
