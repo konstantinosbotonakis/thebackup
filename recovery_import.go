@@ -233,7 +233,7 @@ func (p savedPolicy) resume(now time.Time, points []Point, snapshot string) Stat
 	// during the outage. Expiry requires a separate post-recovery decision.
 	s := State{QueuePolicy: p.QueuePolicy, Calendar: p.Calendar, Schedule: p.Schedule, Retention: p.Retention, Plans: p.Plans, Notes: p.remapNotes(points),
 		OnDemand: p.OnDemand, OriginalRestore: p.OriginalRestore, DatabaseRecovery: p.DatabaseRecovery, MailRecovery: p.MailRecovery,
-		AlertEmail: p.AlertEmail, Points: points, Indexed: now, RecoveredFrom: snapshot, ExpiryHold: true}
+		DNSRecovery: p.DNSRecovery, AlertEmail: p.AlertEmail, Points: points, Indexed: now, RecoveredFrom: snapshot, ExpiryHold: true}
 	s.LastScheduled = s.Calendar.slot(now, s.Schedule)
 	s.Plans = slices.Clone(s.Plans)
 	for i := range s.Plans {

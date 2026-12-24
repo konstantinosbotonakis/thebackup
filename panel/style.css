@@ -787,3 +787,96 @@ dialog select {
     justify-content: flex-start;
   }
 }
+.dns-context {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.dns-tools,
+.dns-pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.dns-tools {
+  margin-top: 18px;
+  flex-wrap: wrap;
+}
+.dns-tools input {
+  flex: 1 1 190px;
+  min-width: 0;
+}
+.dns-list {
+  margin: 16px 0;
+  max-height: 40dvh;
+  overflow: auto;
+  border-block: 1px solid var(--line);
+}
+.dns-set {
+  padding: 15px 10px;
+  overflow-wrap: anywhere;
+}
+.dns-set + .dns-set {
+  border-top: 1px solid var(--line);
+}
+.dns-set:has(:checked) {
+  background: var(--soft);
+}
+.dns-pick {
+  cursor: pointer;
+}
+.dns-pick strong {
+  flex: 1;
+  min-width: 0;
+}
+.dns-pick input {
+  margin: 0;
+  flex: none;
+}
+.dns-pick span {
+  font-size: 13px;
+  font-weight: 600;
+}
+.dns-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 10px 0 0 30px;
+}
+.dns-values > * {
+  display: block;
+}
+.dns-values code {
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.dns-values code + small {
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.dns-bottom {
+  justify-content: space-between;
+}
+@media (max-width: 520px) {
+  .dns-list {
+    max-height: 28dvh;
+    min-height: 140px;
+  }
+  .dns-bottom {
+    position: sticky;
+    bottom: -17px;
+    padding: 10px 0;
+    background: var(--paper);
+  }
+  .dns-pair {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    margin-left: 0;
+  }
+  .dns-set {
+    padding: 10px 6px;
+  }
+  .dns-tools input {
+    flex-basis: 100%;
+  }
+}

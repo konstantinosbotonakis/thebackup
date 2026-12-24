@@ -12,7 +12,10 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o "$pk
 cp packaging/install.json "$work/ui/"
 cp brand/icon.svg "$work/ui/thebackup.svg"
 tar -czf "$pkg/plugin.tar.gz" -C "$work/ui" install.json thebackup.svg
-cp "$(go list -m -f '{{.Dir}}' golang.org/x/sys)/LICENSE" "$pkg/LICENSE-x-sys"
+for module in golang.org/x/sys golang.org/x/net; do
+  cp "$(go list -m -f '{{.Dir}}' "$module")/LICENSE" "$pkg/LICENSE-x-${module##*/}"
+done
+cp "$(go list -m -f '{{.Dir}}' github.com/miekg/dns)/LICENSE" "$pkg/LICENSE-dns"
 cp LICENSE packaging/{install.sh,uninstall.sh,panel.pl,thebackup.conf,thebackup.service} brand/thebackup.png "$pkg/"
 (cd "$pkg" && shasum -a 256 ./* >SHA256SUMS)
 tar -czf "dist/thebackup-$version-linux-amd64.tar.gz" -C "$work" "thebackup-$version"

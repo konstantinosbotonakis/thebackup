@@ -12,12 +12,18 @@ import (
 // Use WHM's stdin JSON interface. UAPI command-line parameters would
 // expose the temporary database password in the process list.
 func (a Account) uapi(ctx context.Context, module, fn string, params map[string]string, out any) error {
+	input := make(map[string]any, len(params)+3)
+	for key, value := range params {
+		input[key] = value
+	}
+	return a.uapiInput(ctx, module, fn, input, out)
+}
+
+// Some APIs accept several values for one parameter, e.g. DNS record adds.
+func (a Account) uapiInput(ctx context.Context, module, fn string, params map[string]any, out any) error {
 	live, _, err := identify(a.Name)
 	if err != nil || live != a.Identity {
 		return denied
-	}
-	if params == nil {
-		params = map[string]string{}
 	}
 	params["cpanel.user"] = a.Name
 	params["cpanel.module"] = module

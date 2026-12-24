@@ -146,7 +146,7 @@ func (t *Tenant) changeJob(s State, q Request, uid uint32, now time.Time) error 
 	}
 	if q.Action == "cancel" {
 		if j.State == "Running" {
-			if t.cancel == nil {
+			if t.cancel == nil || j.Stage == "applyDNS" {
 				return busy
 			}
 			t.cancel()
@@ -282,6 +282,8 @@ func queueItems(tenants map[string]*Tenant, now time.Time) []queueItem {
 				continue
 			}
 			j.UID = 0
+			j.DNS = nil
+			j.DNSUndoHash = ""
 			j.Path, j.Target, j.Folder, j.Result, j.MessageKey, j.CleanupUser = "", "", "", "", "", ""
 			rows = append(rows, queueItem{Account: name, Job: j, Slow: j.slow(state.QueuePolicy, now)})
 		}

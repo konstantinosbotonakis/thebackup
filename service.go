@@ -30,6 +30,8 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	Zones        []string         `json:",omitempty"`
+	DNS          *dnsReview       `json:",omitempty"`
 	Queue        *queueView       `json:",omitempty"`
 	Vault        *vaultStatus     `json:",omitempty"`
 	Recovery     *recoverySummary `json:",omitempty"`
@@ -46,6 +48,27 @@ type Result struct {
 	State        *State
 	Entries      []Node
 	Changes      []Change
+}
+
+// A domain list and comparison each need a repository read. Let one
+// overlapping preview wait without consuming a server-wide reader slot.
+func (t *Tenant) beginRead(ctx context.Context, action string) bool {
+	select {
+	case t.browsing <- struct{}{}:
+		return true
+	default:
+	}
+	if (action != "zones" && action != "dnsReview") || !t.dnsWaiting.CompareAndSwap(false, true) {
+		return false
+	}
+	defer t.dnsWaiting.Store(false)
+	select {
+	case t.browsing <- struct{}{}:
+		return true
+	case <-ctx.Done():
+	case <-time.After(8 * time.Second):
+	}
+	return false
 }
 
 func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, error) {
@@ -143,13 +166,11 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		return res, nil
 	}
 	switch q.Action {
-	case "mailReview", "mailMessages", "restoreMail", "browse", "compare", "databases", "mailboxes", "fileReview":
-		select {
-		case t.browsing <- struct{}{}:
-			defer func() { <-t.browsing }()
-		default:
+	case "zones", "dnsReview", "restoreDNS", "mailReview", "mailMessages", "restoreMail", "browse", "compare", "databases", "mailboxes", "fileReview":
+		if !t.beginRead(ctx, q.Action) {
 			return res, busy
 		}
+		defer func() { <-t.browsing }()
 		select {
 		case s.reads <- struct{}{}:
 			defer func() { <-s.reads }()
@@ -161,6 +182,44 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		defer cancel()
 	}
 	switch q.Action {
+	case "zones":
+		state := t.view()
+		if !t.dnsAccess(uid, state) {
+			return res, denied
+		}
+		pt, ok := findPoint(state.Points, q.ID)
+		if !ok || !pt.supports("dns") {
+			return res, invalid
+		}
+		files, err := t.repo.dnsFiles(ctx, q.ID)
+		if err != nil {
+			return res, err
+		}
+		for name := range files {
+			res.Zones = append(res.Zones, name)
+		}
+		slices.Sort(res.Zones)
+		return res, nil
+	case "dnsReview", "restoreDNS":
+		review, live, err := t.dnsPreview(ctx, uid, q.ID, q.Target)
+		if err != nil {
+			return res, err
+		}
+		if q.Action == "dnsReview" {
+			res.DNS = &review
+			return res, nil
+		}
+		changes, err := review.selected(q.DNS, q.Overwrite)
+		if err != nil {
+			return res, err
+		}
+		if _, _, err = zoneUpdate(q.Target, live, changes); err != nil {
+			return res, err
+		}
+		if err = t.request(q, uid, role, time.Now()); err != nil {
+			return res, err
+		}
+		s.signal()
 	case "fileReview":
 		review, err := t.review(q.ID, uid)
 		res.Review = &review
@@ -252,13 +311,23 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		state.Notes = nil
 		state.AlertEmail = ""
 		state.DatabaseRecovery = t.databaseAccess(uid, state)
+		state.DNSRecovery = t.dnsAccess(uid, state)
 		state.MailRecovery = t.mailAccess(uid, state)
 		state.OriginalRestore = t.fileAccess(uid, state)
 	}
 	state.Jobs = slices.Clone(state.Jobs)
 	for i := range state.Jobs {
 		j := &state.Jobs[i]
-		j.CanCancel = uid == 0 || j.UID == uid
+		j.CanCancel = (uid == 0 || j.UID == uid) && j.Stage != "applyDNS"
+		j.DNS = nil
+		j.DNSUndoHash = ""
+		if j.Action == "restoreDNS" && !slices.ContainsFunc(state.Jobs, func(other Job) bool { return other.active() && other.Parent == j.ID }) {
+			_, err := t.dnsUndo(state, j.ID, uid, time.Now())
+			j.CanUndo = err == nil
+		}
+		if uid != 0 && (j.Action == "restoreDNS" || j.Action == "undoDNS") && (!state.DNSRecovery || j.UID != uid) {
+			j.Target, j.Point, j.DNSChanges = "", "", 0
+		}
 		if j.Action == "prepareMail" && j.Messages > 0 {
 			_, err := t.mailSource(state, j.ID, uid, time.Now())
 			j.CanRestoreMail = err == nil
@@ -329,9 +398,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch err {
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, missing:
+		case invalid, missing, badZone:
 			http.Error(w, err.Error(), 400)
-		case busy, rateLimit, exportLimit, onHold:
+		case busy, rateLimit, exportLimit, onHold, dnsChanged:
 			http.Error(w, err.Error(), 409)
 		default:
 			http.Error(w, "Operation unavailable. Check the service log.", 500)

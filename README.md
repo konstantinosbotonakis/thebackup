@@ -70,6 +70,20 @@ WHM administrators have access by default. To enable self-service, choose **Sett
 
 The importer supports plain and gzip-compressed SQL files in the package's `mysql` directory and a local MySQL or MariaDB Unix socket. It requires a free database slot and a free database user slot. Dumps that require global privileges, another schema or a privileged definer may fail. Check the activity result and application data before relying on a copy.
 
+### Restore DNS records
+
+Open **Recovery points → DNS** to compare a zone in the backup with the current cPanel zone. Only domains still on this account appear. If another provider hosts your public DNS, check the domain's authoritative nameservers before making changes. This tool writes to cPanel only.
+
+Choose **Select missing** to select record sets absent from the current zone. Each set includes all values for one name and type. For example, selecting an A record with two addresses restores both together. Review the current and proposed values, including their TTLs. Replacing or removing a current set requires confirmation. Unselected records stay in place.
+
+TheBackup reads [dnszones/DOMAIN.db](https://docs.cpanel.net/knowledge-base/backup/backup-tarball-contents/#dnszones) from the encrypted snapshot. It compares A, AAAA, CAA, CNAME, MX, PTR, SRV and TXT records. It leaves NS, SOA and other record types under server control. The zone file must fit within 2 MiB and 4,096 records. File includes and generated record ranges are disabled.
+
+Before writing, the service checks ownership and compares the zone again. It sends the current SOA serial with the [cPanel update](https://api.docs.cpanel.net/specifications/cpanel.openapi/dns-information/dns-mass_edit_zone) and [reads the zone back](https://api.docs.cpanel.net/specifications/cpanel.openapi/dns-information/dns-parse_zone). A conflict requires a new comparison. If Activity reports a partial result, inspect the zone before trying again. DNS changes never retry automatically.
+
+After a verified restore, the same operator can choose **Activity → Undo DNS restore** for up to 24 hours while the job remains in Activity. Undo requires an unchanged zone and the original private recovery data on this server. It restores the previous record values. The SOA serial advances again.
+
+WHM administrators have access by default. **Settings → Allow the account to restore DNS records** gives that account and its applications permission to change website and email routing. The reseller's file access does not include DNS recovery.
+
 ## Build and test
 
 Use Go 1.26.12 or newer, Bash, Perl, Node.js for the JavaScript syntax check, and restic 0.20.0. The panel assets are embedded. Building requires no npm packages.
@@ -80,6 +94,7 @@ node --check panel/app.js
 node --check panel/plans.js
 node --check panel/recovery.js
 node --check panel/queue.js
+node --check panel/dns.js
 TEST_RESTIC="$(command -v restic)" go test -race -count=1 -v ./...
 bash packaging/build.sh
 bash packaging/restic.sh
@@ -88,6 +103,8 @@ bash packaging/restic.sh
 Set `TEST_PERFORMANCE=1` to include the 64 MiB storage test. Without `TEST_RESTIC`, Go skips repository integration tests. The build writes a Linux x86-64 archive under `dist/`. The restic executable is a separate dependency. The second script builds [restic 0.20.0](https://github.com/restic/restic/releases/tag/v0.20.0) with Go 1.27.5 and security updates to the SFTP, networking and crypto dependencies. It writes `dist/restic-linux-amd64`. The installer verifies that build's digest. The upstream release binary has a different digest. Restic and its dependencies retain their own licences.
 
 For the isolated Linux tests, run `bash tests/linux.sh`. Set `TEST_RCLONE` to an absolute path to the Linux amd64 rclone 1.76.1 executable to include the authenticated, loopback-only S3 test. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, scoped jobs, account filters, repository recovery and the install scripts. The mail tests run Dovecot locally with synthetic messages and no network listeners. Test doubles stand in for cPanel registration, the cPanel address list, systemd and the account packager.
+
+The DNS test restores a synthetic zone from an encrypted repository. BIND validates the zone files and the test compares their contents after undo. A local adapter simulates cPanel's domain list and DNS functions. Confirm UAPI field formats, multi-record requests and serial handling on a licensed lab host before release.
 
 Run `bash tests/databases.sh` for the database checks. It runs real MySQL 8.0 and MariaDB 10.11 engines without network access. The MariaDB queue test uses a stand-in for the WHM API and a synthetic cPanel package. It covers permission revocation, cancellation, service interruption, temporary login cleanup and cross-account isolation.
 
@@ -184,7 +201,7 @@ The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and availab
 | --- | --- | --- |
 | Account backup | Named jobs, selected components, file rules, multiple schedules, independent retention, encrypted snapshots and directory jobs | Real cPanel package coverage, automatic account filters, archive formats and per-database filters |
 | Destinations | Local disk, SFTP, local S3 protocol tests and secondary copies | Cloud backend acceptance, destination management, immutable storage and capacity controls |
-| Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, SQL recovery to a new database, administrator package access, offline staging | Real account recovery, in-place component restores, email account settings and rules, database users and grants, DNS, SSL, cron and FTP workflows |
+| Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, SQL recovery to a new database, DNS record comparison, restore and undo, administrator package access, offline staging | Real account recovery, in-place component restores, email account settings and rules, database users and grants, licensed DNS acceptance, SSL, cron and FTP workflows |
 | Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, run time and backup age warnings, email alerts, notes, protection, retention and integrity checks | Hooks, additional notification providers, per-job monitoring, MFA and advanced permissions |
 | Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs, cloning and full server rebuild |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, reseller permissions and panel acceptance |

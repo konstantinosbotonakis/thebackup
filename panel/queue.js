@@ -171,24 +171,25 @@ function queueRow({ Job: j, Account: name, Slow }, busy) {
     if (!j.Paused && j.State === "Retrying" && Date.parse(j.RetryAt) > Date.now())
       actions.append(btn("Retry now", () => change("retryNow")));
   }
-  actions.append(
-    btn(
-      "Cancel",
-      () =>
-        queueDialog(
-          "Cancel this job?",
-          "Cancel job",
-          () => change("cancel"),
-          el("p", "", name + " · " + title + " · " + j.ID.slice(0, 12)),
-          el(
-            "p",
-            "muted",
-            "Cancelling work already in progress can leave a partial result. Check Activity before starting again.",
+  if (j.Stage !== "applyDNS")
+    actions.append(
+      btn(
+        "Cancel",
+        () =>
+          queueDialog(
+            "Cancel this job?",
+            "Cancel job",
+            () => change("cancel"),
+            el("p", "", name + " · " + title + " · " + j.ID.slice(0, 12)),
+            el(
+              "p",
+              "muted",
+              "Cancelling work already in progress can leave a partial result. Check Activity before starting again.",
+            ),
           ),
-        ),
-      "link bad",
-    ),
-  );
+        "link bad",
+      ),
+    );
   const text = div(
     "grow",
     btn(name, () => load(name, "activity"), "link"),

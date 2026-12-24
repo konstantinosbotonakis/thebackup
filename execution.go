@@ -82,6 +82,10 @@ func (j Job) retryable(err error) bool {
 func problem(j Job, err error) string {
 	var failure *exec.ExitError
 	switch {
+	case errors.Is(err, badZone):
+		return "Check for unsupported DNS records or conflicting aliases. No changes were sent."
+	case j.Action == "restoreDNS" || j.Action == "undoDNS":
+		return "Check the current DNS zone and account permissions before trying again."
 	case errors.Is(err, denied):
 		return "Account identity or permission check failed."
 	case errors.Is(err, missing):
@@ -119,6 +123,13 @@ func (j *Job) outcome(now time.Time, ctxErr, err error) {
 	}
 	j.Unconfirmed = errors.Is(err, publicationUnknown)
 	switch {
+	case errors.Is(err, dnsUnverified):
+		j.Unconfirmed = true
+		j.State = "Partial"
+		j.Problem = "The DNS update could not be verified. Check the current zone before making any more changes."
+	case errors.Is(err, dnsChanged):
+		j.State = "Conflict"
+		j.Problem = "The zone changed since review. Check the current records and prepare a new comparison."
 	case j.CleanupUser == "" && errors.Is(ctxErr, context.Canceled):
 		j.State = "Cancelled"
 	case errors.Is(err, changed) || errors.Is(err, mailConflict):

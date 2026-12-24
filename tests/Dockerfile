@@ -1,2 +1,2 @@
 FROM alpine:3.23
-RUN apk add --no-cache openssh openssh-sftp-server perl bash coreutils dovecot
+RUN apk add --no-cache openssh openssh-sftp-server perl bash coreutils dovecot bind bind-tools

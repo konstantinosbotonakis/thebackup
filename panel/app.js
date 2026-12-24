@@ -16,6 +16,7 @@ const art = {
   arrow: "M5 12h14m-6-6 6 6-6 6",
   check: "M4 12l5 5L20 6",
   mail: "M3 5h18v14H3zM3 6l9 7 9-7",
+  dns: "M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18",
   database: "M4 6a8 3 0 0 0 16 0 8 3 0 0 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0",
   down: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
 };
@@ -83,6 +84,8 @@ const labels = {
   restoreDatabase: "Restore database copy",
   prepareMail: "Read mailbox backup",
   restoreMail: "Recover messages",
+  restoreDNS: "Restore DNS records",
+  undoDNS: "Undo DNS restore",
 };
 const tabs = {
   accounts: "Accounts",
@@ -321,6 +324,9 @@ function points() {
             : []),
           ...(!active.Directory && pointPart(p, "mysql") && (isAdmin() || state.DatabaseRecovery)
             ? [btn("Databases", () => databases(p), "", "database")]
+            : []),
+          ...(!active.Directory && pointPart(p, "dns") && (isAdmin() || state.DNSRecovery)
+            ? [btn("DNS", () => dnsZones(p), "", "dns")]
             : []),
           ...(active.Directory || !pointFiles(p)
             ? []
@@ -687,7 +693,9 @@ function jobs() {
     }
     if (j.CanRestoreMail) tools.append(btn("Choose messages", () => mailReview(j), "primary", "mail"));
     if (j.CanReview) tools.append(btn("Review changes", () => fileReview(j), "primary", "history"));
-    if (j.CanUndo) tools.append(btn("Undo restore", () => confirmUndo(j), "", "history"));
+    if (j.CanUndo && j.Action === "restoreDNS")
+      tools.append(btn("Undo DNS restore", () => undoDNS(j), "", "history"));
+    else if (j.CanUndo) tools.append(btn("Undo restore", () => confirmUndo(j), "", "history"));
     if (j.CanCancel && inProgress(j)) tools.append(btn("Cancel", () => confirmTask("cancel", { ID: j.ID })));
     if (
       j.CanFetch &&
@@ -706,12 +714,25 @@ function jobs() {
           el("strong", "", j.PlanName || labels[j.Action]),
           el("small", "", when(j.Created) + " · " + j.ID.slice(0, 12) + msg),
           ...jobProgress(j),
+          ...(["restoreDNS", "undoDNS"].includes(j.Action) && j.Target
+            ? [
+                el(
+                  "small",
+                  "",
+                  j.Target +
+                    (j.DNSChanges ? " · " + dnsCount(j.DNSChanges) + " verified" : "") +
+                    (j.CanUndo
+                      ? " · Undo until " + when(new Date(Date.parse(j.Finished) + 86400000).toISOString())
+                      : ""),
+                ),
+              ]
+            : []),
           ...(j.Action === "restoreDatabase" && j.Result ? [databaseResult(j)] : []),
           ...((j.Action === "prepareMail" || j.Action === "restoreMail") && j.Path ? [mailResult(j)] : []),
           ...(j.Action === "applyFiles" && j.Result && j.CanUndo
             ? [el("small", "", "Previous files · ~/" + j.Result)]
             : []),
-          ...(j.State === "Conflict" && j.Action !== "restoreMail"
+          ...(j.State === "Conflict" && ["applyFiles", "undoFiles"].includes(j.Action)
             ? [
                 el(
                   "small",
@@ -958,6 +979,9 @@ function settings() {
   const databaseRecovery = el("input", "");
   databaseRecovery.type = "checkbox";
   databaseRecovery.checked = state.DatabaseRecovery;
+  const dnsRecovery = el("input", "");
+  dnsRecovery.type = "checkbox";
+  dnsRecovery.checked = state.DNSRecovery;
   const originals = el("input", "");
   originals.type = "checkbox";
   originals.checked = state.OriginalRestore;
@@ -971,6 +995,7 @@ function settings() {
       Schedule: At,
       OnDemand: allowed.checked,
       DatabaseRecovery: databaseRecovery.checked,
+      DNSRecovery: dnsRecovery.checked,
       MailRecovery: mailRecovery.checked,
       OriginalRestore: originals.checked,
       Retention,
@@ -1011,6 +1036,12 @@ function settings() {
               "p",
               "",
               "This also gives applications running as the account access to its SQL dumps. Resellers do not inherit this permission.",
+            ),
+            el("label", "", dnsRecovery, "Allow the account to restore DNS records"),
+            el(
+              "p",
+              "",
+              "The account and its applications can change website and email routing in its current cPanel zones. Resellers do not inherit this permission.",
             ),
           ]),
       el("h2", "", "Failure alerts"),

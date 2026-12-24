@@ -13,10 +13,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 type Request struct {
+	DNS                                         *dnsSelection
+	DNSRecovery                                 bool
 	Enqueue                                     bool
 	Priority                                    Priority
 	QueuePolicy                                 QueuePolicy
@@ -44,10 +47,13 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
-	Priority                               Priority `json:",omitempty"`
-	Attempt, RetryLimit, DelaySeconds      int      `json:",omitempty"`
-	Paused                                 bool     `json:",omitempty"`
-	Unconfirmed                            bool     `json:",omitempty"`
+	DNS                                    *dnsSelection `json:",omitempty"`
+	DNSUndoHash                            string        `json:",omitempty"`
+	DNSChanges                             int           `json:",omitempty"`
+	Priority                               Priority      `json:",omitempty"`
+	Attempt, RetryLimit, DelaySeconds      int           `json:",omitempty"`
+	Paused                                 bool          `json:",omitempty"`
+	Unconfirmed                            bool          `json:",omitempty"`
 	Started, RetryAt                       time.Time
 	Stage, Problem                         string      `json:",omitempty"`
 	PlanID, PlanName                       string      `json:",omitempty"`
@@ -67,6 +73,7 @@ type Job struct {
 	Created, Finished                      time.Time
 }
 type State struct {
+	DNSRecovery                   bool
 	QueuePolicy                   QueuePolicy
 	RecoveredFrom                 string       `json:",omitempty"`
 	ExpiryHold                    bool         `json:",omitempty"`
@@ -87,11 +94,12 @@ type State struct {
 	LastRequest, Checked, Indexed time.Time
 }
 type Tenant struct {
-	repo     Repository
-	mu       sync.Mutex
-	state    State
-	cancel   context.CancelFunc
-	browsing chan struct{}
+	repo       Repository
+	mu         sync.Mutex
+	state      State
+	cancel     context.CancelFunc
+	browsing   chan struct{}
+	dnsWaiting atomic.Bool
 }
 type Service struct {
 	queueMu    sync.Mutex
@@ -275,7 +283,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 				return invalid
 			}
 		}
-		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.OriginalRestore || q.MailRecovery) {
+		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.OriginalRestore || q.MailRecovery || q.DNSRecovery) {
 			return invalid
 		}
 		if !q.Retention.valid() || !q.Calendar.valid() || !validRecipient(q.AlertEmail) {
@@ -290,6 +298,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		s.Schedule = q.Schedule
 		s.OnDemand = q.OnDemand
 		s.DatabaseRecovery = q.DatabaseRecovery
+		s.DNSRecovery = q.DNSRecovery
 		s.MailRecovery = q.MailRecovery
 		s.OriginalRestore = q.OriginalRestore
 		return t.save(s)
@@ -349,6 +358,20 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		}
 		if uid != 0 {
 			return denied
+		}
+	case "restoreDNS":
+		if !t.dnsAccess(uid, s) {
+			return denied
+		}
+		point, ok := findPoint(s.Points, q.ID)
+		if !ok || !point.supports("dns") || !zoneName(q.Target) || q.DNS == nil || !digest.MatchString(q.DNS.Revision) || len(q.DNS.Groups) == 0 {
+			return invalid
+		}
+	case "undoDNS":
+		var err error
+		source, err = t.dnsUndo(s, q.ID, uid, now)
+		if err != nil {
+			return err
 		}
 	case "restoreMail":
 		var err error
@@ -418,6 +441,9 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	if source.ID != "" {
 		j.Parent, j.Path, j.Point, j.Totals = source.ID, source.Path, source.Point, source.Totals
 		switch q.Action {
+		case "undoDNS":
+			j.Target = source.Target
+			j.Point = ""
 		case "restoreMail":
 			j.Target, j.Folder, j.Merge, j.MessageKey = q.Target, q.Folder, q.Merge, q.MessageKey
 		case "applyFiles":
@@ -425,6 +451,8 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		case "undoFiles":
 			j.Overwrite, j.Result = source.Overwrite, source.Result
 		}
+	} else if q.Action == "restoreDNS" {
+		j.Point, j.Target, j.Overwrite, j.DNS = q.ID, q.Target, q.Overwrite, q.DNS
 	} else if q.Action == "copy" || q.Action == "download" || q.Action == "restoreDatabase" || q.Action == "downloadDatabase" || q.Action == "previewFiles" || q.Action == "prepareMail" {
 		j.Path = q.Path
 		j.Point = q.ID
@@ -452,6 +480,8 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		return t.captureJob(ctx, j)
 	case "index":
 		return r.snapshots(ctx)
+	case "restoreDNS", "undoDNS":
+		return nil, t.restoreDNS(ctx, j)
 	case "restoreMail":
 		return nil, t.restoreMail(ctx, j)
 	case "applyFiles", "undoFiles":
@@ -544,6 +574,8 @@ func (t *Tenant) expire(now time.Time) {
 		}
 		ttl := lifetime
 		switch kind {
+		case "dnsundo":
+			ttl = dnsUndoLifetime
 		case "undo":
 			ttl = undoLifetime
 		case "plan", "payload", "download", "mailplan", "maildata":
