@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"os/user"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -103,7 +104,10 @@ func run(args []string) error {
 			if len(args) == 1 {
 				return serve(ctx, nil)
 			}
-			outside := func(name string) bool { return name == "root" || !username.MatchString(name) }
+			outside := func(name string) bool {
+				name = strings.TrimPrefix(name, "+")
+				return name == "root" || !username.MatchString(name)
+			}
 			if len(args) < 3 || args[1] != "--pilot" || slices.ContainsFunc(args[2:], outside) {
 				return invalid
 			}

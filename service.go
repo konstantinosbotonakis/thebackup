@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"mime"
 	"net"
 	"net/http"
@@ -1003,15 +1004,26 @@ func serve(ctx context.Context, pilots []string) error {
 	}
 	if len(pilots) > 0 {
 		svc.pilot = pilotAccounts{}
+		waiting := map[string]bool{}
 		for _, name := range pilots {
+			name, returning := strings.CutPrefix(name, "+")
 			who, owner, e := identify(name)
-			if e != nil || owner != "root" {
+			if returning {
+				who = Identity{}
+			} else if e != nil || owner != "root" {
 				return denied
 			}
-			svc.pilot[name] = who
+			svc.pilot[name], waiting[name] = who, !returning
 		}
 		// Each named account is enrolled and no other one is.
-		if len(files) != len(svc.pilot) || len(book.Jobs) > 0 || len(svc.hooks.book.Items) > 0 {
+		for _, f := range files {
+			name := strings.TrimSuffix(filepath.Base(f), ".json")
+			if _, named := svc.pilot[name]; !named {
+				return denied
+			}
+			waiting[name] = false
+		}
+		if slices.Contains(slices.Collect(maps.Values(waiting)), true) || len(book.Jobs) > 0 || len(svc.hooks.book.Items) > 0 {
 			return denied
 		}
 	}
@@ -1040,7 +1052,8 @@ func serve(ctx context.Context, pilots []string) error {
 		if err != nil {
 			return err
 		}
-		if svc.pilot != nil && (a.Identity != svc.pilot[a.Name] || a.Directory != "" || a.Held != nil || a.Reseller != nil || len(a.History) != 0 || len(t.state.Plans) != 0) {
+		who := svc.pilot[a.Name]
+		if svc.pilot != nil && (who != (Identity{}) && (a.Identity != who || a.Held != nil) || a.Directory != "" || a.Reseller != nil || len(a.History) != 0 || len(t.state.Plans) != 0) {
 			return denied
 		}
 		svc.tenants[a.Name] = t

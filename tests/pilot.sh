@@ -15,10 +15,20 @@ cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
 #!/bin/bash
 set -eu
 case "$2" in pilot|second);;*)exit 1;;esac
-mkdir -p "$3/cpmove-$2/homedir/site"
+mkdir -p "$3/cpmove-$2"/{homedir/site,cp}
+cp "/var/cpanel/users/$2" "$3/cpmove-$2/cp/$2"
 echo "original $2" >"$3/cpmove-$2/homedir/site/file.txt"
 SCRIPT
-chmod 755 /usr/local/cpanel/scripts/pkgacct
+cat >/usr/local/cpanel/scripts/restorepkg <<'SCRIPT'
+#!/bin/bash
+set -eu
+name=$(basename "$2");name=${name#cpmove-};name=${name%%.*}
+work=$(mktemp -d);tar -xf "$2" -C "$work"
+adduser -D "$name"
+cp -R "$work/cpmove-$name/homedir/." "/home/$name/";chown -R "$name:$name" "/home/$name"
+sed 's/STARTDATE=.*/STARTDATE=777/' "$work/cpmove-$name/cp/$name" >"/var/cpanel/users/$name"
+SCRIPT
+chmod 755 /usr/local/cpanel/scripts/{pkgacct,restorepkg}
 thebackup enrol pilot /var/lib/thebackup/repositories/pilot
 thebackup enrol second /var/lib/thebackup/repositories/second
 # The named accounts must match the enrolled ones exactly.
@@ -89,4 +99,24 @@ deny ctl pilot '{"Action":"list"}'
 deny ctl root '{"Action":"list"}'
 deny ctl root '{"Action":"status","Account":"pilot"}'
 test "$(listed second)" = second
-echo 'PASS: pilot isolation between accounts, real encrypted backup and file restore, keys of both accounts in the vault, changed identity denied'
+# One named account is gone and may come back. Nobody else gains anything.
+kill "$pid";wait "$pid"||:
+deluser --remove-home pilot;rm /var/cpanel/users/pilot
+mkdir -m 700 /root/aside;mv /etc/thebackup/pilot.json /etc/thebackup/"$(perl -MJSON::PP -0777 -ne 'print decode_json($_)->{ID}' /etc/thebackup/pilot.json)".key /root/aside/
+restart(){ rm -f /run/thebackup/panel.sock;thebackup serve --pilot "$@" & pid=$!;for i in $(seq 100);do if test -S /run/thebackup/panel.sock;then break;fi;sleep .1;done; }
+for names in 'pilot second' second+ +pilot 'second +root';do
+ if timeout 10 thebackup serve --pilot $names 2>/dev/null;then exit 1;else test $? -ne 124;fi
+done
+restart second +pilot
+test "$(listed root)" = second && test "$(listed second)" = second
+id=$(ctl root '{"Action":"readFound","Destination":"local","Path":"pilot"}'|perl -MJSON::PP -0777 -ne 'print decode_json($_)->{Found}[0]{Points}[0]{ID}')
+back(){ printf '{"Action":"bringBack","Account":"%s","Destination":"local","Path":"%s","ID":"%s"}' "$1" "$1" "$id"; }
+deny ctl second "$(back pilot)";deny ctl root "$(back bystander)";deny ctl root "$(back second)"
+ctl root "$(back pilot)" >/dev/null
+for i in $(seq 240);do if ctl root '{"Action":"status","Account":"pilot"}'|perl -MJSON::PP -0777 -ne 'exit(decode_json($_)->{Recovery}?1:0)';then break;fi;sleep .25;done
+grep -qx 'original pilot' /home/pilot/site/file.txt
+deny ctl pilot '{"Action":"list"}';deny ctl second '{"Action":"status","Account":"pilot"}'
+kill "$pid";wait "$pid"||:
+restart pilot second
+test "$(listed root)" = 'pilot second' && test "$(listed pilot)" = pilot
+echo 'PASS: pilot isolation between accounts, real encrypted backup and file restore, keys of both accounts in the vault, changed identity denied, a missing account came back'

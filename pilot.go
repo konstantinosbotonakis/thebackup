@@ -1,6 +1,8 @@
 package main
 
-// Pilot mode is opt-in at daemon startup and names every account it covers.
+// Pilot mode is opt-in at daemon startup and names every account it covers. A
+// name with a leading "+" may be missing and come back from a backup. It has no
+// identity to check here, so only the administrator reaches it.
 type pilotAccounts map[string]Identity
 
 // Check the original identity on every request, including downloads, before
@@ -15,8 +17,7 @@ func (p pilotAccounts) permits(uid uint32, q Request) bool {
 		if uid != 0 && uid != who.UID || q.Account != "" && q.Account != name {
 			continue
 		}
-		live, owner, err := identify(name)
-		if err != nil || live != who || owner != "root" {
+		if live, owner, err := identify(name); who != (Identity{}) && (err != nil || live != who || owner != "root") {
 			return false
 		}
 		reached = true
