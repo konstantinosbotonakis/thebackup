@@ -470,7 +470,7 @@ async function storageView() {
         r.Held
           ? "On recovery hold"
           : r.Pinned
-            ? "Repository identity recorded"
+            ? ""
             : "Older repository · Identity not recorded",
       );
       status.setAttribute("role", "status");
@@ -535,7 +535,7 @@ async function storageView() {
     $("view").append(
       div(
         "storage-heading",
-        el("h2", "", "Repositories for " + active.Name),
+        el("h2", "", "Where " + active.Name + " is saved"),
         ...(!active.Held
           ? [
               div(
@@ -567,7 +567,7 @@ async function storageView() {
     const stats = [
       storageKind(p.Type),
       p.Root ? "Under " + p.Root : "Server location",
-      p.Accounts + (p.Accounts === 1 ? " repository" : " repositories"),
+      "Used by " + p.Accounts + (p.Accounts === 1 ? " backup" : " backups"),
       p.Groups ? p.Groups + " shared jobs" : "",
       p.Limits.LockDays ? "Object Lock · " + p.Limits.LockDays + " days" : "",
       p.Limits.Connections

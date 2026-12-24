@@ -107,7 +107,8 @@ func initialiseCopy(ctx context.Context, a Account, label, dest string) (Account
 	return a, writeJSON(filepath.Join(configDir, a.Name+".json"), a)
 }
 
-func (r Repository) replicate(ctx context.Context, capture *Job) error {
+// copied runs after each secondary holds every recovery point.
+func (r Repository) replicate(ctx context.Context, capture *Job, copied func(keyID string)) error {
 	var failures []error
 	if err := r.protectCurrent(ctx, capture); err != nil {
 		failures = append(failures, err)
@@ -129,7 +130,9 @@ func (r Repository) replicate(ctx context.Context, capture *Job) error {
 		}
 		if err := dst.protectCurrent(ctx, capture); err != nil {
 			failures = append(failures, errors.Join(incompleteCopy, err))
+			continue
 		}
+		copied(cp.KeyID)
 	}
 	return errors.Join(failures...)
 }

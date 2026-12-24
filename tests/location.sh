@@ -79,6 +79,10 @@ ctl root '{"Action":"checkStorage","Account":"alice","Target":"offsite"}'|field 
 ctl root '{"Action":"storage","Account":"alice"}'|grep -q '"Address":"sftp://box@127.0.0.1:2223/backups/thebackup/alice-'
 ctl root "$(printf '{"Action":"storageCapacity","Destination":"storagebox","Approval":"%s"}' "$(stamp)")"|field '$d->{Capacity}{Total}>0?"yes":"no"'|grep -qx yes
 refuse 'in use' root "$(printf '{"Action":"removeLocation","Destination":"storagebox","Approval":"%s"}' "$(stamp)")"
+state=$(ctl root '{"Action":"status","Account":"alice"}')
+printf %s "$state"|field '$d->{Protection}{Next}=~/T01:15:00Z$|T03:15:00/?1:0'|grep -qx 1
+printf %s "$state"|field '$d->{Protection}{Copies}[0]{Label}eq"offsite"&&$d->{Protection}{Copies}[0]{Time}&&!$d->{Protection}{Copies}[0]{Behind}&&!$d->{State}{Copied}?1:0'|grep -qx 1
+ctl alice '{"Action":"status","Account":"alice"}'|field '$d->{Protection}{Copies}[0]{Time}&&!exists $d->{Protection}{Copies}[0]{Label}&&!exists $d->{Protection}{Copies}[0]{Kind}?1:0'|grep -qx 1
 echo 'PASS: schedule and retention survive a restart, backup copied to the SFTP location and verified'
 kill "$(cat /tmp/sshd.pid)";sleep .3;rm -f /tmp/sshd.pid
 host

@@ -12,6 +12,19 @@ In WHM, select an enrolled account, take a backup, set an hourly, daily, weekday
 
 In cPanel, browse a home directory by date, compare two versions or recover a file from before a change. **Restore a copy** creates a folder named `TheBackup-…` in the account's home. Review the result in **Activity**. Links and special files are skipped and the job reports a partial restore. A failed or cancelled copy can leave a partial folder. A prepared download is available to the requesting user for 30 minutes.
 
+### Find your way around
+
+| Menu | What you find there |
+| --- | --- |
+| **Backups** | Whether the account is safe, where its copies are and the days you can go back to. Open a day to restore, browse or download it. |
+| **Activity** | What happened with this account. WHM administrators also see the **Server queue**. |
+| **Storage** | Save locations and, for WHM administrators, the **Recovery vault**. |
+| **Settings** | The schedule, how long to keep backups, alerts and permissions. **Backup jobs** holds additional and shared jobs. |
+
+Use the account name at the top right to switch accounts or open **All accounts**. Less common actions are under **More**. After a refresh, the panel returns to the same page and account in that browser tab.
+
+The main page says that an account is safe when the last backup succeeded, a schedule is active, a copy exists away from the server and no copy is behind. TheBackup records the time of each copy from this version on. An existing copy shows as empty until the next backup or **Update the copies** finishes. Shared jobs count towards the schedule after their first backup of the account.
+
 ### Reseller access in WHM
 
 Only a server administrator can link a reseller to a customer. Start in **Accounts → Reseller defaults**. These rules apply to linked accounts only. **Allow** and **Deny** can be overridden for individual accounts. **Never** blocks the action across the server. If you remove a **Never** rule, saved exceptions take effect again.
@@ -28,7 +41,7 @@ Choose **Revoke access** to unlink the reseller. The service checks both identit
 
 ### Backup jobs in WHM
 
-The default job still captures a full account or its enrolled server directory. In **Backup jobs → New job**, give the job a name and choose its contents. Clear **Full account** to select home files, mailbox settings, email messages, forwarders, default addresses, global email filters, mailbox filters, MySQL or MariaDB, PostgreSQL, database users for each engine, DNS zones, SSL files, cron jobs, FTP accounts or account settings. The component choices use cPanel’s package layout. Confirm that your cPanel version produces the expected files before relying on them.
+The default job still captures a full account or its enrolled server directory. In **Settings → Backup jobs → New job**, give the job a name and choose its contents. Clear **Full account** to select home files, mailbox settings, email messages, forwarders, default addresses, global email filters, mailbox filters, MySQL or MariaDB, PostgreSQL, database users for each engine, DNS zones, SSL files, cron jobs, FTP accounts or account settings. The component choices use cPanel’s package layout. Confirm that your cPanel version produces the expected files before relying on them.
 
 For a website-only job, select **Home files** and put `public_html` in the inclusion list. Enter `public_html/cache` and `**/*.log` on separate lines in the exclusion list to skip that directory and matching log files. Include paths are literal. Exclusions accept wildcard patterns. Paths are relative to the account home or the selected server directory. Do not start a path with a slash. Home files and email messages are separate component choices. A missing inclusion path or missing requested component fails the job.
 
@@ -56,7 +69,7 @@ Each job has its own retention settings. A selection change starts a separate re
 
 ### Protect a recovery point
 
-In WHM, open **Recovery points → Details** and select **Protect this recovery point from automatic expiry**. Choose **Until I remove protection** or **For a number of days**. A timed protection lasts 1 to 36,500 days from the moment the server saves it. WHM displays the deadline in your browser’s time zone. Use **Keep until** when editing a note without restarting the clock.
+In WHM, open **Backups → Details** and select **Protect this recovery point from automatic expiry**. Choose **Until I remove protection** or **For a number of days**. A timed protection lasts 1 to 36,500 days from the moment the server saves it. WHM displays the deadline in your browser’s time zone. Use **Keep until** when editing a note without restarting the clock.
 
 Once protection ends, the next retention check applies the job’s usual rules. The deadline itself never deletes a backup. This setting protects against TheBackup’s automatic rotation. S3 Object Lock provides a separate storage guarantee and keeps its own deadline. A recovery vault preserves each protection deadline, including when rebuilding from a secondary copy.
 
@@ -80,7 +93,7 @@ Archive creation rejects unsafe paths, absolute or escaping links, and unsupport
 
 ### Shared jobs across cPanel accounts
 
-In WHM, choose **Backup jobs → New shared job**. One job can follow a hosting package or a reseller as customers move between plans. You can create a job before enrolling the first account. Only server administrators can manage shared jobs, saved filters and tags. Server directories and accounts awaiting disaster recovery approval stay outside the selection.
+In WHM, choose **Settings → Backup jobs → New shared job**. One job can follow a hosting package or a reseller as customers move between plans. You can create a job before enrolling the first account. Only server administrators can manage shared jobs, saved filters and tags. Server directories and accounts awaiting disaster recovery approval stay outside the selection.
 
 1. Choose active accounts, suspended accounts or both. To select all enrolled accounts with that status, tick **Include every account with this status**.
 2. Otherwise add rules. For example, choose **Owner** and enter `partner`. Use **Or add a rule** to include the `vip` tag as an alternative. Then choose **Add AND group** and set **Hosting package** to `shop`. This selects accounts on `shop` that belong to `partner` or have the `vip` tag. Use **Edit tags** on each account to assign tags.
@@ -91,7 +104,7 @@ Names, owners, packages and tags match exact values. Primary domains ignore case
 
 **New matches** defaults to **Only enrolled accounts**. To enrol new active accounts on each run, choose a storage profile. Each new match gets a separate repository and key. Existing accounts keep their current storage. Automatic enrolment never grants reseller access. A changed destination or account identity invalidates the previous review. Do not rely on new repositories until you have backed up their keys in the recovery vault and stored the vault key separately.
 
-Choose **View run** after starting a job to follow that backup or clone. **Backup jobs → Run history** lists active runs, pending schedules and up to 100 finished runs on this server. Search by name or run ID. **Needs attention** includes partial results, clones awaiting review and failed notifications. Expand a run to see account totals, attempts, size and whole-job hook results. Times in WHM use the browser’s time zone.
+Choose **View run** after starting a job to follow that backup or clone. **Settings → Backup jobs → Run history** lists active runs, pending schedules and up to 100 finished runs on this server. Search by name or run ID. **Needs attention** includes partial results, clones awaiting review and failed notifications. Expand a run to see account totals, attempts, size and whole-job hook results. Times in WHM use the browser’s time zone.
 
 Each account runs through its own queue. Check **Activity** for an individual result. A job edit, pause or membership change can cancel a waiting capture. The worker checks membership again before publishing the point and before applying retention. Removing a job leaves its backups in place. Selecting suspended accounts allows an administrator to back them up without enabling login. Components that require cPanel user APIs may be unavailable during suspension.
 
@@ -109,7 +122,7 @@ Open **Run history** and expand the preceding run to see when each linked job is
 
 #### Reuse a selection
 
-Open **Backup jobs → Account filters → New filter**. Name the selection, add rules and choose **Review filter**. The preview includes eligible accounts that have yet to enrol. Save the filter and choose **Use in job**, or choose **Saved filter** when adding a rule to an existing job. The job’s own account status still applies.
+Open **Settings → Backup jobs → Account filters → New filter**. Name the selection, add rules and choose **Review filter**. The preview includes eligible accounts that have yet to enrol. Save the filter and choose **Use in job**, or choose **Saved filter** when adding a rule to an existing job. The job’s own account status still applies.
 
 While editing a job, **Save as filter** saves its selection and replaces the rules in the editor with a link. Save the job to keep that link. A filter can contain several groups of rules. Only jobs can link to saved filters.
 
@@ -138,7 +151,7 @@ Pairings, SSH keys and receiver receipts stay on the original hosts. The recover
 
 #### Create and check a job
 
-1. In WHM **Backup jobs → New clone job**, select the accounts and choose **Preview accounts**. Shared filters, new account enrolment and schedules work as they do for shared backup jobs. Selecting automatic enrolment also creates a backup repository for each new match.
+1. In WHM **Settings → Backup jobs → New clone job**, select the accounts and choose **Preview accounts**. Shared filters, new account enrolment and schedules work as they do for shared backup jobs. Selecting automatic enrolment also creates a backup repository for each new match.
 2. Choose a paired server. Leave refresh off for the first run if you only want to create accounts. A refresh requires permission at both ends. The destination checks the source pairing, account identity, owner and primary domain against its previous receipt. A matching username alone cannot authorize an update. The receiver refuses accounts enrolled in its own TheBackup service.
 3. Choose the contents. Panel settings are required. Each database engine includes its users and grants. To copy email settings without messages, leave **Email settings** selected and clear **Email messages**. Cron starts unchecked. Home exclusions accept a relative path, a filename pattern such as `*.log` or a pattern such as `**/cache`. Unsafe links and special files are skipped and counted.
 4. Set destination owner and package overrides if required. The source server stays in service. Check the schedule before saving because a due job can start immediately. Type the receiving server’s label to enable the job. For a manual run, choose **Review and run**, check the matched accounts and confirm the destination again.
@@ -232,7 +245,7 @@ One protected set supports up to 250,000 repository files and a 64 MiB encrypted
 
 ### Managing the queue
 
-WHM administrators can open **Queue** to see work across accounts. Select an account name to check its activity. For a waiting job, you can change priority, pause, resume or cancel it. A customer or reseller can cancel their own request in **Activity** and have one request waiting per account.
+WHM administrators can open **Activity → Server queue** to see work across accounts. Select an account name to check its activity. For a waiting job, you can change priority, pause, resume or cancel it. A customer or reseller can cancel their own request in **Activity** and have one request waiting per account.
 
 Under **Server limits**, choose how many jobs can run at once and how many of those can be backups or clones. Both limits default to two. The service runs one job per account at a time. Pausing new starts lets running jobs finish and keeps accepting scheduled and manual requests. The server remembers the pause after a restart.
 
@@ -244,7 +257,7 @@ Set a run time or full backup age to show warnings in **Queue**. A partial backu
 
 ### Recent jobs and history retention
 
-WHM server administrators can open **Queue → Recent jobs** to search finished operations by username, job name or ID. Choose **Needs attention** to find failures, interrupted operations, clone handoffs awaiting review and hook issues. Select the account to open its activity. The initial window shows the last 48 hours.
+WHM server administrators can open **Activity → Server queue → Recent jobs** to search finished operations by username, job name or ID. Choose **Needs attention** to find failures, interrupted operations, clone handoffs awaiting review and hook issues. Select the account to open its activity. The initial window shows the last 48 hours.
 
 Open **History retention** from **Recent jobs**, **Backup monitoring** or **Settings**. Each setting applies across the server.
 
@@ -274,7 +287,7 @@ In WHM, open **Backup monitoring** in the default backup’s **Settings** or in 
 
 A runtime alert must come before the time limit. Crossing an alert threshold leaves the operation running. The time limit can interrupt an attempt. Check **Activity** and the recovery points before starting another run.
 
-**Queue → Backup monitoring** lists monitored jobs, critical alerts and the last 100 cleared alerts. Search by account or job name. Shared jobs use the membership from their latest run and track each member separately. A job that has never run can still become overdue. Paused definitions and accounts on recovery hold are excluded. Changing a rule or removing a job can clear an alert without a new backup.
+**Activity → Server queue → Backup monitoring** lists monitored jobs, critical alerts and the last 100 cleared alerts. Search by account or job name. Shared jobs use the membership from their latest run and track each member separately. A job that has never run can still become overdue. Paused definitions and accounts on recovery hold are excluded. Changing a rule or removing a job can clear an alert without a new backup.
 
 Monitoring uses the local catalogue. A failed attempt, a different job or a missing archive payload cannot clear a missing-backup alert. A partial selection counts for its own job. A primary recovery point can exist even if a later copy fails. Check secondary storage separately.
 
@@ -288,8 +301,8 @@ A hook runs a local program before or after a matching operation. Only WHM admin
 
 1. On a disposable Linux host, create a locked system user and primary group named `thebackup-hooks`. Use a non-login shell, no supplementary groups and no access to repository keys, customer homes or privileged commands. Keep this identity separate from hosting accounts.
 2. As root, install the programs you trust in `/usr/local/libexec/thebackup-hooks`. Use root-owned directories with no group or world write access. For each program, use a root-owned regular file with group `thebackup-hooks` and mode `0750`. The service rejects links, set-ID files, file capabilities, unsafe permissions and files larger than 16 MiB. A script needs a working interpreter line. Keep its interpreter and dependencies under administrator control.
-3. Open **Queue → Automation hooks → Add hook** or use **Settings → Automation hooks**. Choose a program and compare its SHA-256 digest with your trusted copy. Choose the operation, when to run it and which details the program needs. Use **per account** for an individual account or directory, or **whole job** for a shared backup or clone. Choose **Enable this hook** when ready. Save without selecting it to keep a disabled registration.
-4. Review the latest result in **Automation hooks**. Open **Backup jobs → Run history** for a shared run or **Activity** for an account attempt. If the program or service identity changes, verify the replacement and save the hook again. Removing a registration leaves the program on disk.
+3. Open **Activity → Server queue → Automation hooks → Add hook** or use **Settings → Automation hooks**. Choose a program and compare its SHA-256 digest with your trusted copy. Choose the operation, when to run it and which details the program needs. Use **per account** for an individual account or directory, or **whole job** for a shared backup or clone. Choose **Enable this hook** when ready. Save without selecting it to keep a disabled registration.
+4. Review the latest result in **Automation hooks**. Open **Settings → Backup jobs → Run history** for a shared run or **Activity** for an account attempt. If the program or service identity changes, verify the replacement and save the hook again. Removing a registration leaves the program on disk.
 
 The server allows 32 hooks. Within each phase, hooks run in registration order. Each program has a timeout of 1 to 120 seconds. Choose the scope according to what the program does.
 
@@ -364,7 +377,7 @@ Connect a fresh administrator device in WHM. The reset leaves customer and resel
 
 In WHM, open **Accounts → User notices**. Enter a user agreement, a privacy policy or both. Each field takes up to 6,000 bytes of plain text. Review what users will see before saving. Leave a field blank to hide it. Both notices start off.
 
-When either notice changes, cPanel users and resellers must acknowledge the new version before accessing their accounts or downloading prepared files. Declining leaves access locked. Jobs already accepted can finish. After accepting, choose **Recovery points → Privacy and terms** to reread the notices and check the acknowledgement time.
+When either notice changes, cPanel users and resellers must acknowledge the new version before accessing their accounts or downloading prepared files. Declining leaves access locked. Jobs already accepted can finish. After accepting, choose **Backups → Privacy and terms** to reread the notices and check the acknowledgement time.
 
 The service records one private receipt per Linux user. A reseller’s acknowledgement covers the accounts they manage. It does not acknowledge the notices for their customers. A process running under the same Linux user can also acknowledge them. The receipt cannot prove which person used the account.
 
@@ -398,7 +411,7 @@ The service runs file operations as the account user and checks the contents aga
 
 Select **Mailbox settings** in a WHM job to capture email addresses, quotas, sign-in restrictions, delivery restrictions and outgoing mail holds. Select **Email messages** as well to save the contents. A settings-only backup contains no passwords, password hashes or messages. Full backups can still contain native cPanel credential files.
 
-TheBackup checks cPanel’s [mailbox inventory](https://api.docs.cpanel.net/openapi/cpanel/operation/list_pops_with_disk/) and stops a settings-only job if it cannot verify the list. A full account job can still save the native package. **Recovery points → Mailbox settings** is available only with a verified settings index.
+TheBackup checks cPanel’s [mailbox inventory](https://api.docs.cpanel.net/openapi/cpanel/operation/list_pops_with_disk/) and stops a settings-only job if it cannot verify the list. A full account job can still save the native package. **Backups → Mailbox settings** is available only with a verified settings index.
 
 1. Find the address. Compare the saved quota and access settings with the live mailbox. Search covers all addresses in the backup, including those on later pages. The panel loads 50 comparisons at a time.
 2. For a missing address, choose **Review creation**. Check the restrictions below before choosing **Recreate mailbox**. If incoming mail is allowed, deliveries can start immediately. TheBackup asks cPanel to [create the address](https://api.docs.cpanel.net/openapi/cpanel/operation/add_pop/) without sending a welcome email and discards the random initial password. Set a new password in **cPanel → Email Accounts**. cPanel’s self-service Reset Password feature does not support addresses created through this API.
@@ -432,7 +445,7 @@ Keep the router and any pending markers in place until the affected addresses ha
 
 ### Email recovery
 
-Open **Recovery points → Email**, select an address from the backup and choose **Prepare mailbox**. In **Activity**, select **Choose messages** to restore a whole mailbox, a folder or an individual message. Select a folder before searching by subject or sender. The search shows up to 50 message headers per page. Job history omits subjects, senders and search terms.
+Open **Backups → Email**, select an address from the backup and choose **Prepare mailbox**. In **Activity**, select **Choose messages** to restore a whole mailbox, a folder or an individual message. Select a folder before searching by subject or sender. The search shows up to 50 message headers per page. Job history omits subjects, senders and search terms.
 
 A separate recovery folder is the default. Select an active destination mailbox on the same cPanel account. The service checks the cPanel address list and Dovecot’s Linux user mapping. If the original address was removed, you can still copy mail to another active mailbox. The service never sends the messages. Repeating the same copy checks the destination for matching messages. If the folder has changed, inspect it before trying again.
 
@@ -446,7 +459,7 @@ The current adapter targets Dovecot 2.4 and individual Maildir or mdbox mailboxe
 
 In WHM, select **Email forwarders** in a custom job to capture address and domain forwarding rules separately from messages. TheBackup reads the account’s domains and [address](https://api.docs.cpanel.net/openapi/cpanel/operation/list_forwarders/) and [domain](https://api.docs.cpanel.net/openapi/cpanel/operation/list_domain_forwarders/) forwarders through cPanel. The job stops if the inventory is incomplete. A full account job can still save the native package when the mail API is unavailable. Only recovery points with a verified inventory offer **Forwarders**.
 
-1. Open **Recovery points → Forwarders**. Search by address or domain and select up to 32 missing destinations. Existing recipients stay in place. If another domain destination is active, review it in cPanel before making changes.
+1. Open **Backups → Forwarders**. Search by address or domain and select up to 32 missing destinations. Existing recipients stay in place. If another domain destination is active, review it in cPanel before making changes.
 2. Choose **Review changes**. Check who will receive future mail, especially for domain-wide rules and destinations outside the account. The service blocks known local forwarding loops. This screen skips catch-alls, pipes, system users, discard and bounce instructions. Use **Mail rules** for default addresses.
 3. Choose **Add forwarders** and check **Activity**. Each change is a separate cPanel operation. Avoid editing forwarders elsewhere during recovery. If a change is partial or interrupted, inspect the live routing in cPanel before trying again.
 
@@ -466,7 +479,7 @@ In WHM **Backup jobs**, choose **Default addresses**, **Global email filters** o
 
 Each selection has its own permission in **Settings** and **Reseller access**. All three start off for customers and resellers. Granting access to a cPanel account also grants it to software running as that user. Check cPanel’s email features before granting access.
 
-1. Open **Recovery points → Mail rules** and choose a list. Search by domain, mailbox, filter name or phrase. Check the current action for each default address. For filters, review the conditions and every destination.
+1. Open **Backups → Mail rules** and choose a list. Search by domain, mailbox, filter name or phrase. Check the current action for each default address. For filters, review the conditions and every destination.
 2. Select up to 32 changes. **Review changes** includes your selections even if a search has since hidden them. Confirm replacement, delivery outside this account and any action that can stop delivery as applicable.
 3. Choose **Replace defaults** or **Add filters**. Check **Activity** for the verified count. Existing filters keep their order. The service appends selected filters in their saved order and refuses a name collision.
 4. To reverse a change, the operator who made it can choose **Undo mail rules** for up to 24 hours while its encrypted record and job remain available. Undo reinstates the previous defaults or removes only the filters that restore added. Verify the proposed actions before confirming. Undo cannot recall or recover messages already delivered or discarded.
@@ -477,7 +490,7 @@ The recovery list supports enabled filters with literal header, body and spam-sc
 
 ### MySQL and MariaDB recovery
 
-Open **Recovery points → MySQL** to download an SQL dump or restore a copy. The service creates a new database in the hosting account, imports with a temporary login limited to that database and checks the resulting base table count. **Activity** shows the new database name. Review the data in phpMyAdmin before changing an application's connection settings. An interrupted or failed recovery may leave an incomplete database. The service never drops it automatically.
+Open **Backups → MySQL** to download an SQL dump or restore a copy. The service creates a new database in the hosting account, imports with a temporary login limited to that database and checks the resulting base table count. **Activity** shows the new database name. Review the data in phpMyAdmin before changing an application's connection settings. An interrupted or failed recovery may leave an incomplete database. The service never drops it automatically.
 
 WHM administrators have access by default. To enable self-service, choose **Settings → Allow the account to download and restore MySQL backups**. This gives local processes running under the account access to its database dumps. A reseller's home-directory grant does not include database access.
 
@@ -485,7 +498,7 @@ The importer supports plain and gzip-compressed SQL files in the package's `mysq
 
 ### PostgreSQL recovery
 
-Choose **Recovery points → PostgreSQL** and select **Download** or **Restore a copy**. For self-service, enable **Settings → Allow the account to download and restore PostgreSQL backups** in WHM. This permission is independent of MySQL access. It extends to programs running as the account. Resellers do not inherit it.
+Choose **Backups → PostgreSQL** and select **Download** or **Restore a copy**. For self-service, enable **Settings → Allow the account to download and restore PostgreSQL backups** in WHM. This permission is independent of MySQL access. It extends to programs running as the account. Resellers do not inherit it.
 
 The recovery worker reads PostgreSQL tar archives, including gzip-compressed archives, from the package’s `psql` or `pgsql` directory. It asks cPanel to create a new database, confirms ownership and runs `pg_restore` as the account’s Unix user in a single transaction. It skips ownership and privilege statements. Check the new name and table count in **Activity** and verify your data before switching applications.
 
@@ -524,7 +537,7 @@ For up to 24 hours, the operator who applied the grants can select **Activity �
 
 ### Restore DNS records
 
-Open **Recovery points → DNS** to compare a zone in the backup with the current cPanel zone. Only domains still on this account appear. If another provider hosts your public DNS, check the domain's authoritative nameservers before making changes. This tool writes to cPanel only.
+Open **Backups → DNS** to compare a zone in the backup with the current cPanel zone. Only domains still on this account appear. If another provider hosts your public DNS, check the domain's authoritative nameservers before making changes. This tool writes to cPanel only.
 
 Choose **Select missing** to select record sets absent from the current zone. Each set includes all values for one name and type. For example, selecting an A record with two addresses restores both together. Review the current and proposed values, including their TTLs. Replacing or removing a current set requires confirmation. Unselected records stay in place.
 
@@ -538,7 +551,7 @@ WHM administrators have access by default. **Settings → Allow the account to r
 
 ### Restore cron jobs
 
-Open **Recovery points → Cron jobs**. Choose **Show commands** only when you can review the output privately. Scheduled commands and environment settings can contain credentials.
+Open **Backups → Cron jobs**. Choose **Show commands** only when you can review the output privately. Scheduled commands and environment settings can contain credentials.
 
 - **Download backup** saves the archived table as a text file. It leaves the installed schedule untouched.
 - Use **Select missing** to add jobs without removing current ones. The comparison skips duplicates and flags commands that already run at another time. Selecting a second schedule leaves both in effect.
@@ -554,7 +567,7 @@ The adapter expects a regular `cron/USERNAME` file in the [account package](http
 
 ### Restore a website certificate
 
-Open **Recovery points → SSL** and choose a website on the account. Compare the saved certificate with the current one. Check the names, expiry date and SHA-256 fingerprint under **Certificate details**. Two certificates from the same issuer can have the same expiry date. If the current certificate uses AutoSSL, review renewal settings after a replacement.
+Open **Backups → SSL** and choose a website on the account. Compare the saved certificate with the current one. Check the names, expiry date and SHA-256 fingerprint under **Certificate details**. Two certificates from the same issuer can have the same expiry date. If the current certificate uses AutoSSL, review renewal settings after a replacement.
 
 TheBackup looks for PEM files in the [cPanel account package](https://docs.cpanel.net/knowledge-base/backup/backup-tarball-contents/#apache_tls), including `apache_tls`, `sslcerts`, `sslkeys`, `ssl` and `homedir/ssl`. The SSL review shows public certificate details only. To qualify, a certificate must have a matching key, cover the required website names and chain to a root trusted by the server. An archived root cannot grant trust. The adapter supports RSA keys from 2,048 to 8,192 bits and ECDSA P-256 and P-384. It skips linked files and files over 512 KiB, and limits each directory dump to 32 MiB and each review to 2,048 PEM blocks.
 
@@ -566,7 +579,7 @@ The worker checks ownership and the [installed certificate](https://api.docs.cpa
 
 ### Restore FTP access
 
-Open **Recovery points → FTP accounts** and search by login or folder. Choose **Review** to compare directories and quotas. Restore files separately before granting access to the folder. TheBackup checks that the directory is inside the current account's home, belongs to that account and contains no symlink in its path. It refuses the home directory itself, hidden directories, and the account's `mail`, `etc` and `ssl` trees.
+Open **Backups → FTP accounts** and search by login or folder. Choose **Review** to compare directories and quotas. Restore files separately before granting access to the folder. TheBackup checks that the directory is inside the current account's home, belongs to that account and contains no symlink in its path. It refuses the home directory itself, hidden directories, and the account's `mail`, `etc` and `ssl` trees.
 
 - For a missing login, the default is to [create the FTP account](https://api.docs.cpanel.net/specifications/cpanel.openapi/ftp-accounts/ftp-add_ftp) with a random password that TheBackup discards. Set a new password in **cPanel → FTP Accounts**. Choose **Reuse the password from this backup** only if everyone who knows it should regain access. This option requires an unchanged account identity and an unambiguous, compatible entry in the protected [proftpdpasswd file](https://docs.cpanel.net/knowledge-base/backup/backup-tarball-contents/#proftpdpasswd).
 - For an existing login, recovery changes the directory or quota and keeps the current password. The same operator can choose **Activity → Undo FTP settings** for up to 24 hours while the job remains in history. Undo requires unchanged settings and directories. To remove a recreated login, use cPanel and choose whether to retain the files.
@@ -749,7 +762,7 @@ Previous histories retain their keys, destination settings and named copies. Whe
 3. Review the primary and every secondary. Expand **Backups due for removal** to check dates, IDs and paired archives. The same backup can have a different snapshot ID on each copy. Each location reports its own count. Deduplication means the file sizes do not predict the space reclaimed.
 4. Confirm the former customer and destinations, type the displayed phrase and select **Schedule permanent expiry**. The service can remove the last recovery point. It also prunes unreferenced data in each affected repository. Removed snapshots cannot be restored through TheBackup.
 
-In **Queue → Recent jobs → Orphan retention**, review schedules or pause a future run. Pausing the server queue also stops new cleanup runs. An operation that has started can finish. Enabling a paused rule requires a fresh preview and confirmation.
+In **Activity → Server queue → Recent jobs → Orphan retention**, review schedules or pause a future run. Pausing the server queue also stops new cleanup runs. An operation that has started can finish. Enabling a paused rule requires a fresh preview and confirmation.
 
 The service checks the saved identity, current cPanel records, recovery holds, repository IDs and complete snapshot lists. It rejects mixed repositories, incomplete archives and disabled, read-only or Object Lock destinations. An absent account must also have no remaining home directory or suspension record. Timed and permanent protections apply to matching copies. The service checks each repository with `restic check --read-data` before removing anything. On a large remote repository this can involve substantial transfer and take hours.
 
@@ -800,7 +813,7 @@ Initialise once. The daily time is UTC. Use `off` instead of a time to link the 
 
 The vault includes private configuration files, account and secondary keys, repository identities, destination policies, hook registrations, server-wide restore conditions, monitoring thresholds and delivery settings, access settings, schedules, named jobs, account queue policies, retention, alert recipients, notes and protection flags. It leaves out server worker limits, queued work, restore previews, download links, live job history and the vault schedule itself. Keep regular files and directories under `/etc/thebackup` private to root. The vault refuses symlinks and hard links to its own password file. Refresh it after enrolment, key changes and changes to protection rules. Refresh the account catalogue first when upgrading from a build that did not record original snapshot identifiers.
 
-Monitor email delivery starts disabled on the replacement host. Review the saved address in **Queue → Backup monitoring → Monitor delivery** before enabling it. Monitor history stays on the original server. Shared jobs resume monitoring when enabled again.
+Monitor email delivery starts disabled on the replacement host. Review the saved address in **Activity → Server queue → Backup monitoring → Monitor delivery** before enabling it. Monitor history stays on the original server. Shared jobs resume monitoring when enabled again.
 
 Keep approved hook programs and their dependencies separately. The vault restores hook registrations disabled and does not install executables. Recreate the service user, verify each program and check its scope before enabling it on the new host.
 

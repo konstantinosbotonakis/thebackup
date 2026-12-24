@@ -34,6 +34,7 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	Protection        *protection       `json:",omitempty"`
 	Orphan            *orphanReview     `json:",omitempty"`
 	OrphanRules       []orphanStatus    `json:",omitempty"`
 	Activity          *activityView     `json:",omitempty"`
@@ -640,8 +641,12 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		s.signal()
 	}
 	state := t.view()
+	res.Protection = t.storageRepo().protection(state, s.groups.snapshot(), time.Now())
+	state.Copied = nil
 	if uid == 0 {
 		state.Notes = state.effectiveNotes(time.Now())
+	} else {
+		res.Protection.redact(role)
 	}
 	if role == "Reseller" {
 		res.Rights = t.resellers.snapshot().rights(t.storageRepo().Account, state.OnDemand)

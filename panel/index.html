@@ -3,17 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TheBackup · Recovery points</title>
+<title>TheBackup · Backups</title>
 <link rel="icon" href="data:image/svg+xml;base64,@icon">
 <style nonce="@nonce">@style</style>
 </head>
 <body>
 <header><div class="wrap bar">
  <div class="brand"><img src="data:image/svg+xml;base64,@icon" width="30" height="30" alt="">TheBackup</div>
- <div class="identity"><div id="security"></div><span id="role"></span><select id="account" aria-label="Account" hidden></select></div>
+ <nav aria-label="Main" id="nav"></nav>
+ <div class="identity"><div id="security"></div><span id="role"></span><button type="button" id="account" hidden></button></div>
 </div></header>
 <main class="wrap">
-<nav aria-label="Workspace" id="nav"></nav>
+<div role="navigation" aria-label="Section" id="subnav"></div>
 <div role="status" id="notice"></div>
 <section id="view" aria-busy="true"><p>Loading accounts…</p></section>
 </main>

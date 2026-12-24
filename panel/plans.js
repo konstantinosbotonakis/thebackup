@@ -1,91 +1,95 @@
+// Monday first. The numbers match the service's weekday bits.
+const weekdayOrder = [1, 2, 3, 4, 5, 6, 0];
+const weekdayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const everyDay = 127,
+  workdays = 62;
+const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+// The schedule reads as a sentence. Clicking a day changes the sentence.
 function calendarEditor(at = "", rule = {}, required = false) {
   const clock = el("input", "");
   clock.type = "time";
-  clock.value = at;
-  clock.required = required;
+  clock.value = at || "02:00";
+  clock.required = true;
+  clock.setAttribute("aria-label", "Start time");
   const zone = el("input", "");
-  zone.value = rule.Zone || "UTC";
+  zone.value = rule.Zone || (at ? "UTC" : browserZone());
   zone.required = true;
-  const repeat = el("select", "");
-  for (const hours of [0, 1, 2, 3, 4, 6, 8, 12]) {
-    repeat.append(
-      new Option(
-        hours === 0 ? "Once" : hours === 1 ? "Every hour" : "Every " + hours + " hours",
-        hours,
-        false,
-        hours === rule.EveryHours,
-      ),
-    );
-  }
-  const cycle = el("select", "");
-  for (const [key, label] of [
-    ["day", "Every day"],
-    ["week", "Selected weekdays"],
-    ["month", "Day of the month"],
-  ]) {
-    cycle.append(new Option(label, key));
-  }
-  cycle.value = rule.MonthDay ? "month" : rule.Weekdays ? "week" : "day";
-  const month = el("input", "");
-  month.type = "number";
-  month.min = 1;
-  month.max = 31;
-  month.required = true;
-  month.value = rule.MonthDay || 1;
-  const dateInput = el("label", "", "Day", month, "Shorter months use their last day.");
-  const days = div("actions");
-  const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day, i) => {
-    const check = el("input", "");
-    check.type = "checkbox";
-    check.checked = !!(rule.Weekdays & (1 << i));
-    days.append(el("label", "", check, day));
-    return check;
+  zone.spellcheck = false;
+  zone.setAttribute("aria-label", "Time zone");
+  const zones = el("datalist", "", ...Intl.supportedValuesOf("timeZone").map((name) => new Option(name)));
+  zones.id = "zones-" + Math.random().toString(36).slice(2);
+  zone.setAttribute("list", zones.id);
+  const cycle = groupSelect(
+    {
+      ...(required ? {} : { off: "only when I ask" }),
+      day: "every day",
+      week: "on chosen days",
+      month: "every month on day",
+    },
+    !at && !required ? "off" : rule.MonthDay ? "month" : rule.Weekdays ? "week" : "day",
+  );
+  cycle.setAttribute("aria-label", "How often");
+  const month = queueNumber(rule.MonthDay || 1, 1, 31);
+  month.setAttribute("aria-label", "Day of the month");
+  const repeat = groupSelect(
+    Object.fromEntries(
+      [0, 1, 2, 3, 4, 6, 8, 12].map((h) => [
+        h,
+        h === 0 ? "No, once is enough" : h === 1 ? "Every hour" : "Every " + h + " hours",
+      ]),
+    ),
+    rule.EveryHours || 0,
+  );
+  const boxes = weekdayNames.map((name, i) => {
+    const box = el("input", "");
+    box.type = "checkbox";
+    box.checked = !!((rule.Weekdays || everyDay) & (1 << i));
+    box.onchange = () => {
+      cycle.value = boxes.every((b) => b.checked) ? "day" : "week";
+      update();
+    };
+    return box;
   });
+  const setDays = (bits) => boxes.forEach((box, i) => (box.checked = !!(bits & (1 << i))));
+  const strip = div(
+    "week-strip",
+    ...weekdayOrder.map((i) => el("label", "", boxes[i], el("span", "", weekdayNames[i]))),
+  );
+  strip.setAttribute("role", "group");
+  strip.setAttribute("aria-label", "Days");
+  const time = el("span", "", " at ", clock),
+    note = el("small", "muted", "Months without this day use their last day."),
+    extra = div(
+      "schedule-extra",
+      el("label", "", "Repeat until midnight", repeat),
+      el("label", "", "Time zone", zone, zones),
+    );
+  function update() {
+    const mode = cycle.value;
+    month.hidden = note.hidden = mode !== "month";
+    strip.hidden = !["day", "week"].includes(mode);
+    time.hidden = extra.hidden = mode === "off";
+  }
   cycle.onchange = () => {
-    dateInput.hidden = cycle.value !== "month";
-    days.hidden = cycle.value !== "week";
+    if (cycle.value === "day") setDays(everyDay);
+    if (cycle.value === "week" && boxes.every((b) => b.checked)) setDays(workdays);
+    update();
   };
-  cycle.onchange();
-
+  update();
   const element = div(
     "calendar-editor",
-    div(
-      "actions",
-      el("label", "", "Start time", clock),
-      ...(required
-        ? []
-        : [
-            btn(
-              "Clear",
-              () => {
-                clock.value = "";
-              },
-              "link",
-            ),
-          ]),
-    ),
-    ...(required ? [] : [el("p", "", "Leave the time empty to turn off the default schedule.")]),
-    el(
-      "div",
-      "actions",
-      el("label", "", "Time zone", zone),
-      btn(
-        "Use my zone",
-        () => {
-          zone.value = Intl.DateTimeFormat().resolvedOptions().timeZone;
-        },
-        "link",
-      ),
-    ),
-    el("label", "", "Run on", cycle),
-    days,
-    dateInput,
-    el("label", "", "Repeat until midnight", repeat),
+    el("p", "sentence", required ? "Run " : "Back up ", cycle, " ", month, time, "."),
+    strip,
+    note,
+    extra,
   );
   function read() {
-    if (!clock.reportValidity()) return;
-    if (!zone.reportValidity() || (cycle.value === "month" && !month.reportValidity())) return;
+    const mode = cycle.value,
+      off = mode === "off";
+    if (!off && !clock.reportValidity()) return;
     zone.setCustomValidity("");
+    if (!off && (!zone.reportValidity() || (mode === "month" && !month.reportValidity()))) return;
     try {
       new Intl.DateTimeFormat("en", { timeZone: zone.value.trim() });
     } catch {
@@ -94,24 +98,56 @@ function calendarEditor(at = "", rule = {}, required = false) {
       zone.oninput = () => zone.setCustomValidity("");
       return;
     }
-    const Weekdays =
-      cycle.value === "week" ? weekdays.reduce((bits, box, i) => bits | (box.checked ? 1 << i : 0), 0) : 0;
-    if (cycle.value === "week" && !Weekdays) {
-      notice("Select at least one weekday.", true);
-      weekdays[0].focus();
+    const Weekdays = mode === "week" ? boxes.reduce((bits, box, i) => bits | (box.checked ? 1 << i : 0), 0) : 0;
+    if (mode === "week" && !Weekdays) {
+      notice("Select at least one day.", true);
+      boxes[1].focus();
       return;
     }
-    const Calendar = {
-      Zone: zone.value.trim(),
-      MonthDay: cycle.value === "month" ? month.valueAsNumber : 0,
-      EveryHours: Number(repeat.value),
-      Weekdays,
+    return {
+      At: off ? "" : clock.value,
+      Calendar: {
+        Zone: zone.value.trim(),
+        MonthDay: mode === "month" ? month.valueAsNumber : 0,
+        EveryHours: off ? 0 : Number(repeat.value),
+        Weekdays,
+      },
     };
-
-    return { At: clock.value, Calendar };
   }
   return { element, read };
 }
+
+const keepPresets = {
+  weeks: {
+    title: "Two weeks",
+    note: "One a day",
+    text: "Go back to any of the last 14 days.",
+    keep: { Last: 2, Daily: 14, Weekly: 0, Monthly: 0 },
+  },
+  month: {
+    title: "A month",
+    note: "Daily, then weekly",
+    text: "Go back to any of the last 14 days, then one a week up to a month.",
+    keep: { Last: 2, Daily: 14, Weekly: 5, Monthly: 0 },
+  },
+  quarter: {
+    title: "Three months",
+    note: "Daily, then weekly",
+    text: "Go back to any of the last 30 days, then one a week up to three months.",
+    keep: { Last: 2, Daily: 30, Weekly: 13, Monthly: 0 },
+  },
+  all: {
+    title: "Everything",
+    note: "Never remove",
+    text: "Nothing is removed automatically. Storage keeps growing.",
+    keep: { Last: 0, Daily: 0, Weekly: 0, Monthly: 0 },
+  },
+  custom: {
+    title: "Exact numbers",
+    note: "Choose yourself",
+    text: "Keep at least two recent backups. The daily, weekly and monthly counts each keep the newest backup of that period, in UTC.",
+  },
+};
 function retentionEditor(values = {}, currentDays = 0) {
   const fields = {};
   const inputs = div("retention");
@@ -176,16 +212,45 @@ function retentionEditor(values = {}, currentDays = 0) {
     }
     return value;
   }
-  return { inputs, read, lock, lockDays: () => days.valueAsNumber };
+  // The same numbers as a plain choice.
+  const text = el("p", "");
+  text.setAttribute("role", "status");
+  const matches = (keep) => Object.entries(keep).every(([key, n]) => (values[key] || 0) === n);
+  const start = Object.keys(keepPresets).find((k) => keepPresets[k].keep && matches(keepPresets[k].keep)) || "custom";
+  const pick = (key) => {
+    const preset = keepPresets[key];
+    text.textContent = preset.text;
+    inputs.hidden = !!preset.keep;
+    for (const [name, n] of Object.entries(preset.keep || {})) fields[name].value = n;
+    updateLock();
+  };
+  const cards = div(
+    "keep",
+    ...Object.entries(keepPresets).map(([key, preset]) => {
+      const input = el("input", "");
+      input.type = "radio";
+      input.name = "keep";
+      input.checked = key === start;
+      input.onchange = () => pick(key);
+      return el("label", "", input, el("strong", "", preset.title), el("small", "", preset.note));
+    }),
+  );
+  cards.setAttribute("role", "radiogroup");
+  cards.setAttribute("aria-label", "How long to keep backups");
+  const choices = () => {
+    pick(start);
+    return [cards, text, inputs];
+  };
+  return { inputs, choices, read, lock, lockDays: () => days.valueAsNumber };
 }
 function saveWithRetention(Retention, label, commit, shared = false) {
   if ((!shared && state.ExpiryHold) || Object.values(Retention).every((n) => n === 0)) return commit();
   modal(
-    "Enable automatic expiry?",
+    "Remove older backups automatically?",
     el(
       "p",
       "",
-      "After a successful backup, TheBackup will remove unprotected recovery points outside these limits for " +
+      "After each successful backup, TheBackup removes unprotected backups outside these limits for " +
         label +
         ". This cannot be undone.",
     ),
@@ -205,7 +270,7 @@ function saveWithRetention(Retention, label, commit, shared = false) {
     div(
       "actions",
       btn("Cancel", () => $("dialog").close()),
-      btn("Save and enable expiry", commit, "primary"),
+      btn("Save and remove older backups", commit, "primary"),
     ),
   );
 }
@@ -612,7 +677,7 @@ function editPlan(p = {}, group = null, library = [], jobs = [], peers = []) {
   document.title = title + " · TheBackup";
   head(
     title,
-    group ? "Server-wide · cPanel accounts" : active.Name + " · " + active.Destination,
+    group ? "Server-wide · cPanel accounts" : active.Name + " · " + storageKind(active.Destination),
     btn("Cancel", render),
   );
   const name = el("input", "");
@@ -743,7 +808,7 @@ function editPlan(p = {}, group = null, library = [], jobs = [], peers = []) {
   const schedules = div("plan-times");
   const rules = new Map();
   function add(rule = {}) {
-    const field = calendarEditor(rule.At || "02:00", rule.Calendar || { Zone: "UTC" }, true);
+    const field = calendarEditor(rule.At, rule.Calendar, true);
     const row = div("plan-time", field.element);
     row.append(
       btn(

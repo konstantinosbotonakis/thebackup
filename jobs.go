@@ -156,6 +156,7 @@ type cloneStamp struct {
 	Time    time.Time
 }
 type State struct {
+	Copied                                 map[string]time.Time  `json:",omitempty"`
 	RoutingEpoch                           map[routeKind]string  `json:",omitempty"`
 	MailRules                              routeFlags            `json:",omitzero"`
 	LastClone                              map[string]cloneStamp `json:",omitempty"`
@@ -888,7 +889,7 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 	}
 	switch j.Action {
 	case "sync":
-		return nil, r.replicate(ctx, nil)
+		return nil, r.replicate(ctx, nil, t.markCopied)
 	case "compact":
 		if err := r.checkWrite(ctx, "prune"); err != nil {
 			return nil, err

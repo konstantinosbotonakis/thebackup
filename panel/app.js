@@ -28,6 +28,9 @@ const art = {
   ftp: "M3 7h17m-4-4 4 4-4 4M21 17H4l4 4m-4-4 4-4",
   database: "M4 6a8 3 0 0 0 16 0 8 3 0 0 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0",
   down: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
+  chevron: "M6 9l6 6 6-6",
+  alert: "M12 6v7M12 17h.01",
+  site: "M3 5h18v14H3zM3 9h18M6 7h.01M8.5 7h.01",
 };
 function icon(key) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -118,7 +121,7 @@ const labels = {
 const jobTitle = (j) => (j.PrepareSwap ? "Prepare database replacement" : j.PlanName || labels[j.Action]);
 const tabs = {
   accounts: "Accounts",
-  history: "Recovery points",
+  history: "Backups",
   plans: "Backup jobs",
   activity: "Activity",
   queue: "Queue",
@@ -196,7 +199,7 @@ function clearAccount(err) {
   filterState = "all";
   selected.clear();
   $("dialog").close();
-  for (const id of ["body", "view", "nav", "security", "role", "account"]) $(id).replaceChildren();
+  for (const id of ["body", "view", "nav", "subnav", "security", "role", "account"]) $(id).replaceChildren();
   $("account").hidden = true;
   document.title = "Access denied · TheBackup";
   if (err) err.message = "Account access is no longer available. Refresh to check your permissions.";
@@ -207,7 +210,6 @@ function report(err) {
   if (active?.Role === "Reseller" && [401, 403].includes(err.status)) clearAccount(err);
   $("view").inert = false;
   $("nav").inert = false;
-  if (active) $("account").value = active.Name;
   if ($("dialog").open) $("dialog").close();
   $("view").setAttribute("aria-busy", "false");
   notice(err.message || "Unable to reach the backup service.", true);
@@ -265,8 +267,10 @@ async function load(name = active?.Name ?? lastView().account, next = tab || las
     throw error;
   }
   if (seq !== revision) return;
+  if (chosen?.Name !== active?.Name) openPoint = allPoints = undefined;
   accounts = list;
   state = detail?.State || { Recovery: detail?.Recovery };
+  state.Protection = detail?.Protection;
   if (chosen) chosen.HoldApproval = detail?.HoldApproval;
   if (chosen) chosen.Rights = detail?.Rights;
   if (chosen) chosen.Held = !!detail?.Recovery;
@@ -278,50 +282,17 @@ async function load(name = active?.Name ?? lastView().account, next = tab || las
     tab = "history";
   if (!active && !setupTabs.includes(tab)) tab = "accounts";
   if (active && adminTabs.includes(tab) && !isAdmin()) tab = "history";
-  $("account").hidden = !active;
-  $("account").replaceChildren(...list.map((a) => new Option(a.Name, a.Name, false, a === chosen)));
-  $("role").textContent = (active?.Pilot ? "Restricted pilot · " : "") + (active?.Role || "Administrator");
+  accountMenu();
+  $("role").textContent = active?.Pilot ? "Pilot" : active?.Role === "Reseller" ? "Reseller" : "";
   if (active?.Pilot) $("security").replaceChildren();
   else securityControls(secure);
   render();
 }
-$("account").onchange = () => {
-  notice();
-  load($("account").value, tab === "storage" ? "storage" : "history").catch(report);
-};
 function render() {
   clearTimeout(timer);
   rememberView();
   $("view").setAttribute("aria-busy", "false");
-  $("nav").replaceChildren();
-  for (const [key, title] of Object.entries(tabs)) {
-    if (active?.Pilot && !["history", "activity", "queue", "policy", "storage"].includes(key)) continue;
-    if (!active && !setupTabs.includes(key)) continue;
-    if (active && adminTabs.includes(key) && !isAdmin()) continue;
-    if (
-      (active?.Held || active?.Changed) &&
-      !["accounts", "history", "vault", "queue", "storage"].includes(key)
-    )
-      continue;
-    if (key === "accounts" && active && accounts.length < 2 && !isAdmin()) continue;
-    const b = btn(
-      active?.Held && key === "history"
-        ? "Recovery review"
-        : active?.Changed && key === "history"
-          ? "Account histories"
-          : title,
-      () => {
-        notice();
-        if (tab === "queue" && key !== tab) return load(active.Name, key);
-        tab = key;
-        render();
-      },
-      "",
-      key,
-    );
-    if (tab === key) b.setAttribute("aria-current", "page");
-    $("nav").append(b);
-  }
+  renderMenu();
   document.title =
     (active?.Held && tab === "history" ? "Recovery review" : tabs[tab] || "Accounts") + " · TheBackup";
   $("view").replaceChildren();
@@ -403,50 +374,6 @@ function empty(title, text) {
 function metric(label, value, symbol) {
   return div("", div("meta", icon(symbol), label), div("metric", value));
 }
-// List what this backup can restore. Skip the list when only files apply.
-function restoreButton(p, liveAccount) {
-  const can = (flag) => isAdmin() || state[flag];
-  const choices = [];
-  const add = (allowed, title, note, symbol, run) => {
-    if (allowed) choices.push({ title, note, symbol, run });
-  };
-  add(canRecoverHome(p, "homedir") && pointFiles(p), "Files", "The home folder and websites", "folder", () =>
-    confirmTask("copy", { ID: p.ID, Path: "homedir" }, p),
-  );
-  if (liveAccount) {
-    add(pointPart(p, "mail") && can("MailRecovery"), "Email", "Messages in each mailbox", "mail", () => mailboxes(p));
-    add(p.MailboxIndex && can("MailboxRecovery"), "Mailbox settings", "Addresses, passwords and quotas", "accounts", () =>
-      mailboxSettings(p),
-    );
-    add(p.ForwardIndex && (can("ForwardRecovery") || can("DomainForwardRecovery")), "Forwarders", "Address and domain forwarding", "forward", () =>
-      forwardReview(p),
-    );
-    choices.push(...mailRuleChoice(p));
-    add(pointPart(p, "mysql") && can("DatabaseRecovery"), "MySQL databases", "Tables and data", "database", () =>
-      databases(p, "mysql"),
-    );
-    add(p.MySQLUserIndex && can("MySQLUsers"), "MySQL users", "Logins and privileges", "accounts", () =>
-      databaseUsers(p, "mysql"),
-    );
-    add(pointPart(p, "postgres") && can("PostgresRecovery"), "PostgreSQL databases", "Tables and data", "database", () =>
-      databases(p, "postgres"),
-    );
-    add(p.PostgresUserIndex && can("PostgresUsers"), "PostgreSQL users", "Logins and privileges", "accounts", () =>
-      databaseUsers(p, "postgres"),
-    );
-    add(pointPart(p, "dns") && can("DNSRecovery"), "DNS", "Zone records", "dns", () => dnsZones(p));
-    add(pointPart(p, "ssl") && can("SSLRecovery"), "SSL", "Website certificates", "lock", () => sslReview(p));
-    add(pointPart(p, "cron") && can("CronRecovery"), "Cron jobs", "Scheduled commands", "cron", () => cronReview(p));
-    add(p.FTPIndex && can("FTPRecovery"), "FTP accounts", "Logins and folders", "ftp", () => ftpReview(p));
-  }
-  if (!choices.length) return [];
-  const open = () => {
-    const picture = restorePicture(p);
-    modal("What do you want to restore?", div("places", ...choices.map((c) => place(c, c.run))));
-    $("body").prepend(picture.element);
-  };
-  return [btn("Restore", choices.length === 1 ? choices[0].run : open, "primary", "history")];
-}
 function restorePicture(p) {
   return linkPicture(
     { symbol: "box", title: "Backup", note: when(p.Time) },
@@ -513,99 +440,6 @@ function restoreFiles(data, point, original, separate) {
     ),
   );
   $("body").prepend(picture.element);
-}
-function points() {
-  const list = state.Points || [],
-    last = list[0];
-  const actions = [btn("Refresh", () => load())];
-  if (isAdmin() && (active.HistoryCount || active.Missing)) actions.push(historyAccessButton());
-  const liveAccount = !active.Directory && !active.HoldApproval && !active.Pilot;
-  if (active.PrivacyEnabled) actions.push(btn("Privacy and terms", viewNotices, "", "lock"));
-  const files = resellerCan("browse") ? list.filter(pointFiles) : [];
-  const groups = new Map();
-  for (const p of files) {
-    const group = pointGroup(p);
-    groups.set(group, (groups.get(group) || 0) + 1);
-  }
-  const comparable = files.filter((p) => groups.get(pointGroup(p)) > 1);
-  if (comparable.length > 1) actions.push(btn("Compare", () => compare(comparable), "", "activity"));
-  if (!active.HoldApproval && (isAdmin() || state.OnDemand))
-    actions.push(btn("Back up now", () => confirmTask("backup"), "primary", "plus"));
-  head("Recovery points", "Choose a backup to recover data for " + active.Name + ".", ...actions);
-  if (active.HoldApproval) $("view").append(missingAccountNotice(active.Name, active.HoldApproval));
-  const current = working();
-  if (current)
-    $("view").append(
-      btn(
-        labels[current.Action] + " · " + (current.Paused ? "Paused" : current.State) + " · view activity",
-        () => {
-          tab = "activity";
-          render();
-        },
-        "link",
-        "activity",
-      ),
-    );
-  $("view").append(
-    div(
-      "panel summary",
-      metric("Last full backup", when(active.Full?.Time), "history"),
-      last?.Partial
-        ? metric("Latest partial backup", when(last.Time), "folder")
-        : metric("Latest backup size", last ? bytes(last.Bytes) : "No snapshot", "folder"),
-      metric("Saved to", storageKind(active.Destination), "lock"),
-    ),
-  );
-  $("view").append(el("h2", "subhead", "Backup history (" + list.length + ")"));
-  if (!last) {
-    empty(
-      "No recovery points yet",
-      isAdmin()
-        ? "Run a backup or refresh the catalogue in Settings."
-        : "Backups will appear here after the first successful run.",
-    );
-    return;
-  }
-  const rows = div("panel");
-  for (const p of list) {
-    rows.append(
-      div(
-        "row",
-        div(
-          "stamp",
-          el("strong", "", when(p.Time)),
-          el("small", p.Partial ? "scope-label" : "", pointLabel(p)),
-          el("small", "", p.ID.slice(0, 12)),
-        ),
-        div(
-          "numbers",
-          el("strong", "", bytes(p.Bytes)),
-          el("small", "", p.Files.toLocaleString() + (p.Files === 1 ? " file" : " files")),
-        ),
-        div(
-          "actions",
-          ...(isAdmin()
-            ? [
-                btn(
-                  state.Notes?.[p.ID]?.Pinned ? "Protected" : "Details",
-                  () => annotate(p),
-                  "link",
-                  state.Notes?.[p.ID]?.Pinned ? "lock" : "",
-                ),
-              ]
-            : []),
-          ...(isAdmin() || (pointFiles(p) && resellerCan("download"))
-            ? [btn(isAdmin() ? "Download archive" : "Download home", () => archiveDownload(p), "", "down")]
-            : []),
-          ...(pointFiles(p) && resellerCan("browse")
-            ? [btn("Browse files", () => browse(p, active.Directory ? "" : "homedir"), "", "folder")]
-            : []),
-          ...restoreButton(p, liveAccount),
-        ),
-      ),
-    );
-  }
-  $("view").append(rows);
 }
 function compare(list) {
   const earlier = el("select", ""),
@@ -789,19 +623,19 @@ async function enrol() {
 function overview() {
   head(
     "Accounts",
-    "Accounts you can manage on this server.",
-    btn("Refresh", () => load()),
-    ...(isAdmin()
-      ? [
-          ...(accounts.some(reassignable)
-            ? [btn("Reassign histories", () => reassignHistories(), "", "history")]
-            : []),
-          resellerButton(),
-          noticesButton(),
-          restoreConditionsButton(),
-          btn("Enrol account", enrol, "primary", "plus"),
-        ]
-      : []),
+    accounts.length + (accounts.length === 1 ? " account" : " accounts") + " on this server.",
+    ...moreMenu(
+      btn("Refresh", () => load()),
+      ...(isAdmin()
+        ? [
+            ...(accounts.some(reassignable) ? [btn("Reassign histories", () => reassignHistories())] : []),
+            resellerButton(),
+            noticesButton(),
+            restoreConditionsButton(),
+          ]
+        : []),
+    ),
+    ...(isAdmin() ? [btn("Enrol account", enrol, "primary", "plus")] : []),
   );
   const rows = div("panel");
   const query = el("input", "");
@@ -834,7 +668,15 @@ function overview() {
   const chosen = () =>
     accounts.filter((a) => !a.Held && !a.Missing && !a.Changed && selected.has(a.Name)).map((a) => a.Name);
   const action = btn("Manage selected", () => batch(chosen()), "primary");
-  const pick = btn("Select visible", () => {
+  const clear = btn(
+    "Clear",
+    () => {
+      selected.clear();
+      draw();
+    },
+    "link",
+  );
+  const pick = btn("Select all", () => {
     const targets = visible().filter((a) => !a.Active && !a.Held && !a.Missing && !a.Changed);
     if (targets.length > 200) {
       notice("Narrow the list to 200 accounts or fewer.", true);
@@ -847,7 +689,8 @@ function overview() {
   function update() {
     const n = chosen().length;
     action.textContent = "Manage selected (" + n + ")";
-    action.disabled = n === 0 || n > 200;
+    action.hidden = clear.hidden = n === 0;
+    action.disabled = n > 200;
   }
   function visible() {
     return accounts.filter(
@@ -894,43 +737,19 @@ function overview() {
             el(
               "small",
               "",
-              (a.Directory ? "Directory · " : "") +
-                a.Destination +
-                " · " +
-                (a.Held
-                  ? "Review required"
-                  : a.Count + (a.Count === 1 ? " recovery point" : " recovery points")) +
-                (a.ExpiryHold ? " · Expiry suspended" : "") +
-                (a.HistoryCount ? " · " + (a.HistoryCount + 1) + " histories" : ""),
+              [
+                a.Directory && "Server folder",
+                a.Held ? "Review required" : a.Count + (a.Count === 1 ? " backup" : " backups"),
+                storageKind(a.Destination) +
+                  (a.Copies?.length ? " and " + a.Copies.length + (a.Copies.length === 1 ? " copy" : " copies") : ""),
+                a.ExpiryHold && "Expiry suspended",
+                a.HistoryCount && a.HistoryCount + 1 + " histories",
+              ]
+                .filter(Boolean)
+                .join(" · "),
             ),
           ),
-          div(
-            "stamp",
-            el(
-              "strong",
-              a.Failed || a.Held || a.Missing || a.Changed ? "bad" : "",
-              a.Changed && !a.Held
-                ? "Username reused"
-                : a.Missing && !a.Held
-                  ? "Account missing"
-                  : a.Held
-                    ? "Recovery on hold"
-                    : a.Active
-                      ? "In progress"
-                      : a.Failed
-                        ? "Last operation failed"
-                        : a.Full
-                          ? "Last full backup"
-                          : a.Latest
-                            ? "Partial backups only"
-                            : "No backup",
-            ),
-            el(
-              "small",
-              "",
-              a.Held || a.Changed ? "Customer access suspended" : when(a.Full?.Time || a.Latest?.Time),
-            ),
-          ),
+          healthLine(a),
           div(
             "actions",
             ...((a.HistoryCount || a.Missing) && (!a.Changed || a.Held)
@@ -975,20 +794,19 @@ function overview() {
       ...(isAdmin()
         ? [
             pick,
-            btn(
-              "Clear",
-              () => {
-                selected.clear();
-                draw();
-              },
-              "link",
-            ),
+            clear,
             action,
           ]
         : []),
     ),
     rows,
   );
+}
+function healthLine(a) {
+  const [mood, text] = accountHealth(a);
+  const line = div("health " + mood, el("i", "dot " + mood), el("strong", "", text));
+  line.title = a.Full || a.Latest ? "Last backup " + when((a.Full || a.Latest).Time) : "";
+  return line;
 }
 function batch(targets) {
   async function start(action) {
@@ -1027,7 +845,7 @@ function batch(targets) {
 function jobs() {
   head(
     "Activity",
-    "The last 100 operations for " + active.Name + ".",
+    "What happened with " + active.Name + ", newest first.",
     btn("Refresh", () => load()),
   );
   if (!state.Jobs?.length) {
@@ -1103,7 +921,7 @@ function jobs() {
         div(
           "",
           el("strong", "", j.LockSet ? "Download from protected set" : jobTitle(j)),
-          el("small", "", when(j.Created) + " · " + j.ID.slice(0, 12) + msg),
+          activityTime(j, msg),
           ...jobProgress(j),
           ...(j.Conditions ? [conditionReceipt(j)] : []),
           ...(j.Forwarded ? [forwardResult(j)] : []),
@@ -1197,6 +1015,11 @@ function jobs() {
     );
   }
   $("view").append(rows);
+}
+function activityTime(j, msg) {
+  const line = el("small", "sentence-case", ago(j.Created) + msg);
+  line.title = when(j.Created) + " · Code " + j.ID.slice(0, 12);
+  return line;
 }
 function confirmUndo(job) {
   modal(
@@ -1448,17 +1271,17 @@ function annotate(p) {
 function settings() {
   head(
     "Settings",
-    "Backup settings for " + active.Name + ".",
-    ...(active.Pilot
-      ? []
-      : [
-          ...(!active.Directory
-            ? [btn("Reseller access", () => resellerSettings(active.Name), "", "accounts")]
-            : []),
-          activityButton(),
-          hookButton(),
-          restoreConditionsButton(),
-        ]),
+    "How " + active.Name + " is backed up.",
+    ...moreMenu(
+      ...(active.Pilot
+        ? []
+        : [
+            ...(!active.Directory ? [btn("Reseller access", () => resellerSettings(active.Name))] : []),
+            activityButton(),
+            hookButton(),
+            restoreConditionsButton(),
+          ]),
+    ),
   );
   const schedule = calendarEditor(state.Schedule, state.Calendar);
   const format = formatEditor(state.Format);
@@ -1561,47 +1384,48 @@ function settings() {
       await load();
       notice("Settings saved.");
     }
-    return saveWithRetention(Retention, "the default backup of " + active.Name, commit);
+    const same = Object.entries(Retention).every(([key, n]) => (state.Retention?.[key] || 0) === n);
+    return same ? commit() : saveWithRetention(Retention, active.Name, commit);
   }
-  const section = (title, note, ...items) =>
+  const card = (title, ...items) => el("section", "panel settings card", el("h2", "", title), ...items);
+  const more = (title, note, ...items) =>
+    el("details", "settings", el("summary", "", el("strong", "", title), el("small", "", note)), ...items);
+  const next = state.Protection?.Next;
+  const nextRun = el("p", "next-run", icon("history"), next ? "Next backup " + soon(next) + "." : "");
+  const form = div(
+    "settings-form",
     el(
       "section",
-      "settings-section",
-      div("settings-about", el("h2", "", title), el("p", "", note)),
-      div("settings settings-fields", ...items),
-    );
-  const more = (title, ...items) => el("details", "settings-more", el("summary", "", title), ...items);
-  $("view").append(
+      "panel settings card",
+      schedule.element,
+      nextRun,
+    ),
+    card("How far back do you want to go?", ...retention.choices()),
+    card("Where are the backups?", ...savedTo(active.Name)),
+    card(
+      "Who hears about problems?",
+      el(
+        "label",
+        "email-line",
+        "Email me if a backup fails",
+        email,
+        el("small", "muted", "At most one email an hour for each account. Leave it empty for no emails."),
+      ),
+    ),
+    el("h2", "subhead", "More settings"),
     div(
-      "panel settings-page",
-      section(
-        "Where backups are saved",
-        "Backups are encrypted before they are stored. Keep at least one copy away from this server.",
-        ...savedTo(active.Name),
-      ),
-      section(
-        "When backups run",
-        "Choose a start time and how often to repeat it.",
-        schedule.element,
-      ),
-      section(
-        "How long to keep them",
-        "Older backups are removed automatically. Set every value to zero to keep everything.",
-        retention.inputs,
-        more("Object Lock for S3 storage", retention.lock),
-      ),
-      section(
-        "Alerts",
-        "One email at most per account each hour, when a backup fails or is incomplete.",
-        el("label", "", "Email address", email, el("small", "muted", "Leave empty to turn alerts off.")),
-        monitor.element,
-      ),
+      "panel more-settings",
       ...(active.Directory || active.Pilot
         ? []
         : [
-            section(
+            more(
               "What the customer can do",
-              "These apply to the account in cPanel and to its applications. Resellers have separate permissions.",
+              "Restore and download permissions in cPanel",
+              el(
+                "p",
+                "",
+                "These apply to the account and to its applications. Resellers have separate permissions.",
+              ),
               el("label", "", allowed, "Allow on-demand backups once per hour"),
               el("label", "", originals, "Allow this account to restore files to their original locations"),
               el(
@@ -1609,8 +1433,6 @@ function settings() {
                 "",
                 "This allows the account and its applications to replace live files after a preview. Reseller access is set separately.",
               ),
-              more(
-                "Email, databases, DNS and other permissions",
               el("label", "", mailboxRecovery, "Allow the account to restore mailbox settings"),
               el(
                 "p",
@@ -1687,29 +1509,54 @@ function settings() {
                 "",
                 "This account and its applications can recreate FTP logins and change folder access. cPanel must also allow FTP Accounts. Resellers do not inherit this permission.",
               ),
-              ),
             ),
           ]),
-      section("Backup format", "Incremental suits most accounts.", format.element),
-      div("settings-save", btn("Save settings", save, "primary")),
+      more("Backup format", "Incremental suits most accounts", format.element),
+      more("Warnings", "Get told when a backup is late or slow", monitor.element),
+      more("S3 Object Lock", "Stop anyone from deleting backups early", retention.lock),
     ),
+  );
+  const values = () =>
+    JSON.stringify(
+      [...form.querySelectorAll("input, select")].map((i) =>
+        ["checkbox", "radio"].includes(i.type) ? i.checked : i.value,
+      ),
+    );
+  const before = values();
+  const bar = div(
+    "settings-save",
+    el("span", "", "You have unsaved changes"),
+    btn("Undo", render, "link"),
+    btn("Save", save, "primary"),
+  );
+  const check = () => {
+    bar.hidden = values() === before;
+    nextRun.hidden = !next || !bar.hidden;
+  };
+  form.oninput = form.onchange = check;
+  check();
+  $("view").append(
+    form,
+    bar,
     el("h2", "subhead", "Maintenance"),
     div(
-      "panel settings-page",
-      section(
+      "panel more-settings",
+      more(
         "Check and repair",
-        "Run these when you want extra certainty or need to free space.",
-        el("p", "", "Last full check · " + when(state.Checked)),
-        el("p", "", "List refreshed · " + when(state.Indexed)),
+        "Last full check " + (state.Checked && !state.Checked.startsWith("0001") ? ago(state.Checked) : "never"),
         div(
-          "actions",
-          btn("Refresh catalogue", () => submit("index", {})),
-          btn("Check all data", () => confirmTask("check")),
-          btn("Reclaim storage", () => confirmTask("compact")),
-          ...(active.Copies?.length ? [btn("Sync copies", () => confirmTask("sync"))] : []),
+          "tasks",
+          ...[
+            ["Refresh the list", "Read the stored backups again", () => submit("index", {})],
+            ["Check all data", "Read every block and verify it", () => confirmTask("check")],
+            ["Free up space", "Remove data no backup needs", () => confirmTask("compact")],
+            ...(active.Copies?.length
+              ? [["Update the copies", "Copy anything that is missing", () => confirmTask("sync")]]
+              : []),
+          ].map(([title, note, run]) => place({ title, note, symbol: "check" }, run)),
         ),
       ),
-      section("Queue", "Priority and retries when several jobs are waiting.", queuePolicy()),
+      more("Queue", "Priority and retries when several jobs wait", queuePolicy()),
     ),
   );
 }

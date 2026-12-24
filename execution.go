@@ -461,7 +461,7 @@ func (t *Tenant) captureJob(ctx context.Context, j *Job) ([]Point, error) {
 	if err = t.checkpoint(*j); err != nil {
 		return nil, err
 	}
-	if err = r.replicate(ctx, j); err != nil {
+	if err = r.replicate(ctx, j, t.markCopied); err != nil {
 		pts, lookup := r.snapshots(ctx)
 		return pts, errors.Join(err, lookup)
 	}
