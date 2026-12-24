@@ -90,7 +90,7 @@ func initialiseCopy(ctx context.Context, a Account, label, dest string) (Account
 		return a, err
 	}
 	dst := r.sourceForCopy(cp)
-	if _, err = dst.storageArgs([]string{"init"}); err != nil {
+	if _, err = dst.storageArgs(ctx, []string{"init"}); err != nil {
 		return a, err
 	}
 	if err = createKey(dst.Key); err != nil {
@@ -118,10 +118,6 @@ func (r Repository) replicate(ctx context.Context) error {
 		dst := r.sourceForCopy(cp)
 		if err := private(dst.Key, false); err != nil {
 			failures = append(failures, fmt.Errorf("%w: %s key unavailable", incompleteCopy, cp.Label))
-			continue
-		}
-		if err := dst.checkWrite(ctx, "copy"); err != nil {
-			failures = append(failures, errors.Join(incompleteCopy, err))
 			continue
 		}
 		if err := dst.run(ctx, dst.Work, nil, "copy", "--host", r.ID, "--tag", "ready"); err != nil {

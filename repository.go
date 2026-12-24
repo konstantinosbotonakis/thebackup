@@ -103,9 +103,17 @@ func (r Repository) runInput(ctx context.Context, dir string, in io.Reader, out 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	args, policyErr := r.storageArgs(args)
+	args, policyErr := r.storageArgs(ctx, args)
 	if policyErr != nil {
 		return policyErr
+	}
+	// Check policy and capacity before opening a remote copy target. This
+	// avoids both a second object listing and a long retry on a full or
+	// unreachable destination. verifyIdentity only runs "cat config".
+	if args[0] == "copy" && r.expectedID() != "" {
+		if err := r.verifyIdentity(ctx); err != nil {
+			return err
+		}
 	}
 	// Restic needs a chance to release its own repository lock on an
 	// interrupt. Keep the process-group kill as a bounded fallback.

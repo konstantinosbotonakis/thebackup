@@ -33,24 +33,27 @@ func TestStoragePolicy(t *testing.T) {
 	if (storageUsage{101, 26}).reached(75) || (storageUsage{100, 0}).reached(0) {
 		t.Fatal("incorrect threshold")
 	}
-	usage := func() (storageUsage, error) { return storageUsage{100, 10}, nil }
+	limits := func() storageLimits { return effectiveLimits([]storageRule{{storagePolicy: p}}) }
 	for _, action := range []string{"backup", "copy", "init"} {
-		if p.allow(action, usage) != storageFull {
+		if !limits().needsUsage(action) || !limits().blocked(capacityReport{Total: 100, Available: 10}) {
 			t.Fatal(action)
 		}
 	}
-	must(t, p.allow("prune", usage))
+	if limits().needsUsage("prune") {
+		t.Fatal("blocked cleanup")
+	}
+	must(t, limits().allow("prune"))
 	p.Mode = storageReadOnly
 	for _, action := range []string{"backup", "copy", "tag", "init", "prune", "forget", "new-command"} {
-		if p.allow(action, usage) != storageProtected {
+		if limits().allow(action) != storageProtected {
 			t.Fatal(action)
 		}
 	}
 	for _, action := range []string{"cat", "snapshots", "restore", "dump", "ls", "check", "stats"} {
-		must(t, p.allow(action, usage))
+		must(t, limits().allow(action))
 	}
 	p.Mode = storageDisabled
-	if p.allow("restore", usage) != storagePaused {
+	if limits().allow("restore") != storagePaused {
 		t.Fatal("disabled storage opened")
 	}
 }

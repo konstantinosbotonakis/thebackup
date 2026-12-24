@@ -16,6 +16,8 @@ import (
 type storageBindingView struct {
 	Account, Label, Type, Destination string
 	Pinned                            bool
+	Limits                            storageLimits
+	Version                           string
 	Held                              bool
 }
 
@@ -58,7 +60,7 @@ func (r Repository) verifyIdentity(ctx context.Context) error {
 	return nil
 }
 func (r Repository) checkWrite(ctx context.Context, command string) error {
-	if _, err := r.storageArgs([]string{command}); err != nil {
+	if _, err := r.storageArgs(ctx, []string{command}); err != nil {
 		return err
 	}
 	if r.expectedID() == "" {
@@ -123,6 +125,8 @@ func (s *Service) storageView(book storageBook) storageView {
 	}
 	add := func(r Repository, label string) {
 		row := storageBindingView{Account: r.Name, Label: label, Type: backend(r.Repo), Pinned: r.expectedID() != "", Held: r.Held != nil}
+		row.Limits = effectiveLimits(matchesStorage(book.rules, r.Repo))
+		row.Version = r.capacityVersion(row.Limits)
 		longest := 0
 		for name, p := range book.profiles {
 			if p.base != "" && inside(p.base, r.Repo) {
@@ -146,7 +150,7 @@ func (s *Service) storageView(book storageBook) storageView {
 	}
 	for _, name := range slices.Sorted(maps.Keys(book.profiles)) {
 		p := book.profiles[name]
-		if p.Type == "local" && !p.Changed {
+		if p.Type == "local" && !p.Changed && !p.Limits.Disabled {
 			if usage, err := volumeUsage(p.base); err == nil {
 				p.Usage = &usage
 			}
@@ -191,6 +195,16 @@ func (s *Service) editStorage(book storageBook, q Request) error {
 		}
 		if !validRepo(base) || !p.valid(backend(base)) {
 			return invalid
+		}
+		if p.DiskLimit > 0 && backend(base) == "sftp" {
+			if _, err := parseSFTP(base); err != nil {
+				return invalid
+			}
+		}
+		if p.BudgetMiB > 0 {
+			if _, _, err := objectLocation(base); err != nil {
+				return invalid
+			}
 		}
 		for name, other := range book.profiles {
 			if name != p.Name && other.base == base {
@@ -299,6 +313,8 @@ func (s *Service) storageAction(ctx context.Context, q Request, uid uint32) (Res
 		return result, storageUnknown
 	}
 	switch q.Action {
+	case "storageCapacity":
+		return s.measureStorage(ctx, book, q)
 	case "storage":
 		view := s.storageView(book)
 		result.Storage = &view

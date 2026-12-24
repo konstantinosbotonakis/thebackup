@@ -31,16 +31,40 @@ function editStorage(profiles, current) {
   for (const p of roots) parent.append(new Option(storageLabel(p), p.Name));
   const mode = groupSelect(storageModes, current?.Mode || "active");
   const limit = queueNumber(current?.DiskLimit || 0, 0, 100);
+  const budget = queueNumber(current?.BudgetMiB || 0, 0, 2 ** 32);
   const connections = queueNumber(current?.Connections || 0, 0, 64);
   const cap = div(
     "storage-cap",
     el("label", "", "Stop new backups at disk usage (%)", limit),
-    el("small", "muted", "Zero disables the threshold. Existing backups stay in place."),
+    el(
+      "small",
+      "muted",
+      "Zero disables this limit. New writes stop at the threshold or if usage cannot be checked.",
+    ),
   );
+  const objectCap = div(
+    "storage-cap",
+    el("label", "", "Budget per S3 repository (MiB)", budget),
+    el(
+      "small",
+      "muted",
+      "Zero disables the budget. TheBackup lists current objects before writes. Your provider may charge for those requests.",
+    ),
+  );
+  const inherited = el("small", "muted");
   const root = () => current || roots[parent.selectedIndex];
   const message = el("p", "");
   function update() {
-    cap.hidden = root().Type !== "local";
+    cap.hidden = !["local", "sftp"].includes(root().Type);
+    objectCap.hidden = root().Type !== "s3";
+    const higher = current ? profiles.find((p) => p.Name === current.Root) : root();
+    const higherLimit = higher?.Limits;
+    inherited.textContent = higherLimit?.BudgetMiB
+      ? "The parent budget of " + bytes(higherLimit.BudgetMiB * 2 ** 20) + " per repository also applies."
+      : higherLimit?.DiskLimit
+        ? "The parent stops writes at " + higherLimit.DiskLimit + "% usage."
+        : "";
+    inherited.hidden = !inherited.textContent;
     message.textContent =
       mode.value === "disabled"
         ? "All reads and writes to this destination stop."
@@ -53,7 +77,12 @@ function editStorage(profiles, current) {
   const warning = el("p", "bad");
   warning.setAttribute("role", "alert");
   async function save() {
-    if (!name.reportValidity() || !connections.reportValidity() || (!cap.hidden && !limit.reportValidity()))
+    if (
+      !name.reportValidity() ||
+      !connections.reportValidity() ||
+      (!cap.hidden && !limit.reportValidity()) ||
+      (!objectCap.hidden && !budget.reportValidity())
+    )
       return;
     if (!current && profiles.some((p) => p.Name === name.value)) {
       warning.textContent = "This name is already in use.";
@@ -65,6 +94,7 @@ function editStorage(profiles, current) {
       Root: current ? current.Root : parent.value,
       Mode: mode.value,
       DiskLimit: cap.hidden ? 0 : limit.valueAsNumber,
+      BudgetMiB: objectCap.hidden ? 0 : budget.valueAsNumber,
       Connections: connections.valueAsNumber,
     };
     try {
@@ -92,6 +122,8 @@ function editStorage(profiles, current) {
       el("label", "", "Access", mode),
       message,
       cap,
+      objectCap,
+      inherited,
       el("label", "", "Connections per operation", connections),
       el(
         "small",
@@ -203,31 +235,87 @@ function attachStorage(profiles, stores) {
 
 function storageCapacity(p) {
   const box = div("storage-usage");
-  if (!p.Usage)
-    return el(
-      "small",
-      "muted",
-      p.Type === "local" ? "Capacity unavailable" : "Check capacity with your provider",
-    );
-  const { Total, Available } = p.Usage;
-  const used = ((Total - Available) * 100) / Total;
-  const full = p.DiskLimit > 0 && used >= p.DiskLimit;
-  const bar = el("progress", full ? "at-limit" : "");
-  bar.max = 100;
-  bar.value = used;
-  bar.setAttribute("aria-label", p.Name + " volume used");
-  box.append(
-    bar,
-    el(
-      "small",
-      full ? "bad" : "muted",
-      Math.floor(used) +
+  const report = div("");
+  report.setAttribute("role", "status");
+  const object = p.Type === "s3",
+    repo = !!p.Account;
+  const label = repo ? (p.Label || "primary") + " on " + p.Account : p.Name;
+  const { DiskLimit: limit, BudgetMiB } = p.Limits;
+  const budget = BudgetMiB * 2 ** 20;
+  const policy = object
+    ? budget
+      ? bytes(budget) + " budget per repository"
+      : "No repository budget"
+    : limit
+      ? "Stop writes at " + limit + "% used"
+      : "No disk limit";
+  const tip = (text, css = "muted") => el("small", css, text);
+  if (p.Changed || p.Limits.Disabled || p.Held)
+    return tip(p.Changed ? "Review the location" : p.Held ? "On recovery hold" : "Checks disabled");
+  if (!["local", "sftp", "s3"].includes(p.Type)) return tip("Check capacity with your provider");
+  if (object && !repo) return tip(policy);
+
+  function show(usage) {
+    const { Total, Available, Used, Objects, Checked, Parent, AtLimit } = usage;
+    const size = object ? budget : Total;
+    const used = object ? Used : Total - Available;
+    const percent = size ? (used / size) * 100 : 0;
+    const full = AtLimit ?? (limit > 0 && percent >= limit);
+    const description = object
+      ? bytes(used) +
+        (budget ? " of " + bytes(budget) : "") +
+        " · " +
+        Objects.toLocaleString() +
+        (Objects === 1 ? " object" : " objects")
+      : Math.floor(percent) +
         "% used · " +
         bytes(Available) +
         " free" +
-        (p.DiskLimit ? " · Limit " + p.DiskLimit + "%" : ""),
-    ),
-  );
+        (limit ? " · Limit " + limit + "%" : "");
+    report.replaceChildren();
+    if (size) {
+      const bar = el("progress", full ? "at-limit" : "");
+      bar.max = 100;
+      bar.value = Math.min(percent, 100);
+      bar.setAttribute("aria-label", label + (object ? " repository budget" : " volume used"));
+      bar.setAttribute("aria-valuetext", description);
+      report.append(bar);
+    }
+    report.append(tip(description, full ? "bad" : "muted"));
+    if (full)
+      report.append(tip("Limit reached. New backups and copies to this location are blocked.", "bad"));
+    if (Parent) report.append(tip("Parent volume · Folder not created yet"));
+    if (Checked) report.append(tip("Checked " + when(Checked)));
+  }
+  box.append(report);
+  if (p.Usage) show(p.Usage);
+  else report.append(tip(p.Type === "local" ? "Capacity unavailable" : policy));
+  if (p.Type !== "local") {
+    const action = object ? "Measure usage" : "Check capacity";
+    const button = btn(
+      action,
+      async () => {
+        report.replaceChildren(tip(object ? "Counting current objects…" : "Checking free space…"));
+        report.setAttribute("aria-busy", "true");
+        try {
+          const selection = repo ? { Target: p.Label } : { Destination: p.Name };
+          const { Capacity } = await api(
+            "storageCapacity",
+            { ...selection, Approval: p.Version },
+            p.Account || "",
+          );
+          if (box.isConnected) show(Capacity);
+        } catch (error) {
+          if (box.isConnected) report.replaceChildren(tip(policy), tip(error.message, "bad"));
+        } finally {
+          report.setAttribute("aria-busy", "false");
+        }
+      },
+      "link",
+    );
+    button.setAttribute("aria-label", action + " for " + label);
+    box.append(button);
+  }
   return box;
 }
 
@@ -323,7 +411,7 @@ async function storageView() {
         "check",
       );
       check.setAttribute("aria-label", "Check storage for " + (r.Label || "primary") + " on " + r.Account);
-      check.disabled = r.Held;
+      check.disabled = r.Held || r.Limits.Disabled;
       area.append(
         div(
           "row",
@@ -332,10 +420,13 @@ async function storageView() {
             el("strong", "", r.Label ? "Secondary · " + r.Label : "Primary"),
             el("small", "", (r.Destination || "Server configuration") + " · " + r.Type.toUpperCase()),
             status,
+            ...(!r.Held && ["sftp", "s3"].includes(r.Type) ? [storageCapacity(r)] : []),
           ),
           div(
             "actions",
-            ...(r.Label && !r.Held ? [btn("Recovery points", () => browseCopy(r), "", "history")] : []),
+            ...(r.Label && !r.Held && !r.Limits.Disabled
+              ? [btn("Recovery points", () => browseCopy(r), "", "history")]
+              : []),
             check,
           ),
         ),
@@ -359,7 +450,10 @@ async function storageView() {
       el(
         "p",
         "storage-note muted",
-        "Check storage reads the catalogue and referenced data size. Use Check all data in Settings to verify every stored block.",
+        "Check storage reads the catalogue and referenced data size. Use Check all data in Settings to verify every stored block." +
+          (stores.some((r) => r.Type === "s3")
+            ? " Measure usage lists current S3 objects. Versions and incomplete uploads are excluded. Your provider may charge for listing."
+            : ""),
       ),
     );
   }
@@ -375,7 +469,9 @@ async function storageView() {
       p.Root ? "Under " + p.Root : "Server location",
       p.Accounts + (p.Accounts === 1 ? " repository" : " repositories"),
       p.Groups ? p.Groups + " shared jobs" : "",
-      p.Connections ? p.Connections + " connections" : "",
+      p.Limits.Connections
+        ? p.Limits.Connections + (p.Limits.Connections === 1 ? " connection" : " connections")
+        : "",
     ]
       .filter(Boolean)
       .join(" · ");
@@ -406,7 +502,7 @@ async function storageView() {
     el(
       "p",
       "storage-note muted",
-      "Locations and credentials are configured by the server administrator. Capacity refers to the whole local volume. A location change needs review on the server.",
+      "Local and SFTP capacity refers to the entire volume. An S3 budget applies separately to each repository. The strictest parent limit applies.",
     ),
   );
 }

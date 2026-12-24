@@ -78,9 +78,10 @@ inspect(){
  ctl root "$(printf '{"Action":"checkStorage","Account":"alice","Target":"%s"}' "$1")"
 }
 run(){
- ctl root "$(printf '{"Action":"%s","Account":"alice"}' "$1")" >/dev/null
+ local account=${3:-alice}
+ ctl root "$(printf '{"Action":"%s","Account":"%s"}' "$1" "$account")" >/dev/null
  for n in $(seq 400);do
-  status=$(ctl root '{"Action":"status","Account":"alice"}')
+  status=$(ctl root "$(printf '{"Action":"status","Account":"%s"}' "$account")")
   current=$(printf %s "$status"|perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Jobs}[0]{State}')
   if [[ $current == ${2:-Completed} ]];then return;fi
   if [[ $current != Queued && $current != Running ]];then echo "got $current instead of ${2:-Completed}";tail -5 /lab/service.log;exit 1;fi
@@ -90,6 +91,7 @@ run(){
 }
 start
 # Browser fixture ready
+if [[ ${1:-} = capacity ]];then source /tests/storage-capacity.sh;exit;fi
 admin=$(storage)
 [[ $admin == *primary* && $admin == *alice* && $admin != *'/srv/'* && $admin != *'127.0.0.1'* && $admin != *'lab:'* ]]
 for u in alice bob partner;do
@@ -98,7 +100,7 @@ for u in alice bob partner;do
  done
 done
 deny ctl root '{"Action":"saveStorage","Profile":{"Name":"evil","Root":"/tmp/path","Mode":"active"}}'
-deny ctl root "$(policy bad ssh active 10 2 ssh)"
+deny ctl root "$(policy bad cloud active 10 2 cloud)"
 deny ctl root "$(policy bob archive invalid 0 2 archive)"
 deny ctl root "$(policy mirror archive active 0 65 archive)"
 deny ctl root "$(policy '../escape' archive active 0 1 archive)"

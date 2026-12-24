@@ -996,7 +996,7 @@ func initialise(ctx context.Context, a Account) error {
 	if err != nil {
 		return err
 	}
-	if _, err = r.storageArgs([]string{"init"}); err != nil {
+	if _, err = r.storageArgs(ctx, []string{"init"}); err != nil {
 		return err
 	}
 	if err = createKey(r.Key); err != nil {

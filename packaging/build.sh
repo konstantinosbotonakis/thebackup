@@ -12,10 +12,16 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o "$pk
 cp packaging/install.json "$work/ui/"
 cp brand/icon.svg "$work/ui/thebackup.svg"
 tar -czf "$pkg/plugin.tar.gz" -C "$work/ui" install.json thebackup.svg
-for module in golang.org/x/sys golang.org/x/net golang.org/x/term; do
+for module in golang.org/x/sys golang.org/x/net golang.org/x/term golang.org/x/crypto golang.org/x/text; do
   cp "$(go list -m -f '{{.Dir}}' "$module")/LICENSE" "$pkg/LICENSE-x-${module##*/}"
 done
-cp "$(go list -m -f '{{.Dir}}' github.com/miekg/dns)/LICENSE" "$pkg/LICENSE-dns"
+for module in github.com/miekg/dns github.com/pkg/sftp github.com/kr/fs github.com/minio/md5-simd github.com/minio/minio-go/v7 github.com/klauspost/cpuid/v2; do
+  dir=$(go list -m -f '{{.Dir}}' "$module")
+  label=$(basename "${module%/v[0-9]}")
+  cp "$dir/LICENSE" "$pkg/LICENSE-$label"
+  if [[ -f $dir/NOTICE ]];then cp "$dir/NOTICE" "$pkg/NOTICE-$label";fi
+  if [[ -f $dir/LICENSE.Golang ]];then cp "$dir/LICENSE.Golang" "$pkg/LICENSE-$label.Golang";fi
+done
 otp=$(go list -m -f '{{.Dir}}' github.com/pquerna/otp)
 cp "$otp/LICENSE" "$pkg/LICENSE-otp"
 cp "$otp/NOTICE" "$pkg/NOTICE-otp"

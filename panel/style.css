@@ -1900,6 +1900,18 @@ dialog select {
 .storage-usage {
   min-width: 0;
 }
+.grow .storage-usage {
+  max-width: 430px;
+  margin-top: 12px;
+}
+.storage-usage .link {
+  margin-top: 2px;
+  min-height: 36px;
+  font-size: 13px;
+}
+.storage-usage [role="status"] {
+  overflow-wrap: anywhere;
+}
 .storage-usage progress {
   display: block;
   width: 100%;

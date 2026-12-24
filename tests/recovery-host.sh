@@ -58,9 +58,14 @@ if [[ $1 = source ]];then
  thebackup enrol alice /storage/alice --reseller
  thebackup enrol-directory reports /srv/reports /storage/reports
  thebackup add-copy alice remote /storage/secondary
- echo '{"archive":"/storage"}' >/etc/thebackup/destinations
+ echo '{"archive":"/storage","cloud":"s3:https://example.invalid/isolated/archives","mirror":"sftp:storage-lab:/isolated"}' >/etc/thebackup/destinations
  echo 'AWS_DEFAULT_REGION=us-east-1' >/etc/thebackup/alice.env
  start_queue
+ for label in cloud mirror; do
+  revision=$(ctl root '{"Action":"storage"}'|LABEL="$label" perl -MJSON::PP -0777 -ne 'my ($p)=grep {$_->{Name} eq $ENV{LABEL}} @{decode_json($_)->{Storage}{Profiles}};print $p->{Version}')
+  if [[ $label = mirror ]];then field='"DiskLimit":83';else field='"BudgetMiB":8192';fi
+  ctl root "$(printf '{"Action":"saveStorage","Approval":"%s","Profile":{"Name":"%s","Mode":"active",%s}}' "$revision" "$label" "$field")" >/dev/null
+ done
  ctl root '{"Action":"policy","Account":"alice","Format":"tar.gz"}' >/dev/null
  ctl root '{"Action":"backup","Account":"alice"}' >/dev/null
  waitjob
@@ -269,7 +274,11 @@ echo 'PASS: recovered reseller defaults retained, prior identity and exceptions 
 ctl root '{"Action":"storage"}' |perl -MJSON::PP -0777 -ne '
  my $d=decode_json($_)->{Storage};
  my ($p)=grep {$_->{Name} eq "archive"} @{$d->{Profiles}};
+ my ($s3)=grep {$_->{Name} eq "cloud"} @{$d->{Profiles}};
+ my ($ssh)=grep {$_->{Name} eq "mirror"} @{$d->{Profiles}};
+ die unless $s3->{Limits}{BudgetMiB}==8192 && $ssh->{Limits}{DiskLimit}==83 && !$ssh->{Usage};
  die unless $p->{Mode} eq "readonly" && !$p->{Available} && $p->{DiskLimit}==98 && $p->{Connections}==3;'
+echo 'PASS: remote storage budgets and SFTP thresholds restored without contacting providers'
 for label in "" remote;do
  ctl root "$(printf '{"Action":"checkStorage","Account":"alice","Target":"%s"}' "$label")" | grep -q '"Pinned":true'
 done

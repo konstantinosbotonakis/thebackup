@@ -89,6 +89,16 @@ func problem(j Job, err error) string {
 			return issue.Error()
 		}
 	}
+	if errors.Is(err, incompleteCopy) && j.capture() && j.Stage == "replicate" {
+		switch {
+		case errors.Is(err, storageBudget):
+			return "Primary backup saved. A secondary copy reached its object storage budget. Check Storage and run Sync copies."
+		case errors.Is(err, storageFull):
+			return "Primary backup saved. A secondary copy reached its disk limit. Check Storage and run Sync copies."
+		case errors.Is(err, capacityUnavailable):
+			return "Primary backup saved. A secondary copy could not verify available space. Check Storage and run Sync copies."
+		}
+	}
 	var failure *exec.ExitError
 	switch {
 	case errors.Is(err, hookBlocked):
@@ -115,6 +125,10 @@ func problem(j Job, err error) string {
 		return "Check the current DNS zone and account permissions before trying again."
 	case errors.Is(err, missingAttribute):
 		return missingAttribute.Error()
+	case errors.Is(err, storageBudget):
+		return storageBudget.Error()
+	case errors.Is(err, capacityUnavailable):
+		return capacityUnavailable.Error()
 	case errors.Is(err, storageFull):
 		return storageFull.Error()
 	case errors.Is(err, storageProtected):

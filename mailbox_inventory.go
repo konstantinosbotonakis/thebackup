@@ -168,7 +168,7 @@ func (cache *mailboxCache) inventory(ctx context.Context, r Repository, uid uint
 	saved := cache.pages[key]
 	cache.mu.Unlock()
 	if saved != nil {
-		if _, err := r.storageArgs([]string{"dump"}); err != nil {
+		if _, err := r.storageArgs(ctx, []string{"dump"}); err != nil {
 			return nil, err
 		}
 		return saved, nil
