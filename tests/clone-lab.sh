@@ -197,6 +197,10 @@ elif [[ $1 = initial ]];then
 elif [[ $1 = refresh ]];then
  echo updated >/home/alice/public_html/index.html
  old=$(job ID)
+ plan=$(ctl root '{"Action":"groupJobs"}'|field Groups.0.Plan.ID)
+ # A successful scheduled clone can activate a later backup. No user in
+ # this isolated fixture matches the linked job, so it must end skipped.
+ ctl root "$(printf '{"Action":"saveGroup","Group":{"Plan":{"Name":"After standby","Scope":{"Parts":["home"]}},"After":{"PlanID":"%s"},"Filter":{"Status":"active","Rows":[[{"Field":"account","Values":["carol"]}]]}}}' "$plan")" >/dev/null
  scheduled=$(ctl root '{"Action":"groupJobs"}'|perl -MJSON::PP -0777 -ne '
  my $g=decode_json($_)->{Groups}[0];$g->{Plan}{Times}=[{At=>"00:00"}];
  print encode_json({Action=>"saveGroup",Confirmation=>"standby",Group=>$g})')
@@ -204,6 +208,14 @@ elif [[ $1 = refresh ]];then
  for i in $(seq 100);do if test "$(job ID)" != "$old";then break;fi;sleep .1;done
  test "$(job ID)" != "$old"
  waitjob Review
+ for i in $(seq 100);do
+  if [[ $(ctl root '{"Action":"groupRuns"}'|field GroupRuns.0.Status) = Skipped ]];then break;fi
+  sleep .1
+ done
+ ctl root '{"Action":"groupRuns"}'|perl -MJSON::PP -0777 -ne '
+ my ($child,$parent)=@{decode_json($_)->{GroupRuns}};
+ die unless $child->{Status} eq "Skipped" && $child->{ParentRun} eq $parent->{ID} && $parent->{Scheduled} && $parent->{Status} eq "Review" && $parent->{Next}[0]{RunID} eq $child->{ID}'
+ echo 'PASS: scheduled clone handoff launched the linked backup with a fresh membership check'
  id=$(job ID);stop;start
  test "$(job ID)" = "$id"
  test "$(job Clone.Refresh)" = 1

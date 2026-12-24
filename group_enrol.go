@@ -55,7 +55,7 @@ func groupNames(tenants map[string]*Tenant, discover bool) ([]string, error) {
 	return names, nil
 }
 
-func (s *Service) enrolMember(ctx context.Context, g GroupJob, who Identity) (*Tenant, error) {
+func (s *Service) enrolMember(ctx context.Context, g GroupJob, who Identity, parent *groupRun) (*Tenant, error) {
 	if g.Enrol == "" || g.Profile == "" || who.Name == "" {
 		return nil, invalid
 	}
@@ -82,8 +82,9 @@ func (s *Service) enrolMember(ctx context.Context, g GroupJob, who Identity) (*T
 	if !ok || reviewDigest([]string{g.Enrol, path}) != g.Profile {
 		return nil, groupChanged
 	}
-	current, err := findGroup(s.groups.snapshot(), g.Plan.ID)
-	if err != nil || current.Version != g.Version || current.Plan.Disabled {
+	jobs := s.groups.snapshot()
+	current, err := findGroup(jobs, g.Plan.ID)
+	if err != nil || current.Version != g.Version || current.Plan.Disabled || parent != nil && !parent.currentParent(jobs) {
 		return nil, groupChanged
 	}
 	if err = prepareStorage(path); err != nil {

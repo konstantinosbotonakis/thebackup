@@ -13,6 +13,7 @@ import (
 const groupsFile = "account-groups"
 
 type GroupJob struct {
+	After          *afterJob  `json:",omitempty"`
 	Clone          *cloneSpec `json:",omitempty"`
 	Enrol, Profile string     `json:",omitempty"`
 	Version        string
@@ -82,6 +83,11 @@ func changeGroup(jobs []GroupJob, g GroupJob, remove bool, library ...savedFilte
 		if idx < 0 {
 			return nil, invalid
 		}
+		for _, item := range jobs {
+			if item.After != nil && item.After.PlanID == g.Plan.ID {
+				return nil, scheduleInUse
+			}
+		}
 		return slices.Delete(slices.Clone(jobs), idx, idx+1), nil
 	}
 	if !g.validClone() || idx >= 0 && (g.Clone == nil) != (jobs[idx].Clone == nil) {
@@ -98,10 +104,14 @@ func changeGroup(jobs []GroupJob, g GroupJob, remove bool, library ...savedFilte
 	jobs = slices.Clone(jobs)
 	if idx < 0 {
 		g.Plan = next.Plans[len(next.Plans)-1]
-		return append(jobs, g), nil
+		jobs = append(jobs, g)
+	} else {
+		g.Plan = next.Plans[idx]
+		jobs[idx] = g
 	}
-	g.Plan = next.Plans[idx]
-	jobs[idx] = g
+	if !validLinks(jobs) {
+		return nil, scheduleInvalid
+	}
 	return jobs, nil
 }
 
@@ -227,7 +237,7 @@ func (s *Service) groupAction(ctx context.Context, q Request, uid uint32) (Resul
 	if preview.Approval != q.Approval || len(preview.Members) == 0 {
 		return res, groupChanged
 	}
-	return s.dispatchGroup(ctx, tenants, g, preview, "", time.Now())
+	return s.dispatchGroup(ctx, tenants, g, preview, groupStart{}, time.Now())
 }
 
 type matchState uint8
@@ -350,7 +360,8 @@ func (t *Tenant) queueGroup(g GroupJob, member groupMember, slot string, now tim
 
 // Reserve a scheduled slot before writing any account receipts. A crash
 // during admission aborts that invocation instead of repeating a hook.
-func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant, g GroupJob, preview groupPreview, slot string, now time.Time) (Result, error) {
+func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant, g GroupJob, preview groupPreview, start groupStart, now time.Time) (Result, error) {
+	slot := start.slot
 	if g.Clone != nil {
 		if _, err := g.destination(); err != nil {
 			return Result{}, err
@@ -366,7 +377,7 @@ func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant,
 			if ctx.Err() != nil {
 				return Result{}, ctx.Err()
 			}
-			t, err := s.enrolMember(ctx, g, preview.newAccounts[m.Name])
+			t, err := s.enrolMember(ctx, g, preview.newAccounts[m.Name], start.parent)
 			if err != nil {
 				continue
 			}
@@ -378,7 +389,7 @@ func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant,
 	gs.mu.Lock()
 	defer gs.mu.Unlock()
 	idx := slices.IndexFunc(gs.jobs, func(item GroupJob) bool { return item.Plan.ID == g.Plan.ID && item.Version == g.Version })
-	if idx < 0 || gs.jobs[idx].Plan.Disabled {
+	if idx < 0 || gs.jobs[idx].Plan.Disabled || start.parent != nil && !start.parent.currentParent(gs.jobs) {
 		return Result{}, groupChanged
 	}
 	// The vault takes the same lock while linking its configuration files.
@@ -387,7 +398,7 @@ func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant,
 		return Result{}, err
 	}
 	defer lock.Close()
-	if slot != "" {
+	if slot != "" && start.parent == nil {
 		if reviewDigest(gs.jobs[idx].Plan.Times) == slot {
 			return Result{}, busy
 		}
@@ -398,6 +409,10 @@ func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant,
 		}
 	}
 	run := s.newRun(g, preview, tenants, slot != "", now)
+	run.linkJobs(gs.jobs)
+	if start.parent != nil {
+		run.ParentRun = start.parent.ID
+	}
 	if err := s.runs.save(run); err != nil {
 		return Result{}, err
 	}
@@ -446,7 +461,7 @@ func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant,
 }
 
 func (s *Service) groupLoop(ctx context.Context) {
-	ticker := time.NewTicker(time.Minute)
+	ticker := time.NewTimer(time.Minute)
 	defer ticker.Stop()
 	for {
 		for _, g := range s.groups.snapshot() {
@@ -463,12 +478,13 @@ func (s *Service) groupLoop(ctx context.Context) {
 			tenants := s.registry()
 			preview, err := matchAccounts(ctx, tenants, g)
 			if err == nil {
-				_, err = s.dispatchGroup(ctx, tenants, g, preview, slot, now)
+				_, err = s.dispatchGroup(ctx, tenants, g, preview, groupStart{slot: slot}, now)
 			}
 			if err != nil && ctx.Err() == nil {
 				log.Printf("group schedule %s: %v", g.Plan.ID, err)
 			}
 		}
+		ticker.Reset(time.Until(s.followJobs(ctx, time.Now())))
 		select {
 		case <-ctx.Done():
 			return

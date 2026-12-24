@@ -89,6 +89,9 @@ func parseGroupBook(raw []byte) (groupBook, error) {
 		}
 		seen[id], seen["job/"+name] = true, true
 	}
+	if !validLinks(b.Jobs) {
+		return groupBook{}, invalid
+	}
 	return b, nil
 }
 func (b groupBook) write(dir string) error {

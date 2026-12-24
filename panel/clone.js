@@ -10,12 +10,9 @@ const cloneParts = {
   cron: "Cron jobs",
 };
 
-async function editClone(g, library) {
+async function editClone(g) {
   const seq = ++revision;
-  const [{ ClonePeers: peers = [] }, filters] = await Promise.all([
-    api("clonePeers"),
-    library ? Promise.resolve({ Filters: library }) : api("accountFilters"),
-  ]);
+  const [{ ClonePeers: peers = [] }, filters] = await Promise.all([api("clonePeers"), api("groupJobs")]);
   if (seq !== revision || tab !== "plans") return;
   if (!peers.length) {
     modal(
@@ -42,7 +39,7 @@ async function editClone(g, library) {
           "Check again",
           async () => {
             $("dialog").close();
-            await editClone(g, library);
+            await editClone(g);
           },
           "primary",
         ),
@@ -51,7 +48,7 @@ async function editClone(g, library) {
     return;
   }
   const job = g || { Plan: {}, Clone: { Skip: ["cron"], Suspend: true } };
-  editPlan(job.Plan, job, filters.Filters || [], peers);
+  editPlan(job.Plan, job, filters.Filters || [], filters.Groups || [], peers);
 }
 
 function cloneEditor(c, peers) {
@@ -156,7 +153,7 @@ function cloneDescription(c) {
   );
 }
 
-function confirmClone(g, run, proceed, members) {
+function confirmClone(g, run, proceed, members, jobs = []) {
   const c = g.Clone;
   const typed = el("input", "");
   typed.type = "text";
@@ -177,7 +174,6 @@ function confirmClone(g, run, proceed, members) {
   const selected = Object.entries(cloneParts)
     .filter(([key]) => !c.Skip?.includes(key))
     .map(([, label]) => label);
-  const times = g.Plan.Times || [];
   modal(
     run ? "Clone matching accounts?" : "Enable this clone job?",
     div(
@@ -218,7 +214,7 @@ function confirmClone(g, run, proceed, members) {
         : []),
       ...(!run
         ? [
-            el("p", "", times.length ? times.map(describeTime).join(" · ") : "Manual runs only"),
+            el("p", "", sharedTiming(g, jobs)),
             el("p", "muted", "Account selection · " + describeGroup(g.Filter)),
           ]
         : []),

@@ -59,6 +59,8 @@ type runDefinition struct {
 }
 
 type groupRun struct {
+	ParentRun                  string         `json:",omitempty"`
+	Next                       []scheduledJob `json:",omitempty"`
 	ID, PlanID, Version, Event string
 	Definition                 runDefinition
 	Scheduled                  bool
@@ -72,6 +74,23 @@ type groupRun struct {
 	gate                       *atomic.Uint32
 }
 
+// A durable Running marker without its worker means the program may have
+// finished before its result could be recorded. Never repeat the invocation.
+func (r *groupRun) interruptHooks() bool {
+	if !slices.ContainsFunc(r.Hooks, func(h hookReport) bool { return h.Status == "Running" }) {
+		return false
+	}
+	r.Hooks = slices.Clone(r.Hooks)
+	for i, h := range r.Hooks {
+		if h.Status == "Running" {
+			r.Hooks[i].Status = "Interrupted"
+		}
+	}
+	if r.Phase == "Before" {
+		r.Phase, r.Status, r.Blocked = "Blocked", "Interrupted", true
+	}
+	return true
+}
 func (r groupRun) pending(phase string) bool {
 	return slices.ContainsFunc(r.Hooks, func(h hookReport) bool { return h.When == phase && h.Status == "Waiting" })
 }
@@ -161,14 +180,32 @@ func (b *runStore) save(r groupRun) error {
 		if r.Phase != "Admitting" {
 			return missing
 		}
+		if r.ParentRun != "" {
+			if err := markLinkedRun(items, r.ParentRun, r.PlanID, r.Version, "Started", r.ID); err != nil {
+				return err
+			}
+		}
 		items = slices.Insert(items, 0, r)
 	} else {
 		items[i] = r
 	}
+	if err := b.publish(items); err != nil {
+		return err
+	}
+	switch r.Phase {
+	case "Accounts":
+		r.gate.Store(gateOpen)
+	case "After", "Done":
+		r.gate.Store(gateSettled)
+	}
+	return nil
+}
+
+func (b *runStore) publish(items []groupRun) error {
 	if len(items) > runHistory {
 		n := 0
 		items = slices.DeleteFunc(items, func(item groupRun) bool {
-			if item.Phase != "Done" {
+			if item.Phase != "Done" || item.hasSchedule() {
 				return false
 			}
 			n++
@@ -179,12 +216,6 @@ func (b *runStore) save(r groupRun) error {
 		return err
 	}
 	b.items = items
-	switch r.Phase {
-	case "Accounts":
-		r.gate.Store(gateOpen)
-	case "After", "Done":
-		r.gate.Store(gateSettled)
-	}
 	return nil
 }
 
@@ -232,7 +263,7 @@ func (r groupRun) valid() bool {
 			return false
 		}
 	}
-	return r.Phase != "Accounts" || !r.failed("before") && !r.pending("before")
+	return r.validSchedule() && (r.Phase != "Accounts" || !r.failed("before") && !r.pending("before"))
 }
 
 // Run before opening the panel socket. A script that was running when the
@@ -258,11 +289,8 @@ func (s *Service) attachRuns(rows []groupRun) error {
 		}
 		byID[r.ID] = r
 		r.gate = &atomic.Uint32{}
-		for j, h := range r.Hooks {
-			if h.Status == "Running" {
-				r.Hooks[j].Status = "Interrupted"
-				changed = true
-			}
+		if r.interruptHooks() {
+			changed = true
 		}
 		switch r.Phase {
 		case "Admitting":
@@ -404,14 +432,22 @@ func (s *Service) stopMembers(id string) error {
 }
 
 func (s *Service) currentRun(r groupRun) bool {
-	g, err := findGroup(s.groups.snapshot(), r.PlanID)
-	return err == nil && r.matches(g)
+	return r.currentParent(s.groups.snapshot())
 }
 
 func (s *Service) saveRun(r groupRun) bool {
+	if r.Phase == "Done" {
+		r.finishLinks(time.Now())
+	}
 	if err := s.runs.save(r); err != nil {
 		log.Printf("shared run %s: could not record phase %s", r.ID, r.Phase)
 		return false
+	}
+	if r.Phase == "Done" && r.hasSchedule() {
+		select {
+		case s.groups.wake <- struct{}{}:
+		default:
+		}
 	}
 	s.signal()
 	return true
@@ -425,6 +461,10 @@ func (s *Service) advanceRuns(ctx context.Context, now time.Time, busyID string,
 	for i := len(rows) - 1; i >= 0; i-- {
 		r := rows[i]
 		if r.ID == busyID || r.Phase == "Admitting" || r.Phase == "Done" {
+			continue
+		}
+		if r.interruptHooks() {
+			s.saveRun(r)
 			continue
 		}
 		if r.Phase != "After" {

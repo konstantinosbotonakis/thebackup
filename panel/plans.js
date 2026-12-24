@@ -575,18 +575,23 @@ function sharedPlanList() {
     if (shared.isConnected) shared.replaceChildren(div("row", el("p", "bad", e.message)));
   });
 }
-function duplicatePlan(p, group = null, library = []) {
+function duplicatePlan(p, group = null, library = [], jobs = []) {
   const copy = { ...p, ID: "", Name: Array.from(p.Name).slice(0, 75).join("") + " copy", Disabled: true };
-  const selection = group && { Filter: group.Filter, Enrol: group.Enrol, Profile: group.Profile };
-  if (group?.Clone) return editClone({ ...selection, Plan: copy, Clone: group.Clone }, library);
-  editPlan(copy, selection, library);
+  const selection = group && {
+    Filter: group.Filter,
+    Enrol: group.Enrol,
+    Profile: group.Profile,
+    After: group.After,
+  };
+  if (group?.Clone) return editClone({ ...selection, Plan: copy, Clone: group.Clone });
+  editPlan(copy, selection, library, jobs);
   notice(
     group
       ? "This copy starts paused. Editing a saved filter still affects every job linked to it."
       : "This copy starts paused. Review the settings before enabling it.",
   );
 }
-function editPlan(p = {}, group = null, library = [], peers = []) {
+function editPlan(p = {}, group = null, library = [], jobs = [], peers = []) {
   const clone = group?.Clone ? cloneEditor(group.Clone, peers) : null;
   clearTimeout(timer);
   $("view").replaceChildren();
@@ -734,6 +739,7 @@ function editPlan(p = {}, group = null, library = [], peers = []) {
         ]
       : [note, summary]),
   );
+  const link = group && linkedSchedule(p.ID, group.After, jobs);
   const schedules = div("plan-times");
   const rules = new Map();
   function add(rule = {}) {
@@ -765,6 +771,7 @@ function editPlan(p = {}, group = null, library = [], peers = []) {
     ),
     schedules,
     btn("Add schedule", () => add(), "", "plus"),
+    ...(link ? [link.element] : []),
     el("h2", "subhead", "Queue"),
     el("label", "", "Priority", priority),
     ...(clone
@@ -856,17 +863,15 @@ function editPlan(p = {}, group = null, library = [], peers = []) {
     if (group) {
       const Filter = filter.read();
       if (!Filter) return;
+      const After = link.read();
+      if (After === false) return;
+      const shared = { Version: group.Version, Plan: plan, Filter, After, ...filter.enrolment() };
       if (clone) {
         const Clone = clone.read();
         if (!Clone) return;
-        return saveGroup({ Version: group.Version, Plan: plan, Filter, Clone, ...filter.enrolment() });
+        return saveGroup({ ...shared, Clone }, jobs);
       }
-      return saveWithRetention(
-        Retention,
-        Name,
-        () => saveGroup({ Version: group.Version, Plan: plan, Filter, ...filter.enrolment() }),
-        true,
-      );
+      return saveWithRetention(Retention, Name, () => saveGroup(shared, jobs), true);
     }
     return saveWithRetention(Retention, Name, () => storePlan(plan));
   }

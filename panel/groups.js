@@ -369,9 +369,9 @@ function filterEditor(group, library = [], definition = false) {
   return { element, read, enrolment };
 }
 
-async function saveGroup(Group, Confirmation) {
+async function saveGroup(Group, jobs, Confirmation) {
   if (Group.Clone && !Group.Plan.Disabled && !Confirmation)
-    return confirmClone(Group, false, (peer) => saveGroup(Group, peer));
+    return confirmClone(Group, false, (peer) => saveGroup(Group, jobs, peer), null, jobs);
   await api("saveGroup", { Confirmation, Group: { ...Group, Report: undefined } });
   $("dialog").close();
   await load(active?.Name, "plans");
@@ -515,7 +515,7 @@ async function sharedJobs(container) {
       el("strong", "", p.Name),
       el("small", "", describeGroup(f, Filters)),
       el("small", g.Clone ? "scope-label" : "", g.Clone ? cloneDescription(g.Clone) : describeScope(p)),
-      el("small", "", p.Times?.map(describeTime).join(" · ") || "Manual only"),
+      el("small", "", sharedTiming(g, Groups)),
     );
     if (describeMonitor(p.Monitor)) details.append(el("small", "muted", describeMonitor(p.Monitor)));
     if (g.Enrol) details.append(el("small", "", "Enrol new matches on " + g.Enrol));
@@ -544,10 +544,10 @@ async function sharedJobs(container) {
         div(
           "actions",
           btn(p.Disabled ? "Preview accounts" : "Review and run", () => reviewGroup(g)),
-          btn("Edit", () => (g.Clone ? editClone(g, Filters) : editPlan(p, g, Filters))),
-          btn("Duplicate", () => duplicatePlan(p, g, Filters)),
+          btn("Edit", () => (g.Clone ? editClone(g) : editPlan(p, g, Filters, Groups))),
+          btn("Duplicate", () => duplicatePlan(p, g, Filters, Groups)),
           btn(p.Disabled ? "Resume" : "Pause", () => {
-            const save = () => saveGroup({ ...g, Plan: { ...p, Disabled: !p.Disabled } });
+            const save = () => saveGroup({ ...g, Plan: { ...p, Disabled: !p.Disabled } }, Groups);
             return p.Disabled ? saveWithRetention(p.Retention, p.Name, save, true) : save();
           }),
           btn("Remove", () => removeGroup(g), "link bad"),
@@ -561,6 +561,7 @@ function runNeedsAttention(r) {
   return (
     r.Phase === "Done" &&
     (!["Completed", "Skipped"].includes(r.Status) ||
+      r.Next?.some((j) => ["Changed", "Failed"].includes(j.Status)) ||
       r.Hooks?.some((h) => !["Completed", "Skipped"].includes(h.Status)))
   );
 }
@@ -593,7 +594,11 @@ function renderRun(row, r) {
     div(
       "run-name",
       el("strong", "", r.Definition.Name),
-      el("small", "muted", (r.Scheduled ? "Scheduled" : "Manual") + " · " + when(r.Created)),
+      el(
+        "small",
+        "muted",
+        (r.ParentRun ? "Linked" : r.Scheduled ? "Scheduled" : "Manual") + " · " + when(r.Created),
+      ),
     ),
     div(
       "run-outcome",
@@ -637,6 +642,25 @@ function renderRun(row, r) {
     ),
     el("small", "", "Run ID · ", el("code", "", r.ID)),
   );
+  if (r.ParentRun) detail.append(el("small", "", "Preceding run · ", el("code", "", r.ParentRun)));
+  if (r.Next?.length) {
+    detail.append(el("strong", "run-subhead", "Linked jobs"));
+    for (const job of r.Next) {
+      const problem = ["Changed", "Failed"].includes(job.Status);
+      const note = {
+        Waiting: "Waiting for this run",
+        Scheduled: "Due " + when(job.Due),
+        Changed: "Job changed or paused",
+        Failed: "Could not start",
+        Started: "Started",
+        Skipped: "Skipped",
+      }[job.Status];
+      detail.append(
+        div("hook-progress", el("small", "", job.Name), el("small", problem ? "bad" : "muted", note)),
+      );
+      if (job.RunID) detail.append(el("small", "", "Run ID · ", el("code", "", job.RunID)));
+    }
+  }
   if (r.Blocked)
     detail.append(
       el("p", "bad", "The run stopped before account work began. Check the job and before-hooks."),
@@ -664,13 +688,14 @@ async function sharedHistory(id = "") {
   search.value = id;
   const filter = groupSelect({ all: "All runs", active: "In progress", issues: "Needs attention" }, "all");
   filter.setAttribute("aria-label", "Run status");
+  const activeRun = (r) => r.Phase !== "Done" || r.Next?.some((j) => j.Status === "Scheduled");
   const current = () => seq === browseID && list.isConnected && $("dialog").open;
   function show() {
     const term = search.value.trim().toLowerCase();
     const matches = rows.filter(
       (r) =>
         (r.Definition.Name.toLowerCase().includes(term) || r.ID.includes(term)) &&
-        (filter.value === "all" || (filter.value === "active" ? r.Phase !== "Done" : runNeedsAttention(r))),
+        (filter.value === "all" || (filter.value === "active" ? activeRun(r) : runNeedsAttention(r))),
     );
     const message = !rows.length
       ? "No shared jobs have run yet."
@@ -707,7 +732,7 @@ async function sharedHistory(id = "") {
       if (!current()) return;
       rows = result.GroupRuns || [];
       show();
-      if (rows.some((r) => r.Phase !== "Done")) timer = setTimeout(refresh, 5000);
+      if (rows.some(activeRun)) timer = setTimeout(refresh, 5000);
     } catch (e) {
       if (!current()) return;
       feedback.textContent = "Could not update run history. " + e.message;
@@ -719,7 +744,7 @@ async function sharedHistory(id = "") {
   search.oninput = filter.onchange = show;
   modal(
     "Run history",
-    el("p", "", "Shared backups and clones · Active runs and up to 100 finished runs."),
+    el("p", "", "Shared backups and clones · Active runs, pending schedules and up to 100 finished runs."),
     div(
       "run-search",
       search,
@@ -744,4 +769,69 @@ async function sharedHistory(id = "") {
     ),
   );
   await refresh();
+}
+
+function sharedTiming(g, jobs) {
+  const times = (g.Plan.Times || []).map(describeTime);
+  if (g.After) {
+    const source = jobs.find((item) => item.Plan.ID === g.After.PlanID);
+    times.push(
+      (g.After.Minutes ? monitorSpan(g.After.Minutes) + " after " : "After ") +
+        (source?.Plan.Name || "unavailable job") +
+        (source?.Plan.Disabled ? " (paused)" : ""),
+    );
+  }
+  return times.join(" · ") || "Manual only";
+}
+
+function linkedSchedule(id, previous, jobs) {
+  const field = el("select", "");
+  field.append(new Option("No linked schedule", ""));
+  const byID = new Map(jobs.map((g) => [g.Plan.ID, g]));
+  for (const g of jobs) {
+    let source = g;
+    while (source && source.Plan.ID !== id) source = byID.get(source.After?.PlanID);
+    if (!source)
+      field.append(
+        new Option(
+          (g.Clone ? "Clone · " : "Backup · ") + g.Plan.Name + (g.Plan.Disabled ? " (paused)" : ""),
+          g.Plan.ID,
+        ),
+      );
+  }
+  field.value = previous?.PlanID || "";
+  const minutes = previous?.Minutes || 0;
+  const unit = groupSelect({ 1: "Minutes", 60: "Hours", 1440: "Days" }, String(monitorUnit(minutes)));
+  const delay = queueNumber(minutes / Number(unit.value), 0, 527040);
+  delay.setAttribute("aria-label", "Start delay");
+  unit.setAttribute("aria-label", "Delay unit");
+  const timing = div("monitor-field", el("span", "", "Start delay"), div("monitor-duration", delay, unit));
+  const help = el(
+    "p",
+    "muted",
+    "Only a successful scheduled run with successful whole-job hooks starts this job. Zero means immediately. Manual runs have no effect.",
+  );
+  const update = () => {
+    timing.hidden = help.hidden = !field.value;
+    delay.max = String(527040 / Number(unit.value));
+  };
+  field.onchange = unit.onchange = update;
+  update();
+  const element = div(
+    "linked-schedule",
+    el("label", "path-field", "Run after another job", field),
+    timing,
+    help,
+  );
+  const read = () => {
+    if (field.selectedIndex < 0) {
+      notice("The preceding job is unavailable. Choose a job or remove the link.", true);
+      field.focus();
+      return false;
+    }
+    if (!field.value) return undefined;
+    if (!delay.reportValidity()) return false;
+    return { PlanID: field.value, Minutes: delay.valueAsNumber * Number(unit.value) };
+  };
+  return { element, read };
 }

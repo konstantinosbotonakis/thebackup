@@ -16,7 +16,7 @@ function savedRule(f) {
 function newSharedJob(selected) {
   const owner = active?.Name;
   const seq = ++revision;
-  return api("accountFilters").then(({ Filters = [] }) => {
+  return api("groupJobs").then(({ Filters = [], Groups = [] }) => {
     if (seq !== revision || tab !== "plans" || active?.Name !== owner) return;
     const group = {};
     if (selected) {
@@ -25,7 +25,7 @@ function newSharedJob(selected) {
         throw new Error("This filter changed. Refresh the list before starting a job.");
       group.Filter = { Status: "any", Rows: [[savedRule(current)]] };
     }
-    editPlan({}, group, Filters);
+    editPlan({}, group, Filters, Groups);
   });
 }
 

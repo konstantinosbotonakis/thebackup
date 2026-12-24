@@ -2589,3 +2589,8 @@ dialog .condition-empty {
     padding: 12px;
   }
 }
+.linked-schedule select {
+  min-width: 0;
+  width: 100%;
+  font-weight: 400;
+}
