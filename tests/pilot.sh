@@ -39,13 +39,13 @@ deny ctl pilot '{"Action":"backup","Account":"second"}'
 deny ctl second '{"Action":"browse","Account":"pilot","ID":"latest"}'
 for u in root pilot;do
  test "$u" = root || test "$(listed "$u")" = pilot
- for op in enrol discover saveGroup savePlan vaultBackup saveOrphan;do
+ for op in enrol discover saveGroup savePlan saveOrphan;do
   deny ctl "$u" "$(printf '{"Account":"pilot","Action":"%s"}' "$op")"
  done
  deny ctl "$u" '{"Action":"backup","Account":"bystander"}'
 done
 # Only the administrator reaches settings and storage in the pilot.
-for op in policy queuePolicy storage attachStorage probeLocation saveLocation removeLocation compact;do
+for op in policy queuePolicy storage attachStorage probeLocation saveLocation removeLocation compact vaultStatus vaultSchedule vaultBackup;do
  deny ctl pilot "$(printf '{"Account":"pilot","Action":"%s"}' "$op")"
 done
 ctl root '{"Action":"storage","Account":"pilot"}'|grep -q '"Address":"/var/lib/thebackup/repositories/pilot"'
@@ -67,9 +67,26 @@ ctl pilot "$(printf '{"Action":"copy","Account":"pilot","Path":"homedir/site/fil
 finish
 grep -qx 'original pilot' /home/pilot/TheBackup-*/file.txt
 ! ls -d /home/second/TheBackup-* 2>/dev/null
+# The vault carries the keys of both accounts and nothing outside the pilot.
+umask 077
+head -c 48 /dev/urandom|base64 >/root/vault-password
+thebackup vault init /root/vault /root/vault-password >/dev/null
+thebackup vault schedule /root/vault /root/vault-password off
+ctl root '{"Action":"vaultBackup"}' >/dev/null
+for i in $(seq 100);do
+ state=$(ctl root '{"Action":"vaultStatus"}'|perl -MJSON::PP -0777 -ne 'print decode_json($_)->{Vault}{Status}')
+ if [[ $state = Completed ]];then break;fi
+ [[ $state = Queued || $state = Running ]]
+ sleep .2
+done
+test "$state" = Completed
+point=$(thebackup vault points /root/vault /root/vault-password|perl -MJSON::PP -0777 -ne 'print decode_json($_)->[0]{ID}')
+kept=$(thebackup vault recover /root/vault /root/vault-password "$point"|tail -1)
+test "$(cd "$kept" && ls *.json|tr '\n' ' ')" = 'pilot.json second.json '
+for key in /etc/thebackup/*.key;do cmp "$key" "$kept/${key##*/}";done
 sed -i 's/STARTDATE=123/STARTDATE=124/' /var/cpanel/users/pilot
 deny ctl pilot '{"Action":"list"}'
 deny ctl root '{"Action":"list"}'
 deny ctl root '{"Action":"status","Account":"pilot"}'
 test "$(listed second)" = second
-echo 'PASS: pilot isolation between accounts, real encrypted backup and file restore, changed identity denied'
+echo 'PASS: pilot isolation between accounts, real encrypted backup and file restore, keys of both accounts in the vault, changed identity denied'

@@ -8,7 +8,7 @@ const sections = {
 function canOpen(key) {
   if (!active) return setupTabs.includes(key);
   if (adminTabs.includes(key) && !isAdmin()) return false;
-  if (active.Pilot) return ["history", "activity", "queue", "policy", "storage"].includes(key);
+  if (active.Pilot) return ["history", "activity", "queue", "policy", "storage", "vault"].includes(key);
   if (active.Held || active.Changed)
     return ["accounts", "history", "vault", "queue", "storage"].includes(key);
   return key !== "accounts" || accounts.length > 1 || isAdmin();

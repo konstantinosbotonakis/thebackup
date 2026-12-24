@@ -1096,9 +1096,7 @@ func serve(ctx context.Context, pilots []string) error {
 	groupDone := make(chan struct{})
 	go func() { svc.groupLoop(run); close(groupDone) }()
 	go func() {
-		if svc.pilot == nil {
-			svc.vaultLoop(run)
-		}
+		svc.vaultLoop(run)
 		close(vaultDone)
 	}()
 	go func() { svc.work(run); close(done) }()

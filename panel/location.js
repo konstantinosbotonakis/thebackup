@@ -469,7 +469,7 @@ async function addLocation({ copy = false, current } = {}) {
             : t("you_can_now_choose_for_any", { connected }),
       ),
       ...(local ? [el("p", "warn", t("this_is_on_the_same_server"))] : []),
-      ...(copy && !active?.Pilot ? [el("p", "", t("update_the_recovery_vault_so_it"))] : []),
+      ...(copy ? [el("p", "", t("update_the_recovery_vault_so_it"))] : []),
       div(
         "actions",
         ...(copying ? [btn(t("copy_existing_backups_now"), () => submit("sync", {}), "primary")] : []),
