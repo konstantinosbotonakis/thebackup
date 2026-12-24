@@ -18,6 +18,8 @@ import (
 )
 
 type Request struct {
+	Notices                                     *providerNotices
+	Agree, AcknowledgePolicy                    bool
 	Rules                                       resellerRules
 	grant                                       string
 	Delivery                                    *monitorDelivery
@@ -160,6 +162,7 @@ type Tenant struct {
 	previewWaiting atomic.Bool
 }
 type Service struct {
+	notices    noticeStore
 	resellers  resellerStore
 	monitors   monitorService
 	hooks      hookStore

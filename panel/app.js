@@ -136,8 +136,14 @@ async function api(Action, data = {}, Account = active?.Name) {
     body: JSON.stringify({ Action, Account, ...data }),
   });
   if (response.status === 428) {
+    const required = await response.json();
+    if (required.Privacy) {
+      const error = new Error("Review the current user notices to continue.");
+      error.privacy = required.Privacy;
+      throw error;
+    }
     const error = new Error("Review all restore conditions before continuing.");
-    error.review = await response.json();
+    error.review = required;
     throw error;
   }
   if (!response.ok) {
@@ -155,8 +161,7 @@ function notice(text = "", bad = false) {
 function clearAccount(err) {
   clearTimeout(timer);
   revision++;
-  // A revoked reseller grant must also clear the prior account's
-  // visible history and any still-open recovery details.
+  // Never leave a previous account or modal visible behind an access prompt.
   browseID++;
   accounts = [];
   active = undefined;
@@ -168,9 +173,10 @@ function clearAccount(err) {
   for (const id of ["body", "view", "nav", "role", "account"]) $(id).replaceChildren();
   $("account").hidden = true;
   document.title = "Access denied · TheBackup";
-  err.message = "Account access is no longer available. Refresh to check your permissions.";
+  if (err) err.message = "Account access is no longer available. Refresh to check your permissions.";
 }
 function report(err) {
+  if (err.privacy) return requestNotices(err.privacy);
   if (active?.Role === "Reseller" && [401, 403].includes(err.status)) clearAccount(err);
   $("view").inert = false;
   $("nav").inert = false;
@@ -199,9 +205,11 @@ async function load(name = active?.Name, next = tab) {
   $("view").setAttribute("aria-busy", "true");
   let list, chosen, detail;
   try {
-    list = (await api("list")).Accounts || [];
+    const summary = await api("list");
+    list = summary.Accounts || [];
     if (seq !== revision) return;
     chosen = list.find((a) => a.Name === name) || list[0];
+    if (chosen) chosen.PrivacyEnabled = summary.PrivacyEnabled;
     detail = chosen ? await api("status", {}, chosen.Name) : null;
   } catch (error) {
     if (seq !== revision) return;
@@ -272,6 +280,7 @@ function render() {
           "actions",
           hookButton(),
           resellerButton(),
+          noticesButton(),
           restoreConditionsButton(),
           btn("Enrol account", enrol, "primary", "plus"),
         ),
@@ -320,6 +329,7 @@ function points() {
   const list = state.Points || [],
     last = list[0];
   const actions = [btn("Refresh", () => load())];
+  if (active.PrivacyEnabled) actions.push(btn("Privacy and terms", viewNotices, "", "lock"));
   const files = resellerCan("browse") ? list.filter(pointFiles) : [];
   const groups = new Map();
   for (const p of files) {
@@ -628,7 +638,12 @@ function overview() {
     "Accounts you can manage on this server.",
     btn("Refresh", () => load()),
     ...(isAdmin()
-      ? [resellerButton(), restoreConditionsButton(), btn("Enrol account", enrol, "primary", "plus")]
+      ? [
+          resellerButton(),
+          noticesButton(),
+          restoreConditionsButton(),
+          btn("Enrol account", enrol, "primary", "plus"),
+        ]
       : []),
   );
   const rows = div("panel");
@@ -1365,7 +1380,7 @@ $("dialog").onclose = () => {
   if (
     !$("dialog").open &&
     $("body").querySelector(
-      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private",
+      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private,.notices-private",
     )
   )
     $("body").replaceChildren();

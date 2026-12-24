@@ -17,6 +17,7 @@ set -eu
 dest="$3/cpmove-$2/homedir/site"
 mkdir -p "$dest" "$dest/../../mysql"
 echo "synthetic $2" >"$dest/index.php"
+truncate -s 16777216 "$dest/export.bin"
 echo "SELECT 12;" >"$dest/../../mysql/${2}_shop.sql"
 SCRIPT
 cat >/usr/local/thebackup/restic <<'SCRIPT'
@@ -69,6 +70,35 @@ waitjob Completed
 point=$(printf %s "$status"|perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
 request(){ printf '{"Account":"alice","Action":"%s","ID":"%s","Path":"%s"}' "$1" "$point" "$2"; }
 # Browser fixture ready
+streamcheck(){
+ local fetch consumer bytes
+ ctl partner "$(request download homedir/site/export.bin)" >/dev/null
+ waitjob Completed
+ fetch=$(printf '{"Action":"fetch","Account":"alice","ID":"%s"}' "$(last)")
+ # Pause the consumer after one block so the socket cannot buffer the entire file.
+ ctl partner "$fetch" 2>/lab/stream-status | {
+  dd bs=4096 count=1 iflag=fullblock status=none
+  touch /lab/flowing
+  for i in $(seq 200);do if test -e /lab/resume;then break;fi;sleep .1;done
+  cat
+ } >/lab/partial &
+ consumer=$!
+ for i in $(seq 200);do if test -e /lab/flowing;then break;fi;sleep .1;done
+ test -e /lab/flowing
+ test "$(stat -c %s /lab/partial)" = 4096
+ revoke
+ touch /lab/resume
+ if wait "$consumer";then echo 'revoked download did not stop';exit 1;fi
+ bytes=$(stat -c %s /lab/partial)
+ test "$bytes" -ge 4096
+ test "$bytes" -lt 16777216
+ grep -q 'download interrupted' /lab/server.log
+ grep -q 'unexpected EOF' /lab/stream-status
+ save partner '{}'
+ deny ctl partner "$fetch"
+ echo "PASS: revoked streaming download stopped after $bytes of 16777216 bytes, old download stayed invalid"
+}
+streamcheck
 partner='{"Account":"alice","Action":"status"}'
 browse=$(request browse homedir/site)
 get=$(request download homedir/site/index.php)

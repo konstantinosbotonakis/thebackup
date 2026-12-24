@@ -1711,6 +1711,29 @@ dialog .condition-empty {
   border-radius: 10px;
   margin-top: 20px;
 }
+.notice-review {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: clamp(16px, 4vw, 36px);
+}
+.notice-review .actions {
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+  margin-top: 16px;
+}
+.notice-review .condition-check {
+  padding-inline: 8px;
+}
+.notice-review .condition-sample h2,
+.notices-private .condition-sample h3 {
+  margin: 0 0 8px;
+}
+.notice-review .condition-text,
+.notices-private .condition-text {
+  margin: 0;
+  color: var(--text);
+}
 .grant-context {
   font-weight: 600;
   color: var(--blue);

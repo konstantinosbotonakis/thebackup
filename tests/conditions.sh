@@ -49,6 +49,7 @@ waitjob Completed
 point=$(printf %s "$status"|perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
 copy=$(printf '{"Action":"copy","Account":"alice","ID":"%s","Path":"homedir/site"}' "$point")
 # Browser fixture ready
+source /tests/privacy-lab.sh
 list='{"Action":"restoreConditions"}'
 policy(){ ctl root "$list"; }
 revision(){ policy |perl -MJSON::PP -0777 -ne 'print decode_json($_)->{Conditions}{Revision}'; }
@@ -145,6 +146,10 @@ waitjob Completed
 test ! -e /home/alice/site/index.php
 echo 'PASS: download and preview unchanged, separate accepted in-place restore and undo'
 stop
+chmod 0644 /etc/thebackup/privacy-notices
+if timeout 5 thebackup serve >/lab/out 2>&1;then exit 1;fi
+grep -q "invalid or unreadable privacy notices" /lab/out
+chmod 0600 /etc/thebackup/privacy-notices
 chmod 0644 /etc/thebackup/restore-conditions
 if timeout 5 thebackup serve >/lab/out 2>&1;then exit 1;fi
 grep -q "invalid or unreadable restore conditions" /lab/out

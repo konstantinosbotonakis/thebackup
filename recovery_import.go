@@ -262,6 +262,18 @@ func installVault(dir string, accounts []Account) error {
 	if err = importHooks(dir, stage); err != nil {
 		return err
 	}
+	notices, err := loadNotices(dir)
+	if err != nil {
+		return err
+	}
+	if notices.active() {
+		// Invalidate acknowledgements from either host, even if a restored
+		// user's uid and account creation time happen to be unchanged.
+		notices.Revision = token()
+		if err = writeJSON(filepath.Join(stage, privacyFile), notices); err != nil {
+			return err
+		}
+	}
 	files := []string{"destinations", storageFile, conditionsFile, resellerFile}
 	for _, a := range accounts {
 		if a.Held == nil {

@@ -156,6 +156,18 @@ The server allows 32 hooks. Within each phase, hooks run in registration order. 
 
 Programs receive one JSON object on standard input. The mandatory fields are `Event`, `When`, `Account`, `JobID`, `Action`, `Attempt` and `Status`. Optional fields are `PlanID`, `PointID`, UTC `Started` and `Finished` times, and the recovery point’s `Bytes` and `Files` counts. Fields without a value are omitted. The service discards standard output and error. The program can still use the network and files available to its Linux identity. Only install reviewed programs that run in the foreground.
 
+### User notices
+
+In WHM, open **Accounts → User notices**. Enter a user agreement, a privacy policy or both. Each field takes up to 6,000 bytes of plain text. Review what users will see before saving. Leave a field blank to hide it. Both notices start off.
+
+When either notice changes, cPanel users and resellers must acknowledge the new version before accessing their accounts or downloading prepared files. Declining leaves access locked. Jobs already accepted can finish. After accepting, choose **Recovery points → Privacy and terms** to reread the notices and check the acknowledgement time.
+
+The service records one private receipt per Linux user. A reseller’s acknowledgement covers the accounts they manage. It does not acknowledge the notices for their customers. A process running under the same Linux user can also acknowledge them. The receipt cannot prove which person used the account.
+
+For clients using `thebackup ctl`, a response with status 428 and a `Privacy` object requires a separate `acceptPrivacy` request. After review, send the returned `Approval`, set `Agree` to true for a displayed agreement and `AcknowledgePolicy` to true for a displayed policy. Omit the checkbox for any absent notice. Retry the original request after acceptance. A restore may still require its own confirmation.
+
+The recovery vault saves the notices. Receipts stay on the original server, so users must acknowledge the notices again on a replacement host.
+
 ### Restore conditions
 
 In WHM, open **Settings → Restore conditions** or **Accounts → Restore conditions**. Only server administrators can add, edit, disable or remove conditions. They apply across the server. With no enabled conditions, restores use their usual confirmation.
@@ -324,6 +336,8 @@ The monitoring test holds a synthetic backup in the packager for at least a minu
 
 The hook tests run real programs under the dedicated unprivileged user. They cover permissions, program replacement, failures, timeouts, cancellation, retry attempts, shared jobs and downloads after a failed notification. The two-host drill checks that imported hooks stay disabled.
 
+The privacy test checks isolated acknowledgements, stale reviews, startup permissions and previously prepared downloads. It also checks that a blocked browser download opens the acknowledgement screen without returning account data.
+
 The reseller test changes permissions during export, cancels waiting work, reassigns an account, reuses an owner name and checks that old downloads and reviews stay unavailable. The MariaDB test verifies a reseller restore with downloads disabled. The two-host drill checks that a rebind keeps server restrictions and removes the former owner’s access.
 
 The conditions test runs local restores as separate Linux users. It checks stale decisions, restarts, reseller isolation, in-place recovery and undo. The two-host recovery drill verifies that a replacement server enforces the recovered conditions as soon as the account is active.
@@ -454,6 +468,8 @@ The comparison uses WHM/cPanel JetBackup 5.4.3.6 CLI help and the JetBackup 5.4 
 
 The [access guide](https://docs.jetbackup.com/v5.4/adminpanel/gettingStarted.html) describes reseller access scoped to owned accounts and the additional administrative access a panel can delegate. The [permissions guide](https://docs.jetbackup.com/v5.4/adminpanel/permissions.html) distinguishes server defaults from individual overrides. TheBackup requires an explicit link to the current account owner. The [restore conditions API](https://docs.jetbackup.com/v5.4/api/RestoreConditions/manageRestoreCondition.html) lets providers define statements that users must accept before restoring. The [hooks API](https://docs.jetbackup.com/v5.4/api/Hooks/manageHook.html) covers scripts before or after backup, restore, download, reindex and cloning operations. JetBackup describes [job](https://docs.jetbackup.com/v5.4/adminpanel/Hooks/backupHook.html) and [account](https://docs.jetbackup.com/v5.4/adminpanel/Hooks/backupAccountHook.html) callbacks. TheBackup uses its own JSON format. These are comparison criteria. TheBackup’s current permissions and remaining gaps are listed below.
 
+The [JetBackup privacy settings](https://docs.jetbackup.com/v5.4/api/Settings/manageSettingsPrivacy.html) also describe optional encryption selection and a termination-based erasure period. TheBackup keeps repository encryption on. User notices do not trigger account deletion or change retention.
+
 JetBackup’s [job API](https://docs.jetbackup.com/v5.4/api/BackupJobs/manageBackupJob.html) specifies day-based thresholds for missing backups and excessive runtime. Its [monitor settings](https://docs.jetbackup.com/v5.4/adminpanel/backupJobs.html) classify these alerts as critical. TheBackup also supports shorter thresholds and queue wait alerts.
 
 The `manageBackupJob` and `manageAccountFilter` help entries describe OR within a filter row and AND between rows. TheBackup stores the rules with each shared job. The `manageBackupJob` and `listBackups` help entries list incremental, archived and compressed structures. TheBackup uses standard tar and gzip archives alongside its own file snapshots. The `manageDestination` help entry covers read-only and disabled modes, disk limits, connection settings and provider object lock. This is an independent implementation. It does not read JetBackup's private storage format.
@@ -464,7 +480,8 @@ The `manageBackupJob` and `manageAccountFilter` help entries describe OR within 
 | Shared jobs | Live account filters, grouped alternatives and conditions, tag management, automatic enrolment, per-account scheduling receipts and paused recovery | Licensed quota and suspension behaviour, reusable filter libraries, delegated management and encryption-state filters |
 | Destinations | WHM profiles, connection limits, local disk thresholds, read-only and disabled modes, repository identity checks, online secondary setup, local, SFTP and loopback S3 recovery | Hosted provider acceptance, remote capacity reporting, object lock, cloning, and delegated destination permissions |
 | Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, missing mailbox creation, quota recovery and undo, address and domain forwarders, MySQL, MariaDB and PostgreSQL recovery to new databases, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging | Real account recovery, in-place component restores, restricted mailbox creation, catch-alls and filters, database users and grants, licensed mail, database, DNS, cron, SSL and FTP acceptance |
-| Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, per-job monitoring, queue wait and backup age warnings, immediate and daily email alerts, notes, provider-defined restore conditions, per-account hooks, protection, retention and integrity checks | Aggregate shared-job and clone hooks, additional notification providers, MFA, advanced permissions and [privacy settings](https://docs.jetbackup.com/v5.4/api/Settings/manageSettingsPrivacy.html) |
+| Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, per-job monitoring, queue wait and backup age warnings, immediate and daily email alerts, notes, provider-defined restore conditions, per-account hooks, protection, retention and integrity checks | Aggregate shared-job and clone hooks, additional notification providers, MFA and advanced permissions |
+| Privacy | Provider agreements and privacy policies, per-user acknowledgements, fresh approval after changes or server replacement | Termination and orphan retention policies, dated log and alert expiry, user-managed encryption options |
 | Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs, cloning and full server rebuild |
 | Reseller access | Explicit owner links, 17 permissions, server defaults, locked denials, account overrides and revocation | Delegated administration, licensed WHM access controls and session tests |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, panel acceptance |

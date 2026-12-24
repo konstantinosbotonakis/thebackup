@@ -30,6 +30,8 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	Privacy           *noticeReview     `json:",omitempty"`
+	PrivacyEnabled    bool              `json:",omitempty"`
 	Reseller          *resellerAccess   `json:",omitempty"`
 	Rights            map[string]bool   `json:",omitempty"`
 	Monitoring        *monitorReport    `json:",omitempty"`
@@ -127,6 +129,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		return s.batch(ctx, q, uid)
 	}
 	if q.Action == "list" {
+		res.PrivacyEnabled = uid != 0 && s.notices.snapshot().active()
 		for _, t := range s.registry() {
 			r := t.storageRepo()
 			role := r.role(uid)
@@ -616,7 +619,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid request", 400)
 		return
 	}
-	if q.Action == "fetch" {
+	// Both the CGI and ctl enter here, including download forms.
+	res, err := s.privacyAccess(q, uid)
+	if err == nil && res.Privacy == nil && q.Action == "fetch" {
 		t := s.registry()[q.Account]
 		if t == nil || t.storageRepo().role(uid) == "" {
 			http.Error(w, "Access denied", 403)
@@ -644,7 +649,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	res, err := s.dispatch(r.Context(), q, uid)
+	if err == nil && res.Privacy == nil {
+		res, err = s.dispatch(r.Context(), q, uid)
+	}
 	if err != nil {
 		if review, ok := err.(*conditionReview); ok {
 			w.Header().Set("Content-Type", "application/json")
@@ -655,9 +662,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch err {
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
+		case invalid, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
-		case resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
+		case stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)
 		default:
 			http.Error(w, "Operation unavailable. Check the service log.", 500)
@@ -666,6 +673,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if res.Privacy != nil && q.Action != "acceptPrivacy" && q.Action != "privacy" && q.Action != "savePrivacy" {
+		w.WriteHeader(http.StatusPreconditionRequired)
+	}
 	json.NewEncoder(w).Encode(res)
 }
 
@@ -675,6 +685,11 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	svc := Service{limits: limits, vaultWake: make(chan struct{}, 1), tenants: map[string]*Tenant{}, wake: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
+	notices, err := loadNotices(configDir)
+	if err != nil {
+		return errors.New("invalid or unreadable privacy notices")
+	}
+	svc.notices.current.Store(&notices)
 	defaults, err := loadResellerPolicy(configDir)
 	if err != nil {
 		return errors.New("invalid reseller defaults")

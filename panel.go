@@ -20,6 +20,9 @@ var css string
 //go:embed panel/app.js
 var javascript string
 
+//go:embed panel/privacy.js
+var privacyScript string
+
 //go:embed panel/reseller.js
 var resellerScript string
 
@@ -75,7 +78,7 @@ var storageScript string
 var icon []byte
 
 func page(nonce string) string {
-	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{javascript, resellerScript, planScript, recoveryScript, conditionScript, hookScript, monitorScript, queueScript, dnsScript, cronScript, sslScript, ftpScript, mailboxScript, databaseScript, groupsScript, forwardScript, archiveScript, storageScript}, "\n")).Replace(layout)
+	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{javascript, privacyScript, resellerScript, planScript, recoveryScript, conditionScript, hookScript, monitorScript, queueScript, dnsScript, cronScript, sslScript, ftpScript, mailboxScript, databaseScript, groupsScript, forwardScript, archiveScript, storageScript}, "\n")).Replace(layout)
 }
 
 func panel(w http.ResponseWriter, r *http.Request) {
@@ -120,6 +123,14 @@ func panel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
+	// A download submitted from an older tab must render the current
+	// acknowledgement flow without presenting a raw API response.
+	if resp.StatusCode == http.StatusPreconditionRequired && r.Header.Get("Content-Type") == "application/x-www-form-urlencoded" {
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(resp.StatusCode)
+		io.WriteString(w, page(nonce))
+		return
+	}
 	for _, k := range []string{"Content-Type", "Content-Length", "Content-Disposition", "Content-Security-Policy"} {
 		if v := resp.Header.Get(k); v != "" {
 			h.Set(k, v)

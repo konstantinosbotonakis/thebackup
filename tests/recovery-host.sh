@@ -84,6 +84,9 @@ if [[ $1 = source ]];then
  ctl root '{"Action":"saveResellerDefaults","Rules":{"download":"never"}}' >/dev/null
  grant=$(ctl root '{"Action":"resellerPermissions","Account":"alice"}'|perl -MJSON::PP -0777 -ne 'print decode_json($_)->{Reseller}{Approval}')
  ctl root "$(printf '{"Action":"saveReseller","Account":"alice","Target":"partner","Approval":"%s","Rules":{"mysqlRestore":"allow"}}' "$grant")" >/dev/null
+ ctl root '{"Action":"savePrivacy","Notices":{"Policy":"Provider privacy notice."}}' >/dev/null
+ receipt=$(ctl alice '{"Action":"privacy"}'|perl -MJSON::PP -0777 -ne 'print decode_json($_)->{Privacy}{Approval}')
+ ctl alice "$(printf '{"Action":"acceptPrivacy","Approval":"%s","AcknowledgePolicy":true}' "$receipt")" >/dev/null
  vault init
  deny thebackup vault backup /storage/vault /etc/thebackup/alice.json
  head -c 36 /dev/urandom | base64 >/root/reused.key
@@ -148,6 +151,7 @@ test "$(stat -c '%U:%a' /etc/thebackup)" = root:700
 test "$(stat -c '%U:%a' /etc/thebackup/alice.json)" = root:600
 grep -q us-east-1 /etc/thebackup/alice.env
 test "$(stat -c '%U:%a' /etc/thebackup/restore-conditions)" = root:600
+test "$(stat -c '%U:%a' /etc/thebackup/privacy-notices)" = root:600
 test -e /etc/thebackup/destinations
 test "$(stat -c '%U:%a' /etc/thebackup/storage-policies)" = root:600
 test ! -e /var/lib/thebackup/vault-schedule.json
@@ -229,6 +233,14 @@ ctl root '{"Action":"hooks"}' | perl -MJSON::PP -0777 -ne '
  die unless @{$v->{Items}}==1 && $v->{Items}[0]{Disabled} && $v->{Items}[0]{Name} eq "After backup" && !keys %{$v->{Programs}};'
 test ! -e /usr/local/libexec/thebackup-hooks/record
 echo 'PASS: hooks restored disabled and the source program was not imported'
+test -z "$(find /var/lib/thebackup -name 'privacy-*' -print -quit)"
+deny ctl alice '{"Action":"list"}'
+receipt=$(ctl alice '{"Action":"privacy"}' |perl -MJSON::PP -0777 -ne '
+ my $d=decode_json($_)->{Privacy};
+ die if $d->{AcceptedAt} || $d->{Policy} ne "Provider privacy notice.";
+ print $d->{Approval};')
+ctl alice "$(printf '{"Action":"acceptPrivacy","Approval":"%s","AcknowledgePolicy":true}' "$receipt")" >/dev/null
+echo 'PASS: provider notices restored while the replacement host required fresh acknowledgement'
 ctl root '{"Action":"restoreConditions"}' |grep -q 'Verify recovery from the intended host.'
 if ctl alice "$(printf '{"Action":"copy","Account":"alice","ID":"%s","Path":"homedir"}' "$rebuilt")" >/tmp/review 2>/tmp/challenge;then exit 1;fi
 grep -q '^428 ' /tmp/challenge
