@@ -216,6 +216,9 @@ func (r Repository) storeChecked(ctx context.Context, dir, kind string, p Backup
 	if err != nil {
 		return err
 	}
+	if p.LockDays > 0 {
+		args = slices.Insert(args, 1, "--tag", "tb-lock:"+strconv.Itoa(p.LockDays))
+	}
 	if runID != "" {
 		if !digest.MatchString(runID) {
 			return invalid
@@ -328,6 +331,13 @@ func (pt *Point) readTags(tags []string) error {
 				return invalid
 			}
 			pt.SelectedDatabases, pt.SkippedDatabases = a, b
+		}
+		if days, ok := strings.CutPrefix(tag, "tb-lock:"); ok {
+			n, err := strconv.Atoi(days)
+			if err != nil || n < 1 || n > 36500 || strconv.Itoa(n) != days || pt.LockDays != 0 {
+				return invalid
+			}
+			pt.LockDays = n
 		}
 		if id, ok := strings.CutPrefix(tag, "tb-run:"); ok {
 			if !digest.MatchString(id) || pt.RunID != "" {

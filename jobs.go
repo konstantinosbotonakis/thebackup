@@ -18,6 +18,8 @@ import (
 )
 
 type Request struct {
+	LockDays                                    int          `json:",omitempty"`
+	LockSet                                     string       `json:",omitempty"`
 	SavedFilter                                 *savedFilter `json:",omitempty"`
 	Session                                     string       `json:",omitempty"`
 	Auth                                        *factorInput `json:",omitempty"`
@@ -80,6 +82,7 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
+	LockSet                                string            `json:",omitempty"`
 	DBUser                                 *dbUserSelection  `json:",omitempty"`
 	DBEngine                               databaseEngine    `json:",omitempty"`
 	DBCreated                              bool              `json:",omitempty"`
@@ -128,6 +131,7 @@ type Job struct {
 	Created, Finished                      time.Time
 }
 type State struct {
+	LockDays                               int `json:",omitempty"`
 	MySQLUsers, PostgresUsers              bool
 	Monitor                                backupMonitor `json:",omitzero"`
 	MonitorSince                           time.Time     `json:",omitzero"`
@@ -200,7 +204,7 @@ var rateLimit = errors.New("on-demand backups are limited to one per hour")
 
 const lifetime = 30 * time.Minute
 
-var transient = regexp.MustCompile(`^(capture|export|cronwork)-[0-9]+$`)
+var transient = regexp.MustCompile(`^(capture|export|cronwork|s3restore)-[0-9]+$`)
 
 func openTenant(r Repository) (*Tenant, error) {
 	if r.Held != nil {
@@ -432,6 +436,9 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.PostgresRecovery || q.MySQLUsers || q.PostgresUsers || q.OriginalRestore || q.MailRecovery || q.DNSRecovery || q.CronRecovery || q.SSLRecovery || q.FTPRecovery || q.MailboxRecovery || q.ForwardRecovery || q.DomainForwardRecovery) {
 			return invalid
 		}
+		if !q.Retention.validLock(q.LockDays) || q.LockDays < s.LockDays {
+			return lockWindow
+		}
 		if !q.Format.valid() || !q.Retention.valid() || !q.Calendar.valid() || !validRecipient(q.AlertEmail) {
 			return invalid
 		}
@@ -447,6 +454,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		s.Calendar = q.Calendar
 		s.Retention = q.Retention
 		s.Format = q.Format
+		s.LockDays = q.LockDays
 		s.Schedule = q.Schedule
 		s.OnDemand = q.OnDemand
 		s.DatabaseRecovery = q.DatabaseRecovery
@@ -682,6 +690,17 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if !t.allowsExport(uid, s, q.Action, q.Path) {
 			return denied
 		}
+		if q.LockSet != "" {
+			if uid != 0 || q.Action != "downloadArchive" || !digest.MatchString(q.LockSet) || !digest.MatchString(q.ID) {
+				return denied
+			}
+			if q.Target != "" {
+				if _, err := t.storageRepo().namedCopy(q.Target); err != nil {
+					return err
+				}
+			}
+			break
+		}
 		if q.Action == "downloadArchive" && q.Target != "" {
 			if uid != 0 {
 				return denied
@@ -735,6 +754,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		j.Point, j.Target, j.Overwrite, j.DNS = q.ID, q.Target, q.Overwrite, q.DNS
 	} else if q.Action == "downloadArchive" {
 		j.Point, j.Path, j.Format, j.Target = q.ID, q.Path, q.Format, q.Target
+		j.LockSet = q.LockSet
 	} else if q.Action == "copy" || q.Action == "download" || q.Action == "restoreDatabase" || q.Action == "downloadDatabase" || q.Action == "previewFiles" || q.Action == "prepareMail" {
 		j.Path = q.Path
 		j.Point = q.ID
@@ -770,12 +790,15 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 	}
 	switch j.Action {
 	case "sync":
-		return nil, r.replicate(ctx)
+		return nil, r.replicate(ctx, nil)
 	case "compact":
 		if err := r.checkWrite(ctx, "prune"); err != nil {
 			return nil, err
 		}
-		return nil, r.run(ctx, r.Work, nil, "prune")
+		if err := r.run(ctx, r.Work, nil, "prune"); err != nil {
+			return nil, err
+		}
+		return nil, r.protectCurrent(ctx, nil)
 	case "check":
 		return nil, r.run(ctx, r.Work, nil, "check", "--read-data")
 	case "backup", "scheduled":
@@ -815,7 +838,17 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 			if private(r.Key, false) != nil {
 				return nil, storageUnknown
 			}
-
+		}
+		if j.LockSet != "" {
+			if j.UID != 0 || j.Action != "downloadArchive" || !t.allowsExport(j.UID, t.view(), j.Action, j.Path) {
+				return nil, denied
+			}
+			return nil, r.withProtected(ctx, j.LockSet, j.Point, func(local Repository, pt Point) error {
+				if j.Path == "homedir" && !pt.files() {
+					return missing
+				}
+				return local.prepareArchive(ctx, j, pt)
+			})
 		}
 		pts, err := r.snapshots(ctx)
 		if err != nil {
@@ -828,22 +861,15 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		if !ok || (j.Action == "restoreDatabase" || j.Action == "downloadDatabase") && !pt.supports(string(dumpEngine(j.Path))) {
 			return nil, missing
 		}
+		if j.Action == "downloadArchive" {
+			return nil, r.prepareArchive(ctx, j, pt)
+		}
 		tmp, err := os.CreateTemp(r.Work, "export-")
 		if err != nil {
 			return nil, err
 		}
 		defer os.Remove(tmp.Name())
 		defer tmp.Close()
-		if j.Action == "downloadArchive" {
-			j.Result, err = r.archiveTo(ctx, pt, j.Format, j.Path == "homedir", tmp)
-			if err != nil {
-				return nil, err
-			}
-			if err = tmp.Close(); err != nil {
-				return nil, err
-			}
-			return nil, os.Rename(tmp.Name(), filepath.Join(r.Work, "download-"+j.ID))
-		}
 		n, err := r.export(ctx, j.Point, j.Path, tmp)
 		if err != nil {
 			return nil, err
@@ -892,6 +918,26 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 	default:
 		return nil, invalid
 	}
+}
+
+func (r Repository) prepareArchive(ctx context.Context, j *Job, pt Point) error {
+	tmp, err := os.CreateTemp(r.Work, "export-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	j.Result, err = r.archiveTo(ctx, pt, j.Format, j.Path == "homedir", tmp)
+	if err != nil {
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return os.Rename(tmp.Name(), filepath.Join(r.Work, "download-"+j.ID))
 }
 
 func (t *Tenant) download(id string, uid uint32, now time.Time) (*os.File, string, error) {

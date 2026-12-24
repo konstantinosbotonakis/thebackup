@@ -33,7 +33,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: thebackup version | panel | ctl [--verify|--code-fd 3] | serve | reset-root-mfa --confirm-lost-device | enrol USER REPOSITORY [--reseller] | enrol-directory NAME PATH REPOSITORY | add-copy USER LABEL REPOSITORY | points USER [LABEL] | recover USER SNAPSHOT [LABEL] | archive USER SNAPSHOT [LABEL] [--tar|--gzip] | restore-missing USER SNAPSHOT [LABEL] --confirm-new-account [--accept-conditions REVIEW] | vault init|backup|points|inspect|recover|import REPO PASSWORD_FILE [SNAPSHOT] [--confirm-empty-host] | vault schedule REPO PASSWORD_FILE HH:MM|off | vault status | recovery status | recovery rebuild NAME LABEL --confirm-new-primary | recovery activate NAME --confirm-resume|--confirm-rebind REVIEW")
+		return errors.New("usage: thebackup version | panel | ctl [--verify|--code-fd 3] | serve | reset-root-mfa --confirm-lost-device | enrol USER REPOSITORY [--reseller] | enrol-directory NAME PATH REPOSITORY | add-copy USER LABEL REPOSITORY | locked-sets USER [LABEL] | locked-points USER SET [LABEL] | recover-locked USER SET SNAPSHOT [LABEL] | points USER [LABEL] | recover USER SNAPSHOT [LABEL] | archive USER SNAPSHOT [LABEL] [--tar|--gzip] | restore-missing USER SNAPSHOT [LABEL] --confirm-new-account [--accept-conditions REVIEW] | vault init|backup|points|inspect|recover|import REPO PASSWORD_FILE [SNAPSHOT] [--confirm-empty-host] | vault schedule REPO PASSWORD_FILE HH:MM|off | vault status | recovery status | recovery rebuild NAME LABEL --confirm-new-primary | recovery activate NAME --confirm-resume|--confirm-rebind REVIEW")
 	}
 	switch args[0] {
 	case "version":
@@ -120,6 +120,8 @@ func run(args []string) error {
 		return recoveryCommand(ctx, args[1:])
 	case "vault":
 		return vault(ctx, args[1:])
+	case "locked-sets", "locked-points", "recover-locked":
+		return protectedCommand(ctx, args)
 	case "points", "recover", "archive", "restore-missing":
 		if len(args) < 2 {
 			return invalid

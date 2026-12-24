@@ -13,12 +13,16 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o "$temp/suite" .
 docker build --platform linux/amd64 -t thebackup-test:local - < tests/Dockerfile
 docker run --rm --platform linux/amd64 --network none -v "$temp/suite:/suite:ro" \
   thebackup-test:local /suite -test.v -test.run '^TestVaultFileIntegrity$|^TestStoragePolicyFile$|^TestHookVaultImport$'
-for suite in install panels mfa conditions hooks monitor reseller account-recovery account-incremental account-powerloss account-scale files plans archives groups filter-library storage storage-capacity queue dns cron ssl ftp forwarders sftp mail-filter mail-restrictions mail-pages; do
+for suite in install panels mfa conditions hooks monitor reseller account-recovery account-incremental account-powerloss account-scale files plans archives groups filter-library storage storage-capacity object-lock queue dns cron ssl ftp forwarders sftp mail-filter mail-restrictions mail-pages; do
  extra=()
  mode=()
  case "$suite" in
   filter-library) suite=groups;mode=(filters);;
   storage-capacity) suite=storage;mode=(capacity);;
+  object-lock)
+   if [[ -z ${TEST_VERSITYGW:-} ]];then continue;fi
+   [[ "$TEST_VERSITYGW" = /* && -x "$TEST_VERSITYGW" ]]
+   extra=(--memory=1g -v "$TEST_VERSITYGW:/vgw:ro");;
   account-incremental|account-powerloss|account-scale) mode=("${suite#account-}");suite=account-recovery;;
  esac
  if [[ "$suite" == mail-* ]];then extra=(--memory=768m --hostname lab.example.test --add-host lab.example.test:127.0.0.1);fi

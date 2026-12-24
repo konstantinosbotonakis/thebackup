@@ -63,8 +63,8 @@ if [[ $1 = source ]];then
  start_queue
  for label in cloud mirror; do
   revision=$(ctl root '{"Action":"storage"}'|LABEL="$label" perl -MJSON::PP -0777 -ne 'my ($p)=grep {$_->{Name} eq $ENV{LABEL}} @{decode_json($_)->{Storage}{Profiles}};print $p->{Version}')
-  if [[ $label = mirror ]];then field='"DiskLimit":83';else field='"BudgetMiB":8192';fi
-  ctl root "$(printf '{"Action":"saveStorage","Approval":"%s","Profile":{"Name":"%s","Mode":"active",%s}}' "$revision" "$label" "$field")" >/dev/null
+  if [[ $label = mirror ]];then field='"DiskLimit":83';else field='"BudgetMiB":8192,"LockDays":17';fi
+  ctl root "$(printf '{"Action":"saveStorage","Approval":"%s","Confirmation":"LOCK cloud 17","Profile":{"Name":"%s","Mode":"active",%s}}' "$revision" "$label" "$field")" >/dev/null
  done
  ctl root '{"Action":"policy","Account":"alice","Format":"tar.gz"}' >/dev/null
  ctl root '{"Action":"backup","Account":"alice"}' >/dev/null
@@ -79,11 +79,11 @@ if [[ $1 = source ]];then
  done
  waitjob
  test "$(wc -l </tmp/captures)" = 2
- ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Databases","Disabled":true,"Scope":{"Parts":["mysql","postgres"],"MySQL":{"Mode":"only","Names":["alice_shop"],"MaxMiB":1024},"Postgres":{"Mode":"except","Names":["alice_logs"]}}}}' >/dev/null
+ ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Databases","LockDays":18,"Disabled":true,"Scope":{"Parts":["mysql","postgres"],"MySQL":{"Mode":"only","Names":["alice_shop"],"MaxMiB":1024},"Postgres":{"Mode":"except","Names":["alice_logs"]}}}}' >/dev/null
  ctl root '{"Action":"accountTags","Account":"alice","Tags":["priority"]}' >/dev/null
  ref=$(ctl root '{"Action":"saveAccountFilter","SavedFilter":{"Name":"Priority accounts","Filter":{"Status":"active","Rows":[[{"Field":"tag","Values":["priority"]}]]}}}' | perl -MJSON::PP -0777 -ne '
  my $d=decode_json($_)->{Filters}[0];print encode_json({Field=>"saved",Version=>$d->{Version},Values=>[$d->{ID}]});')
- ctl root "$(printf '{"Action":"saveGroup","Group":{"Filter":{"Status":"active","Rows":[[%s]]},"Plan":{"Name":"Shared web","Scope":{"Parts":["home"]}}}}' "$ref")" >/dev/null
+ ctl root "$(printf '{"Action":"saveGroup","Group":{"Filter":{"Status":"active","Rows":[[%s]]},"Plan":{"Name":"Shared web","LockDays":9,"Scope":{"Parts":["home"]}}}}' "$ref")" >/dev/null
  ctl root '{"Action":"saveCondition","Condition":{"Text":"Verify recovery from the intended host."}}' >/dev/null
  ctl root '{"Action":"saveMonitorDelivery","Delivery":{"Email":"recovery@example.invalid","Frequency":"daily","HourUTC":8}}' >/dev/null
  source /tests/hook-lab.sh
@@ -276,7 +276,7 @@ ctl root '{"Action":"storage"}' |perl -MJSON::PP -0777 -ne '
  my ($p)=grep {$_->{Name} eq "archive"} @{$d->{Profiles}};
  my ($s3)=grep {$_->{Name} eq "cloud"} @{$d->{Profiles}};
  my ($ssh)=grep {$_->{Name} eq "mirror"} @{$d->{Profiles}};
- die unless $s3->{Limits}{BudgetMiB}==8192 && $ssh->{Limits}{DiskLimit}==83 && !$ssh->{Usage};
+ die unless  $s3->{Limits}{BudgetMiB}==8192 && $s3->{Limits}{LockDays}==17 && $ssh->{Limits}{DiskLimit}==83 && !$ssh->{Usage};
  die unless $p->{Mode} eq "readonly" && !$p->{Available} && $p->{DiskLimit}==98 && $p->{Connections}==3;'
 echo 'PASS: remote storage budgets and SFTP thresholds restored without contacting providers'
 for label in "" remote;do
@@ -317,7 +317,7 @@ printf %s "$status" | perl -MJSON::PP -0777 -ne '
  die unless $s->{ForwardRecovery} && $s->{DomainForwardRecovery};
  die unless $s->{Format} eq "tar.gz" && $s->{Plans}[0]{Scope}{Format} eq "tar" && $s->{Points}[1]{Archive}{Format} eq "tar.gz";
  my $db=$s->{Plans}[1];
- die unless $s->{PostgresRecovery} && $db->{Disabled} && $db->{Name} eq "Databases";
+ die unless $s->{PostgresRecovery} && $db->{Disabled} && $db->{LockDays}==18 && $db->{Name} eq "Databases";
  my ($sql,$pg)=@{$db->{Scope}}{qw(MySQL Postgres)};
  die unless $sql->{Mode} eq "only" && $sql->{Names}[0] eq "alice_shop" && $sql->{MaxMiB}==1024;
  die unless $pg->{Mode} eq "except" && $pg->{Names}[0] eq "alice_logs";
@@ -326,7 +326,7 @@ printf %s "$status" | perl -MJSON::PP -0777 -ne '
 '
 ctl root '{"Action":"groupJobs"}' | perl -MJSON::PP -0777 -ne '
  my $book=decode_json($_);my $g=$book->{Groups}[0];my $f=$book->{Filters}[0];
- die unless $g->{Plan}{Disabled} && $g->{Plan}{Name} eq "Shared web" && !$g->{Report};
+ die unless $g->{Plan}{Disabled} && $g->{Plan}{LockDays}==9 && $g->{Plan}{Name} eq "Shared web" && !$g->{Report};
  die unless $f->{Name} eq "Priority accounts" && $f->{UsedBy}[0] eq "Shared web" && $f->{Filter}{Rows}[0][0]{Values}[0] eq "priority";
  my $link=$g->{Filter}{Rows}[0][0];die unless $link->{Field} eq "saved" && $link->{Values}[0] eq $f->{ID} && $link->{Version} eq $f->{Version};'
 printf %s "$status" | perl -MJSON::PP -0777 -ne 'die unless decode_json($_)->{State}{Tags}[0] eq "priority"'

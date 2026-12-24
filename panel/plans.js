@@ -112,7 +112,7 @@ function calendarEditor(at = "", rule = {}, required = false) {
   }
   return { element, read };
 }
-function retentionEditor(values = {}) {
+function retentionEditor(values = {}, currentDays = 0) {
   const fields = {};
   const inputs = div("retention");
   for (const [key, max] of Object.entries({ Last: 10000, Daily: 3650, Weekly: 520, Monthly: 120 })) {
@@ -126,7 +126,47 @@ function retentionEditor(values = {}) {
     inputs.append(el("label", "", key, input));
   }
 
+  const days = queueNumber(currentDays, currentDays, 36500);
+  const scope = el("small", "muted");
+  scope.setAttribute("role", "status");
+  const ack = el("input", "");
+  ack.type = "checkbox";
+  const consent = el(
+    "label",
+    "lock-consent",
+    ack,
+    "I understand this job can extend storage charges and the period cannot be reduced.",
+  );
+  const lock = div("plan-lock", el("label", "", "Require S3 Object Lock (days)", days), scope, consent);
+  function updateLock() {
+    const horizon = Math.max(
+      fields.Daily.valueAsNumber,
+      fields.Weekly.valueAsNumber * 7,
+      fields.Monthly.valueAsNumber * 31,
+    );
+    const minimum = Math.max(currentDays, 1, Math.ceil((horizon * 6) / 5));
+    const requested = days.valueAsNumber;
+    days.setCustomValidity(
+      requested > 0 && requested < minimum ? "Choose at least " + minimum + " days." : "",
+    );
+    scope.textContent =
+      requested > 0
+        ? "Minimum " +
+          minimum +
+          " days. Calendar retention includes a 20% buffer. Last counts recovery points. Each account needs an active Compliance destination. Shared files keep the longest required period."
+        : "Zero uses the destination settings. Enter a period to require a protected S3 copy for every account in this job.";
+    consent.hidden = !(requested > currentDays);
+    ack.checked = false;
+  }
+  inputs.oninput = days.oninput = updateLock;
+  updateLock();
   function read() {
+    if (!days.reportValidity()) return;
+    if (!consent.hidden && !ack.checked) {
+      notice("Confirm the Object Lock period before saving.", true);
+      ack.focus();
+      return;
+    }
     if (Object.values(fields).some((i) => !i.reportValidity())) return;
     const value = Object.fromEntries(Object.entries(fields).map(([k, i]) => [k, i.valueAsNumber]));
     if (Object.values(value).some((n) => n > 0) && value.Last < 2) {
@@ -136,7 +176,7 @@ function retentionEditor(values = {}) {
     }
     return value;
   }
-  return { inputs, read };
+  return { inputs, read, lock, lockDays: () => days.valueAsNumber };
 }
 function saveWithRetention(Retention, label, commit, shared = false) {
   if ((!shared && state.ExpiryHold) || Object.values(Retention).every((n) => n === 0)) return commit();
@@ -242,6 +282,7 @@ function describeScope(p) {
   return [
     filtered && !p.Scope.Parts.includes("account") ? "Filtered" : null,
     selection,
+    p.LockDays ? "Object Lock · " + p.LockDays + " days" : null,
     p.Scope.ExcludeJunk ? skippedMail : null,
     backupFormat(p.Scope.Format),
   ]
@@ -690,7 +731,7 @@ function editPlan(p = {}, group = null, library = []) {
     rules.set(row, field);
   }
   for (const time of p.Times || []) add(time);
-  const retention = retentionEditor(p.Retention);
+  const retention = retentionEditor(p.Retention, p.LockDays);
   const monitor = monitorEditor(p.Monitor);
   const timing = div(
     "panel settings",
@@ -713,6 +754,7 @@ function editPlan(p = {}, group = null, library = []) {
       "Zeroes keep everything. Expiry applies only to recovery points made by this job with the same contents and path rules.",
     ),
     retention.inputs,
+    retention.lock,
   );
   const lines = (box) =>
     box.hidden
@@ -766,6 +808,7 @@ function editPlan(p = {}, group = null, library = []) {
     const Monitor = monitor.read();
     if (!Monitor) return;
     const plan = {
+      LockDays: retention.lockDays(),
       Monitor,
       ID: p.ID || "",
       Name,

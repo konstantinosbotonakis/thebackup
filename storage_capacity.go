@@ -11,6 +11,7 @@ import (
 type storageLimits struct {
 	DiskLimit, Connections int
 	BudgetMiB              int64
+	LockDays               int `json:",omitempty"`
 	Disabled, ReadOnly     bool
 }
 
@@ -27,6 +28,7 @@ func effectiveLimits(rules []storageRule) storageLimits {
 		l.ReadOnly = l.ReadOnly || p.Mode == storageReadOnly
 		l.DiskLimit = lowerLimit(l.DiskLimit, p.DiskLimit)
 		l.BudgetMiB = lowerLimit(l.BudgetMiB, p.BudgetMiB)
+		l.LockDays = max(l.LockDays, p.LockDays)
 		l.Connections = lowerLimit(l.Connections, p.Connections)
 	}
 	return l

@@ -20,6 +20,16 @@ func (p Retention) valid() bool {
 	return p.Last >= 2 && p.Last <= 10000 && p.Daily >= 0 && p.Daily <= 3650 && p.Weekly >= 0 && p.Weekly <= 520 && p.Monthly >= 0 && p.Monthly <= 120
 }
 
+// Calendar counts bound the minimum lock duration. Last is a count of
+// points and has no fixed duration for irregular and manual schedules.
+func (p Retention) validLock(days int) bool {
+	if days == 0 {
+		return true
+	}
+	window := max(p.Daily, p.Weekly*7, p.Monthly*31)
+	return p.valid() && days >= 1 && days <= 36500 && days >= (window*6+4)/5
+}
+
 type Annotation struct {
 	Pinned bool
 	Note   string
@@ -124,7 +134,20 @@ func (r Repository) retainRun(ctx context.Context, s State, p BackupPlan, runID 
 			owned = append(owned, pt)
 		}
 	}
-	ids := p.Retention.expired(owned, s.retentionNotes(time.Now()))
+	now := time.Now()
+	notes := s.retentionNotes(now)
+	limits, err := r.objectLimits()
+	if err != nil {
+		return pts, err
+	}
+	if limits.LockDays > 0 {
+		for _, pt := range owned {
+			if now.Before(pt.Time.UTC().AddDate(0, 0, max(limits.LockDays, pt.LockDays))) {
+				notes[pt.ID] = Annotation{Pinned: true}
+			}
+		}
+	}
+	ids := p.Retention.expired(owned, notes)
 	if len(ids) == 0 {
 		return pts, nil
 	}

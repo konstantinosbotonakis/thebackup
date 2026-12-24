@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/xml"
 	"io"
@@ -117,72 +119,129 @@ func readObjectList(body io.Reader, bucket, prefix string) (objectList, error) {
 	return page, nil
 }
 
-// Count current objects in one repository prefix. Historical versions and
-// incomplete multipart uploads are deliberately outside this measurement.
-func (r Repository) objectUsage(ctx context.Context) (capacityReport, error) {
-	var result capacityReport
+type objectStore struct {
+	endpoint                                url.URL
+	prefix, access, secret, session, region string
+	client                                  *http.Client
+}
+
+func (r Repository) openObjects() (*objectStore, error) {
 	endpoint, prefix, err := objectLocation(r.Repo)
 	if err != nil {
-		return result, capacityUnavailable
+		return nil, capacityUnavailable
 	}
 	env := map[string]string{}
 	for _, line := range r.Env {
-		k, v, _ := strings.Cut(line, "=")
-		if strings.HasPrefix(k, "AWS_") {
-			env[k] = v
+		key, value, _ := strings.Cut(line, "=")
+		if strings.HasPrefix(key, "AWS_") {
+			env[key] = value
 		}
 	}
-	access, secret := env["AWS_ACCESS_KEY_ID"], env["AWS_SECRET_ACCESS_KEY"]
-	if access == "" || secret == "" {
-		return result, capacityUnavailable
+	s := &objectStore{endpoint: *endpoint, prefix: prefix, access: env["AWS_ACCESS_KEY_ID"], secret: env["AWS_SECRET_ACCESS_KEY"], session: env["AWS_SESSION_TOKEN"], region: env["AWS_DEFAULT_REGION"]}
+	if s.access == "" || s.secret == "" {
+		return nil, capacityUnavailable
 	}
-	region := env["AWS_DEFAULT_REGION"]
-	if region == "" {
-		region = "us-east-1"
+	if s.region == "" {
+		s.region = "us-east-1"
 	}
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
 	transport := &http.Transport{DisableCompression: true, MaxResponseHeaderBytes: 64 << 10, ResponseHeaderTimeout: 15 * time.Second, TLSHandshakeTimeout: 10 * time.Second}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	query := url.Values{"list-type": {"2"}, "encoding-type": {"url"}, "prefix": {prefix}, "max-keys": {"1000"}}
-	empty := sha256.Sum256(nil)
+	s.client = &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return s, nil
+}
+
+func (s *objectStore) request(ctx context.Context, method, key string, q url.Values, body []byte, headers http.Header) (*http.Response, error) {
+	endpoint := s.endpoint
+	if key != "" {
+		endpoint.Path += "/" + s.prefix + key
+	}
+	endpoint.RawQuery = q.Encode()
+	req, err := http.NewRequestWithContext(ctx, method, endpoint.String(), bytes.NewReader(body))
+	if err != nil {
+		return nil, capacityUnavailable
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	sum := sha256.Sum256(body)
+	req.Header.Set("X-Amz-Content-Sha256", hex.EncodeToString(sum[:]))
+	if method == http.MethodPut {
+		// S3 mandates Content-MD5 for retention requests. SigV4 authenticates the request.
+		checksum := md5.Sum(body)
+		req.Header.Set("Content-MD5", base64.StdEncoding.EncodeToString(checksum[:]))
+	}
+	response, err := s.client.Do(signer.SignV4(*req, s.access, s.secret, s.session, s.region))
+	if err != nil {
+		return nil, capacityUnavailable
+	}
+	return response, nil
+}
+
+func (s *objectStore) fetch(ctx context.Context, method, key string, q url.Values, body []byte, headers http.Header) (*http.Response, error) {
+	resp, err := s.request(ctx, method, key, q, body, headers)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, capacityUnavailable
+	}
+	return resp, nil
+}
+
+// List only current objects under this repository. Historical versions and
+// incomplete multipart uploads are deliberately outside budget measurements.
+func (s *objectStore) walk(ctx context.Context, visit func(string, uint64) error) error {
+	query := url.Values{"list-type": {"2"}, "encoding-type": {"url"}, "prefix": {s.prefix}, "max-keys": {"1000"}}
 	last := ""
 	for range 1000 {
-		endpoint.RawQuery = query.Encode()
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
+		response, err := s.fetch(ctx, http.MethodGet, "", query, nil, nil)
 		if err != nil {
-			return capacityReport{}, capacityUnavailable
+			return err
 		}
-		req.Header.Set("X-Amz-Content-Sha256", hex.EncodeToString(empty[:]))
-		response, err := client.Do(signer.SignV4(*req, access, secret, env["AWS_SESSION_TOKEN"], region))
-		if err != nil {
-			return capacityReport{}, capacityUnavailable
-		}
-		if response.StatusCode != http.StatusOK {
-			response.Body.Close()
-			return capacityReport{}, capacityUnavailable
-		}
-		page, err := readObjectList(response.Body, endpoint.Path[1:], prefix)
+		page, err := readObjectList(response.Body, s.endpoint.Path[1:], s.prefix)
 		response.Body.Close()
 		if err != nil {
-			return capacityReport{}, capacityUnavailable
+			return err
 		}
 		for _, item := range page.Contents {
-			if item.Key <= last || *item.Size > math.MaxUint64-result.Used {
-				return capacityReport{}, capacityUnavailable
+			if item.Key <= last {
+				return capacityUnavailable
 			}
 			last = item.Key
-			result.Objects++
-			result.Used += *item.Size
+			if err = visit(strings.TrimPrefix(item.Key, s.prefix), *item.Size); err != nil {
+				return err
+			}
 		}
 		if !*page.IsTruncated {
-			return result, nil
+			return nil
 		}
 		if query.Get("continuation-token") == page.NextContinuationToken {
-			return capacityReport{}, capacityUnavailable
+			return capacityUnavailable
 		}
 		query.Set("continuation-token", page.NextContinuationToken)
 	}
-	return capacityReport{}, capacityUnavailable
+	return capacityUnavailable
+}
+
+func (r Repository) objectUsage(ctx context.Context) (capacityReport, error) {
+	s, err := r.openObjects()
+	if err != nil {
+		return capacityReport{}, err
+	}
+	defer s.client.CloseIdleConnections()
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	var result capacityReport
+	err = s.walk(ctx, func(_ string, size uint64) error {
+		if size > math.MaxUint64-result.Used {
+			return capacityUnavailable
+		}
+		result.Objects++
+		result.Used += size
+		return nil
+	})
+	if err != nil {
+		return capacityReport{}, err
+	}
+	return result, nil
 }

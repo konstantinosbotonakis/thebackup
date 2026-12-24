@@ -32,6 +32,26 @@ function editStorage(profiles, current) {
   const mode = groupSelect(storageModes, current?.Mode || "active");
   const limit = queueNumber(current?.DiskLimit || 0, 0, 100);
   const budget = queueNumber(current?.BudgetMiB || 0, 0, 2 ** 32);
+  const lock = queueNumber(current?.LockDays || 0, current?.LockDays || 0, 36500);
+  const ack = el("input", "");
+  ack.type = "checkbox";
+  const consent = el(
+    "label",
+    "lock-consent",
+    ack,
+    "I understand this period cannot be shortened and retained versions may increase storage costs.",
+  );
+  const note = el("small", "muted");
+  const lockBlock = div("storage-lock", el("label", "", "Object Lock minimum (days)", lock), note, consent);
+  function updateLock() {
+    ack.checked = false;
+    consent.hidden = !(lock.valueAsNumber > (current?.LockDays || 0));
+    note.textContent = lock.valueAsNumber
+      ? "Requires versioning, a default Compliance rule and no lifecycle rules. Each backup or sync renews protection for current files, including shared data."
+      : "Zero leaves protection to the parent destination. TheBackup does not change bucket settings.";
+  }
+  lock.oninput = updateLock;
+  name.oninput = updateLock;
   const connections = queueNumber(current?.Connections || 0, 0, 64);
   const cap = div(
     "storage-cap",
@@ -56,7 +76,8 @@ function editStorage(profiles, current) {
   const message = el("p", "");
   function update() {
     cap.hidden = !["local", "sftp"].includes(root().Type);
-    objectCap.hidden = root().Type !== "s3";
+    objectCap.hidden = lockBlock.hidden = root().Type !== "s3";
+    updateLock();
     const higher = current ? profiles.find((p) => p.Name === current.Root) : root();
     const higherLimit = higher?.Limits;
     inherited.textContent = higherLimit?.BudgetMiB
@@ -64,6 +85,9 @@ function editStorage(profiles, current) {
       : higherLimit?.DiskLimit
         ? "The parent stops writes at " + higherLimit.DiskLimit + "% usage."
         : "";
+    if (higherLimit?.LockDays)
+      inherited.textContent +=
+        " The parent requires at least " + higherLimit.LockDays + " days of Object Lock.";
     inherited.hidden = !inherited.textContent;
     message.textContent =
       mode.value === "disabled"
@@ -81,12 +105,17 @@ function editStorage(profiles, current) {
       !name.reportValidity() ||
       !connections.reportValidity() ||
       (!cap.hidden && !limit.reportValidity()) ||
-      (!objectCap.hidden && !budget.reportValidity())
+      (!objectCap.hidden && (!budget.reportValidity() || !lock.reportValidity()))
     )
       return;
     if (!current && profiles.some((p) => p.Name === name.value)) {
       warning.textContent = "This name is already in use.";
       name.focus();
+      return;
+    }
+    if (!lockBlock.hidden && !consent.hidden && !ack.checked) {
+      warning.textContent = "Confirm the retention period and potential costs before saving.";
+      ack.focus();
       return;
     }
     const Profile = {
@@ -95,10 +124,12 @@ function editStorage(profiles, current) {
       Mode: mode.value,
       DiskLimit: cap.hidden ? 0 : limit.valueAsNumber,
       BudgetMiB: objectCap.hidden ? 0 : budget.valueAsNumber,
+      LockDays: lockBlock.hidden ? 0 : lock.valueAsNumber,
       Connections: connections.valueAsNumber,
     };
     try {
-      await api("saveStorage", { Profile, Approval: root().Version });
+      const Confirmation = Profile.LockDays ? "LOCK " + Profile.Name + " " + Profile.LockDays : "";
+      await api("saveStorage", { Profile, Approval: root().Version, Confirmation });
     } catch (error) {
       warning.textContent = error.message;
       return;
@@ -123,6 +154,7 @@ function editStorage(profiles, current) {
       message,
       cap,
       objectCap,
+      lockBlock,
       inherited,
       el("label", "", "Connections per operation", connections),
       el(
@@ -358,6 +390,135 @@ async function browseCopy(repository) {
   );
 }
 
+async function protectedHistory(repo) {
+  const request = (ID = "") =>
+    api("lockedSets", { Target: repo.Label, Approval: repo.Version, ID }, repo.Account);
+  const title = "Protected recovery sets";
+  const seq = ++browseID;
+  const current = () => seq === browseID && $("dialog").open && active?.Name === repo.Account;
+  modal(title, el("p", "", "Checking S3 retention and looking for versioned recovery sets…"));
+  const {
+    Protected: { Default: rule, Sets = [] },
+  } = await request();
+  if (!current()) return;
+  const policy = rule
+    ? "Compliance · Bucket default " +
+      (rule.Days
+        ? rule.Days + (rule.Days === 1 ? " day" : " days")
+        : rule.Years + (rule.Years === 1 ? " year" : " years"))
+    : "Bucket compliance unverified. Check S3 defaults and permissions before relying on new backups.";
+  const context = () => el("p", "lock-private", repo.Account + " · " + (repo.Label || "Primary") + " · S3");
+  const sets = el("select", "");
+  for (const set of Sets) sets.append(new Option(when(set.Created) + " · " + set.ID.slice(0, 8), set.ID));
+  function list() {
+    const feedback = el("p", "muted");
+    feedback.setAttribute("role", "status");
+    const verify = btn(
+      "Verify set",
+      async () => {
+        const id = sets.value;
+        feedback.textContent = "Reading the protected index…";
+        sets.disabled = true;
+        try {
+          const {
+            Protected: { Set },
+          } = await request(id);
+          if (!current()) return;
+          show(Set, id);
+        } catch (error) {
+          if (error.locked || error.privacy) throw error;
+          if (current()) {
+            feedback.className = "bad";
+            feedback.textContent = error.message + " Try an earlier set or refresh Storage.";
+          }
+        } finally {
+          sets.disabled = false;
+        }
+      },
+      "primary",
+      "lock",
+    );
+    modal(
+      title,
+      context(),
+      el("p", rule ? "ok" : "bad", policy),
+      ...(rule && !rule.LifecycleChecked
+        ? [
+            el(
+              "p",
+              "muted",
+              "This provider has no lifecycle API. Verify manually that automatic expiry and transitions are off.",
+            ),
+          ]
+        : []),
+      ...(Sets.length
+        ? [
+            el(
+              "p",
+              "",
+              "Each set records the exact S3 versions for a backup or sync. Choose a set from before the damage. Verification reads the encrypted index without changing the source.",
+            ),
+            div("storage-form", el("label", "", "Set created", sets)),
+            feedback,
+            div(
+              "actions",
+              btn("Close", () => $("dialog").close()),
+              verify,
+            ),
+          ]
+        : [el("p", "", "No recovery sets found. Run a backup or sync to create the first set.")]),
+    );
+  }
+  function show(set, id) {
+    const points = el("select", "");
+    for (const point of set.Points)
+      points.append(new Option(when(point.Time) + " · " + point.ID.slice(0, 8), point.ID));
+    const selected = () => set.Points[points.selectedIndex];
+    const detail = el("p", "lock-private");
+    detail.setAttribute("role", "status");
+    points.onchange = () => {
+      detail.textContent = pointLabel(selected()) + " · " + bytes(selected().Bytes);
+    };
+    points.onchange();
+    const expired = Date.parse(set.Until) <= Date.now();
+    modal(
+      "Verified recovery index",
+      context(),
+      div(
+        "lock-facts",
+        div("", el("small", "", "Set created"), el("strong", "", when(set.Created))),
+        div(
+          "",
+          el("small", "", expired ? "Retention window ended" : "Minimum protection until"),
+          el("strong", expired ? "bad" : "ok", when(set.Until)),
+        ),
+        div("", el("small", "", "Encrypted staging data"), el("strong", "", bytes(set.Bytes))),
+        div("", el("small", "", "Object versions"), el("strong", "", set.Objects.toLocaleString())),
+      ),
+      ...(expired
+        ? [el("p", "bad", "Versions may have expired. Recovery requires every recorded object.")]
+        : []),
+      div("storage-form", el("label", "", "Recovery point", points), detail),
+      el(
+        "p",
+        "",
+        "TheBackup downloads this set to private server storage and checks all data before preparing the archive. Allow space for both. The S3 repository stays unchanged.",
+      ),
+      div(
+        "actions",
+        btn("Back to sets", list),
+        btn(
+          "Choose archive",
+          () => archiveDownload(selected(), repo.Label, { LockSet: id, Approval: repo.Version }),
+          "primary",
+          "down",
+        ),
+      ),
+    );
+  }
+  list();
+}
+
 async function storageView() {
   const box = div("storage-view", el("p", "muted", "Reading storage settings…"));
   $("view").append(box);
@@ -412,6 +573,11 @@ async function storageView() {
       );
       check.setAttribute("aria-label", "Check storage for " + (r.Label || "primary") + " on " + r.Account);
       check.disabled = r.Held || r.Limits.Disabled;
+      const protectedButton = btn("Protected sets", () => protectedHistory(r), "", "lock");
+      protectedButton.setAttribute(
+        "aria-label",
+        "Protected sets for " + (r.Label || "primary") + " on " + r.Account,
+      );
       area.append(
         div(
           "row",
@@ -420,12 +586,18 @@ async function storageView() {
             el("strong", "", r.Label ? "Secondary · " + r.Label : "Primary"),
             el("small", "", (r.Destination || "Server configuration") + " · " + r.Type.toUpperCase()),
             status,
+            ...(r.Limits.LockDays
+              ? [el("small", "lock-requirement", "Object Lock required · " + r.Limits.LockDays + " days")]
+              : []),
             ...(!r.Held && ["sftp", "s3"].includes(r.Type) ? [storageCapacity(r)] : []),
           ),
           div(
             "actions",
             ...(r.Label && !r.Held && !r.Limits.Disabled
               ? [btn("Recovery points", () => browseCopy(r), "", "history")]
+              : []),
+            ...(r.Type === "s3" && r.Pinned && !r.Held && !r.Limits.Disabled && r.Limits.LockDays
+              ? [protectedButton]
               : []),
             check,
           ),
@@ -469,6 +641,7 @@ async function storageView() {
       p.Root ? "Under " + p.Root : "Server location",
       p.Accounts + (p.Accounts === 1 ? " repository" : " repositories"),
       p.Groups ? p.Groups + " shared jobs" : "",
+      p.Limits.LockDays ? "Object Lock · " + p.Limits.LockDays + " days" : "",
       p.Limits.Connections
         ? p.Limits.Connections + (p.Limits.Connections === 1 ? " connection" : " connections")
         : "",
@@ -480,7 +653,7 @@ async function storageView() {
       const edit = btn("Edit", () => editStorage(profiles, p));
       edit.setAttribute("aria-label", "Edit destination " + p.Name);
       actions.append(edit);
-      if (p.Root && !p.Accounts && !p.Groups) {
+      if (p.Root && !p.Accounts && !p.Groups && !p.LockDays) {
         const remove = btn("Remove", () => removeStorage(p), "link bad");
         remove.setAttribute("aria-label", "Remove destination " + p.Name);
         actions.append(remove);

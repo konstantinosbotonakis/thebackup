@@ -31,6 +31,7 @@ type Trigger struct {
 }
 
 type BackupPlan struct {
+	LockDays     int           `json:",omitempty"`
 	Monitor      backupMonitor `json:",omitzero"`
 	MonitorSince time.Time     `json:",omitzero"`
 	Priority     Priority      `json:",omitempty"`
@@ -44,7 +45,7 @@ type BackupPlan struct {
 
 func (s State) plan(id string) (BackupPlan, error) {
 	if id == "" {
-		return BackupPlan{Scope: CaptureScope{Format: s.Format}, Retention: s.Retention, Monitor: s.Monitor, MonitorSince: s.MonitorSince}, nil
+		return BackupPlan{LockDays: s.LockDays, Scope: CaptureScope{Format: s.Format}, Retention: s.Retention, Monitor: s.Monitor, MonitorSince: s.MonitorSince}, nil
 	}
 	for _, p := range s.Plans {
 		if p.ID == id {
@@ -173,6 +174,9 @@ func (s State) changePlan(q Request, directory bool) (State, error) {
 		return s, invalid
 	}
 	p := *q.Plan
+	if !p.Retention.validLock(p.LockDays) || i >= 0 && p.LockDays < s.Plans[i].LockDays {
+		return s, lockWindow
+	}
 	if !p.Monitor.valid() {
 		return s, invalidMonitor
 	}
@@ -341,6 +345,7 @@ func (t *Tenant) visiblePoints(uid uint32, s State) []Point {
 			p.Group = reviewDigest([]string{t.repo.ID, p.Group})
 		}
 		p.Archive = nil
+		p.LockDays = 0
 		p.PlanID, p.Original, p.Tree, p.RunID = "", "", "", ""
 		p.SelectedDatabases, p.SkippedDatabases = 0, 0
 		p.MySQLUserIndex = p.MySQLUserIndex && access["mysqlUsers"]

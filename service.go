@@ -49,6 +49,7 @@ type Result struct {
 	Conditions        *conditionView    `json:",omitempty"`
 	CopyPoints        []Point           `json:",omitempty"`
 	Storage           *storageView      `json:",omitempty"`
+	Protected         *lockReport       `json:",omitempty"`
 	StorageCheck      *storageCheck     `json:",omitempty"`
 	Capacity          *capacityReport   `json:",omitempty"`
 	Forward           *forwardReview    `json:",omitempty"`
@@ -113,7 +114,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		return s.hookAction(q, uid)
 	case "restoreConditions", "saveCondition", "removeCondition":
 		return s.conditions.manage(q, uid)
-	case "copyPoints", "storage", "storageCapacity", "saveStorage", "removeStorage", "attachStorage", "checkStorage":
+	case "copyPoints", "lockedSets", "storage", "storageCapacity", "saveStorage", "removeStorage", "attachStorage", "checkStorage":
 		return s.storageAction(ctx, q, uid)
 	case "accountFilters", "saveAccountFilter", "removeAccountFilter", "previewAccountFilter":
 		return s.filterAction(ctx, q, uid)
@@ -247,6 +248,20 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 			return res, nil
 		default:
 			return res, onHold
+		}
+	}
+	if q.LockSet != "" {
+		if uid != 0 || q.Action != "downloadArchive" || !digest.MatchString(q.LockSet) || !digest.MatchString(q.ID) {
+			return res, denied
+		}
+		lookup := Request{Action: "lockedSets", Account: q.Account, Target: q.Target, Approval: q.Approval, ID: q.LockSet}
+		checked, err := s.storageAction(ctx, lookup, uid)
+		if err != nil {
+			return res, err
+		}
+		p, ok := findPoint(checked.Protected.Set.Points, q.ID)
+		if !ok || q.Path == "homedir" && !p.files() {
+			return res, missing
 		}
 	}
 	if q.Action == "holdMissing" {
@@ -569,6 +584,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		state.ExpiryHold = false
 		state.Plans = nil
 		state.Format = ""
+		state.LockDays = 0
 		state.GroupSlots, state.Tags = nil, nil
 		state.QueuePolicy = QueuePolicy{}
 		state.Monitor, state.MonitorSince = backupMonitor{}, time.Time{}
@@ -664,6 +680,9 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		j.CanFetch = j.UID == uid && (j.Action == "download" || j.Action == "downloadArchive" || j.Action == "downloadDatabase") && t.allowsExport(uid, state, j.Action, j.Path)
 		j.Grant = ""
 		if uid != 0 {
+			if j.LockSet != "" {
+				j.LockSet, j.Point = "", ""
+			}
 			j.Hooks = nil
 			j.PlanID, j.PlanName, j.GroupVersion = "", "", ""
 			j.LimitMinutes = 0
@@ -784,7 +803,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
+		case invalid, lockLifecycle, lockWindow, lockRequired, lockReview, lockInvalid, lockUnverified, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
 		case filterChanged, filterInUse, dbUsersChanged, ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)

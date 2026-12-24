@@ -165,9 +165,9 @@ type cronHistory struct {
 	After  string
 }
 
-// Separate the rollback encryption key from the repository credential.
+// Separate each private metadata key from the repository credential.
 // Bind ciphertext to this account and restore job to prevent substitution.
-func (r Repository) undoCipher(purpose string) (cipher.AEAD, error) {
+func (r Repository) privateCipher(purpose string) (cipher.AEAD, error) {
 	master, err := os.ReadFile(r.Key)
 	if err != nil {
 		return nil, err
@@ -176,7 +176,7 @@ func (r Repository) undoCipher(purpose string) (cipher.AEAD, error) {
 	if !digest.Match(bytes.TrimSpace(master)) {
 		return nil, invalid
 	}
-	key, err := hkdf.Key(sha256.New, master, nil, "TheBackup/"+purpose+"-undo/v1/"+r.ID, 32)
+	key, err := hkdf.Key(sha256.New, master, nil, "TheBackup/"+purpose+"/v1/"+r.ID, 32)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,7 @@ func (r Repository) undoCipher(purpose string) (cipher.AEAD, error) {
 }
 
 func (r Repository) saveUndo(purpose, id string, value any) error {
-	gcm, err := r.undoCipher(purpose)
+	gcm, err := r.privateCipher(purpose + "-undo")
 	if err != nil {
 		return err
 	}
@@ -202,7 +202,7 @@ func (r Repository) saveUndo(purpose, id string, value any) error {
 }
 
 func (r Repository) loadUndo(purpose, id string, out any) error {
-	gcm, err := r.undoCipher(purpose)
+	gcm, err := r.privateCipher(purpose + "-undo")
 	if err != nil {
 		return err
 	}

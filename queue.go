@@ -93,7 +93,7 @@ func (j Job) sameWork(other Job) bool {
 		return other.capture() && other.PlanID == j.PlanID
 	}
 	return j.Action == other.Action && j.Point == other.Point && j.Path == other.Path && j.Parent == other.Parent &&
-		j.Target == other.Target && j.Folder == other.Folder && j.MessageKey == other.MessageKey
+		j.LockSet == other.LockSet && j.Target == other.Target && j.Folder == other.Folder && j.MessageKey == other.MessageKey
 }
 
 // Never evict active jobs or the previews they depend on. Keep 100
@@ -290,6 +290,7 @@ func queueItems(tenants map[string]*Tenant, now time.Time) []queueItem {
 			}
 			j.UID = 0
 			j.Grant = ""
+			j.LockSet = ""
 			j.DNS = nil
 			j.Cron = nil
 			j.SSL, j.SSLUndoHash = nil, ""

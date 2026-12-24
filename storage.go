@@ -170,6 +170,9 @@ func (s *Service) editStorage(book storageBook, q Request) error {
 		if !exists || current.Root == "" {
 			return invalid
 		}
+		if current.LockDays != 0 {
+			return lockReview
+		}
 		if current.Changed || q.Approval != current.Version {
 			return storageChanged
 		}
@@ -201,7 +204,10 @@ func (s *Service) editStorage(book storageBook, q Request) error {
 				return invalid
 			}
 		}
-		if p.BudgetMiB > 0 {
+		if p.LockDays < current.LockDays || p.LockDays > current.LockDays && q.Confirmation != lockConfirmation(p) {
+			return lockReview
+		}
+		if p.BudgetMiB > 0 || p.LockDays > 0 {
 			if _, _, err := objectLocation(base); err != nil {
 				return invalid
 			}
@@ -323,7 +329,7 @@ func (s *Service) storageAction(ctx context.Context, q Request, uid uint32) (Res
 		s.queueMu.Lock()
 		defer s.queueMu.Unlock()
 		return result, s.editStorage(book, q)
-	case "checkStorage", "attachStorage", "copyPoints":
+	case "checkStorage", "attachStorage", "copyPoints", "lockedSets":
 		t := s.registry()[q.Account]
 		if t == nil || t.repo.Held != nil {
 			return result, denied
@@ -356,6 +362,22 @@ func (s *Service) storageAction(ctx context.Context, q Request, uid uint32) (Res
 			defer func() { <-s.reads }()
 		default:
 			return result, busy
+		}
+		if q.Action == "lockedSets" {
+			limits := effectiveLimits(matchesStorage(book.rules, r.Repo))
+			if q.Approval != r.capacityVersion(limits) {
+				return result, storageChanged
+			}
+			report, err := r.protectedHistory(ctx, q.ID)
+			if err != nil {
+				return result, err
+			}
+			current, err := r.objectLimits()
+			if err != nil || current != limits {
+				return result, storageChanged
+			}
+			result.Protected = &report
+			return result, nil
 		}
 		if q.Action == "copyPoints" {
 			if err = r.verifyIdentity(ctx); err != nil {

@@ -27,6 +27,7 @@ type Repository struct {
 }
 
 type Point struct {
+	LockDays                            int          `json:",omitempty"`
 	MySQLUserIndex, PostgresUserIndex   bool         `json:",omitempty"`
 	ExcludeJunk                         bool         `json:",omitempty"`
 	Archive                             *archiveInfo `json:",omitempty"`

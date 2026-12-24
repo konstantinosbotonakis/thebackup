@@ -37,6 +37,7 @@ type storagePolicy struct {
 	Name, Root             string
 	Mode                   storageMode
 	DiskLimit, Connections int
+	LockDays               int   `json:",omitempty"`
 	BudgetMiB              int64 `json:",omitempty"`
 }
 
@@ -74,6 +75,7 @@ func (p storagePolicy) valid(kind string) bool {
 	return username.MatchString(p.Name) && (p.Root == "" || username.MatchString(p.Root) && p.Name != p.Root && p.Name != "local") &&
 		(p.Mode == storageActive || p.Mode == storageDisabled || p.Mode == storageReadOnly) &&
 		p.Connections >= 0 && p.Connections <= 64 && p.DiskLimit >= 0 && p.DiskLimit <= 100 && (p.DiskLimit == 0 || kind == "local" || kind == "sftp") &&
+		p.LockDays >= 0 && p.LockDays <= 36500 && (p.LockDays == 0 || kind == "s3") &&
 		p.BudgetMiB >= 0 && p.BudgetMiB <= 1<<32 && (p.BudgetMiB == 0 || kind == "s3")
 }
 
@@ -271,6 +273,11 @@ func (r Repository) storageArgs(ctx context.Context, args []string) ([]string, e
 					}
 				}
 			}
+		}
+	}
+	if limits.LockDays > 0 {
+		if _, err = r.checkCompliance(ctx); err != nil {
+			return nil, err
 		}
 	}
 	if err = limits.check(ctx, r, args[0], target); err != nil {

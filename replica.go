@@ -107,11 +107,14 @@ func initialiseCopy(ctx context.Context, a Account, label, dest string) (Account
 	return a, writeJSON(filepath.Join(configDir, a.Name+".json"), a)
 }
 
-func (r Repository) replicate(ctx context.Context) error {
+func (r Repository) replicate(ctx context.Context, capture *Job) error {
 	var failures []error
+	if err := r.protectCurrent(ctx, capture); err != nil {
+		failures = append(failures, err)
+	}
 	if len(r.Copies) > 0 {
 		if err := r.verifyIdentity(ctx); err != nil {
-			return errors.Join(incompleteCopy, err)
+			return errors.Join(incompleteCopy, err, errors.Join(failures...))
 		}
 	}
 	for _, cp := range r.Copies {
@@ -122,6 +125,10 @@ func (r Repository) replicate(ctx context.Context) error {
 		}
 		if err := dst.run(ctx, dst.Work, nil, "copy", "--host", r.ID, "--tag", "ready"); err != nil {
 			failures = append(failures, fmt.Errorf("%w: %s: %w", incompleteCopy, cp.Label, err))
+			continue
+		}
+		if err := dst.protectCurrent(ctx, capture); err != nil {
+			failures = append(failures, errors.Join(incompleteCopy, err))
 		}
 	}
 	return errors.Join(failures...)

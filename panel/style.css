@@ -1948,6 +1948,47 @@ dialog select {
   display: block;
   margin-top: 6px;
 }
+.storage-form .lock-consent,
+.settings .lock-consent {
+  display: grid;
+  grid-template-columns: 19px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 8px;
+  font-size: 14px;
+}
+.lock-consent input[type="checkbox"] {
+  margin: 2px 0 0;
+}
+.lock-private {
+  overflow-wrap: anywhere;
+}
+.plan-lock {
+  margin: 16px 0 20px;
+}
+.plan-lock input[type="number"] {
+  width: 106px;
+}
+.plan-lock > small {
+  display: block;
+}
+.lock-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(188px, 100%), 1fr));
+  gap: 14px;
+  border-block: 1px solid var(--line);
+  margin: 16px 0;
+  padding: 16px 0;
+}
+.lock-facts strong {
+  display: block;
+  margin-top: 4px;
+}
+.lock-requirement {
+  font-weight: 600;
+}
 .storage-form .bad {
   color: var(--bad);
 }

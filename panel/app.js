@@ -939,7 +939,7 @@ function jobs() {
         "row",
         div(
           "",
-          el("strong", "", j.PlanName || labels[j.Action]),
+          el("strong", "", j.LockSet ? "Download from protected set" : j.PlanName || labels[j.Action]),
           el("small", "", when(j.Created) + " · " + j.ID.slice(0, 12) + msg),
           ...jobProgress(j),
           ...(j.Conditions ? [conditionReceipt(j)] : []),
@@ -1232,7 +1232,7 @@ function settings() {
   );
   const schedule = calendarEditor(state.Schedule, state.Calendar);
   const format = formatEditor(state.Format);
-  const retention = retentionEditor(state.Retention);
+  const retention = retentionEditor(state.Retention, state.LockDays);
   const monitor = monitorEditor(state.Monitor);
   const email = el("input", "");
   email.type = "email";
@@ -1299,6 +1299,7 @@ function settings() {
       Monitor,
       Schedule: At,
       Format: format.box.value,
+      LockDays: retention.lockDays(),
       OnDemand: allowed.checked,
       DatabaseRecovery: databaseRecovery.checked,
       PostgresRecovery: postgresRecovery.checked,
@@ -1421,6 +1422,7 @@ function settings() {
         "Set all values to zero to keep everything. Otherwise keep at least two recent backups. Each calendar window keeps its newest recovery point in UTC.",
       ),
       retention.inputs,
+      retention.lock,
       btn("Save settings", save, "primary"),
     ),
   );
@@ -1456,7 +1458,7 @@ $("dialog").onclose = () => {
   if (
     !$("dialog").open &&
     $("body").querySelector(
-      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private,.notices-private,.db-user-private,.factor-private,.filter-private",
+      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private,.notices-private,.db-user-private,.factor-private,.filter-private,.lock-private",
     )
   )
     $("body").replaceChildren();

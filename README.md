@@ -105,7 +105,7 @@ Update the recovery vault after making changes. A vault import restores the libr
 
 Only a WHM administrator can manage destinations. The server administrator supplies the locations in `/etc/thebackup/destinations` and keeps credentials on the server. The built-in **local** location uses `/var/lib/thebackup/repositories`. A local copy shares the server’s failure risk, so keep an independent copy off site.
 
-1. Open **Storage → New destination**. Choose a server location and a name such as `daily`. The first enrolment creates a separate `thebackup-daily` folder below that location. An unused profile can be removed without deleting stored data.
+1. Open **Storage → New destination**. Choose a server location and a name such as `daily`. The first enrolment creates a separate `thebackup-daily` folder below that location. An unused profile without its own Object Lock period can be removed without deleting stored data.
 2. Select an account and choose **Add secondary copy**. Pick a destination and give the copy a label. The service creates a new repository and key without restarting. Back up the updated recovery vault and keep its key separately.
 3. Choose **Sync copies**. Check **Activity** for the result, then **Storage → Check storage** for the identity and recovery point count. A successful connection only confirms that the repository opens and its metadata can be read. Use **Settings → Check all data** to read every block in the primary.
 4. To recover when the primary is unavailable, choose **Recovery points** beside the secondary. Select a point, choose the archive format and collect the download in **Activity** within 30 minutes. Only the requesting administrator can fetch it. For accounts on a disaster recovery hold, use the offline commands below.
@@ -136,7 +136,39 @@ Change settings between jobs. The lowest nonzero parent or child limit applies. 
 
 TheBackup checks usage before creating repositories, capturing backups and copying data. At or above the limit, new writes stop. Existing points remain available for recovery if the destination allows reads. A transfer already underway can cross a threshold, and the provider may report delayed usage. Leave enough headroom for the largest transfer. If a secondary copy reaches its limit, check **Activity** for the primary backup result. Resolve the space issue, then run **Storage → Sync copies**.
 
-TheBackup’s access rules do not enforce immutability at the provider. Keep repository maintenance separate from unlocked reads. If an endpoint changes on the server, review its settings and existing repositories before resuming enrolment. Existing accounts keep their stored repository addresses. The configuration vault uses its own destination and schedule.
+Access modes alone cannot give a backup provider-enforced protection. Keep repository maintenance separate from unlocked reads. If an endpoint changes on the server, review its settings and existing repositories before resuming enrolment. Existing accounts keep their stored repository addresses. The configuration vault uses its own destination and schedule.
+
+### Protect S3 recovery points
+
+**A Compliance lock is irreversible until it expires.** A version can continue to incur storage charges even after a newer upload or a delete marker hides it. Keep the encrypted recovery vault and its key separately. Losing the repository key makes protected data unusable.
+
+1. Prepare a dedicated S3 prefix with versioning enabled, a default **Compliance** retention rule and no active lifecycle rules. Check this at the provider. TheBackup leaves bucket settings unchanged. Governance mode cannot meet this requirement.
+2. In **Storage**, edit the destination. Set **Object Lock minimum (days)** and confirm the cost warning. Save the settings and refresh the recovery vault. Zero leaves the choice to the parent. The longer parent or child period applies. A saved period can only increase.
+3. Enrol a new repository there or add a secondary. Use a fresh prefix with no unversioned data. Existing repositories need a recorded identity and versioned, Compliance-protected files. Setting a policy alone does not establish that a previous backup has protection.
+4. Run a backup. Under **Storage → Protected sets**, select the new set and choose **Verify set**. Check the minimum protection date and perform a test recovery. A partial job or an unverified index needs investigation.
+5. For a job that must have a protected destination, set **Require S3 Object Lock (days)** in **Backup jobs** or the default account’s **Settings**. The worker checks for an active, compliant destination before reading the account. In a shared job, each account must qualify independently. A zero job setting still honours destination protection.
+
+The job editor adds 20% to the longest daily, weekly or monthly retention window and rounds up. It uses seven days per week and 31 per month. Seven daily points require at least nine days when a job lock is specified. **Last** counts points and has no fixed duration. Allow for infrequent schedules, missed runs and manual backups when choosing the lock period.
+
+Each protected backup, sync or compaction checks the repository and records the exact S3 versions of its configuration, encrypted keys, indexes, data packs and snapshots. TheBackup extends short locks on reused files and protects an encrypted recovery index. The longest applicable window covers shared files. Repeated runs can therefore extend retention and incur additional object requests. Check provider charges and limits first. TheBackup never requests a retention bypass or removal of an earlier version.
+
+The S3 credentials need the usual repository permissions plus bucket versioning, Object Lock and lifecycle inspection, listing object versions, reading specific versions and reading and extending object retention. See [S3 permissions](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html) and [Object Lock](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html). Ordinary repository operations stop if a locked destination loses Compliance mode or reports active lifecycle rules. An explicit provider response that lifecycle inspection is unsupported leaves that check to the operator. Access denial stops the operation.
+
+#### Recover when current objects are missing or damaged
+
+WHM administrators can use **Storage → Protected sets** for a primary or secondary repository. Choose a set created before the incident, verify its encrypted index and select a recovery point. **Choose archive → Prepare download** rebuilds the repository in a private local directory, verifies its identity, checks all stored data and compares the recovery points with the index. Collect the archive from **Activity** within 30 minutes. The download is unencrypted. Customers and resellers cannot list or use protected sets.
+
+The same recovery is available to root on a replacement host after importing the vault. The following commands list the sets, inspect one and recover a snapshot to a new private location. Replace the capitalised identifiers with the full returned IDs. For a secondary, append its label to each command.
+
+```sh
+thebackup locked-sets USER
+thebackup locked-points USER SET_ID
+thebackup recover-locked USER SET_ID SNAPSHOT_ID
+```
+
+An independent staging copy requires space for the whole encrypted set and the recovered files. No command above replaces current objects or removes delete markers. Read-only storage permits this workflow. Disabled storage blocks it. A set can remain recoverable after the guaranteed period ends if all its versions still exist.
+
+One protected set supports up to 250,000 repository files and a 64 MiB encrypted index. Version discovery reads up to 100 pages of 1,000 versions and delete markers. These are safety bounds. Check **Activity** for any failure and keep a separate recovery copy.
 
 ### Managing the queue
 
@@ -488,6 +520,8 @@ Run `bash tests/postgres-run.sh` for PostgreSQL 16. It also checks database-user
 
 Set `TEST_PERFORMANCE=1` when running the PostgreSQL test to add a million-row table. The test measures two captures separated by a one-row edit, restores the second capture and compares the entire table with an ordered binary export. Times include queue polling. The synthetic rows compress well, so use a representative workload to estimate production capacity.
 
+Set `TEST_VERSITYGW` to the absolute path of a Linux amd64 [Versity Gateway](https://github.com/versity/versitygw) binary to include the Object Lock drill in `bash tests/linux.sh`. The tested build uses v1.12.0. The isolated test gateway enforces version retention on loopback. The test hides current indexes, replaces a configuration, verifies recovery from the earlier versions and checks a protected secondary with an independent key. No hosted account is used.
+
 The storage tests check profile access, local and SFTP volume limits, secondary creation and recovery. With `TEST_RCLONE` enabled, they compare more than 1,000 S3 objects against the files on disk and exclude a larger neighbouring prefix. They check that a full primary stops before account packaging, a blocked secondary preserves the primary, and recovery works at the limit. They replace a synthetic repository with a different one that accepts the same password and check that the original identity is enforced. They also recover a downloadable archive from a read-only secondary while the primary is offline.
 
 The Linux suite exercises WHM account creation from an incremental point and a compressed secondary copy. It checks refusal of partial packages, a returning account, changed conditions, service interruption, a misleading success exit and a failed transfer. The restore adapter extracts a real archive, creates a Linux user and installs the saved files. The test compares their contents and ownership and checks the neighbouring account.
@@ -526,7 +560,7 @@ A capture uses cPanel's `pkgacct --incremental` in a fresh private directory. Pl
 
 Schedules repeat within the selected local day. Short months use the last valid date. A repeated hour runs once. Failure alerts use the local sendmail interface. Leave the address blank to keep email off.
 
-Automatic expiry starts disabled. Once enabled, the next successful backup can remove unprotected recovery points outside the policy. Expiry skips points needed by waiting jobs and unexpired previews. These protections apply locally. They do not give the storage provider an immutable copy. **Reclaim storage** runs a separate repository prune.
+Automatic expiry starts disabled. Once enabled, the next successful backup can remove unprotected recovery points outside the policy. Expiry skips points needed by waiting jobs and unexpired previews. These are local safeguards. For S3 protection, configure Object Lock separately. On a protected primary, automatic expiry keeps points within their lock window and checks them again after later backups. **Reclaim storage** runs a separate repository prune.
 
 ## Recovery
 
@@ -615,6 +649,8 @@ The [access guide](https://docs.jetbackup.com/v5.4/adminpanel/gettingStarted.htm
 
 JetBackup's [MFA configuration](https://docs.jetbackup.com/v5.4/adminpanel/settings.html) documents global enablement, mandatory enrolment and CLI verification. TheBackup uses its own device setup and session format. The CLI exception is limited to root because a hosted application can use the same local API as its account.
 
+JetBackup’s [WHM wizard](https://docs.jetbackup.com/v5.4/adminpanel/immutableBackups.html) recommends a 20% buffer. Its [job API](https://docs.jetbackup.com/v5.4/api/BackupJobs/manageBackupJob.html) specifies at least 50%. TheBackup uses the wizard’s 20% rule for calendar retention and explicit day counts for manual protection. The [S3 guide](https://docs.jetbackup.com/v5.4/adminpanel/Destinations/S3.html) describes renewing locks halfway through their lifetime. TheBackup verifies the requested deadline on each protected run and extends any shorter locks.
+
 The [JetBackup privacy settings](https://docs.jetbackup.com/v5.4/api/Settings/manageSettingsPrivacy.html) also describe optional encryption selection and a termination-based erasure period. TheBackup keeps repository encryption on. User notices do not trigger account deletion or change retention.
 
 JetBackup’s [job API](https://docs.jetbackup.com/v5.4/api/BackupJobs/manageBackupJob.html) specifies day-based thresholds for missing backups and excessive runtime. Its [monitor settings](https://docs.jetbackup.com/v5.4/adminpanel/backupJobs.html) classify these alerts as critical. TheBackup also supports shorter thresholds and queue wait alerts.
@@ -625,7 +661,7 @@ The `manageBackupJob` and `manageAccountFilter` help entries describe OR within 
 | --- | --- | --- |
 | Account backup | Named jobs, selected components, database name and size filters, file rules, mail folder exclusions, multiple schedules, independent retention, encrypted snapshots, directory jobs, tar and gzip archives | Licensed cpmove package and restore compatibility |
 | Shared jobs | Saved and inline filters, per-job change previews, job duplication, tags, automatic enrolment, schedule tracking and paused recovery | Licensed quota and suspension behaviour, delegated management and encryption-state filters |
-| Destinations | WHM profiles, connection limits, local and SFTP capacity checks, S3 object measurements and budgets, read-only and disabled modes, repository identity checks, secondary setup and recovery | Hosted provider acceptance, provider-specific quotas, object lock, additional destination types, cloning and delegated permissions |
+| Destinations | WHM profiles, connection limits, local and SFTP capacity checks, S3 object measurements and budgets, Compliance Object Lock, recovery from protected versions, read-only and disabled modes, repository identity checks, secondary setup and recovery | Hosted provider and lifecycle acceptance, provider-specific quotas, additional destination types, cloning and delegated permissions |
 | Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, guarded mailbox creation, restriction recovery, quota recovery and undo, address and domain forwarders, MySQL, MariaDB and PostgreSQL recovery to new databases, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging and queued creation of missing accounts from primary or secondary storage | Licensed account recovery, multiple historical identities per username, in-place component restores, catch-alls and filters, licensed mail, database, DNS, cron, SSL and FTP acceptance |
 | Database users | Separate MySQL, MariaDB and PostgreSQL inventories, login creation, selected grants, restored copies, JSON export and guarded undo | Licensed UAPI behaviour, credential portability, nonstandard role and object permissions |
 | Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, per-job monitoring, queue wait and backup age warnings, immediate and daily email alerts, notes, provider-defined restore conditions, per-account hooks, protection, retention and integrity checks | Aggregate shared-job and clone hooks, additional notification providers and advanced permissions |

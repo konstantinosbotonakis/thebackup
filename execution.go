@@ -84,7 +84,7 @@ func (j Job) retryable(err error) bool {
 // Only fixed descriptions reach the panel. Command output can contain
 // secrets, repository addresses or filenames private to another operator.
 func problem(j Job, err error) string {
-	for _, issue := range []error{dbUsersUnavailable, accountPackageInvalid, accountPresent, accountChanged, mailFilterFailed, postgresUnavailable, postgresImportFailed, databaseEmpty, databaseUnavailable, databaseChanged, databaseDumpMissing} {
+	for _, issue := range []error{lockLifecycle, lockRequired, lockUnverified, lockInvalid, dbUsersUnavailable, accountPackageInvalid, accountPresent, accountChanged, mailFilterFailed, postgresUnavailable, postgresImportFailed, databaseEmpty, databaseUnavailable, databaseChanged, databaseDumpMissing} {
 		if errors.Is(err, issue) {
 			return issue.Error()
 		}
@@ -191,6 +191,10 @@ func (j *Job) outcome(now time.Time, ctxErr, err error) {
 		j.State = "Partial"
 		j.Unconfirmed = true
 		j.Problem = accountUnconfirmed.Error()
+	case errors.Is(err, lockUnverified):
+		j.State = "Partial"
+		j.Unconfirmed = true
+		j.Problem = lockUnverified.Error()
 	case errors.Is(err, groupChanged) && j.Stage == "replicate":
 		j.State = "Partial"
 		j.Problem = "The primary backup was published. Group membership changed before replication could finish."
@@ -359,6 +363,9 @@ func (t *Tenant) captureJob(ctx context.Context, j *Job) ([]Point, error) {
 		}
 	}
 	if j.Stage == "capture" {
+		if plan.LockDays > 0 && r.requireProtection(ctx) != nil {
+			return nil, lockRequired
+		}
 		if err = r.checkWrite(ctx, "backup"); err != nil {
 			return nil, err
 		}
@@ -406,7 +413,7 @@ func (t *Tenant) captureJob(ctx context.Context, j *Job) ([]Point, error) {
 	if err = t.checkpoint(*j); err != nil {
 		return nil, err
 	}
-	if err = r.replicate(ctx); err != nil {
+	if err = r.replicate(ctx, j); err != nil {
 		pts, lookup := r.snapshots(ctx)
 		return pts, errors.Join(err, lookup)
 	}
