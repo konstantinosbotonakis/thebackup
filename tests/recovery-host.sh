@@ -68,6 +68,8 @@ if [[ $1 = source ]];then
  waitjob
  test "$(wc -l </tmp/captures)" = 2
  ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Databases","Disabled":true,"Scope":{"Parts":["mysql","postgres"],"MySQL":{"Mode":"only","Names":["alice_shop"],"MaxMiB":1024},"Postgres":{"Mode":"except","Names":["alice_logs"]}}}}' >/dev/null
+ ctl root '{"Action":"accountTags","Account":"alice","Tags":["priority"]}' >/dev/null
+ ctl root '{"Action":"saveGroup","Group":{"Filter":{"Status":"active","Rows":[[{"Field":"tag","Values":["priority"]}]]},"Plan":{"Name":"Shared web","Scope":{"Parts":["home"]}}}}' >/dev/null
  vault init
  deny thebackup vault backup /storage/vault /etc/thebackup/alice.json
  head -c 36 /dev/urandom | base64 >/root/reused.key
@@ -184,6 +186,12 @@ printf %s "$status" | perl -MJSON::PP -0777 -ne '
  die unless @{$s->{Points}}==2 && !$s->{Jobs} && $s->{Plans}[0]{Name} eq "Website" && $s->{Plans}[0]{Times}[0]{Last};
  die unless grep {$_->{Pinned} && $_->{Note} eq "keep for audit"} values %{$s->{Notes}};
 '
+ctl root '{"Action":"groupJobs"}' | perl -MJSON::PP -0777 -ne '
+ my $g=decode_json($_)->{Groups}[0];
+ die unless $g->{Plan}{Disabled} && $g->{Plan}{Name} eq "Shared web" && $g->{Filter}{Rows}[0][0]{Values}[0] eq "priority" && !$g->{Report};'
+printf %s "$status" | perl -MJSON::PP -0777 -ne 'die unless decode_json($_)->{State}{Tags}[0] eq "priority"'
+deny ctl alice '{"Action":"groupJobs"}'
+echo 'PASS: shared rules and private tags recovered with all group jobs paused'
 echo 'PASS: both database permissions, paused selections, name rules and size limit restored across hosts'
 test ! -e /tmp/captures
 ctl alice '{"Action":"list"}' | grep -q '"Count":2'

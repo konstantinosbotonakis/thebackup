@@ -138,8 +138,8 @@ function retentionEditor(values = {}) {
   }
   return { inputs, read };
 }
-function saveWithRetention(Retention, label, commit) {
-  if (state.ExpiryHold || Object.values(Retention).every((n) => n === 0)) return commit();
+function saveWithRetention(Retention, label, commit, shared = false) {
+  if ((!shared && state.ExpiryHold) || Object.values(Retention).every((n) => n === 0)) return commit();
   modal(
     "Enable automatic expiry?",
     el(
@@ -188,6 +188,7 @@ const pointFiles = (p) => ["home", "mail", "directory"].some((part) => pointPart
 const pointGroup = (p) => (p.Partial ? p.Group : "complete");
 function pointLabel(p) {
   const plan = state.Plans?.find((item) => item.ID === p.PlanID);
+  const planName = plan?.Name || (p.PlanID && state.Jobs?.find((job) => job.PlanID === p.PlanID)?.PlanName);
   const parts = p.Parts?.map((k) => partLabels[k]).join(", ");
   const contents = p.Partial
     ? p.Parts.includes("account")
@@ -199,7 +200,7 @@ function pointLabel(p) {
   const counts = p.SelectedDatabases
     ? p.SelectedDatabases + " included, " + p.SkippedDatabases + " skipped by database filters"
     : null;
-  return [plan?.Name, p.Partial ? "Partial" : null, contents, counts].filter(Boolean).join(" · ");
+  return [planName, p.Partial ? "Partial" : null, contents, counts].filter(Boolean).join(" · ");
 }
 function describeTime(t) {
   const rule = t.Calendar;
@@ -462,14 +463,40 @@ function planList() {
     );
   }
   $("view").append(rows);
+  if (!active.Directory)
+    $("view").append(
+      div(
+        "group-tags",
+        el("span", "muted", "Tags for " + active.Name + " · " + (state.Tags?.join(", ") || "None")),
+        btn("Edit tags", editTags, "link"),
+      ),
+    );
+  const shared = div("panel plan-rows", div("row", "Loading shared jobs…"));
+  $("view").append(
+    div(
+      "head",
+      div(
+        "",
+        el("h2", "", "Shared jobs"),
+        el("p", "", "Apply one schedule to matching cPanel accounts on this server."),
+      ),
+      btn("New shared job", () => editPlan({}, {}), "", "plus"),
+    ),
+    shared,
+  );
+  sharedJobs(shared).catch((e) => {
+    if (shared.isConnected) shared.replaceChildren(div("row", el("p", "bad", e.message)));
+  });
 }
-function editPlan(p = {}) {
+function editPlan(p = {}, group = null) {
   clearTimeout(timer);
   $("view").replaceChildren();
   notice();
+  const directory = !group && active.Directory;
+  const filter = group ? filterEditor(group) : null;
   head(
-    p.ID ? "Edit backup job" : "New backup job",
-    active.Name + " · " + active.Destination,
+    group ? (p.ID ? "Edit shared job" : "New shared job") : p.ID ? "Edit backup job" : "New backup job",
+    group ? "Server-wide · Enrolled cPanel accounts" : active.Name + " · " + active.Destination,
     btn("Cancel", render),
   );
   const name = el("input", "");
@@ -496,8 +523,8 @@ function editPlan(p = {}) {
     checks[key] = checkbox;
     parts.append(el("label", "", checkbox, label));
   }
-  const mysql = databaseRules("mysql", p.Scope?.MySQL);
-  const postgres = databaseRules("postgres", p.Scope?.Postgres);
+  const mysql = databaseRules("mysql", p.Scope?.MySQL, !!group);
+  const postgres = databaseRules("postgres", p.Scope?.Postgres, !!group);
   const staging = el(
     "p",
     "muted",
@@ -514,30 +541,27 @@ function editPlan(p = {}) {
   };
   const include = inputList(
     p.Scope?.Include,
-    active.Directory ? "reports\nexports" : "public_html\nprivate/documents",
+    directory ? "reports\nexports" : "public_html\nprivate/documents",
   );
-  const exclude = inputList(
-    p.Scope?.Exclude,
-    active.Directory ? "cache\n**/*.log" : "public_html/cache\n**/*.log",
-  );
+  const exclude = inputList(p.Scope?.Exclude, directory ? "cache\n**/*.log" : "public_html/cache\n**/*.log");
   const includeBox = el("label", "path-field", "Include only these paths", include);
   const excludeBox = el("label", "path-field", "Exclude paths or patterns", exclude);
   const note = el("p", "muted", "");
   const summary = el("p", "scope-label", "");
   function sync() {
-    parts.hidden = active.Directory || full.checked;
+    parts.hidden = directory || full.checked;
     mysql.show(!parts.hidden && checks.mysql.checked);
     postgres.show(!parts.hidden && checks.postgres.checked);
     staging.hidden = mysql.element.hidden && postgres.element.hidden;
-    includeBox.hidden = !active.Directory && (full.checked || !checks.home.checked);
-    excludeBox.hidden = !active.Directory && !full.checked && !checks.home.checked && !checks.mail.checked;
+    includeBox.hidden = !directory && (full.checked || !checks.home.checked);
+    excludeBox.hidden = !directory && !full.checked && !checks.home.checked && !checks.mail.checked;
     note.hidden = excludeBox.hidden;
     note.textContent =
       "Enter one path per line, relative to the " +
-      (active.Directory ? "server directory" : "account home") +
+      (directory ? "server directory" : "account home") +
       ". Leave blank to include everything selected. Exclusions accept * and **. Do not start a path with /.";
     const partial =
-      (!active.Directory && !full.checked) ||
+      (!directory && !full.checked) ||
       (!includeBox.hidden && include.value.trim()) ||
       (!excludeBox.hidden && exclude.value.trim());
     summary.textContent = partial
@@ -552,7 +576,7 @@ function editPlan(p = {}) {
     el("label", "path-field", "Job name", name),
     el("label", "", enabled, "Job enabled"),
     el("h2", "subhead", "What to back up"),
-    ...(active.Directory
+    ...(directory
       ? []
       : [
           el("label", "", full, "Full account"),
@@ -621,13 +645,14 @@ function editPlan(p = {}) {
     const Name = name.value.trim();
     if (
       !Name ||
-      state.Plans?.some((item) => item.ID !== p.ID && item.Name.toLowerCase() === Name.toLowerCase())
+      (!group &&
+        state.Plans?.some((item) => item.ID !== p.ID && item.Name.toLowerCase() === Name.toLowerCase()))
     ) {
       notice("Use a unique job name.", true);
       name.focus();
       return;
     }
-    const Parts = active.Directory
+    const Parts = directory
       ? ["directory"]
       : full.checked
         ? ["account"]
@@ -665,11 +690,23 @@ function editPlan(p = {}) {
       Priority: priority.value,
       NoRetry: noRetry.checked,
     };
+    if (group) {
+      const Filter = filter.read();
+      if (!Filter) return;
+      return saveWithRetention(
+        Retention,
+        Name,
+        () => saveGroup({ Version: group.Version, Plan: plan, Filter, ...filter.enrolment() }),
+        true,
+      );
+    }
     return saveWithRetention(Retention, Name, () => storePlan(plan));
   }
   $("view").append(
+    ...(filter ? [filter.element] : []),
     div("plan-editor", content, timing),
     div("actions plan-save", btn("Cancel", render), btn("Save job", save, "primary")),
   );
-  name.focus();
+  if (group) filter.element.querySelector("select").focus();
+  else name.focus();
 }

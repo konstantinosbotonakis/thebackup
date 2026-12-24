@@ -67,7 +67,10 @@ func reviewDigest(v any) string {
 	return hex.EncodeToString(sum[:])
 }
 
-type accountDetails struct{ Owner, Package, Domain string }
+type accountDetails struct {
+	Owner, Package, Domain string
+	Suspended              bool
+}
 
 func identify(name string) (Identity, string, error) {
 	who, details, err := inspectAccount(name)
@@ -75,6 +78,16 @@ func identify(name string) (Identity, string, error) {
 }
 
 func inspectAccount(name string) (Identity, accountDetails, error) {
+	who, details, err := accountMetadata(name)
+	if details.Suspended {
+		return Identity{}, accountDetails{}, denied
+	}
+	return who, details, err
+}
+
+// Only the administrator's group backup path can explicitly select a
+// suspended account. Login, restore and enrolment still use inspectAccount.
+func accountMetadata(name string) (Identity, accountDetails, error) {
 	var details accountDetails
 	if !username.MatchString(name) || name == "root" {
 		return Identity{}, accountDetails{}, denied
@@ -107,12 +120,21 @@ func inspectAccount(name string) (Identity, accountDetails, error) {
 		case "DNS":
 			details.Domain = v
 		case "SUSPENDED":
-			if v == "1" {
+			switch v {
+			case "1":
+				details.Suspended = true
+			case "0", "":
+			default:
 				return Identity{}, accountDetails{}, denied
 			}
 		}
 	}
 	if s.Err() != nil || created == "" || details.Owner == "" {
+		return Identity{}, accountDetails{}, denied
+	}
+	if _, err := os.Lstat("/var/cpanel/suspended/" + name); err == nil {
+		details.Suspended = true
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return Identity{}, accountDetails{}, denied
 	}
 	return Identity{name, uint32(uid), uint32(gid), u.HomeDir, created}, details, nil

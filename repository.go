@@ -181,17 +181,17 @@ func (r Repository) store(ctx context.Context, dir, kind string) error {
 	return r.storePlan(ctx, dir, kind, BackupPlan{})
 }
 
-func (r Repository) capture(ctx context.Context, p BackupPlan, runID string) error {
+func (r Repository) capture(ctx context.Context, p BackupPlan, runID string, check func() error) error {
 	if r.Directory != "" {
 		if err := checkDirectory(r.Directory, r.Repo); err != nil {
 			return err
 		}
 		return r.storeRun(ctx, r.Directory, "directory", p, runID)
 	}
-	live, _, err := identify(r.Name)
-	if err != nil || live != r.Identity {
-		return denied
+	if err := check(); err != nil {
+		return err
 	}
+	var err error
 	p.Scope, err = r.resolveDatabases(ctx, p.Scope, false)
 	if err != nil {
 		return err
@@ -215,9 +215,8 @@ func (r Repository) capture(ctx context.Context, p BackupPlan, runID string) err
 	if err != nil || !st.IsDir() {
 		return errors.New("pkgacct did not produce a directory")
 	}
-	live, _, err = identify(r.Name)
-	if err != nil || live != r.Identity {
-		return denied
+	if err = check(); err != nil {
+		return err
 	}
 	if p.ID == "" || p.Scope.has("account") {
 		if st, e := os.Lstat(filepath.Join(dir, "homedir")); e != nil || !st.IsDir() {
@@ -240,7 +239,7 @@ func (r Repository) capture(ctx context.Context, p BackupPlan, runID string) err
 		}
 		p.Scope = after
 	}
-	return r.storeRun(ctx, dir, "account", p, runID)
+	return r.storeChecked(ctx, dir, "account", p, runID, check)
 }
 
 func validPath(p string) bool {

@@ -194,6 +194,10 @@ func (r Repository) storePlan(ctx context.Context, dir, kind string, p BackupPla
 	return r.storeRun(ctx, dir, kind, p, "")
 }
 func (r Repository) storeRun(ctx context.Context, dir, kind string, p BackupPlan, runID string) error {
+	return r.storeChecked(ctx, dir, kind, p, runID, nil)
+}
+
+func (r Repository) storeChecked(ctx context.Context, dir, kind string, p BackupPlan, runID string, check func() error) error {
 	args, err := p.backupArgs(dir, kind, r.ID)
 	if err != nil {
 		return err
@@ -238,6 +242,11 @@ func (r Repository) storeRun(ctx context.Context, dir, kind string, p BackupPlan
 	// as a recovery source. A failed check leaves it outside the catalogue.
 	if kind == "configuration" {
 		if err = r.run(ctx, r.Work, nil, "check", "--read-data"); err != nil {
+			return err
+		}
+	}
+	if check != nil {
+		if err = check(); err != nil {
 			return err
 		}
 	}

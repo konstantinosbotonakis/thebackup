@@ -1,0 +1,453 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+const groupsFile = "account-groups"
+
+type GroupJob struct {
+	Enrol, Profile string `json:",omitempty"`
+	Version        string
+	Plan           BackupPlan
+	Filter         GroupFilter
+	Report         *GroupReport `json:",omitempty"`
+}
+
+type GroupReport struct {
+	Enrolled          []string `json:",omitempty"`
+	Time              time.Time
+	Matched, Queued   int
+	Unavailable, Busy []string
+}
+
+type groupPreview struct {
+	newAccounts map[string]Identity
+	Members     []groupMember
+	Unavailable []string
+	Approval    string
+}
+
+// Group definitions are immutable after publication. An account stores
+// only its queue receipt and the version that authorised the request.
+type groupStore struct {
+	mu   sync.Mutex
+	jobs []GroupJob
+	wake chan struct{}
+}
+
+func (gs *groupStore) snapshot() []GroupJob {
+	gs.mu.Lock()
+	defer gs.mu.Unlock()
+	return gs.jobs
+}
+
+func findGroup(jobs []GroupJob, id string) (GroupJob, error) {
+	for _, g := range jobs {
+		if g.Plan.ID == id {
+			return g, nil
+		}
+	}
+	return GroupJob{}, missing
+}
+
+func loadGroups(dir string) ([]GroupJob, error) {
+	path := filepath.Join(dir, groupsFile)
+	if err := private(path, false); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var jobs []GroupJob
+	if err = readJSON(f, &jobs); err != nil || jobs == nil {
+		return nil, invalid
+	}
+	seen := map[string]bool{}
+	for i := range jobs {
+		g := &jobs[i]
+		id := g.Plan.ID
+		name := strings.ToLower(g.Plan.Name)
+		if g.Enrol != "" && (!username.MatchString(g.Enrol) || !digest.MatchString(g.Profile) || g.Filter.Status == "suspended") || g.Enrol == "" && g.Profile != "" {
+			return nil, invalid
+		}
+		if !digest.MatchString(id) || !digest.MatchString(g.Version) || seen[id] || seen["name/"+name] || g.Filter.prepare() != nil {
+			return nil, invalid
+		}
+		if _, err = (State{Plans: []BackupPlan{g.Plan}}).changePlan(Request{Plan: &g.Plan, PlanID: id}, false); err != nil {
+			return nil, invalid
+		}
+		seen[id], seen["name/"+name] = true, true
+	}
+	return jobs, nil
+}
+
+func (gs *groupStore) publish(jobs []GroupJob) error {
+	if err := writeJSON(filepath.Join(configDir, groupsFile), jobs); err != nil {
+		return err
+	}
+	gs.jobs = jobs
+	return nil
+}
+
+func changeGroup(jobs []GroupJob, g GroupJob, remove bool) ([]GroupJob, error) {
+	var state State
+	for _, item := range jobs {
+		state.Plans = append(state.Plans, item.Plan)
+	}
+	idx := slices.IndexFunc(jobs, func(item GroupJob) bool { return item.Plan.ID == g.Plan.ID })
+	if g.Plan.ID != "" && (idx < 0 || jobs[idx].Version != g.Version) {
+		return nil, groupChanged
+	}
+	if remove {
+		if idx < 0 {
+			return nil, invalid
+		}
+		return slices.Delete(slices.Clone(jobs), idx, idx+1), nil
+	}
+	if err := g.Filter.prepare(); err != nil {
+		return nil, err
+	}
+	next, err := state.changePlan(Request{Plan: &g.Plan, PlanID: g.Plan.ID}, false)
+	if err != nil {
+		return nil, err
+	}
+	g.Version, g.Report = token(), nil
+	jobs = slices.Clone(jobs)
+	if idx < 0 {
+		g.Plan = next.Plans[len(next.Plans)-1]
+		return append(jobs, g), nil
+	}
+	g.Plan = next.Plans[idx]
+	jobs[idx] = g
+	return jobs, nil
+}
+
+func (gs *groupStore) update(g GroupJob, remove bool) error {
+	gs.mu.Lock()
+	defer gs.mu.Unlock()
+	if !remove {
+		// Pausing an existing job is always possible even if its storage
+		// profile is no longer available.
+		old, err := findGroup(gs.jobs, g.Plan.ID)
+		pausing := err == nil && g.Plan.Disabled && g.Enrol == old.Enrol && g.Profile == old.Profile && g.Filter.Status == old.Filter.Status
+		if !pausing {
+			if err = g.bindProfile(); err != nil {
+				return err
+			}
+		}
+	}
+	jobs, err := changeGroup(gs.jobs, g, remove)
+	if err != nil {
+		return err
+	}
+	// The vault takes the same lock while linking its configuration files.
+	lock, err := acquire("enrol.lock")
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err = gs.publish(jobs); err != nil {
+		return err
+	}
+	select {
+	case gs.wake <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+func (s *Service) groupAction(ctx context.Context, q Request, uid uint32) (Result, error) {
+	var res Result
+	if uid != 0 {
+		return res, denied
+	}
+	if q.Action == "groupProfiles" {
+		dests, err := profiles()
+		if err != nil {
+			return res, err
+		}
+		res.GroupProfiles = make(map[string]string, len(dests))
+		for name, path := range dests {
+			res.GroupProfiles[name] = reviewDigest([]string{name, path})
+		}
+		return res, nil
+	}
+	if q.Action == "groupJobs" {
+		res.Groups = s.groups.snapshot()
+		return res, nil
+	}
+	if q.Group == nil {
+		return res, invalid
+	}
+	g := *q.Group
+	switch q.Action {
+	case "saveGroup", "removeGroup":
+		return res, s.groups.update(g, q.Action == "removeGroup")
+	case "runGroup":
+		saved, err := findGroup(s.groups.snapshot(), g.Plan.ID)
+		if err != nil || saved.Plan.Disabled || saved.Version != g.Version {
+			return res, groupChanged
+		}
+		g = saved
+		if err := g.bindProfile(); err != nil {
+			return res, err
+		}
+	case "previewGroup":
+		if err := g.bindProfile(); err != nil {
+			return res, err
+		}
+		if err := g.Filter.prepare(); err != nil {
+			return res, err
+		}
+	default:
+		return res, invalid
+	}
+	select {
+	case s.reads <- struct{}{}:
+		defer func() { <-s.reads }()
+	default:
+		return res, busy
+	}
+	tenants := s.registry()
+	preview, err := matchAccounts(ctx, tenants, g)
+	if err != nil {
+		return res, err
+	}
+	if q.Action == "previewGroup" {
+		res.GroupPreview = &preview
+		return res, nil
+	}
+	if preview.Approval != q.Approval || len(preview.Members) == 0 {
+		return res, groupChanged
+	}
+	res.Batch, err = s.dispatchGroup(ctx, tenants, g, preview, "", time.Now())
+	return res, err
+}
+
+func matchAccounts(ctx context.Context, tenants map[string]*Tenant, g GroupJob) (groupPreview, error) {
+	var preview groupPreview
+	names, err := groupNames(tenants, g.Enrol != "")
+	if err != nil {
+		return preview, err
+	}
+	// Bound slow quota calls independently of the capture worker pool.
+	type match struct {
+		member groupMember
+		ok     bool
+		err    error
+	}
+	results := make([]match, len(names))
+	var wg sync.WaitGroup
+	n := min(4, len(names))
+	for start := range n {
+		wg.Go(func() {
+			for i := start; i < len(names) && ctx.Err() == nil; i += n {
+				r := &results[i]
+				r.member, r.ok, r.err = g.Filter.evaluate(ctx, names[i], tenants[names[i]])
+			}
+		})
+	}
+	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return preview, err
+	}
+	for i, r := range results {
+		if r.err != nil {
+			preview.Unavailable = append(preview.Unavailable, names[i])
+		} else if r.ok {
+			if r.member.New {
+				if preview.newAccounts == nil {
+					preview.newAccounts = make(map[string]Identity)
+				}
+				preview.newAccounts[names[i]] = r.member.identity
+			}
+			preview.Members = append(preview.Members, r.member)
+		}
+	}
+	preview.Approval = reviewDigest([]any{g.Plan.ID, g.Version, g.Filter, g.Enrol, g.Profile, preview.newAccounts, preview.Members, preview.Unavailable})
+	return preview, nil
+}
+
+func (t *Tenant) queueGroup(g GroupJob, slot string, now time.Time) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.repo.Held != nil || t.repo.Directory != "" || g.Plan.Disabled {
+		return denied
+	}
+	s := t.state
+	j := Job{ID: token(), Action: "backup", Created: now, State: "Queued", PlanID: g.Plan.ID, PlanName: g.Plan.Name, GroupVersion: g.Version}
+	if slot != "" {
+		if s.GroupSlots[j.PlanID] == slot {
+			return nil
+		}
+		s.GroupSlots = maps.Clone(s.GroupSlots)
+		if s.GroupSlots == nil {
+			s.GroupSlots = map[string]string{}
+		}
+		s.GroupSlots[j.PlanID] = slot
+		j.Action = "scheduled"
+	}
+	j.configure(s.QueuePolicy, g.Plan)
+	if err := s.enqueue(j, true); err != nil {
+		return err
+	}
+	return t.save(s)
+}
+
+// Each slot is recorded with its queue entry before advancing the shared
+// schedule. Replaying a partially submitted batch cannot queue it twice.
+func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant, g GroupJob, preview groupPreview, slot string, now time.Time) ([]BatchResult, error) {
+	var enrolled []string
+	if len(preview.newAccounts) > 0 {
+		tenants = maps.Clone(tenants)
+		for _, m := range preview.Members {
+			if !m.New {
+				continue
+			}
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			t, err := s.enrolMember(ctx, g, preview.newAccounts[m.Name])
+			if err != nil {
+				continue
+			}
+			tenants[m.Name] = t
+			enrolled = append(enrolled, m.Name)
+		}
+	}
+	gs := &s.groups
+	gs.mu.Lock()
+	defer gs.mu.Unlock()
+	idx := slices.IndexFunc(gs.jobs, func(item GroupJob) bool { return item.Plan.ID == g.Plan.ID && item.Version == g.Version })
+	if idx < 0 || gs.jobs[idx].Plan.Disabled {
+		return nil, groupChanged
+	}
+	// The vault takes the same lock while linking its configuration files.
+	lock, err := acquire("enrol.lock")
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Close()
+	report := GroupReport{Time: now, Enrolled: enrolled, Matched: len(preview.Members), Unavailable: preview.Unavailable}
+	var batch []BatchResult
+	defer s.signal()
+	for _, m := range preview.Members {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		entry := BatchResult{Account: m.Name}
+		if tenants[m.Name] == nil {
+			entry.Reason = "Could not enrol account. Check the destination and current account details."
+			report.Busy = append(report.Busy, m.Name)
+		} else if err := tenants[m.Name].queueGroup(g, slot, now); err != nil {
+			entry.Reason = "Could not queue backup"
+			if errors.Is(err, busy) {
+				entry.Reason = "Already queued or running"
+			}
+			report.Busy = append(report.Busy, m.Name)
+		} else {
+			entry.Queued = true
+			report.Queued++
+		}
+		batch = append(batch, entry)
+	}
+	jobs := slices.Clone(gs.jobs)
+	if slot != "" {
+		jobs[idx].Plan.Times = g.Plan.Times
+	}
+	jobs[idx].Report = &report
+	if err := gs.publish(jobs); err != nil {
+		// The receipt in each tenant is authoritative even when we cannot
+		// update the shared summary. Never invite a blind manual replay.
+		if slot != "" {
+			return batch, err
+		}
+		log.Printf("group job %s: could not persist summary: %v", g.Plan.ID, err)
+	}
+	return batch, nil
+}
+
+func (s *Service) groupLoop(ctx context.Context) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		for _, g := range s.groups.snapshot() {
+			if ctx.Err() != nil {
+				return
+			}
+			state := State{Plans: []BackupPlan{g.Plan}}
+			now := time.Now()
+			if _, due := state.due(now); !due {
+				continue
+			}
+			g.Plan = state.Plans[0]
+			slot := reviewDigest(g.Plan.Times)
+			tenants := s.registry()
+			preview, err := matchAccounts(ctx, tenants, g)
+			if err == nil {
+				_, err = s.dispatchGroup(ctx, tenants, g, preview, slot, now)
+			}
+			if err != nil && ctx.Err() == nil {
+				log.Printf("group schedule %s: %v", g.Plan.ID, err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		case <-s.groups.wake:
+		}
+	}
+}
+
+func (t *Tenant) liveGroup(ctx context.Context, j Job) (BackupPlan, error) {
+	if t.groups == nil {
+		return BackupPlan{}, groupChanged
+	}
+	g, err := findGroup(t.groups.snapshot(), j.PlanID)
+	if err != nil || g.Version != j.GroupVersion || g.Plan.Disabled {
+		return BackupPlan{}, groupChanged
+	}
+	_, match, err := t.matchGroup(ctx, g.Filter)
+	if err != nil {
+		return BackupPlan{}, err
+	}
+	if !match {
+		return BackupPlan{}, groupChanged
+	}
+	return g.Plan, nil
+}
+
+// Database names on group jobs are suffixes. Resolve them against the
+// current target's own prefix, then use the normal account ownership check.
+func (a Account) bindGroupDatabases(ctx context.Context, p BackupPlan) (BackupPlan, error) {
+	p.Scope.MySQL, p.Scope.Postgres = p.Scope.MySQL.normalized(), p.Scope.Postgres.normalized()
+	for _, e := range databaseEngines {
+		f := p.Scope.filter(e)
+		if f == nil || len(f.Names) == 0 {
+			continue
+		}
+		prefix, err := a.databasePrefix(ctx, e)
+		if err != nil {
+			return p, err
+		}
+		for i, v := range f.Names {
+			f.Names[i] = prefix + v
+		}
+	}
+	return p, nil
+}

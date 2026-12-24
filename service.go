@@ -30,29 +30,32 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
-	Databases    []databaseInfo   `json:",omitempty"`
-	FTP          *ftpReview       `json:",omitempty"`
-	SSLSites     []string         `json:",omitempty"`
-	SSL          *sslReview       `json:",omitempty"`
-	Cron         *cronReview      `json:",omitempty"`
-	Zones        []string         `json:",omitempty"`
-	DNS          *dnsReview       `json:",omitempty"`
-	Queue        *queueView       `json:",omitempty"`
-	Vault        *vaultStatus     `json:",omitempty"`
-	Recovery     *recoverySummary `json:",omitempty"`
-	PlanTargets  []PlanTarget     `json:",omitempty"`
-	Page         *messagePage     `json:",omitempty"`
-	Mailboxes    []string         `json:",omitempty"`
-	Mail         *mailReview      `json:",omitempty"`
-	Review       *fileReview      `json:",omitempty"`
-	Candidates   []Candidate
-	Destinations []Destination
-	Batch        []BatchResult
-	Accounts     []Overview
-	Account      string
-	State        *State
-	Entries      []Node
-	Changes      []Change
+	GroupProfiles map[string]string `json:",omitempty"`
+	Groups        []GroupJob        `json:",omitempty"`
+	GroupPreview  *groupPreview     `json:",omitempty"`
+	Databases     []databaseInfo    `json:",omitempty"`
+	FTP           *ftpReview        `json:",omitempty"`
+	SSLSites      []string          `json:",omitempty"`
+	SSL           *sslReview        `json:",omitempty"`
+	Cron          *cronReview       `json:",omitempty"`
+	Zones         []string          `json:",omitempty"`
+	DNS           *dnsReview        `json:",omitempty"`
+	Queue         *queueView        `json:",omitempty"`
+	Vault         *vaultStatus      `json:",omitempty"`
+	Recovery      *recoverySummary  `json:",omitempty"`
+	PlanTargets   []PlanTarget      `json:",omitempty"`
+	Page          *messagePage      `json:",omitempty"`
+	Mailboxes     []string          `json:",omitempty"`
+	Mail          *mailReview       `json:",omitempty"`
+	Review        *fileReview       `json:",omitempty"`
+	Candidates    []Candidate
+	Destinations  []Destination
+	Batch         []BatchResult
+	Accounts      []Overview
+	Account       string
+	State         *State
+	Entries       []Node
+	Changes       []Change
 }
 
 // Let one overlapping preview wait without consuming a server-wide reader slot.
@@ -77,6 +80,10 @@ func (t *Tenant) beginRead(ctx context.Context, action string) bool {
 
 func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, error) {
 	var res Result
+	switch q.Action {
+	case "groupProfiles", "groupJobs", "saveGroup", "removeGroup", "previewGroup", "runGroup":
+		return s.groupAction(ctx, q, uid)
+	}
 	if q.Action == "queue" || q.Action == "queueLimits" {
 		return s.queueAction(q, uid)
 	}
@@ -403,6 +410,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		state.RecoveredFrom = ""
 		state.ExpiryHold = false
 		state.Plans = nil
+		state.GroupSlots, state.Tags = nil, nil
 		state.QueuePolicy = QueuePolicy{}
 		state.NextSchedule = ""
 		state.Notes = nil
@@ -466,7 +474,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		dbDenied := (j.Action == "downloadDatabase" || j.Action == "restoreDatabase") && !t.databaseAccess(uid, state, dumpEngine(j.Path))
 		j.CanFetch = j.UID == uid && !dbDenied
 		if uid != 0 {
-			j.PlanID, j.PlanName = "", ""
+			j.PlanID, j.PlanName, j.GroupVersion = "", "", ""
 			j.CleanupUser = ""
 		}
 		if uid != 0 && (j.UID != uid || ((j.Action == "prepareMail" || j.Action == "restoreMail") && !state.MailRecovery) || dbDenied) {
@@ -525,7 +533,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), 403)
 		case invalid, missing, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
-		case busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
+		case groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)
 		default:
 			http.Error(w, "Operation unavailable. Check the service log.", 500)
@@ -543,6 +551,11 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	svc := Service{limits: limits, vaultWake: make(chan struct{}, 1), tenants: map[string]*Tenant{}, wake: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
+	svc.groups.jobs, err = loadGroups(configDir)
+	if err != nil {
+		return err
+	}
+	svc.groups.wake = make(chan struct{}, 1)
 	files, err := filepath.Glob(configDir + "/*.json")
 	if err != nil {
 		return err
@@ -568,6 +581,7 @@ func serve(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		t.groups = &svc.groups
 		svc.tenants[a.Name] = t
 	}
 	if st, err := os.Lstat(socket); err == nil {
@@ -601,6 +615,8 @@ func serve(ctx context.Context) error {
 	defer stop()
 	done := make(chan struct{})
 	vaultDone := make(chan struct{})
+	groupDone := make(chan struct{})
+	go func() { svc.groupLoop(run); close(groupDone) }()
 	go func() { svc.vaultLoop(run); close(vaultDone) }()
 	go func() { svc.work(run); close(done) }()
 	go func() { <-ctx.Done(); server.Close() }()
@@ -608,6 +624,7 @@ func serve(ctx context.Context) error {
 	stop()
 	<-done
 	<-vaultDone
+	<-groupDone
 	if err != http.ErrServerClosed {
 		return err
 	}

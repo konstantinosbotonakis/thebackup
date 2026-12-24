@@ -18,6 +18,8 @@ import (
 )
 
 type Request struct {
+	Group                                       *GroupJob
+	Tags                                        []string
 	Engine                                      databaseEngine
 	FTP                                         *ftpSelection
 	FTPRecovery                                 bool
@@ -55,6 +57,7 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
+	GroupVersion                           string         `json:",omitempty"`
 	FTP                                    *ftpSelection  `json:",omitempty"`
 	FTPUndoHash                            string         `json:",omitempty"`
 	FTPCreated, FTPReset                   bool           `json:",omitempty"`
@@ -87,6 +90,8 @@ type Job struct {
 	Created, Finished                      time.Time
 }
 type State struct {
+	GroupSlots                    map[string]string `json:",omitempty"`
+	Tags                          []string          `json:",omitempty"`
 	FTPRecovery                   bool
 	SSLRecovery                   bool
 	CronRecovery                  bool
@@ -112,6 +117,7 @@ type State struct {
 	LastRequest, Checked, Indexed time.Time
 }
 type Tenant struct {
+	groups         *groupStore
 	repo           Repository
 	mu             sync.Mutex
 	state          State
@@ -120,6 +126,7 @@ type Tenant struct {
 	previewWaiting atomic.Bool
 }
 type Service struct {
+	groups     groupStore
 	queueMu    sync.Mutex
 	limits     QueueLimits
 	vaultWake  chan struct{}
@@ -270,6 +277,15 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 			}
 		}
 		s.ExpiryHold = false
+		return t.save(s)
+	case "accountTags":
+		if uid != 0 || t.repo.Directory != "" {
+			return denied
+		}
+		if len(q.Tags) > 64 || !validLabels(q.Tags) {
+			return invalid
+		}
+		s.Tags = normalized(q.Tags)
 		return t.save(s)
 	case "savePlan", "removePlan":
 		if uid != 0 {

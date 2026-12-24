@@ -34,6 +34,23 @@ Use **Add schedule** for each run time. A job without a schedule runs manually. 
 
 Each job has its own retention settings. A selection change starts a separate retention history. Removing a job leaves its recovery points in the repository. The account’s default expiry rules do not delete recovery points from named jobs. Review older histories when planning storage capacity.
 
+### Shared jobs across cPanel accounts
+
+In WHM, choose **Backup jobs → New shared job**. One job can follow a hosting package or a reseller as customers move between plans. Only server administrators can manage shared jobs and tags. Server directories and accounts awaiting disaster recovery approval stay outside the selection.
+
+1. Choose active accounts, suspended accounts or both. To select all enrolled accounts with that status, tick **Include every account with this status**.
+2. Otherwise add rules. For example, choose **Owner** and enter `partner`. Use **Or add a rule** to include the `vip` tag as an alternative. Then choose **Add AND group** and set **Hosting package** to `shop`. This selects accounts on `shop` that belong to `partner` or have the `vip` tag. Use **Edit tags** on each account to assign tags.
+3. Choose **Preview accounts**. Check any names the service could not verify. A preview never creates repositories. For a manual run, **Review and run** checks the list again before queuing work.
+4. Choose the components, file rules, schedules, priority and retention. For individual databases, enter the suffix after the account prefix. For example, `store` selects `alice_store` for Alice when cPanel reports the prefix `alice_`.
+
+Names, owners, packages and tags match exact values. Primary domains ignore case. **First character** accepts a range such as `a-f`. **Name expression** uses Go’s [regular expression syntax](https://pkg.go.dev/regexp/syntax). The disk and inode rules use [cPanel’s local quota report](https://api.docs.cpanel.net/specifications/cpanel.openapi/quota/quota-get_local_quota_info). Enter disk limits in bytes. Zero usage can mean that quotas are disabled, so the service treats zero or missing usage as unknown. An unknown value cannot satisfy an inclusion or exclusion rule.
+
+**New matches** defaults to **Only enrolled accounts**. To enrol new active accounts on each run, choose a storage profile. Each new match gets a separate repository and key. Existing accounts keep their current storage. Automatic enrolment never grants reseller access. A changed destination or account identity invalidates the previous review. Do not rely on new repositories until you have backed up their keys in the recovery vault and stored the vault key separately.
+
+Each account runs through its own queue. Check **Activity** for the result. A job edit, pause or membership change can cancel a waiting capture. The worker checks membership again before publishing the point and before applying retention. Removing a job leaves its backups in place. Selecting suspended accounts allows an administrator to back them up without enabling login. Components that require cPanel user APIs may be unavailable during suspension.
+
+After a vault import, shared jobs start paused. Review the current members, destination and retention before resuming each job. A due schedule can start immediately after you resume it.
+
 ### Managing the queue
 
 WHM administrators can open **Queue** to see work across accounts. Select an account name to check its activity. For a waiting job, you can change priority, pause, resume or cancel it. A customer or reseller can cancel their own request in **Activity** and have one request waiting per account.
@@ -147,6 +164,7 @@ Use Go 1.26.12 or newer, Bash, Perl, Node.js for the JavaScript syntax check, an
 go vet ./...
 node --check panel/app.js
 node --check panel/plans.js
+node --check panel/groups.js
 node --check panel/database-rules.js
 node --check panel/recovery.js
 node --check panel/queue.js
@@ -162,6 +180,8 @@ bash packaging/restic.sh
 Set `TEST_PERFORMANCE=1` to include the 64 MiB storage test. Without `TEST_RESTIC`, Go skips repository integration tests. The build writes a Linux x86-64 archive under `dist/`. The restic executable is a separate dependency. The second script builds [restic 0.20.0](https://github.com/restic/restic/releases/tag/v0.20.0) with Go 1.27.5 and security updates to the SFTP, networking and crypto dependencies. It writes `dist/restic-linux-amd64`. The installer verifies that build's digest. The upstream release binary has a different digest. Restic and its dependencies retain their own licences.
 
 For the isolated Linux tests, run `bash tests/linux.sh`. Set `TEST_RCLONE` to an absolute path to the Linux amd64 rclone 1.76.1 executable to include the authenticated, loopback-only S3 test. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, scoped jobs, account filters, repository recovery and the install scripts. The mail tests run Dovecot locally with synthetic messages and no network listeners. Test doubles stand in for cPanel registration, the cPanel address list, systemd and the account packager.
+
+Run `bash tests/group-scale.sh` to time three membership previews on 1,000 synthetic accounts in an isolated Linux container. It checks all 100 expected names and verifies that the preview wrote no configuration or repositories.
 
 The DNS test restores a synthetic zone from an encrypted repository. BIND validates the zone files and the test compares their contents after undo. A local adapter simulates cPanel's domain list and DNS functions. Confirm UAPI field formats, multi-record requests and serial handling on a licensed lab host before release.
 
@@ -266,11 +286,12 @@ The included uninstall script removes the plugin and service. It retains keys, s
 
 ## Compatibility and release status
 
-The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and available integration types. This is an independent implementation. It does not read JetBackup's private storage format.
+The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and available integration types. The `manageBackupJob` and `manageAccountFilter` help entries describe OR within a filter row and AND between rows. TheBackup stores the rules with each shared job. This is an independent implementation. It does not read JetBackup's private storage format.
 
 | Area | Current coverage | Still to verify or implement |
 | --- | --- | --- |
-| Account backup | Named jobs, selected components, database name and size filters, file rules, multiple schedules, independent retention, encrypted snapshots and directory jobs | Real cPanel package coverage, automatic account filters and archive formats |
+| Account backup | Named jobs, selected components, database name and size filters, file rules, multiple schedules, independent retention, encrypted snapshots and directory jobs | Real cPanel package coverage and archive formats |
+| Shared jobs | Live account filters, grouped alternatives and conditions, tag management, automatic enrolment, per-account scheduling receipts and paused recovery | Licensed quota and suspension behaviour, reusable filter libraries, delegated management and encryption-state filters |
 | Destinations | Local disk, SFTP, local S3 protocol tests and secondary copies | Cloud backend acceptance, destination management, immutable storage and capacity controls |
 | Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, MySQL, MariaDB and PostgreSQL recovery to new databases, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging | Real account recovery, in-place component restores, email account settings and rules, database users and grants, licensed database, DNS, cron, SSL and FTP acceptance |
 | Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, run time and backup age warnings, email alerts, notes, protection, retention and integrity checks | Hooks, additional notification providers, per-job monitoring, MFA and advanced permissions |

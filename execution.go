@@ -99,6 +99,8 @@ func problem(j Job, err error) string {
 		return "Check for unsupported DNS records or conflicting aliases. No changes were sent."
 	case j.Action == "restoreDNS" || j.Action == "undoDNS":
 		return "Check the current DNS zone and account permissions before trying again."
+	case errors.Is(err, missingAttribute):
+		return missingAttribute.Error()
 	case errors.Is(err, denied):
 		return "Account identity or permission check failed."
 	case errors.Is(err, missing):
@@ -136,6 +138,12 @@ func (j *Job) outcome(now time.Time, ctxErr, err error) {
 	}
 	j.Unconfirmed = errors.Is(err, publicationUnknown)
 	switch {
+	case errors.Is(err, groupChanged) && j.Stage == "replicate":
+		j.State = "Partial"
+		j.Problem = "The primary backup was published. Group membership changed before replication could finish."
+	case errors.Is(err, groupChanged):
+		j.State = "Cancelled"
+		j.Problem = "Group criteria or account membership changed. No new capture was published."
 	case errors.Is(err, ftpChanged):
 		j.State = "Conflict"
 		j.Problem = "FTP access or directory changed after review. Compare the accounts again."
@@ -234,7 +242,16 @@ func published(pts []Point, j Job) bool {
 
 func (t *Tenant) captureJob(ctx context.Context, j *Job) ([]Point, error) {
 	r, s := t.repo, t.view()
-	plan, err := s.plan(j.PlanID)
+	var plan BackupPlan
+	var err error
+	if j.GroupVersion != "" {
+		plan, err = t.liveGroup(ctx, *j)
+		if err == nil && j.Stage == "capture" {
+			plan, err = r.bindGroupDatabases(ctx, plan)
+		}
+	} else {
+		plan, err = s.plan(j.PlanID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +284,18 @@ func (t *Tenant) captureJob(ctx context.Context, j *Job) ([]Point, error) {
 		if err = checkSpace(r.Work, need); err != nil {
 			return nil, err
 		}
-		if err = r.capture(ctx, plan, j.ID); err != nil {
+		check := func() error {
+			if j.GroupVersion != "" {
+				_, err := t.liveGroup(ctx, *j)
+				return err
+			}
+			live, _, err := identify(r.Name)
+			if err != nil || live != r.Identity {
+				return denied
+			}
+			return nil
+		}
+		if err = r.capture(ctx, plan, j.ID, check); err != nil {
 			if !errors.Is(err, publicationUnknown) || ctx.Err() != nil {
 				return nil, err
 			}
@@ -288,6 +316,12 @@ func (t *Tenant) captureJob(ctx context.Context, j *Job) ([]Point, error) {
 	j.Stage = "retention"
 	if err = t.checkpoint(*j); err != nil {
 		return nil, err
+	}
+	if j.GroupVersion != "" {
+		if _, e := t.liveGroup(ctx, *j); e != nil {
+			pts, lookup := r.snapshots(ctx)
+			return pts, errors.Join(errors.New("group membership not confirmed before expiry"), lookup)
+		}
 	}
 	return r.retainRun(ctx, t.view(), plan, j.ID)
 }

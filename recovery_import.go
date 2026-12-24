@@ -209,6 +209,25 @@ func installVault(dir string, accounts []Account) error {
 		return err
 	}
 	defer os.RemoveAll(stage)
+	// Shared schedules need a fresh membership review on the new host.
+	groups, err := loadGroups(dir)
+	if err != nil {
+		return err
+	}
+	if len(groups) > 0 {
+		for i := range groups {
+			g := &groups[i]
+			g.Plan.Disabled = true
+			for n := range g.Plan.Times {
+				g.Plan.Times[n].Last = ""
+			}
+			g.Report = nil
+			g.Version = token()
+		}
+		if err = writeJSON(filepath.Join(stage, groupsFile), groups); err != nil {
+			return err
+		}
+	}
 	files := []string{"destinations"}
 	for _, a := range accounts {
 		if a.Held == nil {
@@ -246,7 +265,7 @@ func installVault(dir string, accounts []Account) error {
 func (p savedPolicy) resume(now time.Time, points []Point, snapshot string) State {
 	// Only future schedules are eligible. Never replay a slot that elapsed
 	// during the outage. Expiry requires a separate post-recovery decision.
-	s := State{QueuePolicy: p.QueuePolicy, Calendar: p.Calendar, Schedule: p.Schedule, Retention: p.Retention, Plans: p.Plans, Notes: p.remapNotes(points),
+	s := State{Tags: slices.Clone(p.Tags), QueuePolicy: p.QueuePolicy, Calendar: p.Calendar, Schedule: p.Schedule, Retention: p.Retention, Plans: p.Plans, Notes: p.remapNotes(points),
 		OnDemand: p.OnDemand, OriginalRestore: p.OriginalRestore, DatabaseRecovery: p.DatabaseRecovery, PostgresRecovery: p.PostgresRecovery, MailRecovery: p.MailRecovery,
 		DNSRecovery: p.DNSRecovery, CronRecovery: p.CronRecovery, SSLRecovery: p.SSLRecovery, FTPRecovery: p.FTPRecovery, AlertEmail: p.AlertEmail, Points: points, Indexed: now, RecoveredFrom: snapshot, ExpiryHold: true}
 	s.LastScheduled = s.Calendar.slot(now, s.Schedule)

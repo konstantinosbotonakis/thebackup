@@ -1258,3 +1258,140 @@ dialog select {
 .database-rule .link {
   padding: 0;
 }
+.group-tags,
+.group-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.group-tags {
+  margin: 10px 0;
+}
+.group-editor {
+  padding: 22px;
+  margin-bottom: 18px;
+}
+.group-editor h2 {
+  margin-bottom: 5px;
+}
+.group-status {
+  margin: 18px 0;
+  gap: 12px 24px;
+}
+.group-status label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.group-status select {
+  max-width: 100%;
+}
+.group-row {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  min-width: 0;
+  margin: 16px 0;
+  padding: 6px 16px 12px;
+}
+.group-row legend {
+  padding: 0 6px;
+  font-weight: 650;
+}
+.group-rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 2fr) auto;
+  gap: 4px 12px;
+  align-items: end;
+  margin: 10px 0;
+}
+.group-rule label,
+.tag-input {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+}
+.tag-input {
+  margin-top: 16px;
+}
+.group-rule input,
+.group-rule select,
+.tag-input input {
+  width: 100%;
+  min-width: 0;
+  font-weight: 400;
+}
+.group-rule small {
+  grid-column: 3;
+}
+.group-editor .actions {
+  flex-wrap: wrap;
+}
+.group-preview:not(:empty) {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.group-members {
+  margin-top: 10px;
+  overflow-y: auto;
+  max-height: 34dvh;
+  overflow-wrap: anywhere;
+}
+.group-members .row {
+  padding: 12px 0;
+}
+.group-members .bad {
+  color: var(--bad);
+}
+@media (max-width: 780px) {
+  .group-editor {
+    padding: 16px;
+  }
+  .group-rule {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+  }
+  .group-rule label:last-of-type,
+  .group-rule small {
+    grid-column: 1/-1;
+  }
+  .group-rule button {
+    grid-row: 4;
+    justify-self: start;
+  }
+  .group-rule + .group-rule {
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+}
+@media (max-width: 480px) {
+  .group-rule {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .group-rule button {
+    order: 1;
+    align-self: flex-start;
+  }
+}
+.group-enrol label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.group-enrol select {
+  max-width: 100%;
+}
+.group-enrol p:not(:empty) {
+  margin-top: 8px;
+  max-width: 72ch;
+}
+.group-enrol {
+  margin-bottom: 18px;
+}

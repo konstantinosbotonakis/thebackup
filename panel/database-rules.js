@@ -6,7 +6,7 @@ function describeDatabaseRule(rule) {
   return " (" + parts.join(", ") + ")";
 }
 
-function databaseRules(engine, initial) {
+function databaseRules(engine, initial, shared = false) {
   const account = active.Name;
   const title = partLabels[engine];
   const mode = el("select", "");
@@ -22,6 +22,47 @@ function databaseRules(engine, initial) {
   limit.max = String(2 ** 40);
   limit.placeholder = "No limit";
   limit.value = initial?.MaxMiB || "";
+  if (shared) {
+    const suffix = el("input", "");
+    suffix.value = initial?.Names?.join(", ") || "";
+    suffix.placeholder = "store, reports";
+    const field = el("label", "path-field", "Database names without account prefixes", suffix);
+    const note = el(
+      "p",
+      "muted",
+      "TheBackup adds each account’s cPanel prefix. Missing required databases stop that account’s backup.",
+    );
+    const element = el(
+      "fieldset",
+      "database-rule",
+      el("legend", "", title),
+      el("label", "path-field", "Include", mode),
+      field,
+      note,
+      el("label", "path-field", "Maximum size per database (MiB)", limit),
+    );
+    mode.onchange = () => {
+      field.hidden = note.hidden = mode.value === "all";
+    };
+    mode.onchange();
+    return {
+      element,
+      show(visible) {
+        element.hidden = !visible;
+      },
+      read() {
+        if (element.hidden) return null;
+        if (!limit.reportValidity()) return;
+        const Names = field.hidden ? [] : splitValues(suffix.value);
+        if (!field.hidden) {
+          suffix.setCustomValidity(!Names.length ? "Enter a database name." : "");
+          if (!suffix.reportValidity()) return;
+        }
+        const MaxMiB = Number(limit.value);
+        return !Names.length && !MaxMiB ? null : { Mode: mode.value, Names, MaxMiB };
+      },
+    };
+  }
   const search = el("input", "");
   search.type = "search";
   search.placeholder = "Find a database";

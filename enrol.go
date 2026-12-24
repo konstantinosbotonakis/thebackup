@@ -156,6 +156,7 @@ func (s *Service) reloadTenant(name string) error {
 	s.registryMu.Lock()
 	defer s.registryMu.Unlock()
 	updated := maps.Clone(s.tenants)
+	t.groups = &s.groups
 	updated[name] = t
 	s.tenants = updated
 	return nil
