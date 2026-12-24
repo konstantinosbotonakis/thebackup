@@ -18,6 +18,8 @@ import (
 )
 
 type Request struct {
+	FTP                                         *ftpSelection
+	FTPRecovery                                 bool
 	SSL                                         *sslSelection
 	SSLRecovery                                 bool
 	Cron                                        *cronSelection
@@ -51,6 +53,9 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
+	FTP                                    *ftpSelection  `json:",omitempty"`
+	FTPUndoHash                            string         `json:",omitempty"`
+	FTPCreated, FTPReset                   bool           `json:",omitempty"`
 	SSL                                    *sslSelection  `json:",omitempty"`
 	SSLUndoHash                            string         `json:",omitempty"`
 	Cron                                   *cronSelection `json:",omitempty"`
@@ -80,6 +85,7 @@ type Job struct {
 	Created, Finished                      time.Time
 }
 type State struct {
+	FTPRecovery                   bool
 	SSLRecovery                   bool
 	CronRecovery                  bool
 	DNSRecovery                   bool
@@ -176,6 +182,10 @@ func openTenant(r Repository) (*Tenant, error) {
 		if j.Stage == "applySSL" {
 			j.Unconfirmed = true
 			j.Problem = "Service stopped during certificate installation. Check the website over HTTPS before starting another restore."
+		}
+		if j.Stage == "applyFTP" {
+			j.Unconfirmed = true
+			j.Problem = "Service stopped during FTP recovery. Check the login, directory and quota in cPanel before trying again."
 		}
 		if j.Action == "restoreDatabase" && j.CleanupUser != "" {
 			if err := r.revoke(context.Background(), j, ""); err != nil {
@@ -300,7 +310,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 				return invalid
 			}
 		}
-		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.OriginalRestore || q.MailRecovery || q.DNSRecovery || q.CronRecovery || q.SSLRecovery) {
+		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.OriginalRestore || q.MailRecovery || q.DNSRecovery || q.CronRecovery || q.SSLRecovery || q.FTPRecovery) {
 			return invalid
 		}
 		if !q.Retention.valid() || !q.Calendar.valid() || !validRecipient(q.AlertEmail) {
@@ -318,6 +328,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		s.DNSRecovery = q.DNSRecovery
 		s.CronRecovery = q.CronRecovery
 		s.SSLRecovery = q.SSLRecovery
+		s.FTPRecovery = q.FTPRecovery
 		s.MailRecovery = q.MailRecovery
 		s.OriginalRestore = q.OriginalRestore
 		return t.save(s)
@@ -377,6 +388,20 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		}
 		if uid != 0 {
 			return denied
+		}
+	case "restoreFTP":
+		if !t.ftpAccess(uid, s) {
+			return denied
+		}
+		p, ok := findPoint(s.Points, q.ID)
+		if !ok || !p.FTPIndex || !p.supports("ftp") || !ftpLogin(q.Target, t.repo.Name) || q.FTP == nil || !q.FTP.Confirm || !digest.MatchString(q.FTP.Revision) {
+			return invalid
+		}
+	case "undoFTP":
+		var err error
+		source, err = t.ftpUndo(s, q.ID, uid, now)
+		if err != nil {
+			return err
 		}
 	case "restoreSSL":
 		if !t.sslAccess(uid, s) {
@@ -488,7 +513,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	if source.ID != "" {
 		j.Parent, j.Path, j.Point, j.Totals = source.ID, source.Path, source.Point, source.Totals
 		switch q.Action {
-		case "undoDNS", "undoCron", "undoSSL":
+		case "undoDNS", "undoCron", "undoSSL", "undoFTP":
 			j.Target = source.Target
 			j.Point = ""
 		case "restoreMail":
@@ -498,6 +523,8 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		case "undoFiles":
 			j.Overwrite, j.Result = source.Overwrite, source.Result
 		}
+	} else if q.Action == "restoreFTP" {
+		j.Point, j.Target, j.FTP = q.ID, q.Target, q.FTP
 	} else if q.Action == "restoreSSL" {
 		j.Point, j.Target, j.SSL = q.ID, q.Target, q.SSL
 	} else if q.Action == "restoreCron" {
@@ -531,6 +558,8 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		return t.captureJob(ctx, j)
 	case "index":
 		return r.snapshots(ctx)
+	case "restoreFTP", "undoFTP":
+		return nil, t.restoreFTP(ctx, j)
 	case "restoreSSL", "undoSSL":
 		return nil, t.restoreSSL(ctx, j)
 	case "restoreCron", "undoCron":
@@ -629,6 +658,8 @@ func (t *Tenant) expire(now time.Time) {
 		}
 		ttl := lifetime
 		switch kind {
+		case "ftpundo":
+			ttl = ftpUndoLifetime
 		case "sslundo":
 			ttl = sslUndoLifetime
 		case "cronundo":

@@ -27,7 +27,7 @@ type savedPolicy struct {
 	Retention                                                 Retention
 	Notes                                                     map[string]Annotation
 	OnDemand, OriginalRestore, DatabaseRecovery, MailRecovery bool
-	DNSRecovery, CronRecovery, SSLRecovery                    bool
+	DNSRecovery, CronRecovery, SSLRecovery, FTPRecovery       bool
 	AlertEmail                                                string
 }
 
@@ -50,7 +50,7 @@ type vaultManifest struct {
 func portable(s State) savedPolicy {
 	p := savedPolicy{QueuePolicy: s.QueuePolicy, HadPoints: len(s.Points) > 0, Calendar: s.Calendar, Schedule: s.Schedule, Retention: s.Retention, Notes: maps.Clone(s.Notes),
 		OnDemand: s.OnDemand, OriginalRestore: s.OriginalRestore, DatabaseRecovery: s.DatabaseRecovery, MailRecovery: s.MailRecovery, AlertEmail: s.AlertEmail,
-		DNSRecovery: s.DNSRecovery, CronRecovery: s.CronRecovery, SSLRecovery: s.SSLRecovery, Plans: slices.Clone(s.Plans)}
+		DNSRecovery: s.DNSRecovery, CronRecovery: s.CronRecovery, SSLRecovery: s.SSLRecovery, FTPRecovery: s.FTPRecovery, Plans: slices.Clone(s.Plans)}
 	for _, point := range s.Points {
 		if _, ok := p.Notes[point.ID]; ok && point.Original != "" {
 			if p.Origins == nil {
@@ -78,7 +78,7 @@ func (p savedPolicy) validate(a Account) error {
 			return invalid
 		}
 	}
-	if a.Directory != "" && (p.OnDemand || p.DatabaseRecovery || p.MailRecovery || p.OriginalRestore || p.DNSRecovery || p.CronRecovery || p.SSLRecovery) {
+	if a.Directory != "" && (p.OnDemand || p.DatabaseRecovery || p.MailRecovery || p.OriginalRestore || p.DNSRecovery || p.CronRecovery || p.SSLRecovery || p.FTPRecovery) {
 		return invalid
 	}
 	for id, origin := range p.Origins {

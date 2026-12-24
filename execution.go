@@ -82,6 +82,8 @@ func (j Job) retryable(err error) bool {
 func problem(j Job, err error) string {
 	var failure *exec.ExitError
 	switch {
+	case errors.Is(err, ftpRejected), errors.Is(err, ftpUnavailable):
+		return "Check FTP service availability, account limits and permissions in cPanel."
 	case errors.Is(err, sslRejected), errors.Is(err, sslBlocked), errors.Is(err, sslUnavailable):
 		return "Check SSL permissions, domain ownership and certificate eligibility in cPanel."
 	case errors.Is(err, cronRejected):
@@ -129,6 +131,13 @@ func (j *Job) outcome(now time.Time, ctxErr, err error) {
 	}
 	j.Unconfirmed = errors.Is(err, publicationUnknown)
 	switch {
+	case errors.Is(err, ftpChanged):
+		j.State = "Conflict"
+		j.Problem = "FTP access or directory changed after review. Compare the accounts again."
+	case errors.Is(err, ftpUnverified):
+		j.State = "Partial"
+		j.Unconfirmed = true
+		j.Problem = "The FTP change could not be verified. Check the login, password, directory and quota in cPanel before trying again."
 	case errors.Is(err, sslChanged):
 		j.State = "Conflict"
 		j.Problem = "The website or certificate changed after review. Compare the certificates again."

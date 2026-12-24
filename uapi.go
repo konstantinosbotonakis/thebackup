@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Use WHM's stdin JSON interface to keep temporary database passwords
+// Use WHM's stdin JSON interface to keep database and FTP credentials
 // and SSL keys out of the process list.
 func (a Account) uapi(ctx context.Context, module, fn string, params map[string]string, out any) error {
 	input := make(map[string]any, len(params)+3)

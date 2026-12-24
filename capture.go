@@ -18,7 +18,7 @@ var componentPaths = map[string][]string{
 	"postgres": {"psql", "pgsql", "psql.sql", "pgsql.sql"},
 	"dns":      {"dnszones"},
 	"cron":     {"cron"},
-	"ftp":      {"proftpd", "ftppasswd", "ftpquota"},
+	"ftp":      {"proftpdpasswd", "proftpd", "ftppasswd", "ftpquota", ftpIndexName},
 	"ssl":      {"ssl", "sslkeys", "sslcerts", "apache_tls", "sslhosts"},
 	"settings": {"cp", "userdata", "quota", "homedir_paths", "locale"},
 }
@@ -189,6 +189,14 @@ func (r Repository) storeRun(ctx context.Context, dir, kind string, p BackupPlan
 		}
 		args = slices.Insert(args, 1, "--tag", "tb-run:"+runID)
 	}
+	if kind == "account" && (p.ID == "" || p.Scope.has("account") || p.Scope.has("ftp")) {
+		info, e := os.Lstat(filepath.Join(dir, ftpIndexName))
+		if e == nil && info.Mode().IsRegular() {
+			args = slices.Insert(args, 1, "--tag", "tb-ftp:1")
+		} else if e != nil && !errors.Is(e, os.ErrNotExist) {
+			return e
+		}
+	}
 	var b bounded
 	if err = r.run(ctx, dir, &b, args...); err != nil {
 		return err
@@ -241,5 +249,6 @@ func (pt *Point) readTags(tags []string) error {
 		pt.Partial = fields[4] == "filtered" || !directory && !slices.Contains(pt.Parts, "account")
 	}
 	pt.Account = slices.Contains(tags, "account") && !pt.Partial
+	pt.FTPIndex = slices.Contains(tags, "tb-ftp:1") && slices.Contains(tags, "account") && pt.supports("ftp")
 	return nil
 }

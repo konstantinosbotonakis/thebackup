@@ -276,11 +276,12 @@ func (t *Tenant) visiblePoints(uid uint32, s State) []Point {
 	for _, p := range s.Points {
 		visible := p.files() || p.supports("mysql") && t.databaseAccess(uid, s) ||
 			p.supports("dns") && t.dnsAccess(uid, s) || p.supports("cron") && t.cronAccess(uid, s) ||
-			p.supports("ssl") && t.sslAccess(uid, s)
+			p.supports("ssl") && t.sslAccess(uid, s) || p.FTPIndex && t.ftpAccess(uid, s)
 		if !visible {
 			continue
 		}
 		p.PlanID, p.Original, p.Tree = "", "", ""
+		p.FTPIndex = p.FTPIndex && t.ftpAccess(uid, s)
 		out = append(out, p)
 	}
 	return out

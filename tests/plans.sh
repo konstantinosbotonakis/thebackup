@@ -3,7 +3,7 @@
 set -euo pipefail
 test -e /.dockerenv
 test ! -e /usr/local/cpanel
-mkdir -p /usr/local/thebackup /usr/local/cpanel/scripts /run/thebackup /var/cpanel/users
+mkdir -p /usr/local/thebackup /usr/local/cpanel/{bin,scripts} /run/thebackup /var/cpanel/users
 mkdir -m 700 /etc/thebackup /var/lib/thebackup
 cp /thebackup /usr/local/thebackup/thebackup
 cp /restic /usr/local/thebackup/restic
@@ -12,6 +12,17 @@ adduser -D alice
 printf 'STARTDATE=123\nOWNER=root\n' >/var/cpanel/users/alice
 adduser -D bob
 printf 'STARTDATE=124\nOWNER=partner\nPLAN=shop\nDNS=bob.example.test\n' >/var/cpanel/users/bob
+cat >/usr/local/cpanel/bin/whmapi1 <<'SH'
+#!/bin/bash
+read -r request || test -n "$request"
+case "$request" in
+ *get_ftp_daemon_info*) data='{"enabled":1,"name":"pure-ftpd","supports":{"quota":1}}';;
+ *list_ftp_with_disk*) data='[]';;
+ *) exit 1;;
+esac
+printf '{"metadata":{"result":1},"data":{"uapi":{"status":1,"data":%s}}}' "$data"
+SH
+chmod +x /usr/local/cpanel/bin/whmapi1
 cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
 #!/bin/bash
 set -eu

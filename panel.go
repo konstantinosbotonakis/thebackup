@@ -38,11 +38,14 @@ var cronScript string
 //go:embed panel/ssl.js
 var sslScript string
 
+//go:embed panel/ftp.js
+var ftpScript string
+
 //go:embed brand/icon.svg
 var icon []byte
 
 func page(nonce string) string {
-	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{javascript, planScript, recoveryScript, queueScript, dnsScript, cronScript, sslScript}, "\n")).Replace(layout)
+	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{javascript, planScript, recoveryScript, queueScript, dnsScript, cronScript, sslScript, ftpScript}, "\n")).Replace(layout)
 }
 
 func panel(w http.ResponseWriter, r *http.Request) {

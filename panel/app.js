@@ -18,6 +18,7 @@ const art = {
   mail: "M3 5h18v14H3zM3 6l9 7 9-7",
   dns: "M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18",
   cron: "M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0M12 7v5l4 2",
+  ftp: "M3 7h17m-4-4 4 4-4 4M21 17H4l4 4m-4-4 4-4",
   database: "M4 6a8 3 0 0 0 16 0 8 3 0 0 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0",
   down: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
 };
@@ -91,6 +92,8 @@ const labels = {
   undoCron: "Undo cron restore",
   restoreSSL: "Install SSL certificate",
   undoSSL: "Undo SSL restore",
+  restoreFTP: "Restore FTP account",
+  undoFTP: "Undo FTP settings",
 };
 const tabs = {
   accounts: "Accounts",
@@ -338,6 +341,9 @@ function points() {
             : []),
           ...(!active.Directory && pointPart(p, "ssl") && (isAdmin() || state.SSLRecovery)
             ? [btn("SSL", () => sslReview(p), "", "lock")]
+            : []),
+          ...(!active.Directory && p.FTPIndex && (isAdmin() || state.FTPRecovery)
+            ? [btn("FTP accounts", () => ftpReview(p), "", "ftp")]
             : []),
           ...(active.Directory || !pointFiles(p)
             ? []
@@ -704,7 +710,9 @@ function jobs() {
     }
     if (j.CanRestoreMail) tools.append(btn("Choose messages", () => mailReview(j), "primary", "mail"));
     if (j.CanReview) tools.append(btn("Review changes", () => fileReview(j), "primary", "history"));
-    if (j.CanUndo && j.Action === "restoreSSL")
+    if (j.CanUndo && j.Action === "restoreFTP")
+      tools.append(btn("Undo FTP settings", () => undoFTP(j), "", "history"));
+    else if (j.CanUndo && j.Action === "restoreSSL")
       tools.append(btn("Undo SSL restore", () => undoSSL(j), "", "history"));
     else if (j.CanUndo && j.Action === "restoreCron")
       tools.append(btn("Undo cron restore", () => undoCron(j), "", "history"));
@@ -729,6 +737,7 @@ function jobs() {
           el("strong", "", j.PlanName || labels[j.Action]),
           el("small", "", when(j.Created) + " · " + j.ID.slice(0, 12) + msg),
           ...jobProgress(j),
+          ...(["restoreFTP", "undoFTP"].includes(j.Action) && j.Target ? [ftpResult(j)] : []),
           ...(["restoreSSL", "undoSSL"].includes(j.Action) && j.Target
             ? [
                 el(
@@ -1028,6 +1037,9 @@ function settings() {
   const sslRecovery = el("input", "");
   sslRecovery.type = "checkbox";
   sslRecovery.checked = state.SSLRecovery;
+  const ftpRecovery = el("input", "");
+  ftpRecovery.type = "checkbox";
+  ftpRecovery.checked = state.FTPRecovery;
   const originals = el("input", "");
   originals.type = "checkbox";
   originals.checked = state.OriginalRestore;
@@ -1044,6 +1056,7 @@ function settings() {
       DNSRecovery: dnsRecovery.checked,
       CronRecovery: cronRecovery.checked,
       SSLRecovery: sslRecovery.checked,
+      FTPRecovery: ftpRecovery.checked,
       MailRecovery: mailRecovery.checked,
       OriginalRestore: originals.checked,
       Retention,
@@ -1102,6 +1115,12 @@ function settings() {
               "p",
               "",
               "This account and its applications can replace website certificates if cPanel allows SSL installation. Resellers do not inherit this permission.",
+            ),
+            el("label", "", ftpRecovery, "Allow the account to restore FTP accounts"),
+            el(
+              "p",
+              "",
+              "This account and its applications can recreate FTP logins and change folder access. cPanel must also allow FTP Accounts. Resellers do not inherit this permission.",
             ),
           ]),
       el("h2", "", "Failure alerts"),

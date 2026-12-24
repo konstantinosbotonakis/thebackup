@@ -85,6 +85,7 @@ function jobProgress(j) {
   if (inProgress(j) && j.Stage === "replicate") lines.push("Secondary copy");
   if (inProgress(j) && j.Stage === "retention") lines.push("Retention");
   if (inProgress(j) && j.Stage === "applySSL") lines.push("Installing and checking local HTTPS");
+  if (inProgress(j) && j.Stage === "applyFTP") lines.push("Updating and checking FTP access");
   if (j.State === "Retrying" && !j.Paused)
     lines.push(Date.parse(j.RetryAt) > Date.now() ? "Next attempt " + when(j.RetryAt) : "Ready to retry");
   const parts = [];
@@ -172,7 +173,7 @@ function queueRow({ Job: j, Account: name, Slow }, busy) {
     if (!j.Paused && j.State === "Retrying" && Date.parse(j.RetryAt) > Date.now())
       actions.append(btn("Retry now", () => change("retryNow")));
   }
-  if (!["applyDNS", "applyCron", "applySSL"].includes(j.Stage))
+  if (!["applyDNS", "applyCron", "applySSL", "applyFTP"].includes(j.Stage))
     actions.append(
       btn(
         "Cancel",

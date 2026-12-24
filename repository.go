@@ -27,6 +27,7 @@ type Repository struct {
 }
 
 type Point struct {
+	FTPIndex            bool     `json:",omitempty"`
 	RunID               string   `json:",omitempty"`
 	Original, Tree      string   `json:",omitempty"`
 	PlanID, Group       string   `json:",omitempty"`
@@ -219,6 +220,9 @@ func (r Repository) capture(ctx context.Context, p BackupPlan, runID string) err
 		}
 	}
 	if err = p.Scope.stageSSL(dir); err != nil {
+		return err
+	}
+	if err = r.stageFTP(ctx, dir, p); err != nil {
 		return err
 	}
 	return r.storeRun(ctx, dir, "account", p, runID)

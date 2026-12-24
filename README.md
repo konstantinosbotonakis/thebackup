@@ -112,6 +112,19 @@ The worker checks ownership and the [installed certificate](https://api.docs.cpa
 
 **Partial** means the worker could not confirm the entire result. Check cPanel and the actual HTTPS listener before taking further action. The service never automatically repeats an SSL installation. If the previous certificate passed verification, the same operator can choose **Activity → Undo SSL restore** for up to 24 hours while the job remains in history. Undo needs the previous public chain, a still-valid certificate, the original key in cPanel and an unchanged website. A first installation has no previous certificate to restore.
 
+### Restore FTP access
+
+Open **Recovery points → FTP accounts** and search by login or folder. Choose **Review** to compare directories and quotas. Restore files separately before granting access to the folder. TheBackup checks that the directory is inside the current account's home, belongs to that account and contains no symlink in its path. It refuses the home directory itself, hidden directories, and the account's `mail`, `etc` and `ssl` trees.
+
+- For a missing login, the default is to [create the FTP account](https://api.docs.cpanel.net/specifications/cpanel.openapi/ftp-accounts/ftp-add_ftp) with a random password that TheBackup discards. Set a new password in **cPanel → FTP Accounts**. Choose **Reuse the password from this backup** only if everyone who knows it should regain access. This option requires an unchanged account identity and an unambiguous, compatible entry in the protected [proftpdpasswd file](https://docs.cpanel.net/knowledge-base/backup/backup-tarball-contents/#proftpdpasswd).
+- For an existing login, recovery changes the directory or quota and keeps the current password. The same operator can choose **Activity → Undo FTP settings** for up to 24 hours while the job remains in history. Undo requires unchanged settings and directories. To remove a recreated login, use cPanel and choose whether to retain the files.
+
+The worker checks ownership and [FTP account settings](https://api.docs.cpanel.net/specifications/cpanel.openapi/ftp-accounts/ftp-list_ftp_with_disk) again before applying the change and reads the result back. Avoid editing the login elsewhere during recovery. The directory and quota are separate cPanel operations. If Activity reports **Partial**, check the login, directory and quota before trying again. The service never automatically repeats an FTP change.
+
+WHM administrators can enable **Settings → Allow the account to restore FTP accounts**. Self-service also requires cPanel's FTP Accounts feature. This grant applies to processes running as the account. Resellers do not inherit it. Primary, anonymous and log-access accounts stay under cPanel control.
+
+The FTP action appears on snapshots with a verified subaccount inventory. A full account capture can still complete when the FTP API is unavailable. A job that explicitly selects FTP requires the inventory. Older packages without it cannot restore individual logins. ProFTPD does not support per-user quotas in cPanel. TheBackup blocks restores when quota support differs or a quota cannot be confirmed.
+
 ## Build and test
 
 Use Go 1.26.12 or newer, Bash, Perl, Node.js for the JavaScript syntax check, and restic 0.20.0. The panel assets are embedded. Building requires no npm packages.
@@ -125,6 +138,7 @@ node --check panel/queue.js
 node --check panel/dns.js
 node --check panel/cron.js
 node --check panel/ssl.js
+node --check panel/ftp.js
 TEST_RESTIC="$(command -v restic)" go test -race -count=1 -v ./...
 bash packaging/build.sh
 bash packaging/restic.sh
@@ -139,6 +153,10 @@ The DNS test restores a synthetic zone from an encrypted repository. BIND valida
 The cron tests use real Cronie tables and synthetic cPanel accounts. The containers leave the scheduler stopped. Set `TEST_ALMA_CRON=1` when running `tests/linux.sh` to repeat the Alpine checks on AlmaLinux 8.10 with Cronie 1.5.2. The tests cover account isolation, stale reviews, replacement, merge, undo and invalid tables.
 
 The SSL test creates a temporary certificate authority and two nginx sites inside an isolated container. A local adapter simulates cPanel's API. OpenSSL checks the certificates actually served on loopback. A licensed lab still needs to confirm real package paths, API parameter handling, virtual host selection, Apache reloads and interaction with AutoSSL.
+
+The FTP test uses a real ProFTPD server over TLS on loopback. It checks which files a restored login can retrieve, including after an undo. A local adapter simulates the cPanel FTP API.
+
+Run `bash tests/ftp-quota.sh` to test quota enforcement on Docker's native architecture. It verifies the Pure-FTPd source archive against Alpine's published checksum and builds with quotas enabled. The test restores a synthetic login from an encrypted snapshot and uses its directory, credential and quota in Pure-FTPd. A 1 MiB limit must accept a 4 KiB upload and reject a 1,100 KiB upload. A licensed cPanel host still needs to confirm native password-file compatibility, feature grants and how cPanel applies the settings.
 
 Run `bash tests/databases.sh` for the database checks. It runs real MySQL 8.0 and MariaDB 10.11 engines without network access. The MariaDB queue test uses a stand-in for the WHM API and a synthetic cPanel package. It covers permission revocation, cancellation, service interruption, temporary login cleanup and cross-account isolation.
 
@@ -235,7 +253,7 @@ The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and availab
 | --- | --- | --- |
 | Account backup | Named jobs, selected components, file rules, multiple schedules, independent retention, encrypted snapshots and directory jobs | Real cPanel package coverage, automatic account filters, archive formats and per-database filters |
 | Destinations | Local disk, SFTP, local S3 protocol tests and secondary copies | Cloud backend acceptance, destination management, immutable storage and capacity controls |
-| Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, SQL recovery to a new database, DNS record recovery, cron merge and replacement, website certificate installation with HTTPS verification, guarded undo, administrator package access, offline staging | Real account recovery, in-place component restores, email account settings and rules, database users and grants, licensed DNS, cron and SSL acceptance, FTP workflows |
+| Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, SQL recovery to a new database, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging | Real account recovery, in-place component restores, email account settings and rules, database users and grants, licensed DNS, cron, SSL and FTP acceptance |
 | Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, run time and backup age warnings, email alerts, notes, protection, retention and integrity checks | Hooks, additional notification providers, per-job monitoring, MFA and advanced permissions |
 | Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs, cloning and full server rebuild |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, reseller permissions and panel acceptance |

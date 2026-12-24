@@ -1120,3 +1120,96 @@ dialog select {
     flex: 1;
   }
 }
+.ftp-context,
+.ftp-check,
+.ftp-column {
+  overflow-wrap: anywhere;
+}
+.ftp-context,
+.ftp-reset {
+  font-weight: 600;
+}
+.ftp-search {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-top: 18px;
+}
+.ftp-search input {
+  min-width: 0;
+  flex: 1;
+}
+.ftp-list {
+  max-height: 44dvh;
+  overflow: auto;
+  margin: 16px 0;
+  border-block: 1px solid var(--line);
+}
+.ftp-list .row {
+  padding: 14px 4px;
+  gap: 12px;
+}
+.ftp-list code,
+.ftp-column code {
+  display: block;
+  font-size: 13px;
+  margin: 4px 0;
+  white-space: pre-wrap;
+}
+.ftp-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-block: 1px solid var(--line);
+  padding: 15px 0;
+  margin: 20px 0;
+}
+.ftp-column {
+  padding: 0 12px;
+}
+.ftp-column strong {
+  display: block;
+  margin-top: 4px;
+}
+.ftp-column + .ftp-column {
+  border-left: 1px solid var(--line);
+}
+.ftp-check {
+  margin-top: 16px;
+}
+.ftp-actions {
+  justify-content: space-between;
+}
+@media (max-width: 520px) {
+  .ftp-compare {
+    grid-template-columns: 1fr;
+    padding: 0;
+    margin: 12px 0;
+  }
+  .ftp-column {
+    padding: 10px 0;
+  }
+  .ftp-column + .ftp-column {
+    border-left: none;
+    border-top: 1px solid var(--line);
+  }
+  .ftp-list .row {
+    align-items: flex-start;
+  }
+  .ftp-list .row button {
+    padding: 6px 10px;
+  }
+  .ftp-list .row svg,
+  .ftp-actions .primary svg {
+    display: none;
+  }
+  .ftp-actions {
+    position: sticky;
+    bottom: -17px;
+    padding: 8px 0;
+    background: var(--paper);
+    gap: 8px;
+  }
+  .ftp-actions button {
+    padding-inline: 10px;
+  }
+}
