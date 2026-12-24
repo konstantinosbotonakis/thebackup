@@ -77,6 +77,7 @@ func monitorMembers(g GroupJob, tenants map[string]*Tenant, preview groupPreview
 }
 
 type monitorRow struct {
+	Clone                                    bool `json:",omitempty"`
 	Account, PlanID, Name                    string
 	Shared                                   bool
 	Monitor                                  backupMonitor
@@ -101,6 +102,8 @@ type monitorView struct {
 }
 
 type monitorTarget struct {
+	clone   bool
+	version string
 	plan    BackupPlan
 	shared  bool
 	binding string
@@ -110,7 +113,7 @@ type monitorTarget struct {
 func (v *monitorView) check(target monitorTarget, name string, last time.Time, j Job) {
 	p := target.plan
 	m := p.Monitor
-	row := monitorRow{Account: name, PlanID: p.ID, Name: p.Name, Shared: target.shared, Monitor: m, LastBackup: last, Since: target.since, Status: "Idle"}
+	row := monitorRow{Clone: target.clone, Account: name, PlanID: p.ID, Name: p.Name, Shared: target.shared, Monitor: m, LastBackup: last, Since: target.since, Status: "Idle"}
 	if row.Name == "" {
 		row.Name = "Default backup"
 	}
@@ -136,7 +139,11 @@ func (v *monitorView) check(target monitorTarget, name string, last time.Time, j
 	if base.IsZero() {
 		base = target.since
 	}
-	evaluate("missing", base, m.GapMinutes, "")
+	reason := "missing"
+	if target.clone {
+		reason = "missingClone"
+	}
+	evaluate(reason, base, m.GapMinutes, "")
 	if j.active() {
 		row.Status = j.State
 		if j.State == "Running" {
@@ -166,7 +173,7 @@ func monitorJobs(tenants map[string]*Tenant, groups []GroupJob, now time.Time) m
 		if g.Plan.Disabled || !g.Plan.Monitor.enabled() {
 			continue
 		}
-		target := monitorTarget{plan: g.Plan, shared: true, since: g.Plan.MonitorSince}
+		target := monitorTarget{clone: g.Clone != nil, version: g.Version, plan: g.Plan, shared: true, since: g.Plan.MonitorSince}
 		if g.Report == nil || len(g.Report.Members) == 0 {
 			v.check(target, "", time.Time{}, Job{})
 			if g.Report == nil {
@@ -213,12 +220,19 @@ func monitorJobs(tenants map[string]*Tenant, groups []GroupJob, now time.Time) m
 		}
 		active := make(map[string]Job)
 		for _, j := range state.Jobs {
-			if j.capture() && j.active() {
+			if j.usesBackupWorker() && j.active() {
 				active[j.PlanID] = j
 			}
 		}
 		for _, target := range targets {
-			v.check(target, name, latest[target.plan.ID], active[target.plan.ID])
+			last := latest[target.plan.ID]
+			if target.clone {
+				last = time.Time{}
+				if stamp := state.LastClone[target.plan.ID]; stamp.Version == target.version && !stamp.Time.After(now) {
+					last = stamp.Time
+				}
+			}
+			v.check(target, name, last, active[target.plan.ID])
 		}
 	}
 	slices.SortFunc(v.Rows, func(a, b monitorRow) int {

@@ -77,6 +77,9 @@ var databaseScript string
 //go:embed panel/filters.js
 var filtersScript string
 
+//go:embed panel/clone.js
+var cloneScript string
+
 //go:embed panel/groups.js
 var groupsScript string
 
@@ -93,7 +96,7 @@ var storageScript string
 var icon []byte
 
 func page(nonce string) string {
-	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{javascript, securityScript, privacyScript, resellerScript, planScript, accountRecoveryScript, recoveryScript, conditionScript, hookScript, monitorScript, queueScript, dnsScript, cronScript, sslScript, ftpScript, mailboxScript, databaseScript, databaseUsersScript, databaseSwitchScript, filtersScript, groupsScript, forwardScript, archiveScript, storageScript}, "\n")).Replace(layout)
+	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{javascript, securityScript, privacyScript, resellerScript, planScript, accountRecoveryScript, recoveryScript, conditionScript, hookScript, monitorScript, queueScript, dnsScript, cronScript, sslScript, ftpScript, mailboxScript, databaseScript, databaseUsersScript, databaseSwitchScript, filtersScript, groupsScript, cloneScript, forwardScript, archiveScript, storageScript}, "\n")).Replace(layout)
 }
 
 func panel(w http.ResponseWriter, r *http.Request) {

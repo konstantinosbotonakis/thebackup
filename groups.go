@@ -13,7 +13,8 @@ import (
 const groupsFile = "account-groups"
 
 type GroupJob struct {
-	Enrol, Profile string `json:",omitempty"`
+	Clone          *cloneSpec `json:",omitempty"`
+	Enrol, Profile string     `json:",omitempty"`
 	Version        string
 	Plan           BackupPlan
 	Filter         GroupFilter
@@ -81,6 +82,9 @@ func changeGroup(jobs []GroupJob, g GroupJob, remove bool, library ...savedFilte
 			return nil, invalid
 		}
 		return slices.Delete(slices.Clone(jobs), idx, idx+1), nil
+	}
+	if !g.validClone() || idx >= 0 && (g.Clone == nil) != (jobs[idx].Clone == nil) {
+		return nil, cloneInvalid
 	}
 	if err := g.Filter.bind(library); err != nil {
 		return nil, err
@@ -162,6 +166,14 @@ func (s *Service) groupAction(ctx context.Context, q Request, uid uint32) (Resul
 	g := *q.Group
 	switch q.Action {
 	case "saveGroup", "removeGroup":
+		if q.Action == "saveGroup" && g.Clone != nil && !g.Plan.Disabled {
+			if _, err := g.destination(); err != nil {
+				return res, err
+			}
+			if q.Confirmation != g.Clone.Peer {
+				return res, cloneInvalid
+			}
+		}
 		return res, s.groups.update(g, q.Action == "removeGroup")
 	case "runGroup":
 		saved, err := findGroup(s.groups.snapshot(), g.Plan.ID)
@@ -169,10 +181,20 @@ func (s *Service) groupAction(ctx context.Context, q Request, uid uint32) (Resul
 			return res, groupChanged
 		}
 		g = saved
+		if g.Clone != nil && q.Confirmation != g.Clone.Peer {
+			return res, cloneInvalid
+		}
 		if err := g.bindProfile(); err != nil {
 			return res, err
 		}
 	case "previewGroup":
+		if g.Clone != nil {
+			saved, err := findGroup(s.groups.snapshot(), g.Plan.ID)
+			if err != nil || saved.Version != g.Version || saved.Clone == nil || reviewDigest(saved.Clone) != reviewDigest(g.Clone) {
+				return res, groupChanged
+			}
+			g = saved
+		}
 		if err := g.bindProfile(); err != nil {
 			return res, err
 		}
@@ -281,11 +303,11 @@ func matchAccounts(ctx context.Context, tenants map[string]*Tenant, g GroupJob) 
 			preview.Members = append(preview.Members, m)
 		}
 	}
-	preview.Approval = reviewDigest([]any{g.Plan.ID, g.Version, g.Filter, g.Enrol, g.Profile, identities, preview.Members, preview.Unavailable})
+	preview.Approval = reviewDigest([]any{g.Plan.ID, g.Version, g.Filter, g.Enrol, g.Profile, g.Clone, identities, preview.Members, preview.Unavailable})
 	return preview, nil
 }
 
-func (t *Tenant) queueGroup(g GroupJob, slot string, now time.Time) error {
+func (t *Tenant) queueGroup(g GroupJob, member groupMember, slot string, now time.Time) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.repo.Held != nil || t.repo.Directory != "" || g.Plan.Disabled {
@@ -304,6 +326,14 @@ func (t *Tenant) queueGroup(g GroupJob, slot string, now time.Time) error {
 		s.GroupSlots[j.PlanID] = slot
 		j.Action = "scheduled"
 	}
+	if g.Clone != nil {
+		j.Action = "clone"
+		j.Target = g.Clone.Peer
+		if member.identity != t.repo.Identity {
+			return cloneChanged
+		}
+		j.CloneBinding = reviewDigest([]any{member.identity, member.accountDetails})
+	}
 	j.configure(s.QueuePolicy, g.Plan)
 	if err := s.enqueue(j, true); err != nil {
 		return err
@@ -314,6 +344,11 @@ func (t *Tenant) queueGroup(g GroupJob, slot string, now time.Time) error {
 // Each slot is recorded with its queue entry before advancing the shared
 // schedule. Replaying a partially submitted batch cannot queue it twice.
 func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant, g GroupJob, preview groupPreview, slot string, now time.Time) ([]BatchResult, error) {
+	if g.Clone != nil {
+		if _, err := g.destination(); err != nil {
+			return nil, err
+		}
+	}
 	var enrolled []string
 	if len(preview.newAccounts) > 0 {
 		tenants = maps.Clone(tenants)
@@ -356,8 +391,8 @@ func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant,
 		if tenants[m.Name] == nil {
 			entry.Reason = "Could not enrol account. Check the destination and current account details."
 			report.Busy = append(report.Busy, m.Name)
-		} else if err := tenants[m.Name].queueGroup(g, slot, now); err != nil {
-			entry.Reason = "Could not queue backup"
+		} else if err := tenants[m.Name].queueGroup(g, m, slot, now); err != nil {
+			entry.Reason = "Could not queue job"
 			if errors.Is(err, busy) {
 				entry.Reason = "Already queued or running"
 			}

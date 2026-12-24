@@ -82,6 +82,7 @@ const labels = {
   check: "Integrity check",
   backup: "On-demand backup",
   scheduled: "Scheduled backup",
+  clone: "Clone account",
   copy: "Restore a copy",
   previewFiles: "Preview file restore",
   applyFiles: "Restore to original location",
@@ -1489,7 +1490,7 @@ $("dialog").onclose = () => {
   if (
     !$("dialog").open &&
     $("body").querySelector(
-      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private,.notices-private,.db-user-private,.db-switch-private,.factor-private,.filter-private,.lock-private",
+      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private,.notices-private,.db-user-private,.db-switch-private,.clone-private,.factor-private,.filter-private,.lock-private",
     )
   )
     $("body").replaceChildren();

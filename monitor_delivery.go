@@ -126,9 +126,9 @@ func (j monitorJournal) reconcile(v monitorView) (monitorJournal, bool) {
 	return j, true
 }
 
-type monitorNotice struct{ Missing, Running, Waiting, Cleared int }
+type monitorNotice struct{ Missing, MissingClones, Running, Waiting, Cleared int }
 
-func (n monitorNotice) count() int { return n.Missing + n.Running + n.Waiting }
+func (n monitorNotice) count() int { return n.Missing + n.MissingClones + n.Running + n.Waiting }
 
 // Reserve an alert durably before invoking sendmail. A crash during handoff
 // leaves an unconfirmed receipt, never an automatic duplicate submission.
@@ -167,6 +167,8 @@ func (j monitorJournal) reserve(d monitorDelivery, now time.Time) (monitorJourna
 		switch issue.Reason {
 		case "missing":
 			n.Missing++
+		case "missingClone":
+			n.MissingClones++
 		case "running":
 			n.Running++
 		case "waiting":
@@ -191,7 +193,7 @@ func notifyMonitor(ctx context.Context, to string, n monitorNotice) error {
 	}
 	// Only fixed text and counts leave WHM. User names, plan labels, paths,
 	// destinations and command output are never part of a notice.
-	body := fmt.Sprintf("To: %s\r\nSubject: TheBackup critical backup alerts\r\n\r\nMissing backups: %d\r\nRunning too long: %d\r\nWaiting too long: %d\r\nRecent alerts cleared: %d\r\n\r\nOpen Queue > Backup monitoring in WHM to review the affected jobs.\r\n", to, n.Missing, n.Running, n.Waiting, n.Cleared)
+	body := fmt.Sprintf("To: %s\r\nSubject: TheBackup critical backup alerts\r\n\r\nMissing backups: %d\r\nOverdue clones: %d\r\nRunning too long: %d\r\nWaiting too long: %d\r\nRecent alerts cleared: %d\r\n\r\nOpen Queue > Backup monitoring in WHM to review the affected jobs.\r\n", to, n.Missing, n.MissingClones, n.Running, n.Waiting, n.Cleared)
 	return sendNotice(ctx, body)
 }
 

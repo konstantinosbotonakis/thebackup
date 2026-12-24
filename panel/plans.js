@@ -562,6 +562,7 @@ function sharedPlanList() {
         "actions",
         btn("Account filters", () => filterLibrary(), "", "policy"),
         btn("New shared job", () => newSharedJob(), "", "plus"),
+        btn("New clone job", () => editClone(), "", "arrow"),
       ),
     ),
     shared,
@@ -573,6 +574,7 @@ function sharedPlanList() {
 function duplicatePlan(p, group = null, library = []) {
   const copy = { ...p, ID: "", Name: Array.from(p.Name).slice(0, 75).join("") + " copy", Disabled: true };
   const selection = group && { Filter: group.Filter, Enrol: group.Enrol, Profile: group.Profile };
+  if (group?.Clone) return editClone({ ...selection, Plan: copy, Clone: group.Clone }, library);
   editPlan(copy, selection, library);
   notice(
     group
@@ -580,19 +582,24 @@ function duplicatePlan(p, group = null, library = []) {
       : "This copy starts paused. Review the settings before enabling it.",
   );
 }
-function editPlan(p = {}, group = null, library = []) {
+function editPlan(p = {}, group = null, library = [], peers = []) {
+  const clone = group?.Clone ? cloneEditor(group.Clone, peers) : null;
   clearTimeout(timer);
   $("view").replaceChildren();
   notice();
   const directory = !group && active.Directory;
   const filter = group ? filterEditor(group, library) : null;
-  const title = group
+  const title = clone
     ? p.ID
-      ? "Edit shared job"
-      : "New shared job"
-    : p.ID
-      ? "Edit backup job"
-      : "New backup job";
+      ? "Edit clone job"
+      : "New clone job"
+    : group
+      ? p.ID
+        ? "Edit shared job"
+        : "New shared job"
+      : p.ID
+        ? "Edit backup job"
+        : "New backup job";
   document.title = title + " · TheBackup";
   head(
     title,
@@ -694,23 +701,34 @@ function editPlan(p = {}, group = null, library = []) {
     "panel settings",
     el("label", "path-field", "Job name", name),
     el("label", "", enabled, "Job enabled"),
-    format.element,
-    el("h2", "subhead", "What to back up"),
-    ...(directory
-      ? []
+    ...(clone
+      ? [clone.element]
       : [
-          el("label", "", full, "Full account"),
-          parts,
-          mailOption,
-          mysql.element,
-          postgres.element,
-          staging,
-          el("p", "muted", "For a custom selection, choose home files and email messages separately."),
+          format.element,
+          el("h2", "subhead", "What to back up"),
+          ...(directory
+            ? []
+            : [
+                el("label", "", full, "Full account"),
+                parts,
+                mailOption,
+                mysql.element,
+                postgres.element,
+                staging,
+                el("p", "muted", "For a custom selection, choose home files and email messages separately."),
+              ]),
+          includeBox,
         ]),
-    includeBox,
     excludeBox,
-    note,
-    summary,
+    ...(clone
+      ? [
+          el(
+            "p",
+            "muted",
+            "One path per line, relative to the account home. Use * within a folder or a name like *.log to match any folder.",
+          ),
+        ]
+      : [note, summary]),
   );
   const schedules = div("plan-times");
   const rules = new Map();
@@ -732,7 +750,7 @@ function editPlan(p = {}, group = null, library = []) {
   }
   for (const time of p.Times || []) add(time);
   const retention = retentionEditor(p.Retention, p.LockDays);
-  const monitor = monitorEditor(p.Monitor);
+  const monitor = monitorEditor(p.Monitor, !!clone);
   const timing = div(
     "panel settings",
     el("h2", "", "Schedules"),
@@ -745,16 +763,28 @@ function editPlan(p = {}, group = null, library = []) {
     btn("Add schedule", () => add(), "", "plus"),
     el("h2", "subhead", "Queue"),
     el("label", "", "Priority", priority),
-    el("label", "", noRetry, "Disable automatic retries for this job"),
+    ...(clone
+      ? [
+          el(
+            "p",
+            "muted",
+            "Clones use backup worker slots. A new run can reuse verified blocks after a disconnect. The service never retries a cPanel handoff automatically.",
+          ),
+        ]
+      : [el("label", "", noRetry, "Disable automatic retries for this job")]),
     monitor.element,
-    el("h2", "subhead", "Retention"),
-    el(
-      "p",
-      "",
-      "Zeroes keep everything. Expiry applies only to recovery points made by this job with the same contents and path rules.",
-    ),
-    retention.inputs,
-    retention.lock,
+    ...(clone
+      ? []
+      : [
+          el("h2", "subhead", "Retention"),
+          el(
+            "p",
+            "",
+            "Zeroes keep everything. Expiry applies only to recovery points made by this job with the same contents and path rules.",
+          ),
+          retention.inputs,
+          retention.lock,
+        ]),
   );
   const lines = (box) =>
     box.hidden
@@ -803,12 +833,12 @@ function editPlan(p = {}, group = null, library = []) {
       }
       Times.push(value);
     }
-    const Retention = retention.read();
+    const Retention = clone ? {} : retention.read();
     if (!Retention) return;
     const Monitor = monitor.read();
     if (!Monitor) return;
     const plan = {
-      LockDays: retention.lockDays(),
+      LockDays: clone ? 0 : retention.lockDays(),
       Monitor,
       ID: p.ID || "",
       Name,
@@ -822,6 +852,11 @@ function editPlan(p = {}, group = null, library = []) {
     if (group) {
       const Filter = filter.read();
       if (!Filter) return;
+      if (clone) {
+        const Clone = clone.read();
+        if (!Clone) return;
+        return saveGroup({ Version: group.Version, Plan: plan, Filter, Clone, ...filter.enrolment() });
+      }
       return saveWithRetention(
         Retention,
         Name,
@@ -831,10 +866,17 @@ function editPlan(p = {}, group = null, library = []) {
     }
     return saveWithRetention(Retention, Name, () => storePlan(plan));
   }
+  const saveButton = btn("Save job", save, "primary");
+  if (clone) {
+    enabled.onchange = () => {
+      saveButton.textContent = enabled.checked ? "Review clone job" : "Save paused clone job";
+    };
+    enabled.onchange();
+  }
   $("view").append(
     ...(filter ? [filter.element] : []),
     div("plan-editor", content, timing),
-    div("actions plan-save", btn("Cancel", render), btn("Save job", save, "primary")),
+    div("actions plan-save", btn("Cancel", render), saveButton),
   );
   if (group) filter.element.querySelector("select").focus();
   else name.focus();

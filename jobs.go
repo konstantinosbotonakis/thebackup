@@ -83,6 +83,8 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
+	CloneBinding                           string            `json:",omitempty"`
+	Clone                                  *cloneStats       `json:",omitempty"`
 	PrepareSwap, CanSwap                   bool              `json:",omitempty"`
 	DBStamp                                string            `json:",omitempty"`
 	LockSet                                string            `json:",omitempty"`
@@ -133,9 +135,14 @@ type Job struct {
 	UID                                    uint32
 	Created, Finished                      time.Time
 }
+type cloneStamp struct {
+	Version string
+	Time    time.Time
+}
 type State struct {
-	MySQLReplace, PostgresReplace          bool `json:",omitempty"`
-	LockDays                               int  `json:",omitempty"`
+	LastClone                              map[string]cloneStamp `json:",omitempty"`
+	MySQLReplace, PostgresReplace          bool                  `json:",omitempty"`
+	LockDays                               int                   `json:",omitempty"`
 	MySQLUsers, PostgresUsers              bool
 	Monitor                                backupMonitor `json:",omitzero"`
 	MonitorSince                           time.Time     `json:",omitzero"`
@@ -274,6 +281,10 @@ func openTenant(r Repository) (*Tenant, error) {
 		if j.Stage == "applyMailbox" {
 			j.Unconfirmed = true
 			j.Problem = "Service stopped during mailbox recovery. Check the address, quota, restrictions and any pending delivery block before trying again."
+		}
+		if j.Stage == "applyClone" {
+			j.Unconfirmed = true
+			j.Problem = cloneUnconfirmed.Error()
 		}
 		if j.Stage == "applyDatabase" {
 			j.Unconfirmed = true
@@ -798,6 +809,9 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 }
 
 func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
+	if j.Action == "clone" {
+		return nil, t.cloneAccount(ctx, j)
+	}
 	if j.Action == "restoreMissing" {
 		return nil, t.createAccount(ctx, j)
 	}

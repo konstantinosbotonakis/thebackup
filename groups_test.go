@@ -137,14 +137,14 @@ func TestGroupSlotRecovery(t *testing.T) {
 	r := Repository{Account: Account{Identity: Identity{Name: "alice", UID: 200}}, Work: t.TempDir()}
 	tenant, err := openTenant(r)
 	must(t, err)
-	must(t, tenant.queueGroup(g, "slot-1", now))
+	must(t, tenant.queueGroup(g, groupMember{}, "slot-1", now))
 	tenant, err = openTenant(r)
 	must(t, err)
-	must(t, tenant.queueGroup(g, "slot-1", now))
+	must(t, tenant.queueGroup(g, groupMember{}, "slot-1", now))
 	if len(tenant.state.Jobs) != 1 || tenant.state.Jobs[0].GroupVersion != g.Version {
 		t.Fatal("duplicate schedule after restart")
 	}
-	if tenant.queueGroup(g, "slot-2", now) != busy || tenant.state.GroupSlots[g.Plan.ID] != "slot-1" {
+	if tenant.queueGroup(g, groupMember{}, "slot-2", now) != busy || tenant.state.GroupSlots[g.Plan.ID] != "slot-1" {
 		t.Fatal("busy queue consumed schedule")
 	}
 	if _, err = tenant.liveGroup(t.Context(), tenant.state.Jobs[0]); err != groupChanged {

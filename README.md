@@ -101,6 +101,42 @@ Changing rules clears the last match report and invalidates queued captures made
 
 Update the recovery vault after making changes. A vault import restores the library and its links with all shared jobs paused. Review the current members, destination and retention before resuming each job. A due schedule can start immediately after you resume it.
 
+### Clone accounts to a standby server
+
+A clone job reads the current accounts on the source server and creates or updates accounts on another cPanel server over SSH. It runs independently of backup retention. Keep separate recovery points so you can recover older data.
+
+**Use isolated lab servers and synthetic accounts.** A restore can start websites, email, DNS and scheduled tasks. Block outside traffic and mail delivery on the standby before the first run. Suspension happens after the restore. Use only a source you trust with root access. cPanel describes [restricted restore](https://docs.cpanel.net/whm/scripts/the-restorepkg-script/) as experimental. It can skip components, including addon domains and aliases, and cannot guarantee that a package is safe.
+
+#### Pair two hosts
+
+Install the same TheBackup build on both hosts. In this example, `east` identifies the source on the receiver, `my-ssh-alias` is the source administrator’s SSH alias for the receiver and `standby` is the name WHM will show.
+
+1. As root on the receiver, run `thebackup clone-allow east --refresh alice`. The usernames after the source label form the complete allowlist. Omit `--refresh` for creation only. Repeating the command replaces that source’s allowlist and refresh permission.
+2. Use a dedicated SSH key. On the receiver, prefix the corresponding public key in root’s `authorized_keys` with `restrict,command="/usr/local/thebackup/thebackup clone-receive east"` and a space. Keep the private key on the source. Never grant this key an unrestricted shell.
+3. On the source, configure `my-ssh-alias` in root’s OpenSSH configuration with the correct host, port, identity file and `IdentitiesOnly yes`. Verify the receiver’s host key independently and pin it in root’s `known_hosts`. Run `thebackup clone-add standby my-ssh-alias`. The panel only sees the destination label, pairing revision and refresh permission.
+4. To stop new transfers, use `thebackup clone-disable standby` on the source or `thebackup clone-deny east` on the receiver. Revoke the dedicated key when retiring a pairing. A transfer already handed to cPanel can still finish.
+
+Pairings, SSH keys and receiver receipts stay on the original hosts. The recovery vault saves the job definitions. After a vault import, establish the pairing again, edit the paused job and review the current accounts before enabling it.
+
+#### Create and check a job
+
+1. In WHM **Backup jobs → New clone job**, select the accounts and choose **Preview accounts**. Shared filters, new account enrolment and schedules work as they do for shared backup jobs. Selecting automatic enrolment also creates a backup repository for each new match.
+2. Choose a paired server. Leave refresh off for the first run if you only want to create accounts. A refresh requires permission at both ends. The destination checks the source pairing, account identity, owner and primary domain against its previous receipt. A matching username alone cannot authorize an update. The receiver refuses accounts enrolled in its own TheBackup service.
+3. Choose the contents. Panel settings are required. Each database engine includes its users and grants. To copy email settings without messages, leave **Email settings** selected and clear **Email messages**. Cron starts unchecked. Home exclusions accept a relative path, a filename pattern such as `*.log` or a pattern such as `**/cache`. Unsafe links and special files are skipped and counted.
+4. Set destination owner and package overrides if required. The source server stays in service. Check the schedule before saving because a due job can start immediately. Type the receiving server’s label to enable the job. For a manual run, choose **Review and run**, check the matched accounts and confirm the destination again.
+5. Check each account in **Activity**. **Review** means that the receiver found the account and verified its identity and requested settings. Read cPanel’s transfer report on the receiving server. Verify website content, mailbox access, databases, certificates and routing before directing any traffic to it.
+
+Cloning uses a fresh [account package](https://docs.cpanel.net/whm/scripts/the-pkgacct-script/) and sends changed 1 MiB blocks. Both hosts check the archive and its SHA-256 digest. The receiver encrypts cached blocks with AES-256-GCM in `/var/lib/thebackup/clones/USER/blocks` and stores the per-account key separately in the root-only `/var/lib/thebackup/clone-peers/` directory. Both are on the receiving host. A root compromise can expose both. The receiver writes a private, readable cPanel package for the restore, then removes it after confirmation. Use encrypted disks on both hosts. Allow space for packaging, the transfer file and the restored account. An interrupted transfer can reuse complete blocks on the next run. A refresh uses `restorepkg --restricted --skipaccount` and can leave destination-only files in place. There is no automatic traffic switch, reverse synchronisation or guarantee of a consistent snapshot while applications are writing.
+
+#### Resolve an uncertain handoff
+
+The receiver records a pending receipt before invoking cPanel. While it is pending, the receiver retains the private package for inspection and refuses further transfers for that account. On the receiver run `thebackup clone-status east alice`. Compare its `Run` value with the job in Activity and inspect the cPanel log. Wait until cPanel has stopped working on that transfer.
+
+- If you have verified the resulting account, run `thebackup clone-resolve east alice RUN --confirm-verified` with the full run identifier.
+- If the first creation attempt left no account, use `thebackup clone-resolve east alice RUN --confirm-no-account`. This option cannot release an established clone.
+
+Resolution removes the retained staging package and records your check. It never invokes a restore. The next manual or scheduled run checks the current identities again.
+
 ### Storage in WHM
 
 Only a WHM administrator can manage destinations. The server administrator supplies the locations in `/etc/thebackup/destinations` and keeps credentials on the server. The built-in **local** location uses `/var/lib/thebackup/repositories`. A local copy shares the server’s failure risk, so keep an independent copy off site.
@@ -174,7 +210,7 @@ One protected set supports up to 250,000 repository files and a 64 MiB encrypted
 
 WHM administrators can open **Queue** to see work across accounts. Select an account name to check its activity. For a waiting job, you can change priority, pause, resume or cancel it. A customer or reseller can cancel their own request in **Activity** and have one request waiting per account.
 
-Under **Server limits**, choose how many jobs can run at once and how many of those can be backups. Both limits default to two. The service runs one job per account at a time. Pausing new starts lets running jobs finish and keeps accepting scheduled and manual requests. The server remembers the pause after a restart.
+Under **Server limits**, choose how many jobs can run at once and how many of those can be backups or clones. Both limits default to two. The service runs one job per account at a time. Pausing new starts lets running jobs finish and keeps accepting scheduled and manual requests. The server remembers the pause after a restart.
 
 Use **Settings → Queue policy** for the selected account. Choose a default priority for each type of work. A ready job gains one priority level every 15 minutes until it reaches high priority. Within a level, the oldest request runs first. You can override backup priority or disable retries when editing a named job.
 
@@ -188,6 +224,7 @@ In WHM, open **Backup monitoring** in the default backup’s **Settings** or in 
 
 | Setting | What starts the clock |
 | --- | --- |
+| No clone for | The last verified destination handoff for this account and job revision. A backup or failed transfer cannot reset it. |
 | No backup for | The most recent usable primary recovery point from this job. For a job with no matching point, the clock starts when you enable the rule. |
 | Running for | The start of the current attempt, including its backup hooks, replication and retention. |
 | Waiting for | Entry into the queue, including time paused. For retries, waiting starts when the retry becomes eligible. |
@@ -209,16 +246,16 @@ A hook runs a local program before or after a matching operation. Only WHM admin
 
 1. On a disposable Linux host, create a locked system user and primary group named `thebackup-hooks`. Use a non-login shell, no supplementary groups and no access to repository keys, customer homes or privileged commands. Keep this identity separate from hosting accounts.
 2. As root, install the programs you trust in `/usr/local/libexec/thebackup-hooks`. Use root-owned directories with no group or world write access. For each program, use a root-owned regular file with group `thebackup-hooks` and mode `0750`. The service rejects links, set-ID files, file capabilities, unsafe permissions and files larger than 16 MiB. A script needs a working interpreter line. Keep its interpreter and dependencies under administrator control.
-3. Open **Queue → Automation hooks → Add hook** or use **Settings → Automation hooks**. Choose a program and compare its SHA-256 digest with your trusted copy. Select the operation, timing, account or directory, and optional event data. Backup hooks can target the default job, a named job or a shared job. Choose **Enable this hook** when ready. Save without selecting it to keep a disabled registration.
+3. Open **Queue → Automation hooks → Add hook** or use **Settings → Automation hooks**. Choose a program and compare its SHA-256 digest with your trusted copy. Select the operation, timing, account or directory, and optional event data. Backup hooks can target the default job, a named job or a shared job. Clone hooks can target a specific clone job or all clones. Choose **Enable this hook** when ready. Save without selecting it to keep a disabled registration.
 4. Review the most recent run in **Automation hooks** or check a specific attempt in **Activity**. If the program or service identity changes, verify the replacement and save the hook again. Removing a registration leaves the program on disk.
 
 The server allows 32 hooks. Within each phase, hooks run in registration order. Each program has a timeout of 1 to 120 seconds. Shared jobs run hooks separately for each matching account. A fresh capture attempt runs its hooks again. A retry that only copies an existing backup does not repeat the capture hooks. Use `JobID` and `Attempt` to identify a specific attempt.
 
 - **Before** runs before the operation. A nonzero exit, timeout or failed program check stops that attempt and skips remaining before-hooks.
 - **After** receives the operation result, including a failed or cancelled attempt. A failed before-hook sets `Blocked`. An after-hook failure appears separately and preserves the operation result, including any verified download or undo. Interrupted hooks are never replayed on startup. Design the program to tolerate interruption.
-- **Events** cover backups, restores and undo, download preparation, catalogue refresh, explicit copy sync, integrity checks and storage reclamation. The offline `restore-missing` command runs restore hooks after checking the absent account, approval and package. Review its terminal output. File previews and fetching an already prepared download do not run hooks.
+- **Events** cover backups, account clones, restores and undo, download preparation, catalogue refresh, explicit copy sync, integrity checks and storage reclamation. The offline `restore-missing` command runs restore hooks after checking the absent account, approval and package. Review its terminal output. File previews and fetching an already prepared download do not run hooks.
 
-Programs receive one JSON object on standard input. The mandatory fields are `Event`, `When`, `Account`, `JobID`, `Action`, `Attempt` and `Status`. Optional fields are `PlanID`, `PointID`, UTC `Started` and `Finished` times, and the recovery point’s `Bytes` and `Files` counts. Fields without a value are omitted. The service discards standard output and error. The program can still use the network and files available to its Linux identity. Only install reviewed programs that run in the foreground.
+Programs receive one JSON object on standard input. The mandatory fields are `Event`, `When`, `Account`, `JobID`, `Action`, `Attempt` and `Status`. Optional fields are `PlanID`, `PointID`, UTC `Started` and `Finished` times, and the recovery point’s `Bytes` and `Files` counts. Clone hooks can include the package size in `Bytes`. Fields without a value are omitted. The service discards standard output and error. The program can still use the network and files available to its Linux identity. Only install reviewed programs that run in the foreground.
 
 ### Two-step verification
 
@@ -474,6 +511,7 @@ node --check panel/app.js
 node --check panel/archives.js
 node --check panel/plans.js
 node --check panel/groups.js
+node --check panel/clone.js
 node --check panel/database-rules.js
 node --check panel/database-switch.js
 node --check panel/database-users.js
@@ -531,6 +569,8 @@ The SSL test creates a temporary certificate authority and two nginx sites insid
 The FTP test uses a real ProFTPD server over TLS on loopback. It checks which files a restored login can retrieve, including after an undo. A local adapter simulates the cPanel FTP API.
 
 Run `bash tests/ftp-quota.sh` to test quota enforcement on Docker's native architecture. It verifies the Pure-FTPd source archive against Alpine's published checksum and builds with quotas enabled. The test restores a synthetic login from an encrypted snapshot and uses its directory, credential and quota in Pure-FTPd. A 1 MiB limit must accept a 4 KiB upload and reject a 1,100 KiB upload. A licensed cPanel host still needs to confirm native password-file compatibility, feature grants and how cPanel applies the settings.
+
+The Linux suite runs `tests/clone.sh` with two separate filesystems and an isolated loopback network. It uses real SSH, host key checks and forced commands. Simulated cPanel programs create and refresh a synthetic account. The test interrupts a transfer, verifies encrypted block reuse, replaces a damaged block, compares the resulting file, checks an automatic refresh and refuses account reuse, a conflicting domain, owner changes, revoked access and an unconfirmed earlier restore.
 
 Run `bash tests/databases.sh` for MySQL and MariaDB. It runs real MySQL 8.0 and MariaDB 10.11 engines without network access. The MariaDB queue test uses a stand-in for the WHM API and a synthetic cPanel package. It covers permission revocation, cancellation, service interruption, temporary login cleanup and cross-account isolation.
 
@@ -665,6 +705,8 @@ The comparison uses WHM/cPanel JetBackup 5.4.3.6 CLI help and the JetBackup 5.4 
 
 JetBackup's [orphan account guide](https://docs.jetbackup.com/v5.4/adminpanel/accounts.html) distinguishes backup histories for reused usernames. Its [FAQ](https://docs.jetbackup.com/v5.4/adminpanel/faq.html) describes manual account creation and component recovery when the backup lacks panel configuration. TheBackup binds one enrolled identity per username to its repository and checks ownership again before activation.
 
+JetBackup’s [clone jobs](https://docs.jetbackup.com/v5.4/adminpanel/cloneJobs.html) and [clone API](https://docs.jetbackup.com/v5.4/api/CloneJobs/manageCloneJob.html) describe live account transfers, component selection, destination defaults, filtering, scheduling and monitoring. JetBackup uses rsync and its own restore tools. TheBackup uses a dedicated receiver, changed blocks over SSH and cPanel’s native restore tools. The [per-account clone hook](https://docs.jetbackup.com/v5.4/adminpanel/Hooks/cloneAccountHook.html) and [whole-job hook](https://docs.jetbackup.com/v5.4/adminpanel/Hooks/cloneHook.html) are separate comparison criteria.
+
 JetBackup treats databases and users as separate backup items. TheBackup uses cPanel's [MySQL user inventory](https://api.docs.cpanel.net/specifications/cpanel.openapi/user-management/mysql-list_users) and [privilege list](https://api.docs.cpanel.net/specifications/cpanel.openapi/user-management/mysql-get_privileges_on_database). Since [setting privileges](https://api.docs.cpanel.net/specifications/cpanel.openapi/user-management/mysql-set_privileges_on_database) replaces the whole list, the service computes the proposed list before sending it. For PostgreSQL it checks [database membership](https://api.docs.cpanel.net/specifications/cpanel.openapi/postgresql-database-management/postgresql-list_databases) and direct grants before using [grant all](https://api.docs.cpanel.net/specifications/cpanel.openapi/postgresql-user-management/postgresql-grant_all_privileges).
 
 The [access guide](https://docs.jetbackup.com/v5.4/adminpanel/gettingStarted.html) describes reseller access scoped to owned accounts and the additional administrative access a panel can delegate. The [permissions guide](https://docs.jetbackup.com/v5.4/adminpanel/permissions.html) distinguishes server defaults from individual overrides. TheBackup requires an explicit link to the current account owner. The [restore conditions API](https://docs.jetbackup.com/v5.4/api/RestoreConditions/manageRestoreCondition.html) lets providers define statements that users must accept before restoring. The [hooks API](https://docs.jetbackup.com/v5.4/api/Hooks/manageHook.html) covers scripts before or after backup, restore, download, reindex and cloning operations. JetBackup describes [job](https://docs.jetbackup.com/v5.4/adminpanel/Hooks/backupHook.html) and [account](https://docs.jetbackup.com/v5.4/adminpanel/Hooks/backupAccountHook.html) callbacks. TheBackup uses its own JSON format. These are comparison criteria. TheBackup’s current permissions and remaining gaps are listed below.
@@ -683,14 +725,15 @@ The `manageBackupJob` and `manageAccountFilter` help entries describe OR within 
 | --- | --- | --- |
 | Account backup | Named jobs, selected components, database name and size filters, file rules, mail folder exclusions, multiple schedules, independent retention, encrypted snapshots, directory jobs, tar and gzip archives | Licensed cpmove package and restore compatibility |
 | Shared jobs | Saved and inline filters, per-job change previews, job duplication, tags, automatic enrolment, schedule tracking and paused recovery | Licensed quota and suspension behaviour, delegated management and encryption-state filters |
-| Destinations | WHM profiles, connection limits, local and SFTP capacity checks, S3 object measurements and budgets, Compliance Object Lock, recovery from protected versions, read-only and disabled modes, repository identity checks, secondary setup and recovery | Hosted provider and lifecycle acceptance, provider-specific quotas, additional destination types, cloning and delegated permissions |
+| Destinations | WHM profiles, connection limits, local and SFTP capacity checks, S3 object measurements and budgets, Compliance Object Lock, recovery from protected versions, read-only and disabled modes, repository identity checks, secondary setup and recovery | Hosted provider and lifecycle acceptance, provider-specific quotas, additional destination types and delegated permissions |
+| Account cloning | Paired SSH receivers, account filters, scheduled and manual runs, component and path exclusions, encrypted block reuse after interruption, guarded refresh, suspension, owner and package overrides, monitoring and per-account hooks | Licensed cPanel transfer and refresh, separate database user selection, delegated management, multiple receivers per job, after-job triggers and whole-job hooks |
 | Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, guarded mailbox creation, restriction recovery, quota recovery and undo, address and domain forwarders, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging and queued creation of missing accounts from primary or secondary storage | Licensed account recovery, multiple historical identities per username, in-place component restores, catch-alls and filters, licensed mail, database, DNS, cron, SSL and FTP acceptance |
 | Databases | MySQL, MariaDB and PostgreSQL copies, reviewed replacement and undo with the previous data retained | Licensed cPanel database mappings and grants, remote servers and additional schema layouts |
 | Database users | Separate MySQL, MariaDB and PostgreSQL inventories, login creation, selected grants, restored copies, JSON export and guarded undo | Licensed UAPI behaviour, credential portability, nonstandard role and object permissions |
-| Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, per-job monitoring, queue wait and backup age warnings, immediate and daily email alerts, notes, provider-defined restore conditions, per-account hooks, protection, retention and integrity checks | Aggregate shared-job and clone hooks, additional notification providers and advanced permissions |
+| Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, per-job monitoring, queue wait and backup age warnings, immediate and daily email alerts, notes, provider-defined restore conditions, per-account hooks, protection, retention and integrity checks | Aggregate shared-job hooks, additional notification providers and advanced permissions |
 | Two-step verification | Authenticator setup, server policy, one-use recovery codes, protected CLI and downloads, revocation and replacement-host enrolment | Licensed WHM and cPanel session behaviour, interaction with native panel MFA |
 | Privacy | Provider agreements and privacy policies, per-user acknowledgements, fresh approval after changes or server replacement | Termination and orphan retention policies, dated log and alert expiry, user-managed encryption options |
-| Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs, cloning and full server rebuild |
+| Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs and full server rebuild |
 | Reseller access | Explicit owner links, 22 permissions, server defaults, locked denials, account overrides and revocation | Delegated administration, licensed WHM access controls and session tests |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, panel acceptance |
 

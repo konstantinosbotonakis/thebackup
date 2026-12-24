@@ -31,6 +31,7 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	ClonePeers        []cloneChoice     `json:",omitempty"`
 	Swap              *swapReview       `json:",omitempty"`
 	Filters           []libraryEntry    `json:",omitempty"`
 	FilterImpact      *filterImpact     `json:",omitempty"`
@@ -119,6 +120,13 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		return s.storageAction(ctx, q, uid)
 	case "accountFilters", "saveAccountFilter", "removeAccountFilter", "previewAccountFilter":
 		return s.filterAction(ctx, q, uid)
+	case "clonePeers":
+		if uid != 0 {
+			return res, denied
+		}
+		choices, err := cloneChoices()
+		res.ClonePeers = choices
+		return res, err
 	case "groupProfiles", "groupJobs", "saveGroup", "removeGroup", "previewGroup", "runGroup":
 		return s.groupAction(ctx, q, uid)
 	}
@@ -593,7 +601,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		state.Plans = nil
 		state.Format = ""
 		state.LockDays = 0
-		state.GroupSlots, state.Tags = nil, nil
+		state.GroupSlots, state.Tags, state.LastClone = nil, nil, nil
 		state.QueuePolicy = QueuePolicy{}
 		state.Monitor, state.MonitorSince = backupMonitor{}, time.Time{}
 		state.NextSchedule = ""
@@ -617,6 +625,9 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		state.OriginalRestore = t.fileAccess(uid, state)
 	}
 	state.Jobs = slices.Clone(state.Jobs)
+	if uid != 0 {
+		state.Jobs = slices.DeleteFunc(state.Jobs, func(j Job) bool { return j.Action == "clone" })
+	}
 	for i := range state.Jobs {
 		j := &state.Jobs[i]
 		if uid != 0 && !t.ownsJob(uid, *j) && (role == "Reseller" || j.Grant != "") {
@@ -657,6 +668,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 			}
 		}
 		j.DBStamp = ""
+		j.CloneBinding = ""
 		if uid != 0 && (j.PrepareSwap || j.Action == "restoreDatabaseInPlace" || j.Action == "undoDatabase") && (!t.ownsJob(uid, *j) || !t.swapAccess(uid, state, dumpEngine(j.Path))) {
 			j.Point, j.Path, j.Target, j.Result, j.DBEngine, j.Tables, j.PrepareSwap = "", "", "", "", "", 0, false
 		}
@@ -824,9 +836,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, dbSwapUnsupported, lockLifecycle, lockWindow, lockRequired, lockReview, lockInvalid, lockUnverified, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
+		case invalid, cloneInvalid, dbSwapUnsupported, lockLifecycle, lockWindow, lockRequired, lockReview, lockInvalid, lockUnverified, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
-		case dbSwapBusy, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, filterChanged, filterInUse, dbUsersChanged, ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
+		case cloneChanged, cloneUnavailable, dbSwapBusy, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, filterChanged, filterInUse, dbUsersChanged, ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)
 		default:
 			http.Error(w, "Operation unavailable. Check the service log.", 500)

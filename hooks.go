@@ -59,6 +59,7 @@ type hookView struct {
 	Runner   string
 	Targets  []hookTarget
 	Shared   map[string]string
+	Clones   map[string]string
 }
 
 func (h hookDefinition) valid() bool {
@@ -68,13 +69,13 @@ func (h hookDefinition) valid() bool {
 	if !hookFilename.MatchString(h.Script) || !digest.MatchString(h.SHA256) || !digest.MatchString(h.Runner) || h.Timeout < 1 || h.Timeout > maxHookSeconds {
 		return false
 	}
-	if h.When != "before" && h.When != "after" || !slices.Contains([]string{"backup", "restore", "download", "index", "check", "sync", "compact"}, h.Event) {
+	if h.When != "before" && h.When != "after" || !slices.Contains([]string{"backup", "clone", "restore", "download", "index", "check", "sync", "compact"}, h.Event) {
 		return false
 	}
 	if h.Account != "" && (!username.MatchString(h.Account) || !digest.MatchString(h.Binding)) || h.Account == "" && h.Binding != "" {
 		return false
 	}
-	if h.PlanID != "" && (h.Event != "backup" || h.PlanID != "default" && !digest.MatchString(h.PlanID)) {
+	if h.PlanID != "" && (h.Event != "backup" && h.Event != "clone" || h.Event == "clone" && h.PlanID == "default" || h.PlanID != "default" && !digest.MatchString(h.PlanID)) {
 		return false
 	}
 	for i, field := range h.Fields {
@@ -145,7 +146,7 @@ func (s *hookStore) snapshot() hookBook {
 
 func (s *Service) hookOptions() hookView {
 	runner, _ := hookCredential()
-	view := hookView{hookBook: s.hooks.snapshot(), Shared: map[string]string{}, Programs: map[string]string{}, Latest: map[string]hookLastRun{}}
+	view := hookView{hookBook: s.hooks.snapshot(), Shared: map[string]string{}, Clones: map[string]string{}, Programs: map[string]string{}, Latest: map[string]hookLastRun{}}
 	configured := map[string]string{}
 	for _, hook := range view.Items {
 		configured[reviewDigest(hook)] = hook.ID
@@ -155,7 +156,11 @@ func (s *Service) hookOptions() hookView {
 		view.Programs = hookPrograms(runner.Gid)
 	}
 	for _, g := range s.groups.snapshot() {
-		view.Shared[g.Plan.ID] = g.Plan.Name
+		if g.Clone != nil {
+			view.Clones[g.Plan.ID] = g.Plan.Name
+		} else {
+			view.Shared[g.Plan.ID] = g.Plan.Name
+		}
 	}
 	tenants := s.registry()
 	for _, name := range slices.Sorted(maps.Keys(tenants)) {
@@ -197,7 +202,10 @@ func (v hookView) check(h hookDefinition) error {
 		}
 		plans = v.Targets[i].Plans
 	}
-	if h.PlanID != "" && h.PlanID != "default" && plans[h.PlanID] == "" && v.Shared[h.PlanID] == "" {
+	if h.Event == "clone" && h.PlanID != "" && v.Clones[h.PlanID] == "" {
+		return hookChanged
+	}
+	if h.Event != "clone" && h.PlanID != "" && h.PlanID != "default" && plans[h.PlanID] == "" && v.Shared[h.PlanID] == "" {
 		return hookChanged
 	}
 	return nil

@@ -338,7 +338,15 @@ function filterEditor(group, library = [], definition = false) {
   }
   const element = div(
     "panel group-editor",
-    el("h2", "", definition ? "Account selection" : "Which accounts to back up"),
+    el(
+      "h2",
+      "",
+      definition
+        ? "Account selection"
+        : group.Clone
+          ? "Which accounts to clone"
+          : "Which accounts to back up",
+    ),
     el(
       "p",
       "muted",
@@ -361,11 +369,13 @@ function filterEditor(group, library = [], definition = false) {
   return { element, read, enrolment };
 }
 
-async function saveGroup(Group) {
-  await api("saveGroup", { Group: { ...Group, Report: undefined } });
+async function saveGroup(Group, Confirmation) {
+  if (Group.Clone && !Group.Plan.Disabled && !Confirmation)
+    return confirmClone(Group, false, (peer) => saveGroup(Group, peer));
+  await api("saveGroup", { Confirmation, Group: { ...Group, Report: undefined } });
   $("dialog").close();
   await load(active?.Name, "plans");
-  notice("Shared job saved.");
+  notice(Group.Clone ? "Clone job saved." : "Shared job saved.");
 }
 
 async function reviewGroup(g) {
@@ -378,9 +388,41 @@ async function reviewGroup(g) {
     Filter: g.Filter,
     Enrol: g.Enrol,
     Profile: g.Profile,
+    Clone: g.Clone,
   };
   const { GroupPreview: preview } = await api("previewGroup", { Group });
   if (seq !== browseID || !$("dialog").open) return;
+  if (g.Clone && !g.Plan.Disabled && preview.Members?.length) {
+    confirmClone(
+      g,
+      true,
+      async (Confirmation) => {
+        const { Batch } = await api("runGroup", { Group, Approval: preview.Approval, Confirmation });
+        const failed = Batch.filter((item) => !item.Queued);
+        modal(
+          "Clone job",
+          el(
+            "p",
+            "",
+            Batch.length -
+              failed.length +
+              " of " +
+              Batch.length +
+              " accounts queued for " +
+              g.Clone.Peer +
+              ".",
+          ),
+          ...failed.map((item) => el("p", "bad", item.Account + " · " + item.Reason)),
+          btn("View queue", async () => {
+            $("dialog").close();
+            await load(active?.Name, "queue");
+          }),
+        );
+      },
+      preview,
+    );
+    return;
+  }
   const actions = div(
     "actions",
     btn("Close", () => $("dialog").close()),
@@ -410,7 +452,9 @@ async function reviewGroup(g) {
     el(
       "p",
       "",
-      describeScope(g.Plan) + " · " + (g.Plan.Disabled ? "Paused" : "Uses the saved retention limits."),
+      g.Clone
+        ? cloneDescription(g.Clone)
+        : describeScope(g.Plan) + " · " + (g.Plan.Disabled ? "Paused" : "Uses the saved retention limits."),
     ),
     ...(preview.Members?.some((m) => m.New)
       ? [
@@ -434,7 +478,9 @@ function removeGroup(g) {
     el(
       "p",
       "",
-      "This stops future runs and prevents waiting captures from starting. Existing backups stay in each account’s storage.",
+      g.Clone
+        ? "This stops waiting and future runs. Accounts and data on the destination stay in place."
+        : "This stops future runs and prevents waiting captures from starting. Existing backups stay in each account’s storage.",
     ),
     div(
       "actions",
@@ -492,7 +538,7 @@ async function sharedJobs(container) {
       "grow",
       el("strong", "", p.Name),
       el("small", "", describeGroup(f, Filters)),
-      el("small", "", describeScope(p)),
+      el("small", g.Clone ? "scope-label" : "", g.Clone ? cloneDescription(g.Clone) : describeScope(p)),
       el("small", "", p.Times?.map(describeTime).join(" · ") || "Manual only"),
     );
     if (describeMonitor(p.Monitor)) details.append(el("small", "muted", describeMonitor(p.Monitor)));
@@ -521,7 +567,7 @@ async function sharedJobs(container) {
         div(
           "actions",
           btn(p.Disabled ? "Preview accounts" : "Review and run", () => reviewGroup(g)),
-          btn("Edit", () => editPlan(p, g, Filters)),
+          btn("Edit", () => (g.Clone ? editClone(g, Filters) : editPlan(p, g, Filters))),
           btn("Duplicate", () => duplicatePlan(p, g, Filters)),
           btn(p.Disabled ? "Resume" : "Pause", () => {
             const save = () => saveGroup({ ...g, Plan: { ...p, Disabled: !p.Disabled } });

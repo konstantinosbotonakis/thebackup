@@ -1,5 +1,6 @@
 const hookEvents = {
   backup: "Backup",
+  clone: "Clone account",
   restore: "Restore or undo",
   download: "Prepare download",
   index: "Refresh catalogue",
@@ -8,10 +9,10 @@ const hookEvents = {
   compact: "Reclaim storage",
 };
 const hookFields = {
-  plan: "Backup job ID",
+  plan: "Job ID",
   point: "Recovery point ID",
   timing: "Start and finish times",
-  size: "Recovery point size and file count",
+  size: "Recovery point size and file count or clone size",
 };
 function hookButton() {
   return btn("Automation hooks", manageHooks, "", "hooks");
@@ -47,7 +48,7 @@ async function manageHooks() {
   const scope = (name) => (state.Targets || []).find((t) => t.Account === name);
   const jobName = (account, id) => {
     if (id === "default") return "Default backup";
-    return state.Shared[id] || scope(account)?.Plans[id] || "Job unavailable";
+    return state.Clones?.[id] || state.Shared[id] || scope(account)?.Plans[id] || "Job unavailable";
   };
   const ready = () => state.Runner && Object.keys(state.Programs).length > 0;
   function missing(h) {
@@ -55,7 +56,13 @@ async function manageHooks() {
     if (h.Runner !== state.Runner || state.Programs[h.Script] !== h.SHA256)
       return "Program or service user changed";
     if (h.Account && scope(h.Account)?.Binding !== h.Binding) return "Account changed or unavailable";
-    if (h.PlanID && h.PlanID !== "default" && !state.Shared[h.PlanID] && !scope(h.Account)?.Plans[h.PlanID])
+    if (
+      h.PlanID &&
+      h.PlanID !== "default" &&
+      !state.Shared[h.PlanID] &&
+      !state.Clones?.[h.PlanID] &&
+      !scope(h.Account)?.Plans[h.PlanID]
+    )
       return "Job unavailable";
     return "";
   }
@@ -226,8 +233,14 @@ async function manageHooks() {
     account.value = h ? h.Account : scope(active?.Name)?.Account || "";
     if (h?.Account && scope(h.Account)?.Binding !== h.Binding) account.selectedIndex = -1;
     const plan = el("select", "");
-    const jobField = field("Backup job", plan);
+    const jobField = field("Job", plan);
     function jobs(id = "") {
+      if (event.value === "clone") {
+        plan.replaceChildren(new Option("All clone jobs", ""));
+        for (const [key, label] of Object.entries(state.Clones || {})) plan.append(new Option(label, key));
+        plan.value = id;
+        return;
+      }
       plan.replaceChildren(new Option("All backup jobs", ""), new Option("Default backup", "default"));
       for (const [key, label] of Object.entries(scope(account.value)?.Plans || {}))
         plan.append(new Option(label, key));
@@ -251,14 +264,18 @@ async function manageHooks() {
       choices.append(el("label", "", input, label));
     }
     function update() {
-      jobField.hidden = event.value !== "backup";
+      jobField.hidden = !["backup", "clone"].includes(event.value);
       hash.textContent = program.value ? "SHA-256 · " + state.Programs[program.value] : "";
       summary.textContent =
         phase.value === "before"
           ? "A failed or timed-out program stops this operation."
           : "The operation keeps its result even if the program fails.";
     }
-    phase.onchange = event.onchange = program.onchange = update;
+    phase.onchange = program.onchange = update;
+    event.onchange = () => {
+      jobs();
+      update();
+    };
     account.onchange = () => jobs();
     update();
     const save = btn(
@@ -266,7 +283,7 @@ async function manageHooks() {
       async () => {
         for (const input of [name, program, deadline]) if (!input.reportValidity()) return;
         if (account.selectedIndex < 0 || (!jobField.hidden && plan.selectedIndex < 0)) {
-          error.textContent = "Select the account and backup job again.";
+          error.textContent = "Select the account and job again.";
           error.focus();
           return;
         }

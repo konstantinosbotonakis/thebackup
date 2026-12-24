@@ -4,7 +4,12 @@ const monitorNames = {
   WaitMinutes: "Waiting for",
   LimitMinutes: "Stop attempt after",
 };
-const monitorReasons = { missing: "No backup", running: "Running too long", waiting: "Waiting too long" };
+const monitorReasons = {
+  missing: "No backup",
+  missingClone: "No clone",
+  running: "Running too long",
+  waiting: "Waiting too long",
+};
 const monitorUnit = (n) => (n && n % 1440 === 0 ? 1440 : n && n % 60 === 0 ? 60 : 1);
 function monitorSpan(minutes) {
   const unit = monitorUnit(minutes),
@@ -22,10 +27,10 @@ function describeMonitor(m) {
     ? "Thresholds · " + rules.map(([key, title]) => title + " " + monitorSpan(m[key])).join(" · ")
     : "";
 }
-function monitorEditor(value = {}) {
+function monitorEditor(value = {}, clone = false) {
   const fields = {};
   const rows = div("monitor-fields");
-  const summary = el("summary", "", "Backup monitoring");
+  const summary = el("summary", "", clone ? "Clone monitoring" : "Backup monitoring");
   const element = el(
     "details",
     "monitor-editor",
@@ -33,12 +38,14 @@ function monitorEditor(value = {}) {
     el(
       "p",
       "",
-      "Zero turns off an alert. Each backup attempt stops at its time limit. Configure email in Queue → Backup monitoring.",
+      "Zero turns off an alert. Each attempt stops at its time limit. Configure email in Queue → Backup monitoring.",
     ),
     rows,
   );
   element.open = !!describeMonitor(value);
-  for (const [key, title] of Object.entries(monitorNames)) {
+  for (const [key, title] of Object.entries(
+    clone ? { ...monitorNames, GapMinutes: "No clone for" } : monitorNames,
+  )) {
     const current = key === "LimitMinutes" ? value[key] || 720 : value[key] || 0;
     const unit = el("select", "");
     for (const [amount, name] of [
@@ -209,7 +216,7 @@ async function monitorScreen() {
         );
       } else {
         detail.append(
-          el("small", "", "Last backup · " + when(row.LastBackup)),
+          el("small", "", (row.Clone ? "Last clone handoff · " : "Last backup · ") + when(row.LastBackup)),
           el("small", "muted", describeMonitor(row.Monitor)),
         );
         if (alerts.length)

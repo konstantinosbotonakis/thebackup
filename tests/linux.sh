@@ -56,3 +56,4 @@ if [[ -n ${TEST_RCLONE:-} ]]; then
    -v "$TEST_RCLONE:/rclone:ro" -v "$PWD/tests:/tests:ro" \
    thebackup-test:local bash /tests/s3.sh
 fi
+TEST_LINUX_RESTIC="$TEST_LINUX_RESTIC" TEST_THEBACKUP="$temp/thebackup-0.1.0/thebackup" bash tests/clone.sh

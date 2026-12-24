@@ -34,11 +34,12 @@ func (p QueuePolicy) valid() bool {
 		p.SlowMinutes >= 0 && p.SlowMinutes <= 10080 && p.StaleHours >= 0 && p.StaleHours <= 8760
 }
 
-func (j Job) capture() bool { return j.Action == "backup" || j.Action == "scheduled" }
-func (j Job) pending() bool { return j.State == "Queued" || j.State == "Retrying" }
-func (j Job) active() bool  { return j.pending() || j.State == "Running" }
+func (j Job) usesBackupWorker() bool { return j.capture() || j.Action == "clone" }
+func (j Job) capture() bool          { return j.Action == "backup" || j.Action == "scheduled" }
+func (j Job) pending() bool          { return j.State == "Queued" || j.State == "Retrying" }
+func (j Job) active() bool           { return j.pending() || j.State == "Running" }
 func (j Job) committing() bool {
-	return j.Stage == "applyDatabase" || j.Stage == "applyDBUser" || j.Stage == "applyAccount" || j.Stage == "applyDNS" || j.Stage == "applyCron" || j.Stage == "applySSL" || j.Stage == "applyFTP" || j.Stage == "applyMailbox" || j.Stage == "applyForwarders"
+	return j.Stage == "applyClone" || j.Stage == "applyDatabase" || j.Stage == "applyDBUser" || j.Stage == "applyAccount" || j.Stage == "applyDNS" || j.Stage == "applyCron" || j.Stage == "applySSL" || j.Stage == "applyFTP" || j.Stage == "applyMailbox" || j.Stage == "applyForwarders"
 }
 func (j Job) ready(now time.Time) bool { return j.pending() && !j.Paused && !j.RetryAt.After(now) }
 func (s State) active() bool           { return slices.ContainsFunc(s.Jobs, Job.active) }
@@ -57,14 +58,14 @@ func (s State) jobIndex(id string) int {
 
 func (j *Job) configure(p QueuePolicy, plan BackupPlan) {
 	switch j.Action {
-	case "backup", "scheduled":
+	case "backup", "scheduled", "clone":
 		j.LimitMinutes = plan.Monitor.LimitMinutes
 		j.Priority = p.Backup
 		if plan.Priority != "" {
 			j.Priority = plan.Priority
 		}
 		j.RetryLimit = p.Retries
-		if plan.NoRetry {
+		if j.Action == "clone" || plan.NoRetry {
 			j.RetryLimit = 0
 		}
 	case "sync":
@@ -291,6 +292,7 @@ func queueItems(tenants map[string]*Tenant, now time.Time) []queueItem {
 			j.UID = 0
 			j.Grant = ""
 			j.DBStamp = ""
+			j.CloneBinding = ""
 			j.LockSet = ""
 			j.DNS = nil
 			j.Cron = nil
@@ -300,7 +302,10 @@ func queueItems(tenants map[string]*Tenant, now time.Time) []queueItem {
 			j.Mailbox = nil
 			j.Forward, j.ForwardKinds = nil, forwardGrants{}
 			j.DNSUndoHash = ""
-			j.Path, j.Target, j.Folder, j.Result, j.MessageKey, j.CleanupUser = "", "", "", "", "", ""
+			if j.Action != "clone" {
+				j.Target = ""
+			}
+			j.Path, j.Folder, j.Result, j.MessageKey, j.CleanupUser = "", "", "", "", ""
 			rows = append(rows, queueItem{Account: name, Job: j, Slow: j.slow(state.QueuePolicy, now)})
 		}
 	}
@@ -421,7 +426,7 @@ func (s *Service) work(ctx context.Context) {
 			if creating && t.repo.Held != nil {
 				continue
 			}
-			if j.capture() && captures >= limits.BackupWorkers {
+			if j.usesBackupWorker() && captures >= limits.BackupWorkers {
 				continue
 			}
 			run, err := t.claim(ctx, j.ID, now)
@@ -433,8 +438,8 @@ func (s *Service) work(ctx context.Context) {
 				continue
 			}
 			creating = creating || t.repo.Held != nil
-			running[t] = j.capture()
-			if j.capture() {
+			running[t] = j.usesBackupWorker()
+			if j.usesBackupWorker() {
 				captures++
 			}
 			workers.Go(func() {

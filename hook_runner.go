@@ -144,6 +144,9 @@ func (h hookDefinition) payload(account string, j Job, points []Point) hookPaylo
 	if slices.Contains(h.Fields, "point") {
 		p.PointID = j.Point
 	}
+	if j.Clone != nil && slices.Contains(h.Fields, "size") {
+		p.Bytes = &j.Clone.Bytes
+	}
 	for _, point := range points {
 		if j.capture() && point.RunID == j.ID || j.Point != "" && point.ID == j.Point {
 			if slices.Contains(h.Fields, "point") {

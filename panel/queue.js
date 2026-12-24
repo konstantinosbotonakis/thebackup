@@ -85,6 +85,28 @@ function jobProgress(j) {
   if (inProgress(j) && j.Stage === "replicate") lines.push("Secondary copy");
   if (inProgress(j) && j.Stage === "retention") lines.push("Retention");
   if (inProgress(j) && j.Stage === "restoreMissing") lines.push("Checking the account package");
+  if (j.Action === "clone") {
+    lines.push("Clone to " + j.Target);
+    if (j.State === "Running")
+      lines.push(
+        {
+          sendClone: "Sending and verifying changed blocks",
+          applyClone: "Waiting for the destination’s cPanel report",
+        }[j.Stage] || "Packaging the live account",
+      );
+    if (j.Clone) {
+      const c = j.Clone;
+      if (j.State === "Review") lines.push(c.Refresh ? "Refreshed" : "Created");
+      lines.push(bytes(c.Sent) + " of " + bytes(c.Bytes) + " sent");
+      if (c.Skipped)
+        lines.push(
+          c.Skipped +
+            (c.Skipped === 1
+              ? " unsafe link or special file skipped"
+              : " unsafe links or special files skipped"),
+        );
+    }
+  }
   if (inProgress(j) && j.Stage === "applyAccount") lines.push("Creating the account in cPanel");
   if (inProgress(j) && j.Stage === "applySSL") lines.push("Installing and checking local HTTPS");
   if (inProgress(j) && j.Stage === "applyForwarders") lines.push("Checking mail forwarding changes");
@@ -138,7 +160,7 @@ function workerSettings(limits) {
     div(
       "queue-fields",
       el("label", "", "Concurrent jobs", workers),
-      el("label", "", "Concurrent backups", backups),
+      el("label", "", "Concurrent backups and clones", backups),
     ),
     el("label", "dispatch", paused, "Pause new starts on this server"),
     el(
@@ -184,6 +206,7 @@ function queueRow({ Job: j, Account: name, Slow }, busy) {
   if (
     ![
       "applyAccount",
+      "applyClone",
       "applyDNS",
       "applyCron",
       "applySSL",

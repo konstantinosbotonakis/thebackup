@@ -24,7 +24,7 @@ func (j Job) hookEvent() string {
 	switch j.Action {
 	case "download", "downloadArchive", "downloadDatabase":
 		return "download"
-	case "check", "index", "sync", "compact":
+	case "clone", "check", "index", "sync", "compact":
 		return j.Action
 	}
 	return ""

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"os/exec"
 	"slices"
 	"time"
@@ -45,7 +46,7 @@ func (t *Tenant) claim(parent context.Context, id string, now time.Time) (func()
 		return nil, err
 	}
 	limit := defaultAttemptMinutes
-	if j.capture() && j.LimitMinutes > 0 && j.LimitMinutes <= maxMonitorMinutes {
+	if j.usesBackupWorker() && j.LimitMinutes > 0 && j.LimitMinutes <= maxMonitorMinutes {
 		limit = j.LimitMinutes
 	}
 	ctx, cancel := context.WithTimeout(parent, time.Duration(limit)*time.Minute)
@@ -84,7 +85,7 @@ func (j Job) retryable(err error) bool {
 // Only fixed descriptions reach the panel. Command output can contain
 // secrets, repository addresses or filenames private to another operator.
 func problem(j Job, err error) string {
-	for _, issue := range []error{dbSwapUnsupported, dbSwapBusy, dbSwapDenied, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, lockLifecycle, lockRequired, lockUnverified, lockInvalid, dbUsersUnavailable, accountPackageInvalid, accountPresent, accountChanged, mailFilterFailed, postgresUnavailable, postgresImportFailed, databaseEmpty, databaseUnavailable, databaseChanged, databaseDumpMissing} {
+	for _, issue := range []error{cloneUnavailable, cloneConflict, cloneChanged, cloneUnconfirmed, cloneInvalid, dbSwapUnsupported, dbSwapBusy, dbSwapDenied, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, lockLifecycle, lockRequired, lockUnverified, lockInvalid, dbUsersUnavailable, accountPackageInvalid, accountPresent, accountChanged, mailFilterFailed, postgresUnavailable, postgresImportFailed, databaseEmpty, databaseUnavailable, databaseChanged, databaseDumpMissing} {
 		if errors.Is(err, issue) {
 			return issue.Error()
 		}
@@ -176,6 +177,11 @@ func (j *Job) outcome(now time.Time, ctxErr, err error) {
 	j.State = "Completed"
 	// WHM keeps newly created accounts on hold. The standalone command
 	// reports its completed handoff to existing CLI hooks.
+	if j.Action == "clone" && err == nil {
+		j.State = "Review"
+		j.Problem = "Account found on the destination. Check the cPanel report for skipped items and verify the site before switching traffic."
+		return
+	}
 	if j.Stage == "applyAccount" && j.Action == "restoreMissing" && err == nil {
 		j.State = "Review"
 		j.Unconfirmed = false
@@ -187,6 +193,13 @@ func (j *Job) outcome(now time.Time, ctxErr, err error) {
 	}
 	j.Unconfirmed = errors.Is(err, publicationUnknown)
 	switch {
+	case errors.Is(err, cloneUnconfirmed):
+		j.State = "Partial"
+		j.Unconfirmed = true
+		j.Problem = cloneUnconfirmed.Error()
+	case errors.Is(err, cloneConflict), errors.Is(err, cloneChanged):
+		j.State = "Conflict"
+		j.Problem = problem(*j, err)
 	case j.Action == "restoreMissing" && (errors.Is(err, accountUnconfirmed) || j.Stage == "applyAccount" && errors.Is(ctxErr, context.Canceled)):
 		j.State = "Partial"
 		j.Unconfirmed = true
@@ -303,6 +316,13 @@ func (t *Tenant) finish(parent, ctx context.Context, j Job, points []Point, err 
 	}
 	s.Jobs = slices.Clone(s.Jobs)
 	s.Jobs[i] = j
+	if j.Action == "clone" && j.State == "Review" {
+		s.LastClone = maps.Clone(s.LastClone)
+		if s.LastClone == nil {
+			s.LastClone = map[string]cloneStamp{}
+		}
+		s.LastClone[j.PlanID] = cloneStamp{j.GroupVersion, j.Finished}
+	}
 	if points != nil {
 		s.Points = points
 		s.Indexed = now
