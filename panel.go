@@ -38,6 +38,9 @@ var cronScript string
 //go:embed panel/ssl.js
 var sslScript string
 
+//go:embed panel/mailboxes.js
+var mailboxScript string
+
 //go:embed panel/ftp.js
 var ftpScript string
 
@@ -60,7 +63,7 @@ var storageScript string
 var icon []byte
 
 func page(nonce string) string {
-	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{javascript, planScript, recoveryScript, queueScript, dnsScript, cronScript, sslScript, ftpScript, databaseScript, groupsScript, forwardScript, archiveScript, storageScript}, "\n")).Replace(layout)
+	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{javascript, planScript, recoveryScript, queueScript, dnsScript, cronScript, sslScript, ftpScript, mailboxScript, databaseScript, groupsScript, forwardScript, archiveScript, storageScript}, "\n")).Replace(layout)
 }
 
 func panel(w http.ResponseWriter, r *http.Request) {

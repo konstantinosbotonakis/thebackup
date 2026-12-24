@@ -23,6 +23,9 @@ for local in shop receipts other; do
  if [[ $local = receipts && ${RECEIPT_FORMAT:-maildir} = mdbox ]];then extra='userdb_mail_driver=mdbox userdb_mailbox_list_layout=fs';fi
  echo "$local@example.test::$(id -u "$u"):$(id -g "$u")::$home::$extra" >> /etc/dovecot/users
 done
+mkdir -m 700 /lab
+if [[ ${RECEIPT_FORMAT:-maildir} = mdbox ]];then touch /lab/mdbox;fi
+sed -i '/^shop@/s/$/ userdb_quota_storage_size=32M/; /^receipts@/s/$/ userdb_quota_storage_size=16M/' /etc/dovecot/users
 dovecot --version
 dovecot -F &
 mailpid=$!
@@ -46,21 +49,11 @@ else
 fi
 save other@example.test INBOX sibling
 doveadm backup -u "$shop" -p mailbox_list_layout=fs mdbox:/home/alice/mail/example.test/removed
-cat >/usr/local/cpanel/bin/whmapi1 <<'SH'
-#!/usr/bin/perl
-use strict;
-use JSON::PP;
-die unless join(" ",@ARGV) eq "--output=json --input=json uapi_cpanel";
-my $p=decode_json(do { local $/; <STDIN> });
-die unless $p->{'cpanel.user'} eq 'alice' && $p->{'cpanel.module'} eq 'Email' && $p->{'cpanel.function'} eq 'list_pops' && $p->{skip_main}==1;
-my @data=map { +{email=>$_,suspended_login=>0} } ('shop@example.test','receipts@example.test','other@example.test');
-push @data,{email=>'suspended@example.test',suspended_login=>1};
-print encode_json({metadata=>{result=>1},data=>{uapi=>{status=>1,errors=>undef,data=>\@data}}});
-SH
+cp /tests/whm-mailboxes.pl /usr/local/cpanel/bin/whmapi1
 cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
 #!/bin/bash
 set -eu
-dest="$3/cpmove-$2/homedir"
+dest="${!#}/cpmove-alice/homedir"
 mkdir -p "$dest"
 cp -a /home/alice/mail "$dest/mail"
 ln -s /home/bob/mail/example.test/other "$dest/mail/example.test/alias"
@@ -83,7 +76,7 @@ waitjob(){
   status=$(ctl alice '{"Action":"status","Account":"alice"}')
   current=$(value State)
   if [[ $current == "$1" ]];then return;fi
-  if [[ $current != Queued && $current != Running ]]; then echo "got $current instead of $1";exit 1;fi
+  if [[ $current != Queued && $current != Running ]]; then echo "got $current instead of $1 $(value Problem)";exit 1;fi
   sleep .2
  done
  exit 1
@@ -179,3 +172,5 @@ test "$(doveadm search -u other@example.test all | wc -l)" = 1
 test "$(doveadm search -u "$shop" all | wc -l)" = 5
 test -z "$(find /tmp -maxdepth 1 -name 'thebackup-mail-*' -print -quit)"
 echo 'PASS: whole mdbox mailbox into separate folder with nested messages verified, original and sibling unchanged'
+
+source /tests/mailbox-recovery.sh

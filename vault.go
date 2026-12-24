@@ -32,6 +32,7 @@ type savedPolicy struct {
 	OnDemand, OriginalRestore, DatabaseRecovery, MailRecovery bool
 	PostgresRecovery                                          bool
 	DNSRecovery, CronRecovery, SSLRecovery, FTPRecovery       bool
+	MailboxRecovery                                           bool
 	AlertEmail                                                string
 }
 
@@ -54,7 +55,7 @@ type vaultManifest struct {
 func portable(s State) savedPolicy {
 	p := savedPolicy{Format: s.Format, ForwardRecovery: s.ForwardRecovery, DomainForwardRecovery: s.DomainForwardRecovery, Tags: slices.Clone(s.Tags), QueuePolicy: s.QueuePolicy, HadPoints: len(s.Points) > 0, Calendar: s.Calendar, Schedule: s.Schedule, Retention: s.Retention, Notes: maps.Clone(s.Notes),
 		OnDemand: s.OnDemand, OriginalRestore: s.OriginalRestore, DatabaseRecovery: s.DatabaseRecovery, PostgresRecovery: s.PostgresRecovery, MailRecovery: s.MailRecovery, AlertEmail: s.AlertEmail,
-		DNSRecovery: s.DNSRecovery, CronRecovery: s.CronRecovery, SSLRecovery: s.SSLRecovery, FTPRecovery: s.FTPRecovery, Plans: slices.Clone(s.Plans)}
+		DNSRecovery: s.DNSRecovery, CronRecovery: s.CronRecovery, SSLRecovery: s.SSLRecovery, FTPRecovery: s.FTPRecovery, MailboxRecovery: s.MailboxRecovery, Plans: slices.Clone(s.Plans)}
 	for _, point := range s.Points {
 		if _, ok := p.Notes[point.ID]; ok && point.Original != "" {
 			if p.Origins == nil {
@@ -82,7 +83,7 @@ func (p savedPolicy) validate(a Account) error {
 			return invalid
 		}
 	}
-	if a.Directory != "" && (p.OnDemand || p.DatabaseRecovery || p.PostgresRecovery || p.MailRecovery || p.OriginalRestore || p.DNSRecovery || p.CronRecovery || p.SSLRecovery || p.FTPRecovery || p.ForwardRecovery || p.DomainForwardRecovery) {
+	if a.Directory != "" && (p.OnDemand || p.DatabaseRecovery || p.PostgresRecovery || p.MailRecovery || p.OriginalRestore || p.DNSRecovery || p.CronRecovery || p.SSLRecovery || p.MailboxRecovery || p.FTPRecovery || p.ForwardRecovery || p.DomainForwardRecovery) {
 		return invalid
 	}
 	for id, origin := range p.Origins {

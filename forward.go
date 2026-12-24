@@ -1,9 +1,7 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -315,38 +313,14 @@ func (t *Tenant) forwardUndo(s State, id string, uid uint32, now time.Time) (Job
 }
 
 func (r Repository) saveForwardUndo(id string, h forwardHistory) error {
-	gcm, err := r.undoCipher("forward")
-	if err != nil {
-		return err
-	}
-	raw, err := json.Marshal(h)
-	if err != nil {
-		return err
-	}
-	defer clear(raw)
-	return writeJSON(filepath.Join(r.Work, "forwardundo-"+id), gcm.Seal(nil, nil, raw, []byte(id)))
+	return r.saveUndo("forward", id, h)
 }
 func (r Repository) loadForwardUndo(id string) (forwardHistory, error) {
 	var h forwardHistory
-	gcm, err := r.undoCipher("forward")
-	if err != nil {
+	if err := r.loadUndo("forward", id, &h); err != nil {
 		return h, err
 	}
-	f, err := os.Open(filepath.Join(r.Work, "forwardundo-"+id))
-	if err != nil {
-		return h, missing
-	}
-	defer f.Close()
-	var sealed []byte
-	if readJSON(f, &sealed) != nil {
-		return h, invalid
-	}
-	raw, err := gcm.Open(nil, nil, sealed, []byte(id))
-	if err != nil {
-		return h, invalid
-	}
-	defer clear(raw)
-	if readJSON(bytes.NewReader(raw), &h) != nil || !digest.MatchString(h.After) || len(h.Rules) == 0 || len(h.Rules) > maxForwardChanges {
+	if !digest.MatchString(h.After) || len(h.Rules) == 0 || len(h.Rules) > maxForwardChanges {
 		return h, invalid
 	}
 	for _, r := range h.Rules {

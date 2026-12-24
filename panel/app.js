@@ -97,6 +97,8 @@ const labels = {
   undoCron: "Undo cron restore",
   restoreSSL: "Install SSL certificate",
   undoSSL: "Undo SSL restore",
+  restoreMailbox: "Restore mailbox settings",
+  undoMailbox: "Undo quota change",
   restoreFTP: "Restore FTP account",
   undoFTP: "Undo FTP settings",
 };
@@ -369,6 +371,9 @@ function points() {
             : []),
           ...(pointFiles(p)
             ? [btn("Browse files", () => browse(p, active.Directory ? "" : "homedir"), "", "folder")]
+            : []),
+          ...(!active.Directory && p.MailboxIndex && (isAdmin() || state.MailboxRecovery)
+            ? [btn("Mailbox settings", () => mailboxSettings(p), "", "mail")]
             : []),
           ...(!active.Directory && pointPart(p, "mail") && (isAdmin() || state.MailRecovery)
             ? [btn("Email", () => mailboxes(p), "", "mail")]
@@ -770,10 +775,21 @@ function jobs() {
       if (!j.PlanID) tools.append(btn("Retry", () => confirmTask(j.Action === "check" ? "check" : "backup")));
       else if (original && !original.Disabled) tools.append(btn("Run job", () => runPlan(original)));
     }
+    if (
+      j.MailboxCreated &&
+      j.Target &&
+      j.State === "Completed" &&
+      (isAdmin() || state.MailRecovery) &&
+      state.Points?.some((p) => p.ID === j.Point && pointPart(p, "mail"))
+    ) {
+      tools.append(btn("Recover messages", () => prepareRecreated(j), "", "mail"));
+    }
     if (j.CanRestoreMail) tools.append(btn("Choose messages", () => mailReview(j), "primary", "mail"));
     if (j.CanReview) tools.append(btn("Review changes", () => fileReview(j), "primary", "history"));
     if (j.CanUndo && j.Action === "restoreForwarders")
       tools.append(btn("Undo forwarding", () => forwardReview(j, true), "", "history"));
+    else if (j.CanUndo && j.Action === "restoreMailbox")
+      tools.append(btn("Undo quota change", () => undoMailbox(j), "", "history"));
     else if (j.CanUndo && j.Action === "restoreFTP")
       tools.append(btn("Undo FTP settings", () => undoFTP(j), "", "history"));
     else if (j.CanUndo && j.Action === "restoreSSL")
@@ -809,6 +825,7 @@ function jobs() {
           el("small", "", when(j.Created) + " · " + j.ID.slice(0, 12) + msg),
           ...jobProgress(j),
           ...(j.Forwarded ? [forwardResult(j)] : []),
+          ...(["restoreMailbox", "undoMailbox"].includes(j.Action) && j.Target ? [mailboxResult(j)] : []),
           ...(["restoreFTP", "undoFTP"].includes(j.Action) && j.Target ? [ftpResult(j)] : []),
           ...(["restoreSSL", "undoSSL"].includes(j.Action) && j.Target
             ? [
@@ -1096,6 +1113,9 @@ function settings() {
   const allowed = el("input", "");
   allowed.type = "checkbox";
   allowed.checked = state.OnDemand;
+  const mailboxRecovery = el("input", "");
+  mailboxRecovery.type = "checkbox";
+  mailboxRecovery.checked = state.MailboxRecovery;
   const mailRecovery = el("input", "");
   mailRecovery.type = "checkbox";
   mailRecovery.checked = state.MailRecovery;
@@ -1142,6 +1162,7 @@ function settings() {
       CronRecovery: cronRecovery.checked,
       SSLRecovery: sslRecovery.checked,
       FTPRecovery: ftpRecovery.checked,
+      MailboxRecovery: mailboxRecovery.checked,
       MailRecovery: mailRecovery.checked,
       ForwardRecovery: forwardRecovery.checked,
       DomainForwardRecovery: domainForwardRecovery.checked,
@@ -1174,7 +1195,13 @@ function settings() {
               "",
               "This allows the account and its applications to replace live files after a preview. Resellers retain copy-only access.",
             ),
-            el("label", "", mailRecovery, "Allow the account to recover email"),
+            el("label", "", mailboxRecovery, "Allow the account to restore mailbox settings"),
+            el(
+              "p",
+              "",
+              "The account and its applications can recreate missing addresses and restore quotas. This requires Email Accounts access in cPanel. Resellers do not inherit this permission.",
+            ),
+            el("label", "", mailRecovery, "Allow the account to recover email messages"),
             el(
               "p",
               "",
@@ -1265,7 +1292,7 @@ function modal(title, ...items) {
 }
 $("dialog").onclose = () => {
   browseID++;
-  if (!$("dialog").open && $("body").querySelector(".cron-private,.forward-private"))
+  if (!$("dialog").open && $("body").querySelector(".cron-private,.forward-private,.mailbox-private"))
     $("body").replaceChildren();
 };
 function confirmTask(action, data = {}, point) {
@@ -1274,8 +1301,9 @@ function confirmTask(action, data = {}, point) {
     !active.Directory &&
     (isAdmin() || state.OriginalRestore) &&
     (!point || pointPart(point, "home")) &&
-    data.Path !== "homedir/mail" &&
-    !data.Path.startsWith("homedir/mail/")
+    !/^homedir\/(?:mail(?:\/|$)|etc\/[^/]+\/(?:passwd|shadow|quota|@pwcache)(?:\/|$)|\.cpanel\/email_accounts(?:\.json|_count)$)/.test(
+      data.Path,
+    )
   ) {
     modal(
       "Restore files",
@@ -1294,7 +1322,9 @@ function confirmTask(action, data = {}, point) {
           "p",
           "",
           "Compare this backup with the current files. Review the differences in Activity before changing anything." +
-            (data.Path === "homedir" ? " Use Email to recover messages separately." : ""),
+            (data.Path === "homedir"
+              ? " This skips mail and mailbox settings. Recover them separately."
+              : ""),
         ),
         btn("Prepare preview", () => submit("previewFiles", data), "", "history"),
       ),

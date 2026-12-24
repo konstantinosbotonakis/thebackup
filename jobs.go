@@ -25,8 +25,9 @@ type Request struct {
 	Group                                       *GroupJob
 	Tags                                        []string
 	Engine                                      databaseEngine
+	Mailbox                                     *mailboxSelection
 	FTP                                         *ftpSelection
-	FTPRecovery                                 bool
+	FTPRecovery, MailboxRecovery                bool
 	SSL                                         *sslSelection
 	SSLRecovery                                 bool
 	Cron                                        *cronSelection
@@ -66,6 +67,8 @@ type Job struct {
 	ForwardKinds                           forwardGrants     `json:",omitzero"`
 	Forwarded                              int               `json:",omitempty"`
 	GroupVersion                           string            `json:",omitempty"`
+	Mailbox                                *mailboxSelection `json:",omitempty"`
+	MailboxCreated                         bool              `json:",omitempty"`
 	FTP                                    *ftpSelection     `json:",omitempty"`
 	FTPUndoHash                            string            `json:",omitempty"`
 	FTPCreated, FTPReset                   bool              `json:",omitempty"`
@@ -102,7 +105,7 @@ type State struct {
 	ForwardRecovery, DomainForwardRecovery bool
 	GroupSlots                             map[string]string `json:",omitempty"`
 	Tags                                   []string          `json:",omitempty"`
-	FTPRecovery                            bool
+	FTPRecovery, MailboxRecovery           bool
 	SSLRecovery                            bool
 	CronRecovery                           bool
 	DNSRecovery                            bool
@@ -209,6 +212,10 @@ func openTenant(r Repository) (*Tenant, error) {
 			j.Unconfirmed = true
 			j.Problem = "Service stopped during a forwarding change. Review the live forwarders before trying again."
 		}
+		if j.Stage == "applyMailbox" {
+			j.Unconfirmed = true
+			j.Problem = "Service stopped during mailbox recovery. Check the email account and quota in cPanel before trying again."
+		}
 		if j.Stage == "applyFTP" {
 			j.Unconfirmed = true
 			j.Problem = "Service stopped during FTP recovery. Check the login, directory and quota in cPanel before trying again."
@@ -257,7 +264,7 @@ func (t *Tenant) allowsExport(uid uint32, s State, action, p string) bool {
 		return t.mailAccess(uid, s) && mailAddress(p) != ""
 	}
 	if action == "previewFiles" {
-		return t.fileAccess(uid, s) && validPath(p) && homePath(p) && p != "homedir/mail" && !strings.HasPrefix(p, mailRoot)
+		return t.fileAccess(uid, s) && validPath(p) && homePath(p) && !managedMailPath(strings.TrimPrefix(p, "homedir/"))
 	}
 	if action == "restoreDatabase" || action == "downloadDatabase" {
 		return t.databaseAccess(uid, s, dumpEngine(p))
@@ -351,7 +358,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 				return invalid
 			}
 		}
-		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.PostgresRecovery || q.OriginalRestore || q.MailRecovery || q.DNSRecovery || q.CronRecovery || q.SSLRecovery || q.FTPRecovery || q.ForwardRecovery || q.DomainForwardRecovery) {
+		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.PostgresRecovery || q.OriginalRestore || q.MailRecovery || q.DNSRecovery || q.CronRecovery || q.SSLRecovery || q.FTPRecovery || q.MailboxRecovery || q.ForwardRecovery || q.DomainForwardRecovery) {
 			return invalid
 		}
 		if !q.Format.valid() || !q.Retention.valid() || !q.Calendar.valid() || !validRecipient(q.AlertEmail) {
@@ -372,6 +379,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		s.CronRecovery = q.CronRecovery
 		s.SSLRecovery = q.SSLRecovery
 		s.FTPRecovery = q.FTPRecovery
+		s.MailboxRecovery = q.MailboxRecovery
 		s.ForwardRecovery, s.DomainForwardRecovery = q.ForwardRecovery, q.DomainForwardRecovery
 		s.MailRecovery = q.MailRecovery
 		s.OriginalRestore = q.OriginalRestore
@@ -448,6 +456,20 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 			}
 		} else if p, ok := findPoint(s.Points, q.ID); !ok || !p.ForwardIndex || !p.supports("forwarders") {
 			return missing
+		}
+	case "restoreMailbox":
+		if !t.mailboxAccess(uid, s) {
+			return denied
+		}
+		p, ok := findPoint(s.Points, q.ID)
+		if !ok || !p.MailboxIndex || !p.supports("mailboxes") || !mailboxName(q.Target) || q.Mailbox == nil || !q.Mailbox.Confirm || !digest.MatchString(q.Mailbox.Revision) {
+			return invalid
+		}
+	case "undoMailbox":
+		var err error
+		source, err = t.mailboxUndo(s, q.ID, uid, now)
+		if err != nil {
+			return err
 		}
 	case "restoreFTP":
 		if !t.ftpAccess(uid, s) {
@@ -591,7 +613,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		switch q.Action {
 		case "undoForwarders":
 			j.Point, j.Forward = "", q.Forward
-		case "undoDNS", "undoCron", "undoSSL", "undoFTP":
+		case "undoDNS", "undoCron", "undoSSL", "undoMailbox", "undoFTP":
 			j.Target = source.Target
 			j.Point = ""
 		case "restoreMail":
@@ -603,6 +625,8 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		}
 	} else if q.Action == "restoreForwarders" {
 		j.Point, j.Forward = q.ID, q.Forward
+	} else if q.Action == "restoreMailbox" {
+		j.Point, j.Target, j.Mailbox = q.ID, q.Target, q.Mailbox
 	} else if q.Action == "restoreFTP" {
 		j.Point, j.Target, j.FTP = q.ID, q.Target, q.FTP
 	} else if q.Action == "restoreSSL" {
@@ -645,6 +669,8 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		return r.snapshots(ctx)
 	case "restoreForwarders", "undoForwarders":
 		return nil, t.restoreForwarders(ctx, j)
+	case "restoreMailbox", "undoMailbox":
+		return nil, t.restoreMailbox(ctx, j)
 	case "restoreFTP", "undoFTP":
 		return nil, t.restoreFTP(ctx, j)
 	case "restoreSSL", "undoSSL":
@@ -777,6 +803,8 @@ func (t *Tenant) expire(now time.Time) {
 		switch kind {
 		case "forwardundo":
 			ttl = forwardUndoLifetime
+		case "mailboxundo":
+			ttl = mailboxUndoLifetime
 		case "ftpundo":
 			ttl = ftpUndoLifetime
 		case "sslundo":

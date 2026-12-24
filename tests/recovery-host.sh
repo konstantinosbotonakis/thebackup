@@ -65,7 +65,7 @@ if [[ $1 = source ]];then
  waitjob
  point=$(printf %s "$status" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
  ctl root "$(printf '{"Action":"annotate","Account":"alice","ID":"%s","Annotation":{"Pinned":true,"Note":"keep for audit"}}' "$point")" >/dev/null
- ctl root '{"Action":"policy","Account":"alice","OnDemand":true,"Format":"tar.gz","DatabaseRecovery":true,"PostgresRecovery":true,"OriginalRestore":true,"MailRecovery":true,"ForwardRecovery":true,"DomainForwardRecovery":true,"Retention":{"Last":2},"AlertEmail":"ops@example.invalid"}' >/dev/null
+ ctl root '{"Action":"policy","Account":"alice","OnDemand":true,"Format":"tar.gz","DatabaseRecovery":true,"PostgresRecovery":true,"OriginalRestore":true,"MailRecovery":true,"MailboxRecovery":true,"ForwardRecovery":true,"DomainForwardRecovery":true,"Retention":{"Last":2},"AlertEmail":"ops@example.invalid"}' >/dev/null
  ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Website","Scope":{"Format":"tar","Parts":["home"],"Exclude":["**/*.log"]},"Times":[{"At":"00:00","Calendar":{"Zone":"Europe/Athens"}}],"Retention":{"Last":2}}}' >/dev/null
  for n in $(seq 160);do
   if [[ -e /tmp/captures && $(wc -l </tmp/captures) = 2 ]]; then break;fi
@@ -115,6 +115,7 @@ vault inspect "$point" >/tmp/report
 grep -q '"Protected":1' /tmp/report
 grep -q '"Plans":2' /tmp/report
 grep -q 'PostgreSQL' /tmp/report
+grep -q 'Mailbox settings' /tmp/report
 grep -q 'Address forwarders' /tmp/report
 grep -q 'Domain forwarders' /tmp/report
 grep -q 'MySQL / MariaDB' /tmp/report
@@ -201,7 +202,7 @@ echo 'PASS: read-only mirror rebuilt without changing its policy, both repositor
 status=$(ctl root '{"Action":"status","Account":"alice"}')
 printf %s "$status" | perl -MJSON::PP -0777 -ne '
  my $s=decode_json($_)->{State};
- die unless $s->{ExpiryHold} && $s->{Retention}{Last}==2 && $s->{DatabaseRecovery} && $s->{OriginalRestore} && $s->{MailRecovery} && $s->{OnDemand};
+ die unless $s->{ExpiryHold} && $s->{Retention}{Last}==2 && $s->{DatabaseRecovery} && $s->{OriginalRestore} && $s->{MailRecovery} && $s->{MailboxRecovery} && $s->{OnDemand};
  die unless $s->{ForwardRecovery} && $s->{DomainForwardRecovery};
  die unless $s->{Format} eq "tar.gz" && $s->{Plans}[0]{Scope}{Format} eq "tar" && $s->{Points}[1]{Archive}{Format} eq "tar.gz";
  my $db=$s->{Plans}[1];

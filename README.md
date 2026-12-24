@@ -16,7 +16,7 @@ An administrator can grant a reseller access when enrolling an account. The serv
 
 ### Backup jobs in WHM
 
-The default job still captures a full account or its enrolled server directory. In **Backup jobs → New job**, give the job a name and choose its contents. Clear **Full account** to select home files, email messages, email forwarders, MySQL or MariaDB, PostgreSQL, DNS zones, SSL files, cron jobs, FTP accounts or account settings. The component choices use cPanel’s package layout. Confirm that your cPanel version produces the expected files before relying on them.
+The default job still captures a full account or its enrolled server directory. In **Backup jobs → New job**, give the job a name and choose its contents. Clear **Full account** to select home files, mailbox settings, email messages, email forwarders, MySQL or MariaDB, PostgreSQL, DNS zones, SSL files, cron jobs, FTP accounts or account settings. The component choices use cPanel’s package layout. Confirm that your cPanel version produces the expected files before relying on them.
 
 For a website-only job, select **Home files** and put `public_html` in the inclusion list. Enter `public_html/cache` and `**/*.log` on separate lines in the exclusion list to skip that directory and matching log files. Include paths are literal. Exclusions accept wildcard patterns. Paths are relative to the account home or the selected server directory. Do not start a path with a slash. Home files and email messages are separate component choices. A missing inclusion path or missing requested component fails the job.
 
@@ -112,6 +112,21 @@ The service runs file operations as the account user and checks the contents aga
 
 **Undo restore** in **Activity** checks the affected files and returns previous versions. It moves files added by the restore into the private recovery folder and leaves new directories in place. Undo is available for up to 30 days while the job remains in Activity. The hidden `.thebackup-undo-…` folder in the account's home uses disk space and stays there after the undo window. Keep it intact until you no longer need its contents. This operation requires a filesystem that supports atomic exchanges on the same volume.
 
+### Mailbox settings
+
+Select **Mailbox settings** in a WHM job to capture email addresses, quotas, sign-in restrictions, delivery restrictions and outgoing mail holds. Select **Email messages** as well to save the contents. A settings-only backup contains no passwords, password hashes or messages. Full backups can still contain native cPanel credential files.
+
+TheBackup checks cPanel’s [mailbox inventory](https://api.docs.cpanel.net/openapi/cpanel/operation/list_pops_with_disk/) and stops a settings-only job if it cannot verify the list. A full account job can still save the native package. **Recovery points → Mailbox settings** is available only with a verified settings index.
+
+1. Find the address and choose **Review**. Check the current quota and the quota from the backup.
+2. For a missing, unrestricted address, choose **Recreate mailbox**. New mail can arrive immediately. TheBackup asks cPanel to [create the address](https://api.docs.cpanel.net/openapi/cpanel/operation/add_pop/) without sending a welcome email and discards the random initial password. Set a new password in **cPanel → Email Accounts**. cPanel’s self-service Reset Password feature does not support addresses created through this API.
+3. If the backup includes messages, select **Activity → Recover messages**, then **Choose messages** when the preview is ready. Merge missing mail to keep new deliveries.
+4. For an existing address, **Restore quota** leaves the current password, restrictions, holds and messages in place. The same operator can choose **Activity → Undo quota change** for up to 24 hours. Undo requires the encrypted local record, unchanged settings and enough room for current mail under the previous quota.
+
+TheBackup refuses to recreate a restricted address because cPanel applies restrictions after creation. It also stops if an existing mail directory or a Dovecot account conflicts with the missing address. Check partial or interrupted changes in cPanel before trying again. TheBackup never deletes a recreated mailbox.
+
+Under **Settings**, a WHM administrator can grant the account permission to restore mailbox settings separately from message recovery. Applications running as that account share the grant. Self-service also requires cPanel’s **Email Accounts** feature. Resellers do not inherit either grant.
+
 ### Email recovery
 
 Open **Recovery points → Email**, select an address from the backup and choose **Prepare mailbox**. In **Activity**, select **Choose messages** to restore a whole mailbox, a folder or an individual message. Select a folder before searching by subject or sender. The search shows up to 50 message headers per page. Job history omits subjects, senders and search terms.
@@ -120,9 +135,9 @@ A separate recovery folder is the default. Select an active destination mailbox 
 
 For the original mailbox, **Merge missing messages** adds missing copies without removing new deliveries or replacing existing flags. The check compares Dovecot message identifiers, virtual sizes and folder names. Messages recreated by another system with different identifiers can appear as separate copies.
 
-WHM administrators can enable mailbox recovery for the account in **Settings**. This gives applications running as that account access to the same recovery functions. A reseller’s copy permission does not include them. General file replacement skips the `mail` tree to protect live indexes. You can still download or restore an independent file copy.
+WHM administrators can enable message recovery for the account in **Settings**. This gives applications running as that account access to the same recovery functions. A reseller’s copy permission does not include them. Original-location file recovery skips the `mail` tree, cPanel’s per-domain password and quota files, password caches and mailbox inventory. Independent home copies and downloads can still contain these sensitive files. Only grant reseller home access to an operator trusted with all home data.
 
-The current adapter targets Dovecot 2.4 and individual Maildir or mdbox mailboxes in `homedir/mail/domain/localpart`. It uses local storage for a protected mailbox archive for 30 minutes and extracts a temporary working copy during inspection and recovery. Allow space for both. The default system mailbox, account creation and email filters are still outside this workflow. An interrupted import can leave partial results in the destination.
+The current adapter targets Dovecot 2.4 and individual Maildir or mdbox mailboxes in `homedir/mail/domain/localpart`. It uses local storage for a protected mailbox archive for 30 minutes and extracts a temporary working copy during inspection and recovery. Allow space for both. The default system mailbox and email filters are outside this workflow. An interrupted import can leave partial results in the destination.
 
 ### Email forwarders
 
@@ -226,6 +241,7 @@ node --check panel/cron.js
 node --check panel/ssl.js
 node --check panel/ftp.js
 node --check panel/forwarders.js
+node --check panel/mailboxes.js
 TEST_RESTIC="$(command -v restic)" go test -race -count=1 -v ./...
 bash packaging/build.sh
 bash packaging/restic.sh
@@ -233,7 +249,9 @@ bash packaging/restic.sh
 
 Set `TEST_PERFORMANCE=1` to include the 64 MiB storage test and a 16 MiB comparison of archive size, additional packed bytes and verification time. The comparison uses the same mix of repetitive and random data for each format. Without `TEST_RESTIC`, Go skips repository integration tests. The build writes a Linux x86-64 archive under `dist/`. The restic executable is a separate dependency. The second script builds [restic 0.20.0](https://github.com/restic/restic/releases/tag/v0.20.0) with Go 1.27.5 and security updates to the SFTP, networking and crypto dependencies. It writes `dist/restic-linux-amd64`. The installer verifies that build's digest. The upstream release binary has a different digest. Restic and its dependencies retain their own licences.
 
-For the isolated Linux tests, run `bash tests/linux.sh`. Set `TEST_RCLONE` to an absolute path to the Linux amd64 rclone 1.76.1 executable to include the authenticated, loopback-only S3 test. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, scoped jobs, account filters, repository recovery and the install scripts. The mail tests run Dovecot locally with synthetic messages and no network listeners. Test doubles stand in for cPanel registration, the cPanel address list, systemd and the account packager.
+For the isolated Linux tests, run `bash tests/linux.sh`. Set `TEST_RCLONE` to an absolute path to the Linux amd64 rclone 1.76.1 executable to include the authenticated, loopback-only S3 test. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, scoped jobs, account filters, repository recovery and the install scripts. Test doubles stand in for cPanel registration, UAPI, systemd and the account packager.
+
+The mail tests run Dovecot locally with synthetic messages and no network listeners. They recreate an address in both Maildir and mdbox, recover messages, check quota changes and undo through Dovecot’s quota plugin, and verify that another account’s mail stays intact. A licensed lab still needs to confirm cPanel’s inventory fields, plan limits, feature grants, Dovecot user mapping and suppression of the welcome email.
 
 The archive tests check extracted contents, SHA-256 digests, download permissions, failed builds, expiry and recovery with a disconnected primary. The two-host drill checks that the rebuilt archive matches the mirror byte for byte. The `restorepkg` test uses a local adapter. A licensed host still needs to confirm the package layout and restored account components.
 
@@ -347,15 +365,17 @@ The included uninstall script removes the plugin and service. It retains keys, s
 
 ## Compatibility and release status
 
-The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and available integration types. The `manageBackupJob` and `manageAccountFilter` help entries describe OR within a filter row and AND between rows. TheBackup stores the rules with each shared job. The `manageBackupJob` and `listBackups` help entries list incremental, archived and compressed structures. TheBackup uses standard tar and gzip archives alongside its own file snapshots. The `manageDestination` help entry covers read-only and disabled modes, disk limits, connection settings and provider object lock. This is an independent implementation. It does not read JetBackup's private storage format.
+The comparison uses WHM/cPanel JetBackup 5.4.3.6 CLI help and the JetBackup 5.4 [backup job](https://docs.jetbackup.com/v5.4/adminpanel/backupJobs.html), [administrator restore](https://docs.jetbackup.com/v5.4/adminpanel/restoreAndDownload.html) and [user restore](https://docs.jetbackup.com/v5.4/userpanel/restoreAndDownload.html) guides. The guides distinguish mailbox structure from content, list database users separately from databases and describe permission-based full account restores and live-data merge. They do not establish how JetBackup handles an individual mailbox’s password, restrictions or quota during recovery.
+
+The `manageBackupJob` and `manageAccountFilter` help entries describe OR within a filter row and AND between rows. TheBackup stores the rules with each shared job. The `manageBackupJob` and `listBackups` help entries list incremental, archived and compressed structures. TheBackup uses standard tar and gzip archives alongside its own file snapshots. The `manageDestination` help entry covers read-only and disabled modes, disk limits, connection settings and provider object lock. This is an independent implementation. It does not read JetBackup's private storage format.
 
 | Area | Current coverage | Still to verify or implement |
 | --- | --- | --- |
 | Account backup | Named jobs, selected components, database name and size filters, file rules, multiple schedules, independent retention, encrypted snapshots, directory jobs, tar and gzip archives | Licensed cpmove package and restore compatibility |
 | Shared jobs | Live account filters, grouped alternatives and conditions, tag management, automatic enrolment, per-account scheduling receipts and paused recovery | Licensed quota and suspension behaviour, reusable filter libraries, delegated management and encryption-state filters |
 | Destinations | WHM profiles, connection limits, local disk thresholds, read-only and disabled modes, repository identity checks, online secondary setup, local, SFTP and loopback S3 recovery | Hosted provider acceptance, remote capacity reporting, object lock, cloning, and delegated destination permissions |
-| Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, address and domain forwarders, MySQL, MariaDB and PostgreSQL recovery to new databases, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging | Real account recovery, in-place component restores, email account settings, catch-alls and filters, database users and grants, licensed mail, database, DNS, cron, SSL and FTP acceptance |
-| Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, run time and backup age warnings, email alerts, notes, protection, retention and integrity checks | Hooks, additional notification providers, per-job monitoring, MFA and advanced permissions |
+| Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, missing mailbox creation, quota recovery and undo, address and domain forwarders, MySQL, MariaDB and PostgreSQL recovery to new databases, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging | Real account recovery, in-place component restores, restricted mailbox creation, mail folder exclusions for spam, trash and drafts, catch-alls and filters, database users and grants, licensed mail, database, DNS, cron, SSL and FTP acceptance |
+| Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, run time and backup age warnings, email alerts, notes, protection, retention and integrity checks | Hooks, additional notification providers, per-job monitoring, MFA and advanced permissions and provider-defined restore conditions |
 | Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs, cloning and full server rebuild |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, reseller permissions and panel acceptance |
 

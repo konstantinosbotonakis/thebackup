@@ -91,6 +91,8 @@ func problem(j Job, err error) string {
 		return "Check the account’s mail features, domain ownership and forwarding limits in cPanel."
 	case errors.Is(err, forwardLoop):
 		return forwardLoop.Error()
+	case errors.Is(err, mailboxUnavailable), errors.Is(err, mailboxRejected):
+		return "Check the mailbox, Dovecot service and account limits in cPanel."
 	case errors.Is(err, ftpRejected), errors.Is(err, ftpUnavailable):
 		return "Check FTP service availability, account limits and permissions in cPanel."
 	case errors.Is(err, sslRejected), errors.Is(err, sslBlocked), errors.Is(err, sslUnavailable):
@@ -170,6 +172,13 @@ func (j *Job) outcome(now time.Time, ctxErr, err error) {
 	case errors.Is(err, forwardPartial):
 		j.State = "Partial"
 		j.Problem = "cPanel rejected a later change. Review the remaining forwarders in cPanel."
+	case errors.Is(err, mailboxChanged):
+		j.State = "Conflict"
+		j.Problem = "Mailbox settings changed after review. Compare the mailboxes again."
+	case errors.Is(err, mailboxUnverified):
+		j.State = "Partial"
+		j.Unconfirmed = true
+		j.Problem = "Check the address, access restrictions and quota in cPanel. The mailbox change could not be verified."
 	case errors.Is(err, ftpChanged):
 		j.State = "Conflict"
 		j.Problem = "FTP access or directory changed after review. Compare the accounts again."

@@ -17,7 +17,11 @@ cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
 #!/bin/sh
 set -eu
 dest="$3/cpmove-$2/homedir/site"
-mkdir -p "$dest/empty"
+mkdir -p "$dest/empty" "$dest/../etc/example.test" "$dest/../.cpanel"
+echo saved >"$dest/../etc/example.test/quota"
+echo saved >"$dest/../etc/example.test/shadow"
+echo saved >"$dest/../etc/example.test/website.conf"
+echo saved >"$dest/../.cpanel/email_accounts.json"
 echo saved >"$dest/index.php"
 echo missing >"$dest/new.txt"
 echo same >"$dest/same.txt"
@@ -61,6 +65,20 @@ su -s /bin/sh alice -c 'mkdir ~/site; echo live >~/site/index.php; chmod 640 ~/s
 su -s /bin/sh bob -c 'echo private >~/other'
 denied alice "$(request previewFiles "$point" homedir/site)"
 policy true
+denied alice "$(request previewFiles "$point" homedir/etc/example.test/quota)"
+denied root "$(request previewFiles "$point" homedir/.cpanel/email_accounts.json)"
+su -s /bin/sh alice -c 'mkdir -p ~/etc/example.test; echo live >~/etc/example.test/quota; echo live >~/etc/example.test/shadow'
+ctl alice "$(request previewFiles "$point" homedir/etc)" >/dev/null
+waitjob Completed
+preview=$(value ID)
+review=$(ctl alice "$(request fileReview "$preview")")
+[[ $review = *'"Skipped":1'* && $review != *shadow* && $review != *quota* && $review = *website.conf* ]]
+ctl alice "$(request applyFiles "$preview" '' true)" >/dev/null
+waitjob Partial
+test "$(cat /home/alice/etc/example.test/quota)" = live
+test "$(cat /home/alice/etc/example.test/shadow)" = live
+test "$(cat /home/alice/etc/example.test/website.conf)" = saved
+echo 'PASS: parent recovery skipped live mailbox credentials and quota while restoring a neighbouring file'
 denied partner "$(request previewFiles "$point" homedir/site)"
 denied bob "$(request previewFiles "$point" homedir/site)"
 denied root "$(request previewFiles "$point" mysql)"

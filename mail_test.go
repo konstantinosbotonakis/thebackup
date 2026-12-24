@@ -145,7 +145,7 @@ func TestHomeRestoreExcludesMail(t *testing.T) {
 	home := restoreHome(t)
 	var data bytes.Buffer
 	writer := tar.NewWriter(&data)
-	for _, p := range []string{"homedir/mail/example.test/user/dovecot.index", "homedir/mail/example.test/user/cur/new", "homedir/mailbox.txt"} {
+	for _, p := range []string{"homedir/etc/example.test/shadow", "homedir/mail/example.test/user/dovecot.index", "homedir/mail/example.test/user/cur/new", "homedir/mailbox.txt"} {
 		must(t, writer.WriteHeader(&tar.Header{Name: p, Typeflag: tar.TypeReg, Size: 3, Mode: 0644, ModTime: time.Now()}))
 		_, err := writer.Write([]byte("abc"))
 		must(t, err)
@@ -163,5 +163,35 @@ func TestHomeRestoreExcludesMail(t *testing.T) {
 	assertContent(t, "mailbox.txt", "abc")
 	if strings.Contains(fmt.Sprint(plan.Items), "example.test") {
 		t.Fatal("mail path in file preview")
+	}
+}
+
+func TestHomeRestoreProtectsMailboxSettings(t *testing.T) {
+	home := restoreHome(t)
+	tenant := Tenant{}
+	for _, name := range []string{"etc/example.test/passwd", "etc/example.test/shadow", "etc/example.test/quota", "etc/example.test/@pwcache/test", "etc/example.test/@pwcache", ".cpanel/email_accounts.json", ".cpanel/email_accounts_count"} {
+		n := Node{Path: "/homedir/" + name, Type: "file", Size: 3}
+		plan, err := previewFiles(home, strings.NewReader("old"), n)
+		must(t, err)
+		if len(plan.Items) != 1 || plan.Items[0].Action != "skip" {
+			t.Errorf("mail configuration would change at %s", name)
+		}
+		if tenant.allowsExport(0, State{}, "previewFiles", "homedir/"+name) {
+			t.Errorf("direct restore of %s allowed", name)
+		}
+		// A stale preview from an earlier build must not bypass the guard.
+		old := filePlan{Source: n, Items: []fileChange{{Action: "create", Path: name}}}
+		folder := undoPrefix + token()
+		if err := applyFiles(home, folder, old, strings.NewReader("old"), true, false); err != invalid {
+			t.Errorf("accepted old manifest for %s: %v", name, err)
+		}
+		if err := applyFiles(home, folder, old, nil, true, true); err != invalid {
+			t.Errorf("accepted old undo for %s: %v", name, err)
+		}
+	}
+	for _, name := range []string{"etc/example.test/site.conf", "etc/quota.txt", "public_html/etc/example.test/shadow", "mailbox", "my.cpanel/email_accounts.json"} {
+		if !tenant.allowsExport(0, State{}, "previewFiles", "homedir/"+name) {
+			t.Fatal(name)
+		}
 	}
 }

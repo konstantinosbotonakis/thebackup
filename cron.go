@@ -188,43 +188,51 @@ func (r Repository) undoCipher(purpose string) (cipher.AEAD, error) {
 	return cipher.NewGCMWithRandomNonce(block)
 }
 
-func (r Repository) saveCronUndo(id string, before, after cronTable) error {
-	gcm, err := r.undoCipher("cron")
+func (r Repository) saveUndo(purpose, id string, value any) error {
+	gcm, err := r.undoCipher(purpose)
 	if err != nil {
 		return err
 	}
-	raw, err := json.Marshal(cronHistory{before, reviewDigest(after)})
+	raw, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
 	defer clear(raw)
-	return writeJSON(filepath.Join(r.Work, "cronundo-"+id), gcm.Seal(nil, nil, raw, []byte(id)))
+	return writeJSON(filepath.Join(r.Work, purpose+"undo-"+id), gcm.Seal(nil, nil, raw, []byte(id)))
 }
 
-func (r Repository) loadCronUndo(id string) (cronHistory, error) {
-	var h cronHistory
-	gcm, err := r.undoCipher("cron")
+func (r Repository) loadUndo(purpose, id string, out any) error {
+	gcm, err := r.undoCipher(purpose)
 	if err != nil {
-		return h, err
+		return err
 	}
-	f, err := os.Open(filepath.Join(r.Work, "cronundo-"+id))
+	f, err := os.Open(filepath.Join(r.Work, purpose+"undo-"+id))
 	if err != nil {
-		return h, missing
+		return missing
 	}
 	defer f.Close()
 	var sealed []byte
 	if readJSON(f, &sealed) != nil {
-		return h, invalid
+		return invalid
 	}
 	raw, err := gcm.Open(nil, nil, sealed, []byte(id))
 	if err != nil {
-		return h, invalid
+		return invalid
 	}
 	defer clear(raw)
-	if readJSON(bytes.NewReader(raw), &h) != nil {
-		return h, invalid
+	if readJSON(bytes.NewReader(raw), out) != nil {
+		return invalid
 	}
-	return h, nil
+	return nil
+}
+
+func (r Repository) saveCronUndo(id string, before, after cronTable) error {
+	return r.saveUndo("cron", id, cronHistory{before, reviewDigest(after)})
+}
+func (r Repository) loadCronUndo(id string) (cronHistory, error) {
+	var h cronHistory
+	err := r.loadUndo("cron", id, &h)
+	return h, err
 }
 
 func (t *Tenant) cronUndo(s State, id string, uid uint32, now time.Time) (Job, error) {

@@ -174,19 +174,36 @@ func walkSelection(src io.Reader, n Node, visit func(string, *tar.Header, io.Rea
 	}
 }
 
+// Paths relative to the account home. Dovecot owns message indexes and
+// cPanel owns credentials, quota data and the cached mailbox inventory.
+func managedMailPath(p string) bool {
+	root, rest, _ := strings.Cut(p, "/")
+	switch root {
+	case "mail":
+		return true
+	case ".cpanel":
+		return rest == "email_accounts.json" || rest == "email_accounts_count"
+	case "etc":
+		_, files, _ := strings.Cut(rest, "/")
+		name, _, _ := strings.Cut(files, "/")
+		return name == "passwd" || name == "shadow" || name == "quota" || name == "@pwcache"
+	}
+	return false
+}
+
 func previewFiles(root int, src io.Reader, n Node) (filePlan, error) {
 	plan := filePlan{Source: n}
 	seen := map[string]bool{}
+	mailSkipped := false
 	err := walkSelection(src, n, func(p string, h *tar.Header, data io.Reader) error {
 		if !validPath(p) || seen[p] {
 			return invalid
 		}
-		// Dovecot owns the live message indexes. A general home restore
-		// must never replace them while the server is accepting deliveries.
-		if p == "mail" || strings.HasPrefix(p, "mail/") {
-			if !seen["mail"] {
+		// Report once, without listing private addresses in the file preview.
+		if managedMailPath(p) {
+			if !mailSkipped {
 				plan.Items = append(plan.Items, fileChange{Path: "mail", Action: "skip"})
-				seen["mail"] = true
+				mailSkipped = true
 			}
 			return nil
 		}
@@ -359,7 +376,7 @@ func applyFiles(home int, folder string, plan filePlan, src io.Reader, overwrite
 	var edits []fileChange
 	var dirs []fileChange
 	for _, item := range plan.Items {
-		if !validPath(item.Path) || (strings.HasPrefix(item.Path, undoPrefix) || item.Path == "mail" || strings.HasPrefix(item.Path, "mail/")) && item.Action != "skip" {
+		if !validPath(item.Path) || (strings.HasPrefix(item.Path, undoPrefix) || managedMailPath(item.Path)) && item.Action != "skip" {
 			return invalid
 		}
 		if item.Action == "mkdir" && !undo {

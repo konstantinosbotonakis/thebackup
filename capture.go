@@ -20,6 +20,7 @@ var componentPaths = map[string][]string{
 	"dns":        {"dnszones"},
 	"cron":       {"cron"},
 	"forwarders": {forwardIndexName},
+	"mailboxes":  {mailboxIndexName},
 	"ftp":        {"proftpdpasswd", "proftpd", "ftppasswd", "ftpquota", ftpIndexName},
 	"ssl":        {"ssl", "sslkeys", "sslcerts", "apache_tls", "sslhosts"},
 	"settings":   {"cp", "userdata", "quota", "homedir_paths", "locale"},
@@ -215,20 +216,17 @@ func (r Repository) storeChecked(ctx context.Context, dir, kind string, p Backup
 	if p.Scope.filteredDB() {
 		args = slices.Insert(args, 1, "--tag", p.Scope.dbTag())
 	}
-	if kind == "account" && (p.ID == "" || p.Scope.has("account") || p.Scope.has("forwarders")) {
-		info, e := os.Lstat(filepath.Join(dir, forwardIndexName))
-		if e == nil && info.Mode().IsRegular() {
-			args = slices.Insert(args, 1, "--tag", "tb-forwarders:1")
-		} else if e != nil && !errors.Is(e, os.ErrNotExist) {
-			return e
-		}
-	}
-	if kind == "account" && (p.ID == "" || p.Scope.has("account") || p.Scope.has("ftp")) {
-		info, e := os.Lstat(filepath.Join(dir, ftpIndexName))
-		if e == nil && info.Mode().IsRegular() {
-			args = slices.Insert(args, 1, "--tag", "tb-ftp:1")
-		} else if e != nil && !errors.Is(e, os.ErrNotExist) {
-			return e
+	if kind == "account" {
+		for _, index := range [][2]string{{"forwarders", forwardIndexName}, {"ftp", ftpIndexName}, {"mailboxes", mailboxIndexName}} {
+			if p.ID != "" && !p.Scope.has("account") && !p.Scope.has(index[0]) {
+				continue
+			}
+			info, e := os.Lstat(filepath.Join(dir, index[1]))
+			if e == nil && info.Mode().IsRegular() {
+				args = slices.Insert(args, 1, "--tag", "tb-"+index[0]+":1")
+			} else if e != nil && !errors.Is(e, os.ErrNotExist) {
+				return e
+			}
 		}
 	}
 	var draft string
@@ -348,6 +346,7 @@ func (pt *Point) readTags(tags []string) error {
 	if pt.SelectedDatabases > 0 && (!pt.Partial || !slices.Contains(pt.Parts, "mysql") && !slices.Contains(pt.Parts, "postgres")) {
 		return invalid
 	}
+	pt.MailboxIndex = slices.Contains(tags, "tb-mailboxes:1") && slices.Contains(tags, "account") && pt.supports("mailboxes")
 	pt.ForwardIndex = slices.Contains(tags, "tb-forwarders:1") && slices.Contains(tags, "account") && pt.supports("forwarders")
 	pt.FTPIndex = slices.Contains(tags, "tb-ftp:1") && slices.Contains(tags, "account") && pt.supports("ftp")
 	return nil

@@ -77,7 +77,16 @@ func ftpFolder(dir string) bool {
 // Pin the directory identity during review. Never follow a symlink, allow
 // the account home as a whole, or create a missing path as root.
 func (a Account) ftpDirectory(dir string) (string, error) {
-	if !ftpFolder(dir) || !filepath.IsAbs(a.Home) || filepath.Clean(a.Home) != a.Home || a.Home == "/" {
+	if !ftpFolder(dir) {
+		return "", denied
+	}
+	return a.ownedDirectory(dir, false)
+}
+
+// For a missing mailbox, pin the deepest existing parent and require the
+// target to remain absent. A dangling symlink never counts as a missing path.
+func (a Account) ownedDirectory(dir string, missing bool) (string, error) {
+	if !validPath(dir) || !filepath.IsAbs(a.Home) || filepath.Clean(a.Home) != a.Home || a.Home == "/" {
 		return "", denied
 	}
 	root, err := unix.Open("/", unix.O_DIRECTORY|unix.O_RDONLY|unix.O_CLOEXEC, 0)
@@ -99,6 +108,9 @@ func (a Account) ftpDirectory(dir string) (string, error) {
 	}
 	for part := range strings.SplitSeq(dir, "/") {
 		next, err := unix.Openat(fd, part, unix.O_DIRECTORY|unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+		if missing && err == unix.ENOENT {
+			return reviewDigest([]any{st.Dev, st.Ino, part}), nil
+		}
 		if err != nil {
 			return "", denied
 		}
@@ -107,6 +119,9 @@ func (a Account) ftpDirectory(dir string) (string, error) {
 		if !safe() {
 			return "", denied
 		}
+	}
+	if missing {
+		return "", denied
 	}
 	return reviewDigest([]any{st.Dev, st.Ino}), nil
 }

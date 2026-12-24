@@ -295,6 +295,7 @@ func (t *Tenant) visiblePoints(uid uint32, s State) []Point {
 	}
 	access := map[string]bool{
 		"home": true, "mail": true, "directory": true, "account": true,
+		"mailboxes":  t.mailboxAccess(uid, s),
 		"forwarders": t.forwardAccess(uid, s) != (forwardGrants{}),
 		"mysql":      t.databaseAccess(uid, s, mysqlEngine), "postgres": t.databaseAccess(uid, s, postgresEngine),
 		"dns": t.dnsAccess(uid, s), "cron": t.cronAccess(uid, s), "ssl": t.sslAccess(uid, s), "ftp": t.ftpAccess(uid, s),
@@ -303,7 +304,7 @@ func (t *Tenant) visiblePoints(uid uint32, s State) []Point {
 	for _, p := range s.Points {
 		if p.Partial {
 			p.Parts = slices.DeleteFunc(slices.Clone(p.Parts), func(part string) bool {
-				return !access[part] || part == "ftp" && !p.FTPIndex || part == "forwarders" && !p.ForwardIndex
+				return !access[part] || part == "mailboxes" && !p.MailboxIndex || part == "ftp" && !p.FTPIndex || part == "forwarders" && !p.ForwardIndex
 			})
 			if len(p.Parts) == 0 {
 				continue
@@ -316,6 +317,7 @@ func (t *Tenant) visiblePoints(uid uint32, s State) []Point {
 		p.Archive = nil
 		p.PlanID, p.Original, p.Tree, p.RunID = "", "", "", ""
 		p.SelectedDatabases, p.SkippedDatabases = 0, 0
+		p.MailboxIndex = p.MailboxIndex && access["mailboxes"]
 		p.ForwardIndex = p.ForwardIndex && access["forwarders"]
 		p.FTPIndex = p.FTPIndex && t.ftpAccess(uid, s)
 		out = append(out, p)
