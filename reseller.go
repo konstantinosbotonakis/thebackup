@@ -18,7 +18,7 @@ const resellerFile = "reseller-defaults"
 
 var resellerChanged = errors.New("The owner or permissions changed. Review access again.")
 var resellerInvalid = errors.New("Check the permissions and the current account owner.")
-var resellerKeys = []string{"backup", "browse", "copy", "download", "original", "mysqlRestore", "mysqlReplace", "mysqlDownload", "mysqlUsers", "postgresRestore", "postgresReplace", "postgresDownload", "postgresUsers", "mail", "mailboxes", "mailRestrictions", "forwarders", "domainForwarders", "dns", "ssl", "ftp", "cron"}
+var resellerKeys = []string{"backup", "browse", "copy", "download", "original", "mysqlRestore", "mysqlReplace", "mysqlDownload", "mysqlUsers", "postgresRestore", "postgresReplace", "postgresDownload", "postgresUsers", "mail", "mailboxes", "mailRestrictions", "forwarders", "domainForwarders", string(defaultAddresses), string(globalFilters), string(mailboxFilters), "dns", "ssl", "ftp", "cron"}
 
 type resellerRules map[string]string
 type resellerPolicy struct {

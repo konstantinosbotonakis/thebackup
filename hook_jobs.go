@@ -164,6 +164,8 @@ func (t *Tenant) hookAccess(j Job) bool {
 			return t.restrictionAccess(j.UID, s)
 		}
 		return t.mailboxAccess(j.UID, s)
+	case "restoreMailRules", "undoMailRules":
+		return t.routeAccess(j.UID, s, j.RouteKind)
 	case "restoreForwarders", "undoForwarders":
 		return t.forwardAccess(j.UID, s) != (forwardGrants{})
 	case "restoreMail":

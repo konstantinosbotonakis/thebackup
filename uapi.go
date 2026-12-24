@@ -48,13 +48,14 @@ func (a Account) uapiInput(ctx context.Context, module, fn string, params map[st
 		Metadata struct{ Result int }
 		Data     struct {
 			UAPI struct {
-				Status int
-				Errors []json.RawMessage
-				Data   json.RawMessage
+				Status   int
+				Errors   []json.RawMessage
+				Warnings []json.RawMessage
+				Data     json.RawMessage
 			}
 		}
 	}
-	if err = json.Unmarshal(b.Bytes(), &reply); err != nil || reply.Metadata.Result != 1 || reply.Data.UAPI.Status != 1 || len(reply.Data.UAPI.Errors) != 0 {
+	if err = json.Unmarshal(b.Bytes(), &reply); err != nil || reply.Metadata.Result != 1 || reply.Data.UAPI.Status != 1 || len(reply.Data.UAPI.Errors) != 0 || len(reply.Data.UAPI.Warnings) != 0 && (fn == "set_default_address" || fn == "list_default_address" || fn == "list_filters" || fn == "store_filter" || fn == "delete_filter" || fn == "get_filter") {
 		return fmt.Errorf("WHM %s %s rejected the operation", module, fn)
 	}
 	if out != nil {

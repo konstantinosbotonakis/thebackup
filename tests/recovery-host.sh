@@ -71,7 +71,7 @@ if [[ $1 = source ]];then
  waitjob
  point=$(printf %s "$status" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
  ctl root "$(printf '{"Action":"annotate","Account":"alice","ID":"%s","Annotation":{"Pinned":true,"Note":"keep for audit"}}' "$point")" >/dev/null
- ctl root '{"Action":"policy","Account":"alice","OnDemand":true,"Monitor":{"GapMinutes":2880},"Format":"tar.gz","DatabaseRecovery":true,"PostgresRecovery":true,"MySQLReplace":true,"PostgresReplace":true,"MySQLUsers":true,"PostgresUsers":true,"OriginalRestore":true,"MailRecovery":true,"MailboxRecovery":true,"MailboxRestrictions":true,"ForwardRecovery":true,"DomainForwardRecovery":true,"Retention":{"Last":2},"AlertEmail":"ops@example.invalid"}' >/dev/null
+ ctl root '{"Action":"policy","Account":"alice","OnDemand":true,"Monitor":{"GapMinutes":2880},"Format":"tar.gz","DatabaseRecovery":true,"PostgresRecovery":true,"MySQLReplace":true,"PostgresReplace":true,"MySQLUsers":true,"PostgresUsers":true,"OriginalRestore":true,"MailRecovery":true,"MailboxRecovery":true,"MailboxRestrictions":true,"ForwardRecovery":true,"DomainForwardRecovery":true,"MailRules":{"Defaults":true,"Global":true,"Mailbox":true},"Retention":{"Last":2},"AlertEmail":"ops@example.invalid"}' >/dev/null
  ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Website","Monitor":{"RunMinutes":75,"WaitMinutes":15},"Scope":{"Format":"tar","Parts":["home"],"Exclude":["**/*.log"]},"Times":[{"At":"00:00","Calendar":{"Zone":"Europe/Athens"}}],"Retention":{"Last":2}}}' >/dev/null
  for n in $(seq 160);do
   if [[ -e /tmp/captures && $(wc -l </tmp/captures) = 2 ]]; then break;fi
@@ -145,6 +145,9 @@ grep -q 'Mailbox settings' /tmp/report
 grep -q 'Mailbox restrictions' /tmp/report
 grep -q 'Address forwarders' /tmp/report
 grep -q 'Domain forwarders' /tmp/report
+grep -q 'Default addresses' /tmp/report
+grep -q 'Global email filters' /tmp/report
+grep -q 'Mailbox filters' /tmp/report
 grep -q 'MySQL / MariaDB' /tmp/report
 grep -q '"IdentityChanged":true' /tmp/report
 if grep -E 'keep for audit|ops@example|AWS_|/storage/alice|alice_shop|alice_logs' /tmp/report;then exit 1;fi
@@ -315,7 +318,7 @@ echo 'PASS: read-only mirror rebuilt without changing its policy, both repositor
 status=$(ctl root '{"Action":"status","Account":"alice"}')
 printf %s "$status" | perl -MJSON::PP -0777 -ne '
  my $s=decode_json($_)->{State};
- die unless $s->{ExpiryHold} && $s->{Retention}{Last}==2 && $s->{DatabaseRecovery} && $s->{MySQLReplace} && $s->{PostgresReplace} && $s->{MySQLUsers} && $s->{PostgresUsers} && $s->{OriginalRestore} && $s->{MailRecovery} && $s->{MailboxRecovery} && $s->{MailboxRestrictions} && $s->{OnDemand};
+ die unless $s->{ExpiryHold} && $s->{Retention}{Last}==2 && $s->{DatabaseRecovery} && $s->{MySQLReplace} && $s->{PostgresReplace} && $s->{MySQLUsers} && $s->{PostgresUsers} && $s->{OriginalRestore} && $s->{MailRecovery} && $s->{MailboxRecovery} && $s->{MailboxRestrictions} && $s->{MailRules}{Defaults} && $s->{MailRules}{Global} && $s->{MailRules}{Mailbox} && $s->{OnDemand};
  die unless $s->{ForwardRecovery} && $s->{DomainForwardRecovery};
  die unless $s->{Format} eq "tar.gz" && $s->{Plans}[0]{Scope}{Format} eq "tar" && $s->{Points}[1]{Archive}{Format} eq "tar.gz";
  my $db=$s->{Plans}[1];

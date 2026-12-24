@@ -13,7 +13,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o "$temp/suite" .
 docker build --platform linux/amd64 -t thebackup-test:local - < tests/Dockerfile
 docker run --rm --platform linux/amd64 --network none -v "$temp/suite:/suite:ro" \
   thebackup-test:local /suite -test.v -test.run '^TestVaultFileIntegrity$|^TestStoragePolicyFile$|^TestHookVaultImport$'
-for suite in install panels mfa conditions hooks monitor reseller account-recovery account-incremental account-powerloss account-scale files plans archives groups filter-library storage storage-capacity object-lock queue dns cron ssl ftp forwarders sftp mail-filter mail-restrictions mail-pages; do
+for suite in install panels mfa conditions hooks monitor reseller account-recovery account-incremental account-powerloss account-scale files plans archives groups filter-library storage storage-capacity object-lock queue dns cron ssl ftp forwarders mail-rules sftp mail-filter mail-restrictions mail-pages; do
  extra=()
  mode=()
  case "$suite" in

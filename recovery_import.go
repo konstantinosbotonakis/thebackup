@@ -86,6 +86,15 @@ func (a Account) reviewRecoveryAt(dir string) (recoverySummary, Account) {
 	if p.FTPRecovery {
 		report.Access = append(report.Access, "FTP accounts")
 	}
+	if p.MailRules.Defaults {
+		report.Access = append(report.Access, "Default addresses")
+	}
+	if p.MailRules.Global {
+		report.Access = append(report.Access, "Global email filters")
+	}
+	if p.MailRules.Mailbox {
+		report.Access = append(report.Access, "Mailbox filters")
+	}
 	if p.ForwardRecovery {
 		report.Access = append(report.Access, "Address forwarders")
 	}
@@ -340,7 +349,7 @@ func installVault(dir string, accounts []Account) error {
 func (p savedPolicy) resume(now time.Time, points []Point, snapshot string) State {
 	// Only future schedules are eligible. Never replay a slot that elapsed
 	// during the outage. Expiry requires a separate post-recovery decision.
-	s := State{MySQLReplace: p.MySQLReplace, PostgresReplace: p.PostgresReplace, LockDays: p.LockDays, Monitor: p.Monitor, MonitorSince: monitorStart(backupMonitor{}, p.Monitor, time.Time{}, now), Format: p.Format, ForwardRecovery: p.ForwardRecovery, DomainForwardRecovery: p.DomainForwardRecovery, Tags: slices.Clone(p.Tags), QueuePolicy: p.QueuePolicy, Calendar: p.Calendar, Schedule: p.Schedule, Retention: p.Retention, Plans: p.Plans, Notes: p.remapNotes(points),
+	s := State{MailRules: p.MailRules, MySQLReplace: p.MySQLReplace, PostgresReplace: p.PostgresReplace, LockDays: p.LockDays, Monitor: p.Monitor, MonitorSince: monitorStart(backupMonitor{}, p.Monitor, time.Time{}, now), Format: p.Format, ForwardRecovery: p.ForwardRecovery, DomainForwardRecovery: p.DomainForwardRecovery, Tags: slices.Clone(p.Tags), QueuePolicy: p.QueuePolicy, Calendar: p.Calendar, Schedule: p.Schedule, Retention: p.Retention, Plans: p.Plans, Notes: p.remapNotes(points),
 		OnDemand: p.OnDemand, OriginalRestore: p.OriginalRestore, DatabaseRecovery: p.DatabaseRecovery, PostgresRecovery: p.PostgresRecovery, MailRecovery: p.MailRecovery,
 		DNSRecovery: p.DNSRecovery, CronRecovery: p.CronRecovery, SSLRecovery: p.SSLRecovery, FTPRecovery: p.FTPRecovery, MySQLUsers: p.MySQLUsers, PostgresUsers: p.PostgresUsers, MailboxRecovery: p.MailboxRecovery, MailboxRestrictions: p.MailboxRestrictions, AlertEmail: p.AlertEmail, Points: points, Indexed: now, RecoveredFrom: snapshot, ExpiryHold: true}
 	s.LastScheduled = s.Calendar.slot(now, s.Schedule)

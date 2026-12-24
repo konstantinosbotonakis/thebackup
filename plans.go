@@ -326,6 +326,9 @@ func (t *Tenant) visiblePoints(uid uint32, s State) []Point {
 		"mysql":      t.databaseAccess(uid, s, mysqlEngine), "postgres": t.databaseAccess(uid, s, postgresEngine),
 		"dns": t.dnsAccess(uid, s), "cron": t.cronAccess(uid, s), "ssl": t.sslAccess(uid, s), "ftp": t.ftpAccess(uid, s),
 	}
+	for _, k := range routeKinds {
+		access[string(k)] = t.routeAccess(uid, s, k)
+	}
 	if t.grantStamp(uid) != "" {
 		access["home"] = t.permits(uid, "browse", true)
 		access["mail"] = access["home"] || t.mailAccess(uid, s)
@@ -334,7 +337,7 @@ func (t *Tenant) visiblePoints(uid uint32, s State) []Point {
 	for _, p := range s.Points {
 		if p.Partial {
 			p.Parts = slices.DeleteFunc(slices.Clone(p.Parts), func(part string) bool {
-				return !access[part] || part == "mysqlUsers" && !p.MySQLUserIndex || part == "postgresUsers" && !p.PostgresUserIndex || part == "mailboxes" && !p.MailboxIndex || part == "ftp" && !p.FTPIndex || part == "forwarders" && !p.ForwardIndex
+				return !access[part] || routeKind(part).valid() && !p.MailRules.has(routeKind(part)) || part == "mysqlUsers" && !p.MySQLUserIndex || part == "postgresUsers" && !p.PostgresUserIndex || part == "mailboxes" && !p.MailboxIndex || part == "ftp" && !p.FTPIndex || part == "forwarders" && !p.ForwardIndex
 			})
 			if len(p.Parts) == 0 {
 				continue
@@ -351,6 +354,9 @@ func (t *Tenant) visiblePoints(uid uint32, s State) []Point {
 		p.MySQLUserIndex = p.MySQLUserIndex && access["mysqlUsers"]
 		p.PostgresUserIndex = p.PostgresUserIndex && access["postgresUsers"]
 		p.MailboxIndex = p.MailboxIndex && access["mailboxes"]
+		for _, k := range routeKinds {
+			p.MailRules.set(k, p.MailRules.has(k) && access[string(k)])
+		}
 		p.ForwardIndex = p.ForwardIndex && access["forwarders"]
 		p.FTPIndex = p.FTPIndex && t.ftpAccess(uid, s)
 		out = append(out, p)

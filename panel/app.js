@@ -99,6 +99,8 @@ const labels = {
   restoreMail: "Recover messages",
   restoreForwarders: "Restore email forwarders",
   undoForwarders: "Undo forwarding changes",
+  restoreMailRules: "Restore mail rules",
+  undoMailRules: "Undo mail rule changes",
   restoreDNS: "Restore DNS records",
   undoDNS: "Undo DNS restore",
   restoreCron: "Restore cron jobs",
@@ -476,6 +478,7 @@ function points() {
           (isAdmin() || state.ForwardRecovery || state.DomainForwardRecovery)
             ? [btn("Forwarders", () => forwardReview(p), "", "forward")]
             : []),
+          ...(liveAccount ? mailRuleButton(p) : []),
           ...(liveAccount && p.FTPIndex && (isAdmin() || state.FTPRecovery)
             ? [btn("FTP accounts", () => ftpReview(p), "", "ftp")]
             : []),
@@ -910,6 +913,8 @@ function jobs() {
       tools.append(btn("Review replacement", () => reviewDatabaseSwitch(j, false), "primary", "database"));
     if (j.CanUndo && j.Action === "restoreDatabaseInPlace")
       tools.append(btn("Review undo", () => reviewDatabaseSwitch(j, true), "", "history"));
+    else if (j.CanUndo && j.Action === "restoreMailRules")
+      tools.append(btn("Undo mail rules", () => reviewMailRules(j, j.RouteKind, true), "", "history"));
     else if (j.CanUndo && j.Action === "restoreForwarders")
       tools.append(btn("Undo forwarding", () => forwardReview(j, true), "", "history"));
     else if (j.CanUndo && j.Action === "restoreMailbox")
@@ -952,6 +957,19 @@ function jobs() {
           ...jobProgress(j),
           ...(j.Conditions ? [conditionReceipt(j)] : []),
           ...(j.Forwarded ? [forwardResult(j)] : []),
+          ...(j.RouteKind
+            ? [
+                el(
+                  "small",
+                  "",
+                  partLabels[j.RouteKind] +
+                    (j.Routes ? " · " + j.Routes + " verified" : "") +
+                    (j.CanUndo
+                      ? " · Undo until " + when(new Date(Date.parse(j.Finished) + 86400000).toISOString())
+                      : ""),
+                ),
+              ]
+            : []),
           ...(["restoreMailbox", "undoMailbox"].includes(j.Action) && j.Target ? [mailboxResult(j)] : []),
           ...(["restoreDBUser", "undoDBUser"].includes(j.Action) && j.Target ? [dbUserResult(j)] : []),
           ...(["restoreFTP", "undoFTP"].includes(j.Action) && j.Target ? [ftpResult(j)] : []),
@@ -1277,6 +1295,7 @@ function settings() {
   const mailRecovery = el("input", "");
   mailRecovery.type = "checkbox";
   mailRecovery.checked = state.MailRecovery;
+  const mailRuleGrants = rulePermissions();
   const forwardRecovery = el("input", "");
   forwardRecovery.type = "checkbox";
   forwardRecovery.checked = state.ForwardRecovery;
@@ -1339,6 +1358,7 @@ function settings() {
       MailRecovery: mailRecovery.checked,
       ForwardRecovery: forwardRecovery.checked,
       DomainForwardRecovery: domainForwardRecovery.checked,
+      MailRules: mailRuleGrants.read(),
       OriginalRestore: originals.checked,
       Retention,
       Calendar,
@@ -1392,6 +1412,12 @@ function settings() {
               "p",
               "",
               "Each grant lets the account and its applications redirect future mail to saved destinations, including recipients outside the account. Resellers do not inherit these permissions.",
+            ),
+            ...mailRuleGrants.items,
+            el(
+              "p",
+              "",
+              "These permissions let the account and its applications change how new mail is delivered, including forwarding to external addresses or discarding messages. Each permission also allows undo.",
             ),
             el("label", "", databaseRecovery, "Allow the account to download and restore MySQL backups"),
             el("label", "", postgresRecovery, "Allow the account to download and restore PostgreSQL backups"),
@@ -1490,7 +1516,7 @@ $("dialog").onclose = () => {
   if (
     !$("dialog").open &&
     $("body").querySelector(
-      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private,.notices-private,.db-user-private,.db-switch-private,.clone-private,.factor-private,.filter-private,.lock-private",
+      ".cron-private,.forward-private,.routing-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private,.notices-private,.db-user-private,.db-switch-private,.clone-private,.factor-private,.filter-private,.lock-private",
     )
   )
     $("body").replaceChildren();

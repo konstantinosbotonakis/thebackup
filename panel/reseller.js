@@ -30,6 +30,9 @@ const resellerSections = [
       mailRestrictions: "Reapply saved mailbox restrictions",
       forwarders: "Restore address forwarders",
       domainForwarders: "Restore domain forwarders",
+      defaultAddresses: "Change default email addresses and undo",
+      globalFilters: "Restore global email filters and undo",
+      mailboxFilters: "Restore mailbox filters and undo",
     },
   ],
   [

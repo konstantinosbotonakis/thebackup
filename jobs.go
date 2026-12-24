@@ -18,6 +18,8 @@ import (
 )
 
 type Request struct {
+	MailRules                                   routeFlags      `json:",omitzero"`
+	Routing                                     *routeSelection `json:",omitempty"`
 	MySQLReplace, PostgresReplace, PrepareSwap  bool
 	LockDays                                    int          `json:",omitempty"`
 	LockSet                                     string       `json:",omitempty"`
@@ -83,6 +85,9 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
+	RouteKind                              routeKind         `json:",omitempty"`
+	Routing                                *routeSelection   `json:",omitempty"`
+	Routes                                 int               `json:",omitempty"`
 	CloneBinding                           string            `json:",omitempty"`
 	Clone                                  *cloneStats       `json:",omitempty"`
 	PrepareSwap, CanSwap                   bool              `json:",omitempty"`
@@ -140,6 +145,8 @@ type cloneStamp struct {
 	Time    time.Time
 }
 type State struct {
+	RoutingEpoch                           map[routeKind]string  `json:",omitempty"`
+	MailRules                              routeFlags            `json:",omitzero"`
 	LastClone                              map[string]cloneStamp `json:",omitempty"`
 	MySQLReplace, PostgresReplace          bool                  `json:",omitempty"`
 	LockDays                               int                   `json:",omitempty"`
@@ -273,6 +280,10 @@ func openTenant(r Repository) (*Tenant, error) {
 		if j.Stage == "applySSL" {
 			j.Unconfirmed = true
 			j.Problem = "Service stopped during certificate installation. Check the website over HTTPS before starting another restore."
+		}
+		if j.Stage == "applyRouting" {
+			j.Unconfirmed = true
+			j.Problem = routeUnverified.Error()
 		}
 		if j.Stage == "applyForwarders" {
 			j.Unconfirmed = true
@@ -455,7 +466,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if q.MailboxRestrictions && !q.MailboxRecovery {
 			return invalid
 		}
-		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.PostgresRecovery || q.MySQLUsers || q.PostgresUsers || q.OriginalRestore || q.MailRecovery || q.DNSRecovery || q.CronRecovery || q.SSLRecovery || q.FTPRecovery || q.MailboxRecovery || q.ForwardRecovery || q.DomainForwardRecovery) {
+		if t.repo.Directory != "" && (q.MailRules != (routeFlags{}) || q.OnDemand || q.DatabaseRecovery || q.PostgresRecovery || q.MySQLUsers || q.PostgresUsers || q.OriginalRestore || q.MailRecovery || q.DNSRecovery || q.CronRecovery || q.SSLRecovery || q.FTPRecovery || q.MailboxRecovery || q.ForwardRecovery || q.DomainForwardRecovery) {
 			return invalid
 		}
 		if !q.Retention.validLock(q.LockDays) || q.LockDays < s.LockDays {
@@ -488,6 +499,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		s.MySQLUsers, s.PostgresUsers = q.MySQLUsers, q.PostgresUsers
 		s.FTPRecovery = q.FTPRecovery
 		s.MailboxRecovery, s.MailboxRestrictions = q.MailboxRecovery, q.MailboxRestrictions
+		s.MailRules = q.MailRules
 		s.ForwardRecovery, s.DomainForwardRecovery = q.ForwardRecovery, q.DomainForwardRecovery
 		s.MailRecovery = q.MailRecovery
 		s.OriginalRestore = q.OriginalRestore
@@ -549,6 +561,26 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		}
 		if uid != 0 {
 			return denied
+		}
+	case "restoreMailRules", "undoMailRules":
+		pick := q.Routing
+		if pick == nil || !pick.Confirm || !digest.MatchString(pick.Revision) || len(pick.Selected) == 0 || len(pick.Selected) > maxRouteChanges {
+			return invalid
+		}
+		if !t.routeAccess(uid, s, pick.Kind) {
+			return denied
+		}
+		if q.Action == "undoMailRules" {
+			var err error
+			source, err = t.routeUndo(s, q.ID, uid, now)
+			if err != nil {
+				return err
+			}
+			if source.RouteKind != pick.Kind {
+				return denied
+			}
+		} else if point, ok := findPoint(s.Points, q.ID); !ok || !point.MailRules.has(pick.Kind) || !point.supports(string(pick.Kind)) {
+			return missing
 		}
 	case "restoreForwarders", "undoForwarders":
 		if t.forwardAccess(uid, s) == (forwardGrants{}) {
@@ -759,6 +791,8 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	if source.ID != "" {
 		j.Parent, j.Path, j.Point, j.Totals = source.ID, source.Path, source.Point, source.Totals
 		switch q.Action {
+		case "undoMailRules":
+			j.Point, j.Routing, j.RouteKind = "", q.Routing, q.Routing.Kind
 		case "undoForwarders":
 			j.Point, j.Forward = "", q.Forward
 		case "restoreDatabaseInPlace", "undoDatabase":
@@ -776,6 +810,8 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		case "undoFiles":
 			j.Overwrite, j.Result = source.Overwrite, source.Result
 		}
+	} else if q.Action == "restoreMailRules" {
+		j.Point, j.Routing, j.RouteKind = q.ID, q.Routing, q.Routing.Kind
 	} else if q.Action == "restoreForwarders" {
 		j.Point, j.Forward = q.ID, q.Forward
 	} else if q.Action == "restoreMailbox" {
@@ -847,6 +883,8 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		return t.captureJob(ctx, j)
 	case "index":
 		return r.snapshots(ctx)
+	case "restoreMailRules", "undoMailRules":
+		return nil, t.restoreRouting(ctx, j)
 	case "restoreForwarders", "undoForwarders":
 		return nil, t.restoreForwarders(ctx, j)
 	case "restoreMailbox", "undoMailbox":
@@ -1008,6 +1046,8 @@ func (t *Tenant) expire(now time.Time) {
 		}
 		ttl := lifetime
 		switch kind {
+		case "routingundo":
+			ttl = routeLifetime
 		case "forwardundo":
 			ttl = forwardUndoLifetime
 		case "mailboxundo":

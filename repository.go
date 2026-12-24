@@ -27,6 +27,7 @@ type Repository struct {
 }
 
 type Point struct {
+	MailRules                           routeFlags   `json:",omitzero"`
 	LockDays                            int          `json:",omitempty"`
 	MySQLUserIndex, PostgresUserIndex   bool         `json:",omitempty"`
 	ExcludeJunk                         bool         `json:",omitempty"`
@@ -346,6 +347,9 @@ func (r Repository) capture(ctx context.Context, p BackupPlan, runID string, che
 		return err
 	}
 	if err = r.stageMailboxes(ctx, dir, p); err != nil {
+		return err
+	}
+	if err = r.stageMailRules(ctx, dir, p); err != nil {
 		return err
 	}
 	if err = r.stageForwarders(ctx, dir, p); err != nil {

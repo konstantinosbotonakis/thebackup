@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"os"
 	"slices"
 	"sync"
@@ -39,7 +40,7 @@ func (j Job) capture() bool          { return j.Action == "backup" || j.Action =
 func (j Job) pending() bool          { return j.State == "Queued" || j.State == "Retrying" }
 func (j Job) active() bool           { return j.pending() || j.State == "Running" }
 func (j Job) committing() bool {
-	return j.Stage == "applyClone" || j.Stage == "applyDatabase" || j.Stage == "applyDBUser" || j.Stage == "applyAccount" || j.Stage == "applyDNS" || j.Stage == "applyCron" || j.Stage == "applySSL" || j.Stage == "applyFTP" || j.Stage == "applyMailbox" || j.Stage == "applyForwarders"
+	return j.Stage == "applyRouting" || j.Stage == "applyClone" || j.Stage == "applyDatabase" || j.Stage == "applyDBUser" || j.Stage == "applyAccount" || j.Stage == "applyDNS" || j.Stage == "applyCron" || j.Stage == "applySSL" || j.Stage == "applyFTP" || j.Stage == "applyMailbox" || j.Stage == "applyForwarders"
 }
 func (j Job) ready(now time.Time) bool { return j.pending() && !j.Paused && !j.RetryAt.After(now) }
 func (s State) active() bool           { return slices.ContainsFunc(s.Jobs, Job.active) }
@@ -93,7 +94,7 @@ func (j Job) sameWork(other Job) bool {
 	if j.capture() {
 		return other.capture() && other.PlanID == j.PlanID
 	}
-	return j.Action == other.Action && j.Point == other.Point && j.Path == other.Path && j.Parent == other.Parent &&
+	return j.Action == other.Action && j.RouteKind == other.RouteKind && j.Point == other.Point && j.Path == other.Path && j.Parent == other.Parent &&
 		j.LockSet == other.LockSet && j.Target == other.Target && j.Folder == other.Folder && j.MessageKey == other.MessageKey
 }
 
@@ -300,6 +301,7 @@ func queueItems(tenants map[string]*Tenant, now time.Time) []queueItem {
 			j.DBUser = nil
 			j.FTP, j.FTPUndoHash = nil, ""
 			j.Mailbox = nil
+			j.Routing = nil
 			j.Forward, j.ForwardKinds = nil, forwardGrants{}
 			j.DNSUndoHash = ""
 			if j.Action != "clone" {
@@ -468,5 +470,13 @@ func (t *Tenant) checkpoint(j Job) error {
 	}
 	state.Jobs = slices.Clone(state.Jobs)
 	state.Jobs[i] = j
+	// Consume reviews even if a later undo recreates exactly the same rules.
+	if j.Stage == "applyRouting" {
+		state.RoutingEpoch = maps.Clone(state.RoutingEpoch)
+		if state.RoutingEpoch == nil {
+			state.RoutingEpoch = make(map[routeKind]string)
+		}
+		state.RoutingEpoch[j.RouteKind] = j.ID
+	}
 	return t.save(state)
 }

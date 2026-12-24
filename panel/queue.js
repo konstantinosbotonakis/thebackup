@@ -109,6 +109,7 @@ function jobProgress(j) {
   }
   if (inProgress(j) && j.Stage === "applyAccount") lines.push("Creating the account in cPanel");
   if (inProgress(j) && j.Stage === "applySSL") lines.push("Installing and checking local HTTPS");
+  if (inProgress(j) && j.Stage === "applyRouting") lines.push("Checking mail delivery changes");
   if (inProgress(j) && j.Stage === "applyForwarders") lines.push("Checking mail forwarding changes");
   if (inProgress(j) && j.Stage === "applyMailbox") lines.push("Updating and checking the mailbox");
   if (inProgress(j) && j.Stage === "applyDatabase") lines.push("Switching and verifying both databases");
@@ -215,6 +216,7 @@ function queueRow({ Job: j, Account: name, Slow }, busy) {
       "applyDatabase",
       "applyMailbox",
       "applyForwarders",
+      "applyRouting",
       "afterHook",
     ].includes(j.Stage)
   )

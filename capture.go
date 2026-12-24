@@ -16,15 +16,16 @@ import (
 // A missing requested component fails the capture before promotion.
 var componentPaths = map[string][]string{
 	"mysqlUsers": {mysqlIndexName}, "postgresUsers": {postgresIndexName},
-	"mysql":      {"mysql", "mysql.sql", "mysql-timestamps"},
-	"postgres":   {"psql", "pgsql", "psql.sql", "pgsql.sql"},
-	"dns":        {"dnszones"},
-	"cron":       {"cron"},
-	"forwarders": {forwardIndexName},
-	"mailboxes":  {mailboxIndexName},
-	"ftp":        {"proftpdpasswd", "proftpd", "ftppasswd", "ftpquota", ftpIndexName},
-	"ssl":        {"ssl", "sslkeys", "sslcerts", "apache_tls", "sslhosts"},
-	"settings":   {"cp", "userdata", "quota", "homedir_paths", "locale"},
+	"mysql":                  {"mysql", "mysql.sql", "mysql-timestamps"},
+	"postgres":               {"psql", "pgsql", "psql.sql", "pgsql.sql"},
+	"dns":                    {"dnszones"},
+	"cron":                   {"cron"},
+	"forwarders":             {forwardIndexName},
+	string(defaultAddresses): {defaultAddresses.file()}, string(globalFilters): {globalFilters.file()}, string(mailboxFilters): {mailboxFilters.file()},
+	"mailboxes": {mailboxIndexName},
+	"ftp":       {"proftpdpasswd", "proftpd", "ftppasswd", "ftpquota", ftpIndexName},
+	"ssl":       {"ssl", "sslkeys", "sslcerts", "apache_tls", "sslhosts"},
+	"settings":  {"cp", "userdata", "quota", "homedir_paths", "locale"},
 }
 
 func (s CaptureScope) pkgacctArgs(name, dir string) []string {
@@ -232,7 +233,7 @@ func (r Repository) storeChecked(ctx context.Context, dir, kind string, p Backup
 		args = slices.Insert(args, 1, "--tag", p.Scope.dbTag())
 	}
 	if kind == "account" {
-		for _, index := range [][2]string{{"mysqlUsers", mysqlIndexName}, {"postgresUsers", postgresIndexName}, {"forwarders", forwardIndexName}, {"ftp", ftpIndexName}, {"mailboxes", mailboxIndexName}} {
+		for _, index := range [][2]string{{"mysqlUsers", mysqlIndexName}, {"postgresUsers", postgresIndexName}, {"forwarders", forwardIndexName}, {string(defaultAddresses), defaultAddresses.file()}, {string(globalFilters), globalFilters.file()}, {string(mailboxFilters), mailboxFilters.file()}, {"ftp", ftpIndexName}, {"mailboxes", mailboxIndexName}} {
 			if p.ID != "" && !p.Scope.has("account") && !p.Scope.has(index[0]) {
 				continue
 			}
@@ -373,6 +374,9 @@ func (pt *Point) readTags(tags []string) error {
 		return invalid
 	}
 	pt.MailboxIndex = slices.Contains(tags, "tb-mailboxes:1") && slices.Contains(tags, "account") && pt.supports("mailboxes")
+	for _, k := range routeKinds {
+		pt.MailRules.set(k, slices.Contains(tags, "tb-"+string(k)+":1") && slices.Contains(tags, "account") && pt.supports(string(k)))
+	}
 	pt.ForwardIndex = slices.Contains(tags, "tb-forwarders:1") && slices.Contains(tags, "account") && pt.supports("forwarders")
 	pt.MySQLUserIndex = slices.Contains(tags, "tb-mysqlUsers:1") && slices.Contains(tags, "account") && pt.supports("mysqlUsers")
 	pt.PostgresUserIndex = slices.Contains(tags, "tb-postgresUsers:1") && slices.Contains(tags, "account") && pt.supports("postgresUsers")

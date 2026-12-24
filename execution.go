@@ -85,7 +85,7 @@ func (j Job) retryable(err error) bool {
 // Only fixed descriptions reach the panel. Command output can contain
 // secrets, repository addresses or filenames private to another operator.
 func problem(j Job, err error) string {
-	for _, issue := range []error{cloneUnavailable, cloneConflict, cloneChanged, cloneUnconfirmed, cloneInvalid, dbSwapUnsupported, dbSwapBusy, dbSwapDenied, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, lockLifecycle, lockRequired, lockUnverified, lockInvalid, dbUsersUnavailable, accountPackageInvalid, accountPresent, accountChanged, mailFilterFailed, postgresUnavailable, postgresImportFailed, databaseEmpty, databaseUnavailable, databaseChanged, databaseDumpMissing} {
+	for _, issue := range []error{routeUnavailable, routeRejected, cloneUnavailable, cloneConflict, cloneChanged, cloneUnconfirmed, cloneInvalid, dbSwapUnsupported, dbSwapBusy, dbSwapDenied, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, lockLifecycle, lockRequired, lockUnverified, lockInvalid, dbUsersUnavailable, accountPackageInvalid, accountPresent, accountChanged, mailFilterFailed, postgresUnavailable, postgresImportFailed, databaseEmpty, databaseUnavailable, databaseChanged, databaseDumpMissing} {
 		if errors.Is(err, issue) {
 			return issue.Error()
 		}
@@ -217,6 +217,16 @@ func (j *Job) outcome(now time.Time, ctxErr, err error) {
 	case errors.Is(err, conditionsChanged):
 		j.State = "Conflict"
 		j.Problem = "Restore conditions changed while this job was waiting. Review the restore again. No changes were made."
+	case errors.Is(err, routeChanged):
+		j.State = "Conflict"
+		j.Problem = routeChanged.Error()
+	case errors.Is(err, routeUnverified):
+		j.State = "Partial"
+		j.Unconfirmed = true
+		j.Problem = routeUnverified.Error()
+	case errors.Is(err, routePartial):
+		j.State = "Partial"
+		j.Problem = routePartial.Error()
 	case errors.Is(err, forwardChanged):
 		j.State = "Conflict"
 		j.Problem = "The account or its forwarding rules changed. Review them again."

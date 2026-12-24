@@ -18,8 +18,9 @@ import (
 // Allowlist the portable settings. A recovery must never requeue an
 // interrupted operation or inherit a download, preview or temporary login.
 type savedPolicy struct {
-	MySQLReplace, PostgresReplace                             bool `json:",omitempty"`
-	LockDays                                                  int  `json:",omitempty"`
+	MailRules                                                 routeFlags `json:",omitzero"`
+	MySQLReplace, PostgresReplace                             bool       `json:",omitempty"`
+	LockDays                                                  int        `json:",omitempty"`
 	MySQLUsers, PostgresUsers                                 bool
 	Monitor                                                   backupMonitor `json:",omitzero"`
 	Format                                                    archiveFormat `json:",omitempty"`
@@ -58,7 +59,7 @@ type vaultManifest struct {
 }
 
 func portable(s State) savedPolicy {
-	p := savedPolicy{MySQLReplace: s.MySQLReplace, PostgresReplace: s.PostgresReplace, LockDays: s.LockDays, Monitor: s.Monitor, Format: s.Format, ForwardRecovery: s.ForwardRecovery, DomainForwardRecovery: s.DomainForwardRecovery, Tags: slices.Clone(s.Tags), QueuePolicy: s.QueuePolicy, HadPoints: len(s.Points) > 0, Calendar: s.Calendar, Schedule: s.Schedule, Retention: s.Retention, Notes: maps.Clone(s.Notes),
+	p := savedPolicy{MailRules: s.MailRules, MySQLReplace: s.MySQLReplace, PostgresReplace: s.PostgresReplace, LockDays: s.LockDays, Monitor: s.Monitor, Format: s.Format, ForwardRecovery: s.ForwardRecovery, DomainForwardRecovery: s.DomainForwardRecovery, Tags: slices.Clone(s.Tags), QueuePolicy: s.QueuePolicy, HadPoints: len(s.Points) > 0, Calendar: s.Calendar, Schedule: s.Schedule, Retention: s.Retention, Notes: maps.Clone(s.Notes),
 		OnDemand: s.OnDemand, OriginalRestore: s.OriginalRestore, DatabaseRecovery: s.DatabaseRecovery, PostgresRecovery: s.PostgresRecovery, MailRecovery: s.MailRecovery, AlertEmail: s.AlertEmail,
 		DNSRecovery: s.DNSRecovery, CronRecovery: s.CronRecovery, SSLRecovery: s.SSLRecovery, FTPRecovery: s.FTPRecovery, MySQLUsers: s.MySQLUsers, PostgresUsers: s.PostgresUsers, MailboxRecovery: s.MailboxRecovery, MailboxRestrictions: s.MailboxRestrictions, Plans: slices.Clone(s.Plans)}
 	for _, point := range s.Points {
@@ -95,7 +96,7 @@ func (p savedPolicy) validate(a Account) error {
 			return invalid
 		}
 	}
-	if a.Directory != "" && (p.OnDemand || p.MySQLUsers || p.PostgresUsers || p.DatabaseRecovery || p.PostgresRecovery || p.MailRecovery || p.OriginalRestore || p.DNSRecovery || p.CronRecovery || p.SSLRecovery || p.MailboxRecovery || p.FTPRecovery || p.ForwardRecovery || p.DomainForwardRecovery) {
+	if a.Directory != "" && (p.MailRules != (routeFlags{}) || p.OnDemand || p.MySQLUsers || p.PostgresUsers || p.DatabaseRecovery || p.PostgresRecovery || p.MailRecovery || p.OriginalRestore || p.DNSRecovery || p.CronRecovery || p.SSLRecovery || p.MailboxRecovery || p.FTPRecovery || p.ForwardRecovery || p.DomainForwardRecovery) {
 		return invalid
 	}
 	for id, origin := range p.Origins {
