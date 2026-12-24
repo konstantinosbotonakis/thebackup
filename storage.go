@@ -30,13 +30,12 @@ type storageCheck struct {
 	Referenced int64
 }
 
-// A tenant's identity and original configuration never change in place.
-// Publish only a fully initialised set of new copies to concurrent readers.
+// Enrolment changes to replicas and reseller grants share one lock.
+// Publish each complete immutable configuration to concurrent readers.
 func (t *Tenant) storageRepo() Repository {
 	r := t.repo
 	if a := t.storage.Load(); a != nil {
-		r.Copies = a.Copies
-		r.RepositoryIDs = a.RepositoryIDs
+		r.Account = *a
 	}
 	return r
 }

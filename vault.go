@@ -300,6 +300,9 @@ func readVault(dir string) (vaultManifest, []Account, error) {
 	if count != len(m.Files) || len(accounts) != len(m.Policies) {
 		return m, nil, invalid
 	}
+	if _, err = loadResellerPolicy(dir); err != nil {
+		return m, nil, errors.New("invalid reseller permissions")
+	}
 	if _, err = loadMonitorDelivery(dir); err != nil {
 		return m, nil, errors.New("invalid monitor delivery settings")
 	}

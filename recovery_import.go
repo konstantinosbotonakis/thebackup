@@ -30,10 +30,16 @@ type recoverySummary struct {
 	ExpiryConfigured                         bool
 	PreviousUID, CurrentUID                  uint32
 	Ready, IdentityChanged, ResellerRetained bool
-	Approval                                 string `json:",omitempty"`
+	ResellerName                             string   `json:",omitempty"`
+	ResellerRights                           []string `json:",omitempty"`
+	Approval                                 string   `json:",omitempty"`
 }
 
 func (a Account) reviewRecovery() (recoverySummary, Account) {
+	return a.reviewRecoveryAt(configDir)
+}
+
+func (a Account) reviewRecoveryAt(dir string) (recoverySummary, Account) {
 	report := recoverySummary{Name: a.Name, Directory: a.Directory != "", PreviousUID: a.UID}
 	if a.Held == nil {
 		return report, a
@@ -116,9 +122,21 @@ func (a Account) reviewRecovery() (recoverySummary, Account) {
 		if a.Reseller != nil {
 			who, _, err := identify(details.Owner)
 			if err == nil && *a.Reseller == who && !report.IdentityChanged {
+				defaults, err := loadResellerPolicy(dir)
+				if err != nil {
+					return report, a
+				}
 				report.ResellerRetained = true
+				report.ResellerName = who.Name
+				for _, key := range resellerKeys {
+					if defaults.allows(a.ResellerRules, key, p.OnDemand) {
+						report.ResellerRights = append(report.ResellerRights, key)
+					}
+				}
 			} else {
 				a.Reseller = nil
+				a.ResellerRules = nil
+				a.ResellerVersion = ""
 			}
 		}
 	}
@@ -167,7 +185,7 @@ func (r Repository) useVault(ctx context.Context, id string, install bool) error
 	for i := range accounts {
 		a := &accounts[i]
 		a.Held = &recoveryHold{Snapshot: id, Policy: m.Policies[a.ID]}
-		summary, _ := a.reviewRecovery()
+		summary, _ := a.reviewRecoveryAt(dir)
 		report = append(report, summary)
 	}
 	if install {
@@ -244,7 +262,7 @@ func installVault(dir string, accounts []Account) error {
 	if err = importHooks(dir, stage); err != nil {
 		return err
 	}
-	files := []string{"destinations", storageFile, conditionsFile}
+	files := []string{"destinations", storageFile, conditionsFile, resellerFile}
 	for _, a := range accounts {
 		if a.Held == nil {
 			return invalid

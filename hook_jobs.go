@@ -133,7 +133,7 @@ func (r Repository) hookIdentity(j Job) bool {
 }
 
 func (t *Tenant) hookAccess(j Job) bool {
-	if !t.repo.hookIdentity(j) {
+	if !t.storageRepo().hookIdentity(j) || !t.liveGrant(j) {
 		return false
 	}
 	if j.UID == 0 {
@@ -142,7 +142,7 @@ func (t *Tenant) hookAccess(j Job) bool {
 	s := t.view()
 	switch j.Action {
 	case "backup":
-		return s.OnDemand
+		return t.permits(j.UID, "backup", s.OnDemand)
 	case "restoreFTP", "undoFTP":
 		return t.ftpAccess(j.UID, s)
 	case "restoreSSL", "undoSSL":
@@ -175,7 +175,7 @@ func (t *Tenant) beforeHooks(ctx context.Context, j *Job) error {
 		j.Hooks = slices.DeleteFunc(j.Hooks, func(result hookReport) bool { return result.Attempt == j.Attempt })
 		return denied
 	}
-	if err := runHooks(ctx, t.repo, j, t.view().Points, "before", t.currentHooks, t.checkpoint); err != nil {
+	if err := runHooks(ctx, t.storageRepo(), j, t.view().Points, "before", t.currentHooks, t.checkpoint); err != nil {
 		return err
 	}
 	if ctx.Err() != nil {
@@ -206,7 +206,7 @@ func (t *Tenant) afterHooks(ctx context.Context, j Job) {
 	if len(j.Hooks) == 0 {
 		return
 	}
-	err := runHooks(ctx, t.repo, &j, t.view().Points, "after", t.currentHooks, t.recordAfterHooks)
+	err := runHooks(ctx, t.storageRepo(), &j, t.view().Points, "after", t.currentHooks, t.recordAfterHooks)
 	if err != nil {
 		log.Printf("after-hook failed for job %s, check Activity in WHM", j.ID)
 	}

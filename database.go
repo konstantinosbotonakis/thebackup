@@ -32,10 +32,17 @@ func dumpEngine(p string) databaseEngine {
 }
 
 func (t *Tenant) databaseAccess(uid uint32, s State, engine databaseEngine) bool {
-	if t.repo.Directory != "" || engine.module() == "" {
+	return t.databasePermission(uid, s, engine, false) || t.databasePermission(uid, s, engine, true)
+}
+func (t *Tenant) databasePermission(uid uint32, s State, engine databaseEngine, download bool) bool {
+	if engine.module() == "" {
 		return false
 	}
-	return uid == 0 || uid == t.repo.UID && (engine == mysqlEngine && s.DatabaseRecovery || engine == postgresEngine && s.PostgresRecovery)
+	action := "Restore"
+	if download {
+		action = "Download"
+	}
+	return t.permits(uid, string(engine)+action, engine == mysqlEngine && s.DatabaseRecovery || engine == postgresEngine && s.PostgresRecovery)
 }
 
 // Only expose database payloads, never the grants, users or control files
@@ -250,6 +257,9 @@ func (t *Tenant) recoverDatabase(ctx context.Context, j *Job, f *os.File) (err e
 	}
 	if exists, e := a.databaseExists(ctx, db); e != nil || exists {
 		return errors.New("database name unavailable")
+	}
+	if j.Grant != "" && !t.liveGrant(*j) {
+		return denied
 	}
 	if err = a.mysqlAPI(ctx, "create_database", map[string]string{"name": db}, nil); err != nil {
 		return err

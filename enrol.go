@@ -88,17 +88,31 @@ func (s *Service) discover() (Result, error) {
 	if err != nil {
 		return res, err
 	}
+	res.ResellerApprovals = make(map[string]string)
+	policy := s.resellers.snapshot()
+	res.Rights = policy.rights(Account{}, false)
+	owners := make(map[string]Identity)
 	existing := s.registry()
 	for _, file := range files {
 		name := file.Name()
 		if !file.Type().IsRegular() || existing[name] != nil {
 			continue
 		}
-		_, owner, err := identify(name)
+		who, owner, err := identify(name)
 		if err != nil {
 			continue
 		}
-		if owner == "root" || owner == name {
+		if owner != "root" && owner != name {
+			reseller, known := owners[owner]
+			if !known {
+				reseller, _, _ = identify(owner)
+				owners[owner] = reseller
+			}
+			if reseller.UID != 0 && reseller.UID != who.UID {
+				res.ResellerApprovals[name] = policy.enrollmentApproval(who, reseller)
+			}
+		}
+		if res.ResellerApprovals[name] == "" {
 			owner = ""
 		}
 		res.Candidates = append(res.Candidates, Candidate{name, owner})
@@ -129,12 +143,19 @@ func (s *Service) provision(ctx context.Context, q Request) error {
 	if q.Approval != "" && q.Approval != reviewDigest([]string{q.Destination, base}) {
 		return storageChanged
 	}
+	a, err := enrollment(q.Account, strings.TrimSuffix(base, "/")+"/"+q.Account, q.Reseller)
+	if err != nil {
+		return err
+	}
+	if a.Reseller != nil && q.ResellerApproval != s.resellers.snapshot().enrollmentApproval(a.Identity, *a.Reseller) {
+		return resellerChanged
+	}
 	if err = prepareStorage(base); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	if err = enrol(ctx, q.Account, strings.TrimSuffix(base, "/")+"/"+q.Account, q.Reseller); err != nil {
+	if err = initialise(ctx, a); err != nil {
 		return err
 	}
 	return s.reloadTenant(q.Account)
@@ -146,6 +167,7 @@ func (s *Service) managedTenant(r Repository) (*Tenant, error) {
 	if err != nil {
 		return nil, err
 	}
+	t.resellers = &s.resellers
 	t.groups = &s.groups
 	t.conditions = &s.conditions
 	t.hooks = &s.hooks

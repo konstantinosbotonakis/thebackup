@@ -21,11 +21,11 @@ const cronUndoLifetime = 24 * time.Hour
 var cronRejected = errors.New("the system did not accept the cron table")
 
 func (t *Tenant) cronAccess(uid uint32, s State) bool {
-	return t.repo.Directory == "" && (uid == 0 || uid == t.repo.UID && s.CronRecovery)
+	return t.permits(uid, "cron", s.CronRecovery)
 }
 
 // A root worker must also verify the account generation. Only a current
-// account with both grants may use self-service. Never grant this to a reseller.
+// account or explicitly authorised reseller may proceed under the account UID.
 func (t *Tenant) authorizeCron(ctx context.Context, uid uint32) error {
 	if !t.cronAccess(uid, t.view()) {
 		return denied
@@ -241,7 +241,7 @@ func (t *Tenant) cronUndo(s State, id string, uid uint32, now time.Time) (Job, e
 		return Job{}, denied
 	}
 	j := s.Jobs[i]
-	if j.UID != uid || j.Action != "restoreCron" || j.State != "Completed" || !now.Before(j.Finished.Add(cronUndoLifetime)) {
+	if !t.ownsJob(uid, j) || j.Action != "restoreCron" || j.State != "Completed" || !now.Before(j.Finished.Add(cronUndoLifetime)) {
 		return Job{}, missing
 	}
 	if _, err := os.Stat(filepath.Join(t.repo.Work, "cronundo-"+id)); err != nil {

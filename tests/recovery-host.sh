@@ -81,6 +81,9 @@ if [[ $1 = source ]];then
  source /tests/hook-lab.sh
  add "After backup" record backup after
  storage_mode readonly
+ ctl root '{"Action":"saveResellerDefaults","Rules":{"download":"never"}}' >/dev/null
+ grant=$(ctl root '{"Action":"resellerPermissions","Account":"alice"}'|perl -MJSON::PP -0777 -ne 'print decode_json($_)->{Reseller}{Approval}')
+ ctl root "$(printf '{"Action":"saveReseller","Account":"alice","Target":"partner","Approval":"%s","Rules":{"mysqlRestore":"allow"}}' "$grant")" >/dev/null
  vault init
  deny thebackup vault backup /storage/vault /etc/thebackup/alice.json
  head -c 36 /dev/urandom | base64 >/root/reused.key
@@ -102,6 +105,11 @@ if [[ $1 = source ]];then
  ctl root '{"Action":"vaultSchedule","Schedule":""}' >/dev/null
  stop_queue
  start_queue
+ latest=$(vault points | perl -MJSON::PP -0777 -ne 'print decode_json($_)->[0]{ID}')
+ vault inspect "$latest" | perl -MJSON::PP -0777 -ne '
+ my ($a)=grep {$_->{Name} eq "alice"} @{decode_json($_)->{Accounts}};
+ my %r=map {$_=>1} @{$a->{ResellerRights}};
+ die unless $a->{ResellerRetained} && $a->{ResellerName} eq "partner" && $r{mysqlRestore} && !$r{download};'
  test "$(vault points | perl -MJSON::PP -0777 -ne 'print scalar @{decode_json($_)}')" = 1
  echo 'PASS: scheduled encrypted vault, private status and no duplicate on restart'
  test -z "$(find /etc/thebackup -name '.vault-view-*' -print -quit)"
@@ -195,6 +203,11 @@ deny ctl root '{"Action":"activateRecovery","Account":"alice","ID":"alice","Rebi
 ctl root "$activation" >/dev/null
 deny ctl root "$activation"
 deny ctl partner '{"Action":"list"}'
+ctl root '{"Action":"resellerPermissions","Account":"alice"}' | perl -MJSON::PP -0777 -ne '
+ my $v=decode_json($_)->{Reseller};
+ die if $v->{Active} || $v->{GrantedTo} || $v->{Overrides} || $v->{Effective}{mysqlRestore};
+ die unless $v->{Defaults}{download} eq "never" && !$v->{Effective}{download};'
+echo 'PASS: recovered reseller defaults retained, prior identity and exceptions dropped after rebind'
 ctl root '{"Action":"storage"}' |perl -MJSON::PP -0777 -ne '
  my $d=decode_json($_)->{Storage};
  my ($p)=grep {$_->{Name} eq "archive"} @{$d->{Profiles}};

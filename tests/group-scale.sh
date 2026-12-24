@@ -29,6 +29,8 @@ perl -e '
  }
  close $users or die;
 '
+adduser -D partner
+printf 'STARTDATE=22\nOWNER=partner\n' >/var/cpanel/users/partner
 thebackup serve &
 pid=$!
 trap 'kill "$pid";wait "$pid"' EXIT
@@ -44,6 +46,17 @@ for run in 1 2 3;do
  die unless @names==100 && join(",",@expected) eq join(",",@names);
  ' /tmp/matches
  echo "PASS: $run | 100 of 1000 accounts in ${elapsed} ms"
+ before=$(date +%s%3N)
+ thebackup ctl <<<'{"Action":"discover"}' >/tmp/discover
+ elapsed=$(( $(date +%s%3N)-before ))
+ perl -MJSON::PP -0777 -ne '
+ my $d=decode_json($_);
+ my $proof=$d->{ResellerApprovals};
+ my %unique=map {$_=>1} values %$proof;
+ die unless @{$d->{Candidates}}==1001 && keys(%unique)==500 && keys(%$proof)==500;
+ for (1..1000){die if (!!$proof->{"site".$_})!=($_%2)}
+ ' /tmp/discover
+ echo "PASS: $run | verified owner for 500 of 1000 customers in ${elapsed} ms"
 done
 test -z "$(ls -A /etc/thebackup)"
 test ! -e /var/lib/thebackup/repositories

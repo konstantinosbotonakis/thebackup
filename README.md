@@ -12,7 +12,19 @@ In WHM, select an enrolled account, take a backup, set an hourly, daily, weekday
 
 In cPanel, browse a home directory by date, compare two versions or recover a file from before a change. **Restore a copy** creates a folder named `TheBackup-…` in the account's home. Review the result in **Activity**. Links and special files are skipped and the job reports a partial restore. A failed or cancelled copy can leave a partial folder. A prepared download is available to the requesting user for 30 minutes.
 
-An administrator can grant a reseller access when enrolling an account. The service checks current ownership on each request. The reseller can access the home directory and request copies, subject to the same backup limits as the account holder.
+### Reseller access in WHM
+
+Only a server administrator can link a reseller to a customer. Start in **Accounts → Reseller defaults**. These rules apply to linked accounts only. **Allow** and **Deny** can be overridden for individual accounts. **Never** blocks the action across the server. If you remove a **Never** rule, saved exceptions take effect again.
+
+Select the customer and open **Settings → Reseller access**. Check the current cPanel owner, choose which permissions to inherit or override, then select **Review permissions**. Check the list before granting access. You can also link the owner during manual enrolment. If ownership or the defaults change while you are reviewing them, start again.
+
+Every linked reseller can see recovery history and activity for that account. The built-in rules allow home browsing, comparison, separate copies and home downloads. On-demand backup follows the customer setting unless you override it. The reseller and customer share an hourly limit. Other recovery actions start disabled.
+
+- Home copies, downloads and in-place recovery require browsing. **Home backups may contain private messages, credentials and keys.** Turning off email recovery does not remove these files from a home copy.
+- For each database engine, you can allow a restore to a new database without allowing a dump download, or allow downloads alone.
+- Check the separate controls for messages, mailbox settings, both types of forwarder, DNS, SSL, FTP and cron. A customer’s self-service permissions do not grant these rights to a reseller.
+
+Choose **Revoke access** to unlink the reseller. The service checks both identities and current ownership. A transfer does not give the new owner access. A grant change invalidates that reseller’s pending work, reviews, undo requests and download links for the account. Changing server defaults does this across linked accounts. A restore already applying changes may finish. Revocation cannot recall files already sent or copied. Update the recovery vault after changing permissions.
 
 ### Backup jobs in WHM
 
@@ -203,7 +215,7 @@ In WHM, select **Email forwarders** in a custom job to capture address and domai
 
 For up to 24 hours, the operator who ran the restore can choose **Activity → Undo forwarding**. Check the recipients before removing the rules. Undo requires the encrypted local record and unchanged routing. It cannot recall messages that have already left the server.
 
-WHM administrators can grant **address forwarders** and **domain forwarders** independently in **Settings**. Both grants also apply to applications running as the account. Self-service requires cPanel’s Forwarder Manager feature. Domain rules also require Email Domain Forwarding. Mailbox recovery alone grants neither permission. Resellers cannot restore forwarders.
+WHM administrators can grant **address forwarders** and **domain forwarders** independently in **Settings**. Both grants also apply to applications running as the account. Self-service requires cPanel’s Forwarder Manager feature. Domain rules also require Email Domain Forwarding. Mailbox recovery alone grants neither permission. Resellers need separate grants for each kind of forwarder.
 
 ### MySQL and MariaDB recovery
 
@@ -312,6 +324,8 @@ The monitoring test holds a synthetic backup in the packager for at least a minu
 
 The hook tests run real programs under the dedicated unprivileged user. They cover permissions, program replacement, failures, timeouts, cancellation, retry attempts, shared jobs and downloads after a failed notification. The two-host drill checks that imported hooks stay disabled.
 
+The reseller test changes permissions during export, cancels waiting work, reassigns an account, reuses an owner name and checks that old downloads and reviews stay unavailable. The MariaDB test verifies a reseller restore with downloads disabled. The two-host drill checks that a rebind keeps server restrictions and removes the former owner’s access.
+
 The conditions test runs local restores as separate Linux users. It checks stale decisions, restarts, reseller isolation, in-place recovery and undo. The two-host recovery drill verifies that a replacement server enforces the recovered conditions as soon as the account is active.
 
 The mail tests run Dovecot locally with synthetic messages and no network listeners. They recreate an address in both Maildir and mdbox, recover messages, check quota changes and undo through Dovecot’s quota plugin, and verify that another account’s mail stays intact. A licensed lab still needs to confirm cPanel’s inventory fields, plan limits, feature grants, Dovecot user mapping and suppression of the welcome email.
@@ -320,7 +334,7 @@ The mail exclusion test checks both recovered files and a gzip archive for unwan
 
 The archive tests check extracted contents, SHA-256 digests, download permissions, failed builds, expiry and recovery with a disconnected primary. The two-host drill checks that the rebuilt archive matches the mirror byte for byte. The `restorepkg` test uses a local adapter. A licensed host still needs to confirm the package layout and restored account components.
 
-Run `bash tests/group-scale.sh` to time three membership previews on 1,000 synthetic accounts in an isolated Linux container. It checks all 100 expected names and verifies that the preview wrote no configuration or repositories.
+Run `bash tests/group-scale.sh` to time three membership previews on 1,000 synthetic accounts in an isolated Linux container. It checks all 100 expected names, times owner verification for 500 customers of one reseller and checks that neither preview wrote configuration or repositories.
 
 The forwarding test calls Exim in address-testing mode (`-bt`) to verify routing before restore, after restore and after undo. It sends no messages. A simulated cPanel API reads and changes the same private routing tables. Confirm feature identifiers, UAPI responses, domain ownership and Exim routing on a licensed lab host before release.
 
@@ -422,7 +436,7 @@ All imported accounts start on hold. The root CLI can read backup catalogues and
 - If the primary is unavailable, use `./thebackup points labuser mirror` and `./thebackup recover labuser "$COPY_POINT" mirror`. Use `./thebackup archive labuser "$COPY_POINT" mirror` for the portable file. Secondary identifiers can differ from primary identifiers.
 - To rebuild a lost primary while the account is still on hold, use `./thebackup recovery rebuild labuser mirror --confirm-new-primary`. Allow room for the entire secondary repository under `/var/lib/thebackup/repositories`. The command copies ready recovery points into a fresh local repository, checks the data and compares the snapshot trees and original identifiers before updating the configuration. The old primary stays untouched. The account stays on hold.
 
-After restoring the hosting accounts and checking ownership, start the service and open **Recovery review** in WHM. Confirm each account individually. A changed identity needs an explicit rebind. Stale reseller grants are dropped. Activation checks the primary, refreshes the catalogue and resumes future schedules. It never replays jobs from the outage.
+After restoring the hosting accounts and checking ownership, start the service and open **Recovery review** in WHM. Confirm each account individually. Check the listed reseller and allowed actions before activation. A changed identity needs an explicit rebind. TheBackup drops stale grants and account exceptions but keeps the server defaults. Activation checks the primary, refreshes the catalogue and resumes future schedules. It never replays jobs from the outage.
 
 For offline activation, run `./thebackup recovery status` with the service stopped and review the current identity. Use the returned approval identifier with `./thebackup recovery activate labuser --confirm-resume "$APPROVAL"`. For a verified change of owner identity, use `--confirm-rebind`. Regenerate the review after a rebuild or any identity change.
 
@@ -438,7 +452,7 @@ The included uninstall script removes the plugin and service. It retains keys, s
 
 The comparison uses WHM/cPanel JetBackup 5.4.3.6 CLI help and the JetBackup 5.4 [backup job](https://docs.jetbackup.com/v5.4/adminpanel/backupJobs.html), [administrator restore](https://docs.jetbackup.com/v5.4/adminpanel/restoreAndDownload.html) and [user restore](https://docs.jetbackup.com/v5.4/userpanel/restoreAndDownload.html) guides. The guides distinguish mailbox structure from content, list database users separately from databases and describe permission-based full account restores and live-data merge. They do not establish how JetBackup handles an individual mailbox’s password, restrictions or quota during recovery.
 
-The [access guide](https://docs.jetbackup.com/v5.4/adminpanel/gettingStarted.html) describes reseller access scoped to owned accounts and the additional administrative access a panel can delegate. The [restore conditions API](https://docs.jetbackup.com/v5.4/api/RestoreConditions/manageRestoreCondition.html) lets providers define statements that users must accept before restoring. The [hooks API](https://docs.jetbackup.com/v5.4/api/Hooks/manageHook.html) covers scripts before or after backup, restore, download, reindex and cloning operations. JetBackup describes [job](https://docs.jetbackup.com/v5.4/adminpanel/Hooks/backupHook.html) and [account](https://docs.jetbackup.com/v5.4/adminpanel/Hooks/backupAccountHook.html) callbacks. TheBackup uses its own JSON format. These are comparison criteria. TheBackup’s current permissions and remaining gaps are listed below.
+The [access guide](https://docs.jetbackup.com/v5.4/adminpanel/gettingStarted.html) describes reseller access scoped to owned accounts and the additional administrative access a panel can delegate. The [permissions guide](https://docs.jetbackup.com/v5.4/adminpanel/permissions.html) distinguishes server defaults from individual overrides. TheBackup requires an explicit link to the current account owner. The [restore conditions API](https://docs.jetbackup.com/v5.4/api/RestoreConditions/manageRestoreCondition.html) lets providers define statements that users must accept before restoring. The [hooks API](https://docs.jetbackup.com/v5.4/api/Hooks/manageHook.html) covers scripts before or after backup, restore, download, reindex and cloning operations. JetBackup describes [job](https://docs.jetbackup.com/v5.4/adminpanel/Hooks/backupHook.html) and [account](https://docs.jetbackup.com/v5.4/adminpanel/Hooks/backupAccountHook.html) callbacks. TheBackup uses its own JSON format. These are comparison criteria. TheBackup’s current permissions and remaining gaps are listed below.
 
 JetBackup’s [job API](https://docs.jetbackup.com/v5.4/api/BackupJobs/manageBackupJob.html) specifies day-based thresholds for missing backups and excessive runtime. Its [monitor settings](https://docs.jetbackup.com/v5.4/adminpanel/backupJobs.html) classify these alerts as critical. TheBackup also supports shorter thresholds and queue wait alerts.
 
@@ -452,6 +466,7 @@ The `manageBackupJob` and `manageAccountFilter` help entries describe OR within 
 | Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, missing mailbox creation, quota recovery and undo, address and domain forwarders, MySQL, MariaDB and PostgreSQL recovery to new databases, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging | Real account recovery, in-place component restores, restricted mailbox creation, catch-alls and filters, database users and grants, licensed mail, database, DNS, cron, SSL and FTP acceptance |
 | Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, per-job monitoring, queue wait and backup age warnings, immediate and daily email alerts, notes, provider-defined restore conditions, per-account hooks, protection, retention and integrity checks | Aggregate shared-job and clone hooks, additional notification providers, MFA, advanced permissions and [privacy settings](https://docs.jetbackup.com/v5.4/api/Settings/manageSettingsPrivacy.html) |
 | Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs, cloning and full server rebuild |
-| Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, reseller permissions and panel acceptance |
+| Reseller access | Explicit owner links, 17 permissions, server defaults, locked denials, account overrides and revocation | Delegated administration, licensed WHM access controls and session tests |
+| Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, panel acceptance |
 
 Release requires the missing workflows, measured performance at hosting scale and acceptance on a disposable licensed host. The project is unaffiliated with cPanel, WebPros and JetApps.

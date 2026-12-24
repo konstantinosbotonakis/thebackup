@@ -44,7 +44,7 @@ type installedSSL struct {
 }
 
 func (t *Tenant) sslAccess(uid uint32, s State) bool {
-	return t.repo.Directory == "" && (uid == 0 || uid == t.repo.UID && s.SSLRecovery)
+	return t.permits(uid, "ssl", s.SSLRecovery)
 }
 
 func (t *Tenant) authorizeSSL(ctx context.Context, uid uint32) error {

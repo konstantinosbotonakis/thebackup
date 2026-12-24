@@ -47,7 +47,7 @@ type ftpChange struct {
 }
 
 func (t *Tenant) ftpAccess(uid uint32, s State) bool {
-	return t.repo.Directory == "" && (uid == 0 || uid == t.repo.UID && s.FTPRecovery)
+	return t.permits(uid, "ftp", s.FTPRecovery)
 }
 
 func (t *Tenant) liveFTP(ctx context.Context, uid uint32) (ftpLive, error) {
@@ -179,7 +179,7 @@ func (t *Tenant) ftpUndo(s State, id string, uid uint32, now time.Time) (Job, er
 		return Job{}, denied
 	}
 	j := s.Jobs[i]
-	if j.UID != uid || j.Action != "restoreFTP" || j.State != "Completed" || !digest.MatchString(j.FTPUndoHash) || !now.Before(j.Finished.Add(ftpUndoLifetime)) {
+	if !t.ownsJob(uid, j) || j.Action != "restoreFTP" || j.State != "Completed" || !digest.MatchString(j.FTPUndoHash) || !now.Before(j.Finished.Add(ftpUndoLifetime)) {
 		return Job{}, missing
 	}
 	if _, err := os.Stat(filepath.Join(t.repo.Work, "ftpundo-"+id)); err != nil {

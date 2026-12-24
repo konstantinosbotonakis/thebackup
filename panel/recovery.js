@@ -78,7 +78,14 @@ function recoveryReview(info) {
           "p",
           "",
           info.ResellerRetained
-            ? "The verified reseller keeps access."
+            ? "Reseller " +
+                info.ResellerName +
+                " keeps access to " +
+                [
+                  "recovery history and activity",
+                  ...(info.ResellerRights || []).map((key) => resellerLabels[key]),
+                ].join(", ") +
+                "."
             : "No reseller access will be granted.",
         ),
       );

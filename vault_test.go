@@ -175,6 +175,20 @@ func TestVaultFileIntegrity(t *testing.T) {
 			t.Fatal("unsafe or corrupted vault accepted")
 		}
 	}
+	rulesPath := filepath.Join(dir, resellerFile)
+	for _, rule := range []string{"unknown", "never"} {
+		must(t, writeJSON(rulesPath, resellerPolicy{Revision: token(), Defaults: resellerRules{"copy": rule}}))
+		sum, err := fileDigest(rulesPath)
+		must(t, err)
+		m.Files[resellerFile] = sum
+		must(t, writeJSON(manifest, m))
+		if rule == "unknown" {
+			reject()
+		} else {
+			_, _, err = readVault(dir)
+			must(t, err)
+		}
+	}
 	// A checksum alone cannot make a malformed or duplicate provider rule valid.
 	policy := testConditions(t)
 	store := func(p conditionPolicy) {

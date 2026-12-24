@@ -152,7 +152,26 @@ function notice(text = "", bad = false) {
   $("notice").className = bad ? "bad" : "";
   $("notice").replaceChildren(text);
 }
+function clearAccount(err) {
+  clearTimeout(timer);
+  revision++;
+  // A revoked reseller grant must also clear the prior account's
+  // visible history and any still-open recovery details.
+  browseID++;
+  accounts = [];
+  active = undefined;
+  state = {};
+  tab = filterName = "";
+  filterState = "all";
+  selected.clear();
+  $("dialog").close();
+  for (const id of ["body", "view", "nav", "role", "account"]) $(id).replaceChildren();
+  $("account").hidden = true;
+  document.title = "Access denied · TheBackup";
+  err.message = "Account access is no longer available. Refresh to check your permissions.";
+}
 function report(err) {
+  if (active?.Role === "Reseller" && [401, 403].includes(err.status)) clearAccount(err);
   $("view").inert = false;
   $("nav").inert = false;
   if (active) $("account").value = active.Name;
@@ -187,26 +206,14 @@ async function load(name = active?.Name, next = tab) {
   } catch (error) {
     if (seq !== revision) return;
     if (error.status === 403 || error.status === 401) {
-      // A revoked reseller grant must also clear the prior account's
-      // visible history and any still-open recovery details.
-      browseID++;
-      accounts = [];
-      active = undefined;
-      state = {};
-      tab = filterName = "";
-      filterState = "all";
-      selected.clear();
-      $("dialog").close();
-      for (const id of ["body", "view", "nav", "role", "account"]) $(id).replaceChildren();
-      $("account").hidden = true;
-      document.title = "Access denied · TheBackup";
-      error.message = "Account access is no longer available. Refresh to check your permissions.";
+      clearAccount(error);
     }
     throw error;
   }
   if (seq !== revision) return;
   accounts = list;
   state = detail?.State || { Recovery: detail?.Recovery };
+  if (chosen) chosen.Rights = detail?.Rights;
   if (chosen) chosen.Held = !!detail?.Recovery;
   active = chosen;
   $("view").inert = false;
@@ -264,6 +271,7 @@ function render() {
         div(
           "actions",
           hookButton(),
+          resellerButton(),
           restoreConditionsButton(),
           btn("Enrol account", enrol, "primary", "plus"),
         ),
@@ -312,7 +320,7 @@ function points() {
   const list = state.Points || [],
     last = list[0];
   const actions = [btn("Refresh", () => load())];
-  const files = list.filter(pointFiles);
+  const files = resellerCan("browse") ? list.filter(pointFiles) : [];
   const groups = new Map();
   for (const p of files) {
     const group = pointGroup(p);
@@ -384,10 +392,10 @@ function points() {
                 ),
               ]
             : []),
-          ...(isAdmin() || pointFiles(p)
+          ...(isAdmin() || (pointFiles(p) && resellerCan("download"))
             ? [btn(isAdmin() ? "Download archive" : "Download home", () => archiveDownload(p), "", "down")]
             : []),
-          ...(pointFiles(p)
+          ...(pointFiles(p) && resellerCan("browse")
             ? [btn("Browse files", () => browse(p, active.Directory ? "" : "homedir"), "", "folder")]
             : []),
           ...(!active.Directory && p.MailboxIndex && (isAdmin() || state.MailboxRecovery)
@@ -419,7 +427,7 @@ function points() {
           ...(!active.Directory && p.FTPIndex && (isAdmin() || state.FTPRecovery)
             ? [btn("FTP accounts", () => ftpReview(p), "", "ftp")]
             : []),
-          ...(active.Directory || !pointFiles(p)
+          ...(!canRecoverHome(p, "homedir") || !pointFiles(p)
             ? []
             : [
                 btn(
@@ -487,7 +495,9 @@ function compare(list) {
       const end = Math.min(changes.length, cursor + 50);
       for (; cursor < end; cursor++) {
         const c = changes[cursor];
-        const restore = !active.Directory && (c.Modifier === "-" || c.Modifier === "M");
+        const restore =
+          canRecoverHome(before, "homedir" + c.Path.replace(/\/$/, "")) &&
+          (c.Modifier === "-" || c.Modifier === "M");
         output.append(
           div(
             "row",
@@ -530,7 +540,7 @@ let filterName = "",
   filterState = "all";
 const selected = new Set();
 async function enrol() {
-  const { Candidates, Destinations, GroupProfiles } = await api("discover");
+  const { Candidates, Destinations, GroupProfiles, ResellerApprovals, Rights } = await api("discover");
   if (!Destinations?.length) {
     modal(
       "Enrol account",
@@ -549,11 +559,26 @@ async function enrol() {
   const share = el("input", "");
   share.type = "checkbox";
   const grant = el("label", "");
+  const access = div("grant-private");
+  access.setAttribute("role", "status");
+  share.onchange = () => {
+    access.replaceChildren();
+    if (!share.checked) return;
+    const actions = Object.keys(resellerLabels)
+      .filter((key) => Rights?.[key])
+      .map((key) => el("li", "", resellerLabels[key]));
+    access.append(
+      el("strong", "", "Reseller access for " + who.value),
+      el("ul", "grant-review", el("li", "", "Recovery history and activity"), ...actions),
+      el("p", "muted", "Home copies and downloads may contain private mail, credentials and keys."),
+    );
+  };
   who.onchange = () => {
     share.checked = false;
+    share.onchange();
     const owner = Candidates[who.selectedIndex].Reseller;
-    grant.hidden = !owner;
-    grant.replaceChildren(share, "Give reseller " + owner + " access to this account’s home backups");
+    grant.hidden = !owner || !ResellerApprovals?.[who.value];
+    grant.replaceChildren(share, "Link reseller " + owner + " with the server defaults");
   };
   who.onchange();
   const details = el("p", "");
@@ -568,7 +593,12 @@ async function enrol() {
     const name = who.value;
     await api(
       "enrol",
-      { Destination: dest.value, Reseller: share.checked, Approval: GroupProfiles?.[dest.value] },
+      {
+        Destination: dest.value,
+        Reseller: share.checked,
+        ResellerApproval: share.checked ? ResellerApprovals[name] : "",
+        Approval: GroupProfiles?.[dest.value],
+      },
       name,
     );
     $("dialog").close();
@@ -577,7 +607,14 @@ async function enrol() {
   }
   modal(
     "Enrol account",
-    div("settings", el("label", "", "Account", who), el("label", "", "Destination", dest), grant, details),
+    div(
+      "settings",
+      el("label", "", "Account", who),
+      el("label", "", "Destination", dest),
+      grant,
+      access,
+      details,
+    ),
     div(
       "actions",
       btn("Cancel", () => $("dialog").close()),
@@ -590,7 +627,9 @@ function overview() {
     "Accounts",
     "Accounts you can manage on this server.",
     btn("Refresh", () => load()),
-    ...(isAdmin() ? [restoreConditionsButton(), btn("Enrol account", enrol, "primary", "plus")] : []),
+    ...(isAdmin()
+      ? [resellerButton(), restoreConditionsButton(), btn("Enrol account", enrol, "primary", "plus")]
+      : []),
   );
   const rows = div("panel");
   const query = el("input", "");
@@ -1120,7 +1159,15 @@ function annotate(p) {
   );
 }
 function settings() {
-  head("Settings", active.Name + " · backup policy", hookButton(), restoreConditionsButton());
+  head(
+    "Settings",
+    active.Name + " · backup policy",
+    ...(!active.Directory
+      ? [btn("Reseller access", () => resellerSettings(active.Name), "", "accounts")]
+      : []),
+    hookButton(),
+    restoreConditionsButton(),
+  );
   const schedule = calendarEditor(state.Schedule, state.Calendar);
   const format = formatEditor(state.Format);
   const retention = retentionEditor(state.Retention);
@@ -1210,12 +1257,12 @@ function settings() {
       ...(active.Directory
         ? []
         : [
-            el("label", "", allowed, "Allow account and reseller backups once per hour"),
+            el("label", "", allowed, "Allow on-demand backups once per hour"),
             el("label", "", originals, "Allow this account to restore files to their original locations"),
             el(
               "p",
               "",
-              "This allows the account and its applications to replace live files after a preview. Resellers retain copy-only access.",
+              "This allows the account and its applications to replace live files after a preview. Reseller access is set separately.",
             ),
             el("label", "", mailboxRecovery, "Allow the account to restore mailbox settings"),
             el(
@@ -1318,7 +1365,7 @@ $("dialog").onclose = () => {
   if (
     !$("dialog").open &&
     $("body").querySelector(
-      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private",
+      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private",
     )
   )
     $("body").replaceChildren();
@@ -1329,20 +1376,26 @@ function confirmTask(action, data = {}, point) {
     !active.Directory &&
     (isAdmin() || state.OriginalRestore) &&
     (!point || pointPart(point, "home")) &&
-    !/^homedir\/(?:mail(?:\/|$)|etc\/[^/]+\/(?:passwd|shadow|quota|@pwcache)(?:\/|$)|\.cpanel\/email_accounts(?:\.json|_count)$)/.test(
-      data.Path,
-    )
+    !managedMailPath(data.Path)
   ) {
     modal(
       "Restore files",
       el("p", "", active.Name + " · " + when(point.Time)),
       el("code", "", data.Path),
-      div(
-        "restore-choice",
-        el("h3", "", "Separate copy"),
-        el("p", "", "Write to a new folder in this account’s home directory. Existing files stay in place."),
-        btn("Restore a copy", () => submit("copy", data), "primary", "folder"),
-      ),
+      ...(resellerCan("copy")
+        ? [
+            div(
+              "restore-choice",
+              el("h3", "", "Separate copy"),
+              el(
+                "p",
+                "",
+                "Write to a new folder in this account’s home directory. Existing files stay in place.",
+              ),
+              btn("Restore a copy", () => submit("copy", data), "primary", "folder"),
+            ),
+          ]
+        : []),
       div(
         "restore-choice",
         el("h3", "", "Original location"),
@@ -1705,8 +1758,19 @@ async function databases(point, Engine) {
         ),
         div(
           "actions",
-          btn("Download", () => confirmTask("downloadDatabase", data, point), "", "down"),
-          btn("Restore a copy", () => confirmTask("restoreDatabase", data, point), "primary", "database"),
+          ...(resellerCan(Engine + "Download")
+            ? [btn("Download", () => confirmTask("downloadDatabase", data, point), "", "down")]
+            : []),
+          ...(resellerCan(Engine + "Restore")
+            ? [
+                btn(
+                  "Restore a copy",
+                  () => confirmTask("restoreDatabase", data, point),
+                  "primary",
+                  "database",
+                ),
+              ]
+            : []),
         ),
       ),
     );
@@ -1756,7 +1820,11 @@ async function browse(point, path) {
             ["download", "Download"],
             ["copy", "Restore"],
           ]) {
-            if (action === "download" || (!active.Directory && (p === "homedir" || p.startsWith("homedir/"))))
+            if (
+              action === "download"
+                ? resellerCan("download")
+                : canRecoverHome(point, p) && (p === "homedir" || p.startsWith("homedir/"))
+            )
               tools.append(btn(label, () => confirmTask(action, { ID: point.ID, Path: p }, point)));
           }
         }

@@ -48,10 +48,7 @@ type forwardHistory struct {
 }
 
 func (t *Tenant) forwardAccess(uid uint32, s State) forwardGrants {
-	if t.repo.Directory != "" || uid != 0 && uid != t.repo.UID {
-		return forwardGrants{}
-	}
-	return forwardGrants{uid == 0 || s.ForwardRecovery, uid == 0 || s.DomainForwardRecovery}
+	return forwardGrants{t.permits(uid, "forwarders", s.ForwardRecovery), t.permits(uid, "domainForwarders", s.DomainForwardRecovery)}
 }
 
 func (g forwardGrants) allows(r forwardRule) bool {
@@ -300,7 +297,7 @@ func (t *Tenant) forwardUndo(s State, id string, uid uint32, now time.Time) (Job
 	}
 	j := s.Jobs[i]
 	g := t.forwardAccess(uid, s)
-	if j.UID != uid || j.ForwardKinds.Address && !g.Address || j.ForwardKinds.Domain && !g.Domain || g == (forwardGrants{}) {
+	if !t.ownsJob(uid, j) || j.ForwardKinds.Address && !g.Address || j.ForwardKinds.Domain && !g.Domain || g == (forwardGrants{}) {
 		return Job{}, denied
 	}
 	if j.Action != "restoreForwarders" || j.Unconfirmed || j.State != "Completed" && j.State != "Partial" || !now.Before(j.Finished.Add(forwardUndoLifetime)) {

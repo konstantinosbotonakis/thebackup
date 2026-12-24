@@ -145,7 +145,7 @@ func (t *Tenant) changeJob(s State, q Request, uid uint32, now time.Time) error 
 	}
 	s.Jobs = slices.Clone(s.Jobs)
 	j := &s.Jobs[i]
-	if uid != 0 && (q.Action != "cancel" || j.UID != uid) {
+	if uid != 0 && (q.Action != "cancel" || !t.ownsJob(uid, *j)) {
 		return denied
 	}
 	if q.Action == "cancel" {
@@ -291,6 +291,7 @@ func queueItems(tenants map[string]*Tenant, now time.Time) []queueItem {
 				continue
 			}
 			j.UID = 0
+			j.Grant = ""
 			j.DNS = nil
 			j.Cron = nil
 			j.SSL, j.SSLUndoHash = nil, ""
@@ -444,6 +445,9 @@ func (s *Service) work(ctx context.Context) {
 func (t *Tenant) checkpoint(j Job) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if j.Grant != "" && !t.liveGrant(j) {
+		return denied
+	}
 	state := t.state
 	i := state.jobIndex(j.ID)
 	if i < 0 || state.Jobs[i].State != "Running" {

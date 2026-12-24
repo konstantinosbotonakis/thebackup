@@ -203,7 +203,7 @@ func (t *Tenant) acceptConditions(j *Job, q Request, role string, now time.Time)
 	approval := q.Acceptance
 	q.Acceptance = nil
 	version := reviewDigest(items)
-	binding := reviewDigest([]any{t.repo.ID, t.repo.Identity, j.UID, role, version, q})
+	binding := reviewDigest([]any{t.repo.ID, t.repo.Identity, j.UID, j.Grant, role, version, q})
 	if approval != nil {
 		ticket, ok := t.tickets[approval.Ticket]
 		if !ok || ticket.binding != binding || !now.Before(ticket.expires) || len(approval.Accepted) != len(items) {

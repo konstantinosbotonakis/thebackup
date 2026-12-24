@@ -30,40 +30,43 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
-	Monitoring    *monitorReport    `json:",omitempty"`
-	Hooks         *hookView         `json:",omitempty"`
-	Conditions    *conditionView    `json:",omitempty"`
-	CopyPoints    []Point           `json:",omitempty"`
-	Storage       *storageView      `json:",omitempty"`
-	StorageCheck  *storageCheck     `json:",omitempty"`
-	Forward       *forwardReview    `json:",omitempty"`
-	GroupProfiles map[string]string `json:",omitempty"`
-	Groups        []GroupJob        `json:",omitempty"`
-	GroupPreview  *groupPreview     `json:",omitempty"`
-	Databases     []databaseInfo    `json:",omitempty"`
-	Mailbox       *mailboxReview    `json:",omitempty"`
-	FTP           *ftpReview        `json:",omitempty"`
-	SSLSites      []string          `json:",omitempty"`
-	SSL           *sslReview        `json:",omitempty"`
-	Cron          *cronReview       `json:",omitempty"`
-	Zones         []string          `json:",omitempty"`
-	DNS           *dnsReview        `json:",omitempty"`
-	Queue         *queueView        `json:",omitempty"`
-	Vault         *vaultStatus      `json:",omitempty"`
-	Recovery      *recoverySummary  `json:",omitempty"`
-	PlanTargets   []PlanTarget      `json:",omitempty"`
-	Page          *messagePage      `json:",omitempty"`
-	Mailboxes     []string          `json:",omitempty"`
-	Mail          *mailReview       `json:",omitempty"`
-	Review        *fileReview       `json:",omitempty"`
-	Candidates    []Candidate
-	Destinations  []Destination
-	Batch         []BatchResult
-	Accounts      []Overview
-	Account       string
-	State         *State
-	Entries       []Node
-	Changes       []Change
+	Reseller          *resellerAccess   `json:",omitempty"`
+	Rights            map[string]bool   `json:",omitempty"`
+	Monitoring        *monitorReport    `json:",omitempty"`
+	Hooks             *hookView         `json:",omitempty"`
+	Conditions        *conditionView    `json:",omitempty"`
+	CopyPoints        []Point           `json:",omitempty"`
+	Storage           *storageView      `json:",omitempty"`
+	StorageCheck      *storageCheck     `json:",omitempty"`
+	Forward           *forwardReview    `json:",omitempty"`
+	ResellerApprovals map[string]string `json:",omitempty"`
+	GroupProfiles     map[string]string `json:",omitempty"`
+	Groups            []GroupJob        `json:",omitempty"`
+	GroupPreview      *groupPreview     `json:",omitempty"`
+	Databases         []databaseInfo    `json:",omitempty"`
+	Mailbox           *mailboxReview    `json:",omitempty"`
+	FTP               *ftpReview        `json:",omitempty"`
+	SSLSites          []string          `json:",omitempty"`
+	SSL               *sslReview        `json:",omitempty"`
+	Cron              *cronReview       `json:",omitempty"`
+	Zones             []string          `json:",omitempty"`
+	DNS               *dnsReview        `json:",omitempty"`
+	Queue             *queueView        `json:",omitempty"`
+	Vault             *vaultStatus      `json:",omitempty"`
+	Recovery          *recoverySummary  `json:",omitempty"`
+	PlanTargets       []PlanTarget      `json:",omitempty"`
+	Page              *messagePage      `json:",omitempty"`
+	Mailboxes         []string          `json:",omitempty"`
+	Mail              *mailReview       `json:",omitempty"`
+	Review            *fileReview       `json:",omitempty"`
+	Candidates        []Candidate
+	Destinations      []Destination
+	Batch             []BatchResult
+	Accounts          []Overview
+	Account           string
+	State             *State
+	Entries           []Node
+	Changes           []Change
 }
 
 // Let one overlapping preview wait without consuming a server-wide reader slot.
@@ -86,9 +89,11 @@ func (t *Tenant) beginRead(ctx context.Context, action string) bool {
 	return false
 }
 
-func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, error) {
+func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result Result, issue error) {
 	var res Result
 	switch q.Action {
+	case "resellerDefaults", "resellerPermissions", "saveResellerDefaults", "saveReseller", "revokeReseller":
+		return s.resellerAction(q, uid)
 	case "monitoring", "saveMonitorDelivery":
 		return s.monitorAction(q, uid)
 	case "hooks", "saveHook", "disableHook", "removeHook":
@@ -123,12 +128,17 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 	}
 	if q.Action == "list" {
 		for _, t := range s.registry() {
-			role := t.repo.role(uid)
+			r := t.storageRepo()
+			role := r.role(uid)
 			if role == "" {
 				continue
 			}
+			policy := t.resellers.snapshot()
 			state := t.view()
 			state.Points = t.visiblePoints(uid, state)
+			if role == "Reseller" && (t.storageRepo().ResellerVersion != r.ResellerVersion || t.resellers.snapshot().Revision != policy.Revision || r.role(uid) != role) {
+				continue
+			}
 			dest, _, remote := strings.Cut(t.repo.Repo, ":")
 			if strings.HasPrefix(t.repo.Repo, "/") || !remote {
 				dest = "local"
@@ -162,9 +172,24 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 	if t == nil {
 		return res, denied
 	}
-	role := t.repo.role(uid)
+	role := t.storageRepo().role(uid)
 	if role == "" {
 		return res, denied
+	}
+	if role == "Reseller" {
+		q.grant = t.grantStamp(uid)
+		if q.grant == "" {
+			return res, denied
+		}
+		// A long repository read may overlap an ownership transfer or grant edit.
+		defer func() {
+			if t.grantStamp(uid) != q.grant || t.storageRepo().role(uid) != "Reseller" {
+				result, issue = Result{}, denied
+			}
+		}()
+		if (q.Action == "browse" || q.Action == "compare") && !t.permits(uid, "browse", true) {
+			return res, denied
+		}
 	}
 	res.Account = t.repo.Name
 	if t.repo.Held != nil {
@@ -456,6 +481,12 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		s.signal()
 	}
 	state := t.view()
+	if role == "Reseller" {
+		res.Rights = t.resellers.snapshot().rights(t.storageRepo().Account, state.OnDemand)
+		state.OnDemand = res.Rights["backup"]
+		state.Schedule, state.LastScheduled = "", ""
+		state.Retention, state.Calendar, state.LastAlert = Retention{}, Calendar{}, time.Time{}
+	}
 	if uid != 0 {
 		state.Points = t.visiblePoints(uid, state)
 		state.RecoveredFrom = ""
@@ -483,6 +514,10 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 	state.Jobs = slices.Clone(state.Jobs)
 	for i := range state.Jobs {
 		j := &state.Jobs[i]
+		if uid != 0 && !t.ownsJob(uid, *j) && (role == "Reseller" || j.Grant != "") {
+			j.UID = 0
+			j.Point = ""
+		}
 		j.CanCancel = (uid == 0 || j.UID == uid) && !j.committing()
 		j.Cron = nil
 		j.DNS = nil
@@ -539,8 +574,9 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 				j.CanReview = !undo
 			}
 		}
-		dbDenied := (j.Action == "downloadDatabase" || j.Action == "restoreDatabase") && !t.databaseAccess(uid, state, dumpEngine(j.Path))
-		j.CanFetch = j.UID == uid && !dbDenied
+		dbDenied := (j.Action == "downloadDatabase" || j.Action == "restoreDatabase") && !t.allowsExport(uid, state, j.Action, j.Path)
+		j.CanFetch = j.UID == uid && (j.Action == "download" || j.Action == "downloadArchive" || j.Action == "downloadDatabase") && t.allowsExport(uid, state, j.Action, j.Path)
+		j.Grant = ""
 		if uid != 0 {
 			j.Hooks = nil
 			j.PlanID, j.PlanName, j.GroupVersion = "", "", ""
@@ -582,10 +618,11 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if q.Action == "fetch" {
 		t := s.registry()[q.Account]
-		if t == nil || t.repo.role(uid) == "" {
+		if t == nil || t.storageRepo().role(uid) == "" {
 			http.Error(w, "Access denied", 403)
 			return
 		}
+		grant := t.grantStamp(uid)
 		file, name, err := t.download(q.ID, uid, time.Now())
 		if err != nil {
 			http.Error(w, "Download unavailable", 404)
@@ -598,7 +635,11 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if info, err := file.Stat(); err == nil {
 			w.Header().Set("Content-Length", fmt.Sprint(info.Size()))
 		}
-		if _, err := io.Copy(w, file); err != nil {
+		var payload io.Reader = file
+		if grant != "" {
+			payload = &resellerReader{source: file, tenant: t, uid: uid, stamp: grant}
+		}
+		if _, err := io.Copy(w, payload); err != nil {
 			log.Print("download interrupted")
 		}
 		return
@@ -614,9 +655,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch err {
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
+		case invalid, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
-		case monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
+		case resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)
 		default:
 			http.Error(w, "Operation unavailable. Check the service log.", 500)
@@ -634,6 +675,11 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	svc := Service{limits: limits, vaultWake: make(chan struct{}, 1), tenants: map[string]*Tenant{}, wake: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
+	defaults, err := loadResellerPolicy(configDir)
+	if err != nil {
+		return errors.New("invalid reseller defaults")
+	}
+	svc.resellers.current.Store(&defaults)
 	if err = svc.monitors.start(); err != nil {
 		// Monitor state is independent of the backup and recovery queue.
 		svc.monitors.unavailable = true

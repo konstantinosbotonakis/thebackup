@@ -41,10 +41,12 @@ type Identity struct {
 }
 
 type Account struct {
-	RepositoryIDs map[string]string `json:",omitempty"`
-	Held          *recoveryHold     `json:",omitempty"`
-	Copies        []Replica         `json:",omitempty"`
-	Directory     string            `json:",omitempty"`
+	ResellerRules   resellerRules     `json:",omitempty"`
+	ResellerVersion string            `json:",omitempty"`
+	RepositoryIDs   map[string]string `json:",omitempty"`
+	Held            *recoveryHold     `json:",omitempty"`
+	Copies          []Replica         `json:",omitempty"`
+	Directory       string            `json:",omitempty"`
 	Identity
 	ID       string
 	Repo     string
@@ -245,7 +247,7 @@ func readAccount(dir, name string) (Account, error) {
 	} else if a.UID == 0 {
 		return a, invalid
 	}
-	if a.Name != name || name == "root" || !digest.MatchString(a.ID) || !validRepo(a.Repo) {
+	if !a.validReseller() || a.Name != name || name == "root" || !digest.MatchString(a.ID) || !validRepo(a.Repo) {
 		return a, invalid
 	}
 	if a.Held != nil && (!digest.MatchString(a.Held.Snapshot) || a.Held.Policy.validate(a) != nil) {

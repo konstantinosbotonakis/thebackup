@@ -283,6 +283,9 @@ func (t *Tenant) restoreMail(ctx context.Context, j *Job) error {
 	if err != nil {
 		return err
 	}
+	if j.Grant != "" && !t.liveGrant(*j) {
+		return denied
+	}
 	if j.Merge {
 		if j.Target != mailAddress(j.Path) {
 			return denied

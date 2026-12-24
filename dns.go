@@ -40,7 +40,7 @@ type dnsHistory struct {
 }
 
 func (t *Tenant) dnsAccess(uid uint32, s State) bool {
-	return t.repo.Directory == "" && (uid == 0 || uid == t.repo.UID && s.DNSRecovery)
+	return t.permits(uid, "dns", s.DNSRecovery)
 }
 
 func (a Account) dnsDomains(ctx context.Context) (map[string]bool, error) {
@@ -268,7 +268,7 @@ func (t *Tenant) dnsUndo(s State, id string, uid uint32, now time.Time) (Job, er
 		return Job{}, denied
 	}
 	j := s.Jobs[i]
-	if j.UID != uid || j.Action != "restoreDNS" || j.State != "Completed" || !now.Before(j.Finished.Add(dnsUndoLifetime)) {
+	if !t.ownsJob(uid, j) || j.Action != "restoreDNS" || j.State != "Completed" || !now.Before(j.Finished.Add(dnsUndoLifetime)) {
 		return Job{}, missing
 	}
 	if _, err := os.Stat(filepath.Join(t.repo.Work, "dnsundo-"+id)); err != nil {

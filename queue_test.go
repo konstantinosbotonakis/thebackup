@@ -107,7 +107,7 @@ func TestQueuePolicyAndRetries(t *testing.T) {
 }
 
 func TestQueuedAdmissionAndRestart(t *testing.T) {
-	r := Repository{Work: t.TempDir()}
+	r := Repository{Account: Account{Identity: Identity{UID: 10}}, Work: t.TempDir()}
 	tenant, err := openTenant(r)
 	must(t, err)
 	now := time.Now()

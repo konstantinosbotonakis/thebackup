@@ -1711,6 +1711,49 @@ dialog .condition-empty {
   border-radius: 10px;
   margin-top: 20px;
 }
+.grant-context {
+  font-weight: 600;
+  color: var(--blue);
+}
+.grant-heading {
+  margin: 22px 0 4px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--text);
+}
+.grant-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(148px, 41%);
+  align-items: center;
+  gap: 12px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.grant-row strong,
+.grant-row small {
+  display: block;
+}
+.grant-row select {
+  width: 100%;
+  min-width: 0;
+}
+.grant-review {
+  padding-left: 20px;
+}
+.grant-review li {
+  margin-block: 5px;
+}
+.grant-actions {
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 520px) {
+  .grant-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .grant-actions button.primary {
+    flex: 1 0 100%;
+  }
+}
 .condition-error:not(:empty) {
   margin-top: 14px;
 }

@@ -128,6 +128,24 @@ copy=$(thebackup recover alice "$point")
 test "$(find "$copy" -type f -printf '%P\n')" = mysql/alice_live.sql.gz
 entries=$(ctl alice "$(request databases '')")
 [[ $entries == *alice_live.sql.gz* && $entries != *sandbox* && $entries != *bob_live* ]]
+grant(){
+ local approval
+ approval=$(ctl root '{"Action":"resellerPermissions","Account":"alice"}' | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{Reseller}{Approval}')
+ ctl root "$(printf '{"Action":"saveReseller","Account":"alice","Target":"partner","Approval":"%s","Rules":%s}' "$approval" "$1")" >/dev/null
+}
+grant '{"mysqlRestore":"allow","mysqlDownload":"deny","browse":"deny"}'
+denied partner "$(request downloadDatabase alice_live.sql.gz)"
+ctl partner "$(request restoreDatabase alice_live.sql.gz)" >/dev/null
+waitjob Completed
+newdb=$(value Result)
+[[ $newdb =~ ^alice_tb[a-f0-9]{12}$ ]]
+test "$(mariadb -uroot -N -e "SELECT name FROM $newdb.inventory WHERE id=1")" = modified
+test "$(mariadb -uroot -N -e 'SELECT name FROM alice_live.inventory WHERE id=1')" = modified
+test "$(mariadb -uroot -N -e 'SHOW TABLES FROM bob_live')" = ''
+no_user
+grant '{}'
+denied partner "$(request restoreDatabase alice_live.sql.gz)"
+echo 'PASS: reseller recovered a separate database without download permission, original and sibling unchanged'
 # Conditions never substitute for the current database permission.
 ctl root '{"Action":"saveCondition","Condition":{"Text":"Restore the selected database as a copy."}}' >/dev/null
 restore=$(request restoreDatabase alice_live.sql.gz)

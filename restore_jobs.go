@@ -50,7 +50,7 @@ func (p filePlan) review() fileReview {
 }
 
 func (t *Tenant) fileAccess(uid uint32, s State) bool {
-	return t.repo.Directory == "" && (uid == 0 || uid == t.repo.UID && s.OriginalRestore)
+	return t.permits(uid, "original", s.OriginalRestore)
 }
 
 // A browser may reference a previously reviewed job. All target and
@@ -63,7 +63,7 @@ func (t *Tenant) fileSource(s State, id string, uid uint32, undo bool, now time.
 		if j.ID != id {
 			continue
 		}
-		if j.UID != uid && !(undo && uid == 0) {
+		if !t.ownsJob(uid, j) && !(undo && uid == 0) {
 			return Job{}, denied
 		}
 		if undo {
@@ -254,6 +254,9 @@ func (t *Tenant) commitFiles(ctx context.Context, j Job) error {
 	defer dir.Close()
 	if err = dir.Sync(); err != nil {
 		return err
+	}
+	if j.Grant != "" && !t.liveGrant(j) {
+		return denied
 	}
 	if err = r.fileWorker(ctx, j, manifest, src, nil); err != nil {
 		return err

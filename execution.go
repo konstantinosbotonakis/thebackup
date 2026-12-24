@@ -340,6 +340,9 @@ func (t *Tenant) captureJob(ctx context.Context, j *Job) ([]Point, error) {
 			return nil, err
 		}
 		check := func() error {
+			if j.Grant != "" && !t.liveGrant(*j) {
+				return denied
+			}
 			if j.GroupVersion != "" {
 				_, err := t.liveGroup(ctx, *j)
 				return err

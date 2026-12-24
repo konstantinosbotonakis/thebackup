@@ -97,7 +97,7 @@ func (t *Tenant) sslUndo(s State, id string, uid uint32, now time.Time) (Job, er
 		return Job{}, denied
 	}
 	j := s.Jobs[i]
-	if j.UID != uid || j.Action != "restoreSSL" || j.State != "Completed" || !digest.MatchString(j.SSLUndoHash) || !now.Before(j.Finished.Add(sslUndoLifetime)) {
+	if !t.ownsJob(uid, j) || j.Action != "restoreSSL" || j.State != "Completed" || !digest.MatchString(j.SSLUndoHash) || !now.Before(j.Finished.Add(sslUndoLifetime)) {
 		return Job{}, missing
 	}
 	if _, err := os.Stat(filepath.Join(t.repo.Work, "sslundo-"+id)); err != nil {

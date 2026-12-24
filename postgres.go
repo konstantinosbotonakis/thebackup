@@ -128,6 +128,9 @@ func (t *Tenant) recoverPostgres(ctx context.Context, j *Job, f *os.File) error 
 	if exists, err := owned(); err != nil || exists {
 		return databaseUnavailable
 	}
+	if j.Grant != "" && !t.liveGrant(*j) {
+		return denied
+	}
 	if err := a.uapi(ctx, "Postgresql", "create_database", map[string]string{"name": db}, nil); err != nil {
 		return postgresUnavailable
 	}

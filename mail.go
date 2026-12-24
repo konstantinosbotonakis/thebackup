@@ -45,7 +45,7 @@ func validMailbox(address string) bool {
 }
 
 func (t *Tenant) mailAccess(uid uint32, s State) bool {
-	return t.repo.Directory == "" && (uid == 0 || uid == t.repo.UID && s.MailRecovery)
+	return t.permits(uid, "mail", s.MailRecovery)
 }
 
 // Enumerate the backup, including addresses the customer has since removed.
@@ -118,7 +118,7 @@ func (t *Tenant) mailSource(s State, id string, uid uint32, now time.Time) (Job,
 		if j.ID != id {
 			continue
 		}
-		if j.UID != uid {
+		if !t.ownsJob(uid, j) {
 			return Job{}, denied
 		}
 		if j.Action == "prepareMail" && j.State == "Completed" && now.Before(j.Finished.Add(lifetime)) && hasPoint(s.Points, j.Point) {

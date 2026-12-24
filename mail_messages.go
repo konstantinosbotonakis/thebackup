@@ -111,7 +111,7 @@ func (t *Tenant) mailMessages(ctx context.Context, q Request, uid uint32) (messa
 	if err = eachMessage(cmd, func(row doveMessage) error { return page.add(row, q, sep) }); err != nil {
 		return messagePage{}, err
 	}
-	if t.repo.role(uid) == "" || !t.mailAccess(uid, t.view()) {
+	if t.storageRepo().role(uid) == "" || !t.mailAccess(uid, t.view()) {
 		return messagePage{}, denied
 	}
 	return page, nil

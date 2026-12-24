@@ -18,6 +18,8 @@ import (
 )
 
 type Request struct {
+	Rules                                       resellerRules
+	grant                                       string
 	Delivery                                    *monitorDelivery
 	Monitor                                     backupMonitor
 	Hook                                        *hookDefinition
@@ -58,6 +60,7 @@ type Request struct {
 	PostgresRecovery                            bool
 	Destination                                 string
 	Reseller                                    bool
+	ResellerApproval                            string
 	AlertEmail                                  string
 	Targets                                     []string
 	Calendar                                    Calendar
@@ -67,6 +70,7 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
+	Grant                                  string            `json:",omitempty"`
 	LimitMinutes                           int               `json:",omitempty"`
 	Hooks                                  []hookReport      `json:",omitempty"`
 	Conditions                             *conditionReceipt `json:",omitempty"`
@@ -140,6 +144,7 @@ type State struct {
 	LastRequest, Checked, Indexed          time.Time
 }
 type Tenant struct {
+	resellers      *resellerStore
 	monitors       *monitorService
 	hooks          *hookStore
 	conditions     *conditionStore
@@ -155,6 +160,7 @@ type Tenant struct {
 	previewWaiting atomic.Bool
 }
 type Service struct {
+	resellers  resellerStore
 	monitors   monitorService
 	hooks      hookStore
 	conditions conditionStore
@@ -285,7 +291,7 @@ func (s *Service) signal() {
 
 func (t *Tenant) allowsExport(uid uint32, s State, action, p string) bool {
 	if action == "downloadArchive" {
-		return uid == 0 && p == "" || t.repo.Directory == "" && p == "homedir"
+		return uid == 0 && p == "" || p == "homedir" && t.permits(uid, "download", true)
 	}
 	if action == "prepareMail" {
 		return t.mailAccess(uid, s) && mailAddress(p) != ""
@@ -294,9 +300,9 @@ func (t *Tenant) allowsExport(uid uint32, s State, action, p string) bool {
 		return t.fileAccess(uid, s) && validPath(p) && homePath(p) && !managedMailPath(strings.TrimPrefix(p, "homedir/"))
 	}
 	if action == "restoreDatabase" || action == "downloadDatabase" {
-		return t.databaseAccess(uid, s, dumpEngine(p))
+		return t.databasePermission(uid, s, dumpEngine(p), action == "downloadDatabase")
 	}
-	return !(action == "copy" && t.repo.Directory != "") && allowedPath(uid, action, p)
+	return !(action == "copy" && t.repo.Directory != "") && allowedPath(uid, action, p) && (uid == 0 || t.permits(uid, action, true))
 }
 
 func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) error {
@@ -306,7 +312,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	if t.managing && q.Action != "scheduled" {
 		return busy
 	}
-	if role == "" {
+	if role == "" || role == "Reseller" && (q.grant == "" || q.grant != t.grantStamp(uid) || t.storageRepo().role(uid) != "Reseller") {
 		return denied
 	}
 	if t.repo.Held != nil {
@@ -443,7 +449,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 			}
 		}
 		if uid != 0 {
-			if !s.OnDemand {
+			if role == "Reseller" && !t.permits(uid, "backup", s.OnDemand) || role != "Reseller" && !s.OnDemand {
 				return denied
 			}
 			if now.Sub(s.LastRequest) < time.Hour {
@@ -603,7 +609,9 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 				}
 				switch j.Action {
 				case "download", "downloadArchive", "downloadDatabase":
-					count++
+					if _, err := os.Stat(filepath.Join(t.repo.Work, "download-"+j.ID)); !errors.Is(err, os.ErrNotExist) {
+						count++
+					}
 				case "prepareMail":
 					if _, err := os.Stat(filepath.Join(t.repo.Work, "maildata-"+j.ID)); err == nil {
 						count++
@@ -640,7 +648,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	default:
 		return invalid
 	}
-	j := Job{ID: token(), Action: q.Action, Created: now, State: "Queued", UID: uid, PlanID: plan.ID, PlanName: plan.Name}
+	j := Job{ID: token(), Grant: q.grant, Action: q.Action, Created: now, State: "Queued", UID: uid, PlanID: plan.ID, PlanName: plan.Name}
 	if source.ID != "" {
 		j.Parent, j.Path, j.Point, j.Totals = source.ID, source.Path, source.Point, source.Totals
 		switch q.Action {
@@ -686,7 +694,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 
 func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 	r := t.storageRepo()
-	if r.Held != nil || r.role(j.UID) == "" {
+	if r.Held != nil || r.role(j.UID) == "" || !t.liveGrant(*j) || j.Grant != "" && j.capture() && !t.permits(j.UID, "backup", t.view().OnDemand) {
 		return nil, denied
 	}
 	if err := t.checkConditions(*j); err != nil {
@@ -695,6 +703,9 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 	if !j.capture() {
 		if err := t.beforeHooks(ctx, j); err != nil {
 			return nil, err
+		}
+		if j.Grant != "" && !t.liveGrant(*j) {
+			return nil, denied
 		}
 	}
 	switch j.Action {
@@ -775,6 +786,9 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		if err != nil {
 			return nil, err
 		}
+		if j.Grant != "" && !t.liveGrant(*j) {
+			return nil, denied
+		}
 		if j.Action == "prepareMail" {
 			return nil, r.prepareMail(ctx, j, n, tmp)
 		}
@@ -824,7 +838,7 @@ func (t *Tenant) download(id string, uid uint32, now time.Time) (*os.File, strin
 	}
 	state := t.view()
 	for _, j := range state.Jobs {
-		if j.ID == id && (j.Action == "download" || j.Action == "downloadArchive" && (j.Target == "" || uid == 0) && t.allowsExport(uid, state, j.Action, j.Path) || j.Action == "downloadDatabase" && t.databaseAccess(uid, state, dumpEngine(j.Path))) && j.State == "Completed" && uid == j.UID && now.Before(j.Finished.Add(lifetime)) {
+		if j.ID == id && (j.Action == "download" || j.Action == "downloadArchive" && (j.Target == "" || uid == 0) || j.Action == "downloadDatabase") && j.State == "Completed" && t.ownsJob(uid, j) && t.allowsExport(uid, state, j.Action, j.Path) && now.Before(j.Finished.Add(lifetime)) {
 			f, err := os.Open(filepath.Join(t.repo.Work, "download-"+id))
 			return f, j.Result, err
 		}
@@ -877,25 +891,36 @@ func (t *Tenant) expire(now time.Time) {
 }
 
 func enrol(ctx context.Context, name, repo string, allowReseller bool) error {
-	if !validRepo(repo) {
-		return invalid
-	}
-	who, owner, err := identify(name)
+	a, err := enrollment(name, repo, allowReseller)
 	if err != nil {
 		return err
 	}
+	return initialise(ctx, a)
+}
+
+func enrollment(name, repo string, allowReseller bool) (Account, error) {
+	if !validRepo(repo) {
+		return Account{}, invalid
+	}
+	who, owner, err := identify(name)
+	if err != nil {
+		return Account{}, err
+	}
 	a := Account{Identity: who, Repo: repo, ID: token()}
 	if allowReseller {
-		if owner == "root" {
-			return errors.New("no reseller owns this account")
+		if owner == "root" || owner == name {
+			return Account{}, errors.New("no reseller owns this account")
 		}
 		res, _, err := identify(owner)
 		if err != nil {
-			return err
+			return Account{}, err
 		}
 		a.Reseller = &res
 	}
-	return initialise(ctx, a)
+	if !a.validReseller() {
+		return Account{}, invalid
+	}
+	return a, nil
 }
 
 func initialise(ctx context.Context, a Account) error {

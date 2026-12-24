@@ -42,7 +42,7 @@ type mailboxState struct {
 }
 
 func (t *Tenant) mailboxAccess(uid uint32, s State) bool {
-	return t.repo.Directory == "" && (uid == 0 || uid == t.repo.UID && s.MailboxRecovery)
+	return t.permits(uid, "mailboxes", s.MailboxRecovery)
 }
 
 func (t *Tenant) liveMailboxes(ctx context.Context, uid uint32) (mailboxState, error) {
@@ -188,7 +188,7 @@ func (t *Tenant) mailboxUndo(s State, id string, uid uint32, now time.Time) (Job
 		return Job{}, denied
 	}
 	j := s.Jobs[i]
-	if j.UID != uid || j.Action != "restoreMailbox" || j.MailboxCreated || j.State != "Completed" || !now.Before(j.Finished.Add(mailboxUndoLifetime)) {
+	if !t.ownsJob(uid, j) || j.Action != "restoreMailbox" || j.MailboxCreated || j.State != "Completed" || !now.Before(j.Finished.Add(mailboxUndoLifetime)) {
 		return Job{}, missing
 	}
 	if _, err := os.Stat(filepath.Join(t.repo.Work, "mailboxundo-"+id)); err != nil {

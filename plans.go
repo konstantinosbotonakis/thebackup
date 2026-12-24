@@ -319,6 +319,10 @@ func (t *Tenant) visiblePoints(uid uint32, s State) []Point {
 		"mysql":      t.databaseAccess(uid, s, mysqlEngine), "postgres": t.databaseAccess(uid, s, postgresEngine),
 		"dns": t.dnsAccess(uid, s), "cron": t.cronAccess(uid, s), "ssl": t.sslAccess(uid, s), "ftp": t.ftpAccess(uid, s),
 	}
+	if t.grantStamp(uid) != "" {
+		access["home"] = t.permits(uid, "browse", true)
+		access["mail"] = access["home"] || t.mailAccess(uid, s)
+	}
 	var out []Point
 	for _, p := range s.Points {
 		if p.Partial {
