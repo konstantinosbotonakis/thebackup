@@ -65,6 +65,7 @@ type Result struct {
 	Storage           *storageView      `json:",omitempty"`
 	Protected         *lockReport       `json:",omitempty"`
 	StorageCheck      *storageCheck     `json:",omitempty"`
+	LocationCheck     *locationCheck    `json:",omitempty"`
 	Capacity          *capacityReport   `json:",omitempty"`
 	Forward           *forwardReview    `json:",omitempty"`
 	ResellerApprovals map[string]string `json:",omitempty"`
@@ -139,7 +140,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		return s.hookAction(q, uid)
 	case "restoreConditions", "saveCondition", "removeCondition":
 		return s.conditions.manage(q, uid)
-	case "copyPoints", "lockedSets", "storage", "storageCapacity", "saveStorage", "removeStorage", "attachStorage", "checkStorage":
+	case "copyPoints", "lockedSets", "storage", "storageCapacity", "saveStorage", "removeStorage", "attachStorage", "checkStorage", "probeLocation", "saveLocation", "removeLocation":
 		return s.storageAction(ctx, q, uid)
 	case "accountFilters", "saveAccountFilter", "removeAccountFilter", "previewAccountFilter":
 		return s.filterAction(ctx, q, uid)
@@ -904,6 +905,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			json.NewEncoder(w).Encode(review)
 			return
 		}
+		if failure, ok := err.(*locationFailure); ok {
+			http.Error(w, failure.Error(), 400)
+			return
+		}
 		switch err {
 		case factorInvalid, factorSetupInvalid:
 			http.Error(w, err.Error(), http.StatusUnauthorized)
@@ -915,7 +920,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, orphanUnsafe, orphanStorage, activityInvalid, scheduleInvalid, routeUnavailable, cloneInvalid, dbSwapUnsupported, lockLifecycle, lockWindow, lockRequired, lockReview, lockInvalid, lockUnverified, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
+		case invalid, locationTaken, locationOverlap, locationInvalid, locationOffline, locationHost, locationLogin, locationFolder, locationBucket, locationLocal, orphanUnsafe, orphanStorage, activityInvalid, scheduleInvalid, routeUnavailable, cloneInvalid, dbSwapUnsupported, lockLifecycle, lockWindow, lockRequired, lockReview, lockInvalid, lockUnverified, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
 		case orphanChanged, orphanUnavailable, markChanged, activityUnavailable, activityChanged, routeChanged, scheduleInUse, cloneChanged, cloneUnavailable, dbSwapBusy, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, filterChanged, filterInUse, dbUsersChanged, ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)
@@ -1025,11 +1030,8 @@ func serve(ctx context.Context, pilot string) error {
 		if err != nil {
 			return err
 		}
-		if svc.pilot != nil && (a.Identity != *svc.pilot || a.Directory != "" || a.Held != nil || a.Reseller != nil || len(a.History) != 0 || len(a.Copies) != 0 || !filepath.IsAbs(a.Repo) || t.state.Schedule != "" || t.state.Retention != (Retention{}) || len(t.state.Plans) != 0 || t.state.AlertEmail != "") {
+		if svc.pilot != nil && (a.Identity != *svc.pilot || a.Directory != "" || a.Held != nil || a.Reseller != nil || len(a.History) != 0 || len(t.state.Plans) != 0) {
 			return denied
-		}
-		if svc.pilot != nil {
-			t.state.OnDemand = true
 		}
 		svc.tenants[a.Name] = t
 	}

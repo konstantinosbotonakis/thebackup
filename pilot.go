@@ -10,6 +10,14 @@ func (p Identity) permitsPilot(uid uint32, q Request) bool {
 	if err != nil || live != p || owner != "root" {
 		return false
 	}
+	// The root administrator can also set the schedule, retention and storage
+	// of this one account. The account itself keeps the shorter list below.
+	if uid == 0 {
+		switch q.Action {
+		case "policy", "queuePolicy", "sync", "compact", "copyPoints", "storage", "storageCapacity", "checkStorage", "saveStorage", "removeStorage", "attachStorage", "probeLocation", "saveLocation", "removeLocation":
+			return true
+		}
+	}
 	switch q.Action {
 	case "list", "status", "browse", "compare", "backup", "index", "check", "copy", "download", "downloadArchive", "fetch", "cancel", "annotate", "queue", "recentJobs", "monitoring", "pauseJob", "resumeJob", "priority", "activityRetention", "orphanRules", "mfaStatus", "mfaManage", "mfaUnlock", "mfaLock":
 		return true

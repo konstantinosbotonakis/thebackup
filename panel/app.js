@@ -268,7 +268,7 @@ function render() {
   $("view").setAttribute("aria-busy", "false");
   $("nav").replaceChildren();
   for (const [key, title] of Object.entries(tabs)) {
-    if (active?.Pilot && !["history", "activity", "queue"].includes(key)) continue;
+    if (active?.Pilot && !["history", "activity", "queue", "policy", "storage"].includes(key)) continue;
     if (!active && !setupTabs.includes(key)) continue;
     if (active && adminTabs.includes(key) && !isAdmin()) continue;
     if (
@@ -376,6 +376,58 @@ function empty(title, text) {
 function metric(label, value, symbol) {
   return div("", div("meta", icon(symbol), label), div("metric", value));
 }
+// List what this backup can restore. Skip the list when only files apply.
+function restoreButton(p, liveAccount) {
+  const can = (flag) => isAdmin() || state[flag];
+  const choices = [];
+  const add = (allowed, title, note, symbol, run) => {
+    if (allowed) choices.push({ title, note, symbol, run });
+  };
+  add(canRecoverHome(p, "homedir") && pointFiles(p), "Files", "The home folder and websites", "folder", () =>
+    confirmTask("copy", { ID: p.ID, Path: "homedir" }, p),
+  );
+  if (liveAccount) {
+    add(pointPart(p, "mail") && can("MailRecovery"), "Email", "Messages in each mailbox", "mail", () => mailboxes(p));
+    add(p.MailboxIndex && can("MailboxRecovery"), "Mailbox settings", "Addresses, passwords and quotas", "accounts", () =>
+      mailboxSettings(p),
+    );
+    add(p.ForwardIndex && (can("ForwardRecovery") || can("DomainForwardRecovery")), "Forwarders", "Address and domain forwarding", "forward", () =>
+      forwardReview(p),
+    );
+    choices.push(...mailRuleChoice(p));
+    add(pointPart(p, "mysql") && can("DatabaseRecovery"), "MySQL databases", "Tables and data", "database", () =>
+      databases(p, "mysql"),
+    );
+    add(p.MySQLUserIndex && can("MySQLUsers"), "MySQL users", "Logins and privileges", "accounts", () =>
+      databaseUsers(p, "mysql"),
+    );
+    add(pointPart(p, "postgres") && can("PostgresRecovery"), "PostgreSQL databases", "Tables and data", "database", () =>
+      databases(p, "postgres"),
+    );
+    add(p.PostgresUserIndex && can("PostgresUsers"), "PostgreSQL users", "Logins and privileges", "accounts", () =>
+      databaseUsers(p, "postgres"),
+    );
+    add(pointPart(p, "dns") && can("DNSRecovery"), "DNS", "Zone records", "dns", () => dnsZones(p));
+    add(pointPart(p, "ssl") && can("SSLRecovery"), "SSL", "Website certificates", "lock", () => sslReview(p));
+    add(pointPart(p, "cron") && can("CronRecovery"), "Cron jobs", "Scheduled commands", "cron", () => cronReview(p));
+    add(p.FTPIndex && can("FTPRecovery"), "FTP accounts", "Logins and folders", "ftp", () => ftpReview(p));
+  }
+  if (!choices.length) return [];
+  const open = () =>
+    modal(
+      "What do you want to restore?",
+      el("p", "", active.Name + " · " + when(p.Time)),
+      div(
+        "restore-options",
+        ...choices.map((c) => {
+          const item = btn("", c.run, "restore-option", c.symbol);
+          item.append(div("", el("strong", "", c.title), el("small", "", c.note)));
+          return item;
+        }),
+      ),
+    );
+  return [btn("Restore", choices.length === 1 ? choices[0].run : open, "primary", "history")];
+}
 function points() {
   const list = state.Points || [],
     last = list[0];
@@ -415,7 +467,7 @@ function points() {
       last?.Partial
         ? metric("Latest partial backup", when(last.Time), "folder")
         : metric("Latest backup size", last ? bytes(last.Bytes) : "No snapshot", "folder"),
-      metric("Encrypted storage", active.Destination, "lock"),
+      metric("Saved to", storageKind(active.Destination), "lock"),
     ),
   );
   $("view").append(el("h2", "subhead", "Backup history (" + list.length + ")"));
@@ -462,52 +514,7 @@ function points() {
           ...(pointFiles(p) && resellerCan("browse")
             ? [btn("Browse files", () => browse(p, active.Directory ? "" : "homedir"), "", "folder")]
             : []),
-          ...(liveAccount && p.MailboxIndex && (isAdmin() || state.MailboxRecovery)
-            ? [btn("Mailbox settings", () => mailboxSettings(p), "", "mail")]
-            : []),
-          ...(liveAccount && pointPart(p, "mail") && (isAdmin() || state.MailRecovery)
-            ? [btn("Email", () => mailboxes(p), "", "mail")]
-            : []),
-          ...(liveAccount && pointPart(p, "mysql") && (isAdmin() || state.DatabaseRecovery)
-            ? [btn("MySQL", () => databases(p, "mysql"), "", "database")]
-            : []),
-          ...(liveAccount && pointPart(p, "postgres") && (isAdmin() || state.PostgresRecovery)
-            ? [btn("PostgreSQL", () => databases(p, "postgres"), "", "database")]
-            : []),
-          ...(liveAccount && p.MySQLUserIndex && (isAdmin() || state.MySQLUsers)
-            ? [btn("MySQL users", () => databaseUsers(p, "mysql"), "", "accounts")]
-            : []),
-          ...(liveAccount && p.PostgresUserIndex && (isAdmin() || state.PostgresUsers)
-            ? [btn("PostgreSQL users", () => databaseUsers(p, "postgres"), "", "accounts")]
-            : []),
-          ...(liveAccount && pointPart(p, "dns") && (isAdmin() || state.DNSRecovery)
-            ? [btn("DNS", () => dnsZones(p), "", "dns")]
-            : []),
-          ...(liveAccount && pointPart(p, "cron") && (isAdmin() || state.CronRecovery)
-            ? [btn("Cron jobs", () => cronReview(p), "", "cron")]
-            : []),
-          ...(liveAccount && pointPart(p, "ssl") && (isAdmin() || state.SSLRecovery)
-            ? [btn("SSL", () => sslReview(p), "", "lock")]
-            : []),
-          ...(liveAccount &&
-          p.ForwardIndex &&
-          (isAdmin() || state.ForwardRecovery || state.DomainForwardRecovery)
-            ? [btn("Forwarders", () => forwardReview(p), "", "forward")]
-            : []),
-          ...(liveAccount ? mailRuleButton(p) : []),
-          ...(liveAccount && p.FTPIndex && (isAdmin() || state.FTPRecovery)
-            ? [btn("FTP accounts", () => ftpReview(p), "", "ftp")]
-            : []),
-          ...(!canRecoverHome(p, "homedir") || !pointFiles(p)
-            ? []
-            : [
-                btn(
-                  "Restore",
-                  () => confirmTask("copy", { ID: p.ID, Path: "homedir" }, p),
-                  "primary",
-                  "history",
-                ),
-              ]),
+          ...restoreButton(p, liveAccount),
         ),
       ),
     );
@@ -1355,13 +1362,17 @@ function annotate(p) {
 function settings() {
   head(
     "Settings",
-    active.Name + " · backup policy",
-    ...(!active.Directory
-      ? [btn("Reseller access", () => resellerSettings(active.Name), "", "accounts")]
-      : []),
-    activityButton(),
-    hookButton(),
-    restoreConditionsButton(),
+    "Backup settings for " + active.Name + ".",
+    ...(active.Pilot
+      ? []
+      : [
+          ...(!active.Directory
+            ? [btn("Reseller access", () => resellerSettings(active.Name), "", "accounts")]
+            : []),
+          activityButton(),
+          hookButton(),
+          restoreConditionsButton(),
+        ]),
   );
   const schedule = calendarEditor(state.Schedule, state.Calendar);
   const format = formatEditor(state.Format);
@@ -1466,134 +1477,153 @@ function settings() {
     }
     return saveWithRetention(Retention, "the default backup of " + active.Name, commit);
   }
+  const section = (title, note, ...items) =>
+    el(
+      "section",
+      "settings-section",
+      div("settings-about", el("h2", "", title), el("p", "", note)),
+      div("settings settings-fields", ...items),
+    );
+  const more = (title, ...items) => el("details", "settings-more", el("summary", "", title), ...items);
   $("view").append(
     div(
-      "panel settings",
-      el("h2", "", "Default backup schedule"),
-      schedule.element,
-      format.element,
-      ...(active.Directory
+      "panel settings-page",
+      section(
+        "Where backups are saved",
+        "Backups are encrypted before they are stored. Keep at least one copy away from this server.",
+        ...savedTo(active.Name),
+      ),
+      section(
+        "When backups run",
+        "Choose a start time and how often to repeat it.",
+        schedule.element,
+      ),
+      section(
+        "How long to keep them",
+        "Older backups are removed automatically. Set every value to zero to keep everything.",
+        retention.inputs,
+        more("Object Lock for S3 storage", retention.lock),
+      ),
+      section(
+        "Alerts",
+        "One email at most per account each hour, when a backup fails or is incomplete.",
+        el("label", "", "Email address", email, el("small", "muted", "Leave empty to turn alerts off.")),
+        monitor.element,
+      ),
+      ...(active.Directory || active.Pilot
         ? []
         : [
-            el("label", "", allowed, "Allow on-demand backups once per hour"),
-            el("label", "", originals, "Allow this account to restore files to their original locations"),
-            el(
-              "p",
-              "",
-              "This allows the account and its applications to replace live files after a preview. Reseller access is set separately.",
-            ),
-            el("label", "", mailboxRecovery, "Allow the account to restore mailbox settings"),
-            el(
-              "p",
-              "",
-              "The account and its applications can recreate missing addresses and restore quotas. This requires Email Accounts access in cPanel. Resellers do not inherit this permission.",
-            ),
-            el("label", "", restrictions, "Allow the account to reapply saved mailbox restrictions"),
-            el(
-              "p",
-              "",
-              "Requires mailbox settings access. The account and its applications can block sign-in or delivery and hold outgoing mail. Existing restrictions stay in place.",
-            ),
-            el("label", "", mailRecovery, "Allow the account to recover email messages"),
-            el(
-              "p",
-              "",
-              "Account users and their applications can copy messages to another mailbox on this account or merge missing messages into the original mailbox.",
-            ),
-            el("label", "", forwardRecovery, "Allow the account to restore address forwarders"),
-            el("label", "", domainForwardRecovery, "Allow the account to restore domain forwarders"),
-            el(
-              "p",
-              "",
-              "Each grant lets the account and its applications redirect future mail to saved destinations, including recipients outside the account. Resellers do not inherit these permissions.",
-            ),
-            ...mailRuleGrants.items,
-            el(
-              "p",
-              "",
-              "These permissions let the account and its applications change how new mail is delivered, including forwarding to external addresses or discarding messages. Each permission also allows undo.",
-            ),
-            el("label", "", databaseRecovery, "Allow the account to download and restore MySQL backups"),
-            el("label", "", postgresRecovery, "Allow the account to download and restore PostgreSQL backups"),
-            el(
-              "p",
-              "",
-              "Applications running as the account can also read the enabled database dumps. Resellers do not inherit these permissions.",
-            ),
-            el("label", "", mysqlReplace, "Allow MySQL and MariaDB replacement and undo"),
-            el("label", "", postgresReplace, "Allow PostgreSQL replacement and undo"),
-            el(
-              "p",
-              "",
-              "Requires the matching backup permission. The account and its applications can replace live data and keep the previous database as a separate copy.",
-            ),
-            el("label", "", mysqlUsers, "Allow MySQL and MariaDB user recovery"),
-            el("label", "", pgUsers, "Allow PostgreSQL user recovery"),
-            el(
-              "p",
-              "",
-              "This lets the account and its applications download login names and privileges, recreate missing users and change database access. Reseller permissions are separate.",
-            ),
-            el("label", "", dnsRecovery, "Allow the account to restore DNS records"),
-            el(
-              "p",
-              "",
-              "The account and its applications can change website and email routing in its current cPanel zones. Resellers do not inherit this permission.",
-            ),
-            el("label", "", cronRecovery, "Allow the account to restore cron jobs"),
-            el(
-              "p",
-              "",
-              "Anyone running as this account can read backed-up commands and schedule them again. This requires Cron Jobs access in cPanel. Resellers do not inherit this permission.",
-            ),
-            el("label", "", sslRecovery, "Allow the account to restore SSL certificates"),
-            el(
-              "p",
-              "",
-              "This account and its applications can replace website certificates if cPanel allows SSL installation. Resellers do not inherit this permission.",
-            ),
-            el("label", "", ftpRecovery, "Allow the account to restore FTP accounts"),
-            el(
-              "p",
-              "",
-              "This account and its applications can recreate FTP logins and change folder access. cPanel must also allow FTP Accounts. Resellers do not inherit this permission.",
+            section(
+              "What the customer can do",
+              "These apply to the account in cPanel and to its applications. Resellers have separate permissions.",
+              el("label", "", allowed, "Allow on-demand backups once per hour"),
+              el("label", "", originals, "Allow this account to restore files to their original locations"),
+              el(
+                "p",
+                "",
+                "This allows the account and its applications to replace live files after a preview. Reseller access is set separately.",
+              ),
+              more(
+                "Email, databases, DNS and other permissions",
+              el("label", "", mailboxRecovery, "Allow the account to restore mailbox settings"),
+              el(
+                "p",
+                "",
+                "The account and its applications can recreate missing addresses and restore quotas. This requires Email Accounts access in cPanel. Resellers do not inherit this permission.",
+              ),
+              el("label", "", restrictions, "Allow the account to reapply saved mailbox restrictions"),
+              el(
+                "p",
+                "",
+                "Requires mailbox settings access. The account and its applications can block sign-in or delivery and hold outgoing mail. Existing restrictions stay in place.",
+              ),
+              el("label", "", mailRecovery, "Allow the account to recover email messages"),
+              el(
+                "p",
+                "",
+                "Account users and their applications can copy messages to another mailbox on this account or merge missing messages into the original mailbox.",
+              ),
+              el("label", "", forwardRecovery, "Allow the account to restore address forwarders"),
+              el("label", "", domainForwardRecovery, "Allow the account to restore domain forwarders"),
+              el(
+                "p",
+                "",
+                "Each grant lets the account and its applications redirect future mail to saved destinations, including recipients outside the account. Resellers do not inherit these permissions.",
+              ),
+              ...mailRuleGrants.items,
+              el(
+                "p",
+                "",
+                "These permissions let the account and its applications change how new mail is delivered, including forwarding to external addresses or discarding messages. Each permission also allows undo.",
+              ),
+              el("label", "", databaseRecovery, "Allow the account to download and restore MySQL backups"),
+              el("label", "", postgresRecovery, "Allow the account to download and restore PostgreSQL backups"),
+              el(
+                "p",
+                "",
+                "Applications running as the account can also read the enabled database dumps. Resellers do not inherit these permissions.",
+              ),
+              el("label", "", mysqlReplace, "Allow MySQL and MariaDB replacement and undo"),
+              el("label", "", postgresReplace, "Allow PostgreSQL replacement and undo"),
+              el(
+                "p",
+                "",
+                "Requires the matching backup permission. The account and its applications can replace live data and keep the previous database as a separate copy.",
+              ),
+              el("label", "", mysqlUsers, "Allow MySQL and MariaDB user recovery"),
+              el("label", "", pgUsers, "Allow PostgreSQL user recovery"),
+              el(
+                "p",
+                "",
+                "This lets the account and its applications download login names and privileges, recreate missing users and change database access. Reseller permissions are separate.",
+              ),
+              el("label", "", dnsRecovery, "Allow the account to restore DNS records"),
+              el(
+                "p",
+                "",
+                "The account and its applications can change website and email routing in its current cPanel zones. Resellers do not inherit this permission.",
+              ),
+              el("label", "", cronRecovery, "Allow the account to restore cron jobs"),
+              el(
+                "p",
+                "",
+                "Anyone running as this account can read backed-up commands and schedule them again. This requires Cron Jobs access in cPanel. Resellers do not inherit this permission.",
+              ),
+              el("label", "", sslRecovery, "Allow the account to restore SSL certificates"),
+              el(
+                "p",
+                "",
+                "This account and its applications can replace website certificates if cPanel allows SSL installation. Resellers do not inherit this permission.",
+              ),
+              el("label", "", ftpRecovery, "Allow the account to restore FTP accounts"),
+              el(
+                "p",
+                "",
+                "This account and its applications can recreate FTP logins and change folder access. cPanel must also allow FTP Accounts. Resellers do not inherit this permission.",
+              ),
+              ),
             ),
           ]),
-      monitor.element,
-      el("h2", "", "Failure alerts"),
-      el("label", "", "Email address", email),
-      el(
-        "p",
-        "",
-        "Leave blank to turn off alerts. Failed or partial jobs trigger at most one email per account each hour.",
-      ),
-      el("h2", "subhead", "Retention"),
-      el(
-        "p",
-        "",
-        "Set all values to zero to keep everything. Otherwise keep at least two recent backups. Each calendar window keeps its newest recovery point in UTC.",
-      ),
-      retention.inputs,
-      retention.lock,
-      btn("Save settings", save, "primary"),
+      section("Backup format", "Incremental suits most accounts.", format.element),
+      div("settings-save", btn("Save settings", save, "primary")),
     ),
-  );
-  $("view").append(
-    el("h2", "subhead", "Queue policy"),
-    queuePolicy(),
-    el("h2", "subhead", "Repository"),
+    el("h2", "subhead", "Maintenance"),
     div(
-      "panel settings",
-      el("p", "", "Last full integrity check · " + when(state.Checked)),
-      el("p", "", "Catalogue refreshed · " + when(state.Indexed)),
-      div(
-        "actions",
-        btn("Manage storage", () => load(active.Name, "storage"), "", "storage"),
-        btn("Refresh catalogue", () => submit("index", {})),
-        btn("Check all data", () => confirmTask("check")),
-        btn("Reclaim storage", () => confirmTask("compact")),
-        ...(active.Copies?.length ? [btn("Sync copies", () => confirmTask("sync"))] : []),
+      "panel settings-page",
+      section(
+        "Check and repair",
+        "Run these when you want extra certainty or need to free space.",
+        el("p", "", "Last full check · " + when(state.Checked)),
+        el("p", "", "List refreshed · " + when(state.Indexed)),
+        div(
+          "actions",
+          btn("Refresh catalogue", () => submit("index", {})),
+          btn("Check all data", () => confirmTask("check")),
+          btn("Reclaim storage", () => confirmTask("compact")),
+          ...(active.Copies?.length ? [btn("Sync copies", () => confirmTask("sync"))] : []),
+        ),
       ),
+      section("Queue", "Priority and retries when several jobs are waiting.", queuePolicy()),
     ),
   );
 }

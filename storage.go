@@ -19,6 +19,7 @@ type storageBindingView struct {
 	Limits                            storageLimits
 	Version                           string
 	Held                              bool
+	Address                           string
 }
 
 type storageView struct {
@@ -139,7 +140,7 @@ func (s *Service) storageView(book storageBook) storageView {
 		return destination
 	}
 	add := func(r Repository, label string) {
-		row := storageBindingView{Account: r.Name, Label: label, Type: backend(r.Repo), Pinned: r.expectedID() != "", Held: r.Held != nil, Destination: location(r.Repo)}
+		row := storageBindingView{Account: r.Name, Label: label, Type: backend(r.Repo), Pinned: r.expectedID() != "", Held: r.Held != nil, Destination: location(r.Repo), Address: shownAddress(r.Repo)}
 		row.Limits = effectiveLimits(matchesStorage(book.rules, r.Repo))
 		row.Version = r.capacityVersion(row.Limits)
 		v.Repositories = append(v.Repositories, row)
@@ -162,6 +163,7 @@ func (s *Service) storageView(book storageBook) storageView {
 	}
 	for _, name := range slices.Sorted(maps.Keys(book.profiles)) {
 		p := book.profiles[name]
+		p.Address = shownAddress(p.base)
 		if p.Type == "local" && !p.Changed && !p.Limits.Disabled {
 			if usage, err := volumeUsage(p.base); err == nil {
 				p.Usage = &usage
@@ -318,7 +320,7 @@ func (s *Service) storageAction(ctx context.Context, q Request, uid uint32) (Res
 	if uid != 0 {
 		return result, denied
 	}
-	write := q.Action == "saveStorage" || q.Action == "removeStorage" || q.Action == "attachStorage"
+	write := q.Action == "saveStorage" || q.Action == "removeStorage" || q.Action == "attachStorage" || q.Action == "probeLocation" || q.Action == "saveLocation" || q.Action == "removeLocation"
 	if write {
 		lock, err := acquire("enrol.lock")
 		if err != nil {
@@ -341,6 +343,21 @@ func (s *Service) storageAction(ctx context.Context, q Request, uid uint32) (Res
 		s.queueMu.Lock()
 		defer s.queueMu.Unlock()
 		return result, s.editStorage(book, q)
+	case "probeLocation":
+		if q.Location == nil {
+			return result, invalid
+		}
+		result.LocationCheck, err = q.Location.probe(ctx)
+		return result, err
+	case "saveLocation":
+		if q.Location == nil {
+			return result, invalid
+		}
+		return result, s.saveLocation(ctx, book, *q.Location)
+	case "removeLocation":
+		s.queueMu.Lock()
+		defer s.queueMu.Unlock()
+		return result, s.removeLocation(book, q)
 	case "checkStorage", "attachStorage", "copyPoints", "lockedSets":
 		t := s.registry()[q.Account]
 		if t == nil || t.repo.Held != nil {

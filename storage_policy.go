@@ -56,6 +56,7 @@ type storageProfile struct {
 	Usage            *storageUsage `json:",omitempty"`
 	Limits           storageLimits
 	Accounts, Groups int
+	Address          string `json:",omitempty"`
 	base             string
 }
 

@@ -93,7 +93,12 @@ start
 # Browser fixture ready
 if [[ ${1:-} = capacity ]];then source /tests/storage-capacity.sh;exit;fi
 admin=$(storage)
-[[ $admin == *primary* && $admin == *alice* && $admin != *'/srv/'* && $admin != *'127.0.0.1'* && $admin != *'lab:'* ]]
+[[ $admin == *primary* && $admin == *'"Address":"/srv/primary/alice"'* && $admin == *'"Address":"sftp:lab:/srv/ssh"'* ]]
+# Addresses are for the root administrator. Customers and resellers see the type.
+for u in alice partner;do
+ seen="$(ctl "$u" '{"Action":"list"}')$(ctl "$u" '{"Action":"status","Account":"alice"}')"
+ [[ $seen == *alice* && $seen != *'/srv/'* && $seen != *'127.0.0.1'* && $seen != *'lab:'* && $seen != *'"Address"'* ]]
+done
 for u in alice bob partner;do
  for action in storage saveStorage removeStorage checkStorage attachStorage;do
  deny ctl "$u" "$(printf '{"Action":"%s","Account":"alice"}' "$action")"
@@ -113,7 +118,7 @@ deny ctl root "$old"
 ctl root "$(policy spare archive active 0 0 archive)" >/dev/null
 remove spare >/dev/null
 [[ $(storage) != *spare* ]]
-echo 'PASS: root-only profiles, version conflicts, limits and no endpoint leakage'
+echo 'PASS: root-only profiles, version conflicts, limits and no addresses for customers or resellers'
 inspect ''|grep -q '"Pinned":true'
 run backup
 first=$(printf %s "$status"|perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
@@ -177,7 +182,7 @@ for label in second sshcopy $(if test -x /rclone;then echo s3copy;fi);do
 done
 storage >/lab/response
 if test -n "${secret:-}" && grep -qF "$secret" /lab/response /lab/service.log;then exit 1;fi
-if grep -Eq '/srv/|127[.]0[.]0[.]1|sftp:lab:|AWS_' /lab/response;then exit 1;fi
+if grep -q 'AWS_' /lab/response;then exit 1;fi
 # Remove only the synthetic primary from reach and serve from a read-only mirror.
 mv /srv/primary/alice /srv/primary/original
 ctl root "$(policy mirror archive readonly 98 3)" >/dev/null

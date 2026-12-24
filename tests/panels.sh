@@ -150,6 +150,8 @@ PM
 cat >/usr/local/cpanel/Cpanel/LiveAPI.pm <<'PM'
 package Cpanel::LiveAPI;
 sub new { bless {} }
+sub header { "[cpanel header $_[1]]\n" }
+sub footer { "[cpanel footer]\n" }
 sub end { print "\n[liveapi closed]" }
 1;
 PM
@@ -159,7 +161,11 @@ for user in partner root; do
 done
 # cPanel closes the session unless its LiveAPI connection outlives the page.
 cp /packaging/panel.pl /tmp/index.live.pl
-su -s /bin/sh alice -c 'REMOTE_USER=alice REQUEST_METHOD=GET SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example perl /tmp/index.live.pl' >/tmp/page
+for view in '' view=panel;do
+ su -s /bin/sh alice -c "REMOTE_USER=alice REQUEST_METHOD=GET QUERY_STRING=$view SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example perl /tmp/index.live.pl" >/tmp/page
+ if test -n "$view";then break;fi
+ perl -0777 -ne 'exit !(/\AContent-Type: text\/html[^\n]*\r\nCache-Control: no-store\r\n\r\n\[cpanel header TheBackup\]\n.*<iframe id="thebackup" src="\?view=panel".*\[cpanel footer\]\n\n\[liveapi closed\]\z/s)' /tmp/page
+done
 grep -q '<title>TheBackup' /tmp/page
 test "$(tail -n 1 /tmp/page)" = '[liveapi closed]'
 if grep -q 'whm header' /tmp/page;then exit 1;fi
@@ -174,7 +180,7 @@ for header in HTTP_REFERER=https://other.example/ HTTP_REFERER=https://lab.examp
  referred "$header"
  grep -q '^Status: 403' /tmp/response
 done
-echo 'PASS: WHM layout, LiveAPI lifetime and same-origin requests'
+echo 'PASS: WHM and cPanel layouts, LiveAPI lifetime and same-origin requests'
 sed -i s/partner/stranger/ /var/cpanel/users/alice
 expect_denied partner '{"Action":"status","Account":"alice"}'
 sed -i s/123/124/ /var/cpanel/users/alice

@@ -46,6 +46,7 @@ type Request struct {
 	Condition                                   *restoreCondition
 	Acceptance                                  *conditionAcceptance
 	Profile                                     *storagePolicy
+	Location                                    *storageLocation `json:",omitempty"`
 	Format                                      archiveFormat
 	Forward                                     *forwardSelection
 	ForwardRecovery, DomainForwardRecovery      bool

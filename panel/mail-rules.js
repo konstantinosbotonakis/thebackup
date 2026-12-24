@@ -4,7 +4,7 @@ const mailRuleKinds = [
   ["mailboxFilters", "Mailbox", "Filters for individual mailboxes"],
 ];
 
-function mailRuleButton(point) {
+function mailRuleChoice(point) {
   let available = mailRuleKinds.filter(
     ([, flag]) => point.MailRules?.[flag] && (isAdmin() || state.MailRules?.[flag]),
   );
@@ -41,7 +41,7 @@ function mailRuleButton(point) {
       ),
     );
   }
-  return [btn("Mail rules", choose, "", "mail")];
+  return [{ title: "Mail rules", note: "Default addresses and filters", symbol: "mail", run: choose }];
 }
 
 function rulePermissions() {

@@ -9,6 +9,7 @@
   --bg: #f7f9fd;
   --ok: #09735b;
   --bad: #b03043;
+  --warn: #8a5300;
 }
 * {
   box-sizing: border-box;
@@ -56,14 +57,14 @@ footer {
   justify-content: space-between;
 }
 .bar {
-  min-height: 77px;
+  min-height: 60px;
   flex-wrap: wrap;
-  padding: 12px 0;
+  padding: 10px 0;
 }
 .brand {
-  font-size: 23px;
-  letter-spacing: -1px;
-  font-weight: 750;
+  font-size: 18px;
+  letter-spacing: -0.4px;
+  font-weight: 700;
   gap: 9px;
 }
 #security {
@@ -272,7 +273,7 @@ nav button,
 }
 nav button {
   white-space: nowrap;
-  min-height: 59px;
+  min-height: 48px;
   border-bottom: 2px solid transparent;
   color: var(--muted);
 }
@@ -286,7 +287,7 @@ nav button:hover,
   text-decoration: underline;
 }
 .head {
-  margin: 32px 0 22px;
+  margin: 28px 0 20px;
   gap: 18px;
   flex-wrap: wrap;
 }
@@ -297,13 +298,14 @@ p {
   margin: 0;
 }
 h1 {
-  font-size: clamp(26px, 4vw, 36px);
-  letter-spacing: -1.3px;
-  line-height: 1.2;
+  font-size: 26px;
+  letter-spacing: -0.5px;
+  line-height: 1.25;
+  text-wrap: balance;
 }
 h2 {
-  font-size: 21px;
-  letter-spacing: -0.5px;
+  font-size: 18px;
+  letter-spacing: -0.2px;
 }
 h3 {
   font-size: 16px;
@@ -332,8 +334,8 @@ dialog p,
   padding-left: 26px;
 }
 .metric {
-  font-size: 21px;
-  letter-spacing: -0.6px;
+  font-size: 18px;
+  letter-spacing: -0.2px;
   font-weight: 650;
   margin-top: 5px;
 }
@@ -631,6 +633,7 @@ code {
     --bg: #10192d;
     --ok: #69e0bd;
     --bad: #ff9da7;
+    --warn: #f3bd6b;
   }
 }
 .retention {
@@ -2739,4 +2742,201 @@ dialog .condition-empty {
   gap: 4px 12px;
   justify-content: space-between;
   flex-wrap: wrap;
+}
+
+.warn {
+  color: var(--warn);
+}
+::selection {
+  background: var(--blue);
+  color: var(--paper);
+}
+.address,
+.saved-place code,
+.location-review code {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.settings-page {
+  overflow: visible;
+}
+.settings-section {
+  display: grid;
+  grid-template-columns: minmax(0, 270px) minmax(0, 1fr);
+  gap: 40px;
+  padding: 26px 24px;
+}
+.settings-section + .settings-section {
+  border-top: 1px solid var(--line);
+}
+.settings-about p {
+  color: var(--muted);
+  font-size: 14px;
+  margin-top: 6px;
+  max-width: 44ch;
+}
+.settings-fields {
+  padding: 0;
+  max-width: 620px;
+}
+.settings-fields > :first-child,
+.settings-fields > :first-child > :first-child {
+  margin-top: 0;
+}
+.settings-more {
+  margin-top: 18px;
+}
+summary {
+  cursor: pointer;
+  color: var(--blue);
+  font-weight: 600;
+}
+.settings-save {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding: 14px 24px;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 14px 14px;
+}
+.settings-section .panel {
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  padding: 0;
+}
+.saved-list {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.saved-list > p {
+  margin: 0;
+  padding: 14px 16px;
+}
+.saved-place {
+  display: flex;
+  gap: 12px;
+  padding: 14px 16px;
+}
+.saved-place + .saved-place {
+  border-top: 1px solid var(--line);
+}
+.saved-place svg {
+  margin-top: 2px;
+  color: var(--muted);
+}
+.settings .saved-advice {
+  color: var(--ok);
+  margin-top: 12px;
+}
+.settings .saved-advice.warn {
+  color: var(--warn);
+}
+.field-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 130px;
+  gap: 12px;
+}
+.storage-form label > small {
+  margin-top: 0;
+  font-weight: 400;
+}
+.location-review:not(:empty) {
+  display: grid;
+  gap: 8px;
+  margin-top: 20px;
+  padding: 16px;
+  background: var(--soft);
+  border-radius: 10px;
+}
+.location-review p {
+  margin: 0;
+}
+.location-review code {
+  color: var(--text);
+}
+.location-review details code {
+  margin-top: 8px;
+}
+.restore-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  gap: 10px;
+  margin-top: 20px;
+}
+.restore-option {
+  justify-content: flex-start;
+  text-align: left;
+  gap: 12px;
+  padding: 12px 14px;
+}
+.restore-option svg {
+  color: var(--blue);
+}
+.restore-option strong,
+.restore-option small {
+  display: block;
+}
+.restore-option small {
+  font-weight: 400;
+}
+@media (max-width: 820px) {
+  .settings-section {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    padding: 22px 18px;
+  }
+}
+
+#modalTitle {
+  padding-right: 44px;
+}
+#modalTitle:focus {
+  outline: none;
+}
+.settings-fields label:where(:not(:has(input[type="checkbox"]))) {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin: 14px 0;
+}
+.settings-fields label > input:not([type="checkbox"]),
+.settings-fields label > select {
+  width: 100%;
+  max-width: 320px;
+}
+.settings-fields .retention label {
+  margin: 0;
+}
+.settings-fields .calendar-editor > .actions {
+  align-items: end;
+  margin-top: 0;
+}
+.settings-fields .calendar-editor > .actions > button {
+  margin-bottom: 14px;
+}
+.settings-fields .archive-format,
+.settings-fields .monitor-editor {
+  border: 0;
+  margin-block: 0;
+  padding-block: 0;
+}
+.settings-fields .monitor-editor {
+  margin-top: 18px;
+}
+
+.storage-form ~ .bad,
+.location-review ~ .bad {
+  margin-top: 14px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.settings-fields label:has(> input[type="checkbox"]) {
+  align-items: flex-start;
+  flex-wrap: nowrap;
 }

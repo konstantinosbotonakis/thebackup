@@ -1,0 +1,95 @@
+#!/bin/bash
+# Add an SFTP save location through the service, against a real SSH server.
+set -euo pipefail
+test -e /.dockerenv && test ! -e /usr/local/cpanel || exit 1
+mkdir -p /usr/local/thebackup /usr/local/cpanel/scripts /run/thebackup /var/cpanel/users /run/sshd
+mkdir -m 700 /etc/thebackup /var/lib/thebackup
+cp /thebackup /usr/local/thebackup/thebackup
+cp /restic /usr/local/thebackup/restic
+export PATH=/usr/local/thebackup:$PATH
+adduser -D alice
+printf 'USER=alice\nSTARTDATE=123\nOWNER=root\n' >/var/cpanel/users/alice
+cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
+#!/bin/bash
+set -eu
+mkdir -p "${!#}/cpmove-alice/homedir/site"
+echo original >"${!#}/cpmove-alice/homedir/site/file.txt"
+SCRIPT
+chmod 755 /usr/local/cpanel/scripts/pkgacct
+# A storage account with a password. Its login must not stay on this host.
+secret=$(head -c 18 /dev/urandom|base64|tr '+/' 'xy')
+adduser -D box
+echo "box:$secret"|chpasswd 2>/dev/null
+host(){
+ rm -f /tmp/hostkey*
+ ssh-keygen -q -t ed25519 -N '' -f /tmp/hostkey
+ /usr/sbin/sshd -h /tmp/hostkey -p 2223 -o ListenAddress=127.0.0.1 -o PidFile=/tmp/sshd.pid -o PasswordAuthentication=yes -o PerSourcePenalties=no
+ for i in $(seq 50);do if test -s /tmp/sshd.pid;then break;fi;sleep .1;done
+}
+host
+thebackup enrol alice /var/lib/thebackup/repositories/alice >/dev/null
+start(){
+ rm -f /run/thebackup/panel.sock
+ thebackup serve --pilot alice 2>>/tmp/service.log &
+ pid=$!
+ for i in $(seq 100);do if test -S /run/thebackup/panel.sock;then break;fi;sleep .1;done
+}
+start
+trap 'code=$?;kill "$pid" 2>/dev/null||:;if test "$code" != 0;then tail -n 8 /tmp/service.log;fi' EXIT
+ctl(){ printf '%s' "$2"|su -s /bin/sh "$1" -c '/usr/local/thebackup/thebackup ctl' >/tmp/reply||{ cat /tmp/reply >&2;return 1; };cat /tmp/reply; }
+refuse(){ if ctl "$2" "$3" >/tmp/out 2>&1;then echo "unexpected success ${BASH_LINENO[0]}";exit 1;fi;grep -q "$1" /tmp/out||{ cat /tmp/out;exit 1; }; }
+field(){ perl -MJSON::PP -0777 -ne "my \$d=decode_json(\$_);my \$v=$1;print \$v"; }
+at='"Type":"sftp","Host":"127.0.0.1","Port":2223,"User":"box","Folder":"backups/thebackup"'
+found=$(ctl root "{\"Action\":\"probeLocation\",\"Location\":{\"Name\":\"storagebox\",$at}}")
+print=$(printf %s "$found"|field '$d->{LocationCheck}{Fingerprint}')
+test "$print" = "$(ssh-keygen -lf /tmp/hostkey.pub|cut -d' ' -f2)"
+save(){ printf '{"Action":"saveLocation","Location":{"Name":"storagebox",%s,"Fingerprint":"%s","Password":"%s"}}' "$at" "$1" "$2"; }
+refuse . alice "$(save "$print" "$secret")"
+refuse 'identity has changed' root "$(save SHA256:wrong "$secret")"
+refuse 'refused the login' root "$(save "$print" wrong)"
+refuse 'refused the login' root "$(save "$print" '')"
+test ! -e /home/box/.ssh/authorized_keys
+test ! -e /etc/thebackup/destinations
+ctl root "$(save "$print" "$secret")" >/dev/null
+test "$(grep -c thebackup /home/box/.ssh/authorized_keys)" = 1
+test -d /home/box/backups/thebackup && test -z "$(ls -A /home/box/backups/thebackup)"
+test "$(stat -c '%u:%a' /etc/thebackup/sftp-key)" = 0:600
+if grep -rqF "$secret" /etc/thebackup /var/lib/thebackup /tmp/service.log;then echo 'password was stored';exit 1;fi
+refuse 'already exists' root "$(save "$print" "$secret")"
+echo 'PASS: identity confirmed first, wrong logins refused, key installed once and password not stored'
+finish(){
+ for i in $(seq 240);do
+  now=$(ctl root '{"Action":"status","Account":"alice"}'|field '$d->{State}{Jobs}[0]{State}')
+  if [[ $now = Completed ]];then return;fi
+  [[ $now = Queued || $now = Running ]]||{ echo "job $now";tail -n 5 /tmp/service.log;exit 1; }
+  sleep .2
+ done
+ exit 1
+}
+stamp(){ ctl root '{"Action":"storage","Account":"alice"}'|field '(grep {$_->{Name} eq "storagebox"} @{$d->{Storage}{Profiles}})[0]->{Version}'; }
+ctl root "$(printf '{"Action":"attachStorage","Account":"alice","Destination":"storagebox","Target":"offsite","Approval":"%s"}' "$(stamp)")" >/dev/null
+ctl root '{"Action":"policy","Account":"alice","Schedule":"03:15","Calendar":{"Zone":"Europe/Athens"},"Retention":{"Last":2,"Daily":7},"OnDemand":true}' >/dev/null
+# A restart must accept the settings an administrator just saved.
+kill "$pid";wait "$pid"||:
+start
+ctl root '{"Action":"backup","Account":"alice"}' >/dev/null
+finish
+ctl root '{"Action":"checkStorage","Account":"alice","Target":"offsite"}'|field '$d->{StorageCheck}{Points}'|grep -qx 1
+ctl root '{"Action":"storage","Account":"alice"}'|grep -q '"Address":"sftp://box@127.0.0.1:2223/backups/thebackup/alice-'
+ctl root "$(printf '{"Action":"storageCapacity","Destination":"storagebox","Approval":"%s"}' "$(stamp)")"|field '$d->{Capacity}{Total}>0?"yes":"no"'|grep -qx yes
+refuse 'in use' root "$(printf '{"Action":"removeLocation","Destination":"storagebox","Approval":"%s"}' "$(stamp)")"
+echo 'PASS: schedule and retention survive a restart, backup copied to the SFTP location and verified'
+kill "$(cat /tmp/sshd.pid)";sleep .3;rm -f /tmp/sshd.pid
+host
+refuse . root '{"Action":"checkStorage","Account":"alice","Target":"offsite"}'
+echo 'PASS: changed server identity refused'
+folder(){ printf '{"Action":"saveLocation","Location":{"Name":"disk","Type":"local","Path":"%s"}}' "$1"; }
+for p in /home/alice/backups /etc/thebackup/x /proc/x relative / /srv/../etc;do refuse 'owned by root' root "$(folder "$p")";done
+refuse "inside another save location" root "$(folder /var/lib/thebackup/repositories/x)"
+ctl root "$(folder /srv/second/disk)" >/dev/null
+test "$(stat -c '%u:%a' /srv/second/disk)" = 0:700
+disk=$(ctl root '{"Action":"storage"}'|field '(grep {$_->{Name} eq "disk"} @{$d->{Storage}{Profiles}})[0]->{Version}')
+ctl root "$(printf '{"Action":"removeLocation","Destination":"disk","Approval":"%s"}' "$disk")" >/dev/null
+test -d /srv/second/disk
+if grep -q disk /etc/thebackup/destinations;then exit 1;fi
+echo 'PASS: local folders checked for ownership, unused location forgotten with its files kept'

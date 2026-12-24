@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -156,7 +155,7 @@ func TestHistoryHoldAndProfile(t *testing.T) {
 	}
 	b, err := json.Marshal(view)
 	must(t, err)
-	if strings.Contains(string(b), r.ID) || strings.Contains(string(b), filepath.Dir(r.Repo)) {
+	if strings.Contains(string(b), r.ID) || strings.Contains(string(b), r.Repo) {
 		t.Fatal("historical repository disclosed in active bindings")
 	}
 }

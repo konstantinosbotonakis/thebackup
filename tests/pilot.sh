@@ -28,11 +28,16 @@ deny(){ if "$@" >/dev/null 2>&1;then echo "unexpected success ${BASH_LINENO[0]}"
 for i in $(seq 100);do if test -S /run/thebackup/panel.sock;then break;fi;sleep .1;done
 for u in root pilot;do
  ctl "$u" '{"Action":"list"}'|perl -MJSON::PP -0777 -ne 'my $a=decode_json($_)->{Accounts};die unless @$a==1 && $a->[0]{Pilot} && $a->[0]{Name} eq "pilot"'
- for op in enrol discover saveGroup savePlan attachStorage vaultBackup policy saveOrphan;do
+ for op in enrol discover saveGroup savePlan vaultBackup saveOrphan;do
   deny ctl "$u" "$(printf '{"Account":"pilot","Action":"%s"}' "$op")"
  done
  deny ctl "$u" '{"Action":"backup","Account":"bystander"}'
 done
+# Only the administrator reaches settings and storage in the pilot.
+for op in policy queuePolicy storage attachStorage probeLocation saveLocation removeLocation compact;do
+ deny ctl pilot "$(printf '{"Account":"pilot","Action":"%s"}' "$op")"
+done
+ctl root '{"Action":"storage","Account":"pilot"}'|grep -q '"Address":"/var/lib/thebackup/repositories/pilot"'
 for u in bystander partner;do deny ctl "$u" '{"Action":"list"}';done
 ctl root '{"Action":"backup","Account":"pilot"}' >/dev/null
 finish(){

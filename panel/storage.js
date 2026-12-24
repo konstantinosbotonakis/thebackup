@@ -23,7 +23,7 @@ async function refreshStorage(message) {
 function editStorage(profiles, current) {
   const roots = profiles.filter((p) => !p.Root && p.Available);
   if (!current && !roots.length) {
-    modal("New destination", el("p", "", "Enable a server storage location first."));
+    addLocation();
     return;
   }
   const name = storageName(current?.Name);
@@ -137,7 +137,7 @@ function editStorage(profiles, current) {
     await refreshStorage("Destination saved. Refresh the recovery vault to include these settings.");
   }
   modal(
-    current ? "Edit " + current.Name : "New destination",
+    current ? "Edit " + current.Name : "New subfolder",
     el(
       "p",
       "",
@@ -191,31 +191,31 @@ function removeStorage(p) {
   );
 }
 
-function attachStorage(profiles, stores) {
+function attachStorage(profiles, stores, chosen) {
   const account = active.Name;
   const used = new Set(stores.map((r) => r.Destination));
   const options = profiles.filter(
     (p) => p.Available && !used.has(p.Name) && !profiles.some((c) => c.Root === p.Name && used.has(c.Name)),
   );
   if (!options.length) {
-    modal("Add secondary copy", el("p", "", "Create or enable another destination for this account first."));
+    addLocation();
     return;
   }
-  const label = storageName();
+  const label = storageName(chosen || "offsite");
   const dest = el("select", "");
-  for (const p of options) dest.append(new Option(storageLabel(p), p.Name));
+  for (const p of options) dest.append(new Option(storageLabel(p), p.Name, false, p.Name === chosen));
   const note = el("p", "");
   dest.onchange = () => {
     note.textContent =
       options[dest.selectedIndex].Type === "local"
         ? "A local copy shares this server’s failure risk. Keep a separate off-site copy."
-        : "The service uses the server’s existing connection settings.";
+        : "This keeps the backup safe if this server is lost.";
   };
   dest.onchange();
   const error = el("p", "bad");
   error.setAttribute("role", "alert");
   const add = btn(
-    "Create secondary",
+    "Create copy",
     async () => {
       if (!label.reportValidity()) return;
       if (stores.some((r) => r.Label === label.value)) {
@@ -234,7 +234,7 @@ function attachStorage(profiles, stores) {
         );
       } catch (e) {
         error.textContent = e.message;
-        add.textContent = "Create secondary";
+        add.textContent = "Create copy";
         return;
       }
       await refreshStorage(
@@ -244,11 +244,11 @@ function attachStorage(profiles, stores) {
     "primary",
   );
   modal(
-    "Add secondary for " + account,
+    "Add a second copy for " + account,
     el(
       "p",
       "",
-      "Create a new encrypted repository with its own key. Sync copies afterwards or wait for the next successful backup.",
+      "The copy is encrypted with its own key. It updates after each successful backup.",
     ),
     div(
       "storage-form",
@@ -529,10 +529,11 @@ async function storageView() {
   box.remove();
   head(
     "Storage",
-    "Server destinations and encrypted account repositories.",
+    "Where backups are saved on this server and elsewhere.",
     btn("Refresh", () => load()),
     ...(!active ? [btn("Enrol account", enrol)] : []),
-    btn("New destination", () => editStorage(profiles), "primary", "plus"),
+    btn("New subfolder", () => editStorage(profiles)),
+    btn("Add save location", () => addLocation(), "primary", "plus"),
   );
   if (active) {
     const area = div("panel");
@@ -583,8 +584,9 @@ async function storageView() {
           "row",
           div(
             "grow",
-            el("strong", "", r.Label ? "Secondary · " + r.Label : "Primary"),
-            el("small", "", (r.Destination || "Server configuration") + " · " + r.Type.toUpperCase()),
+            el("strong", "", r.Label ? "Copy · " + r.Label : "Main backup"),
+            el("small", "", (r.Destination || "Server configuration") + " · " + storageKind(r.Type)),
+            el("code", "address", r.Address),
             status,
             ...(r.Limits.LockDays
               ? [el("small", "lock-requirement", "Object Lock required · " + r.Limits.LockDays + " days")]
@@ -613,7 +615,7 @@ async function storageView() {
               div(
                 "actions",
                 ...(active.Copies?.length ? [btn("Sync copies", () => confirmTask("sync"))] : []),
-                btn("Add secondary copy", () => attachStorage(profiles, stores), "", "plus"),
+                btn("Add a second copy", () => attachStorage(profiles, stores), "", "plus"),
               ),
             ]
           : []),
@@ -637,7 +639,7 @@ async function storageView() {
         ? "Parent restricted"
         : storageModes[p.Mode];
     const stats = [
-      p.Type.toUpperCase(),
+      storageKind(p.Type),
       p.Root ? "Under " + p.Root : "Server location",
       p.Accounts + (p.Accounts === 1 ? " repository" : " repositories"),
       p.Groups ? p.Groups + " shared jobs" : "",
@@ -658,11 +660,17 @@ async function storageView() {
         remove.setAttribute("aria-label", "Remove destination " + p.Name);
         actions.append(remove);
       }
+      if (p.Type === "s3" && !p.Root) actions.append(btn("Update keys", () => addLocation(p), "link"));
+      if (!p.Root && p.Name !== "local" && !p.Accounts && !p.Groups && !p.LockDays) {
+        const forget = btn("Remove", () => removeLocation(p), "link bad");
+        forget.setAttribute("aria-label", "Remove save location " + p.Name);
+        actions.append(forget);
+      }
     }
     rows.append(
       div(
         "row storage-row",
-        div("grow", el("strong", "", p.Name), el("small", "", stats)),
+        div("grow", el("strong", "", p.Name), el("small", "", stats), el("code", "address", p.Address)),
         el("span", p.Available ? "ok" : "bad", stateText),
         storageCapacity(p),
         actions,
@@ -670,7 +678,7 @@ async function storageView() {
     );
   }
   $("view").append(
-    el("h2", "subhead", "Destinations"),
+    el("h2", "subhead", "Save locations"),
     rows,
     el(
       "p",

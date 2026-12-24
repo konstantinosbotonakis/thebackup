@@ -123,7 +123,7 @@ function retentionEditor(values = {}, currentDays = 0) {
     input.required = true;
     input.value = values[key] || 0;
     fields[key] = input;
-    inputs.append(el("label", "", key, input));
+    inputs.append(el("label", "", key === "Last" ? "Most recent" : key, input));
   }
 
   const days = queueNumber(currentDays, currentDays, 36500);

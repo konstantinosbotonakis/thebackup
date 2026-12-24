@@ -157,10 +157,15 @@ Resolution removes the retained staging package and records your check. It never
 
 ### Storage in WHM
 
-Only a WHM administrator can manage destinations. The server administrator supplies the locations in `/etc/thebackup/destinations` and keeps credentials on the server. The built-in **local** location uses `/var/lib/thebackup/repositories`. A local copy shares the server’s failure risk, so keep an independent copy off site.
+**Settings** shows where an account’s backups are saved, with the full address of the main backup and each copy. Only a WHM root administrator sees addresses or changes storage. The built-in **local** location uses `/var/lib/thebackup/repositories`. A local copy shares the server’s failure risk, so keep an independent copy off site.
 
-1. Open **Storage → New destination**. Choose a server location and a name such as `daily`. The first enrolment creates a separate `thebackup-daily` folder below that location. An unused profile without its own Object Lock period can be removed without deleting stored data.
-2. Select an account and choose **Add secondary copy**. Pick a destination and give the copy a label. The service creates a new repository and key without restarting. Back up the updated recovery vault and keep its key separately.
+1. Open **Storage → Add save location** and choose a type.
+   - **SFTP server or storage box.** Enter the server, port, user and folder, then choose **Check server**. Compare the fingerprint with the one from your provider before you continue. If you enter a password, TheBackup uses it once to add its own public key to `.ssh/authorized_keys`. It does not store the password. You can add the key yourself instead. Hetzner storage boxes accept this key format on port 23.
+   - **S3-compatible storage.** Enter the endpoint, bucket, region and access keys. TheBackup lists the bucket before saving. The keys stay in `/etc/thebackup/storage-credentials`, readable by root only. Use **Update keys** to replace them.
+   - **Folder on this server.** Choose a folder that only root can write to, preferably on another disk.
+
+   TheBackup tests the connection before it saves anything. If a test fails, the message includes the reason from the server. **Remove** forgets an unused location and leaves its files in place. **New subfolder** creates a separate `thebackup-NAME` folder with its own limits under an existing location. You can still define locations by hand in `/etc/thebackup/destinations`, including SSH aliases from root’s configuration.
+2. Select an account and choose **Add a second copy**. Pick a location and give the copy a label. The service creates a new repository and key without restarting. Back up the updated recovery vault and keep its key separately.
 3. Choose **Sync copies**. Check **Activity** for the result, then **Storage → Check storage** for the identity and recovery point count. A successful connection only confirms that the repository opens and its metadata can be read. Use **Settings → Check all data** to read every block in the primary.
 4. To recover when the primary is unavailable, choose **Recovery points** beside the secondary. Select a point, choose the archive format and collect the download in **Activity** within 30 minutes. Only the requesting administrator can fetch it. For accounts on a disaster recovery hold, use the offline commands below.
 

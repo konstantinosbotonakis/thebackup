@@ -84,6 +84,7 @@ func sftpUsage(ctx context.Context, repo string, parents int) (capacityReport, e
 	if addr.port != "" {
 		args = append(args, "-p", addr.port)
 	}
+	args = append(args, sshIdentity(repo)...)
 	args = append(args, "-s", "--", addr.host, "sftp")
 	cmd := exec.CommandContext(ctx, "/usr/bin/ssh", args...)
 	cmd.Dir = "/"

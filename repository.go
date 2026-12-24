@@ -110,6 +110,9 @@ func (r Repository) runInput(ctx context.Context, dir string, in io.Reader, out 
 	if policyErr != nil {
 		return policyErr
 	}
+	if options := r.sshOptions(); options != nil {
+		args = slices.Insert(slices.Clone(args), 1, options...)
+	}
 	// Check policy and capacity before opening a remote copy target. This
 	// avoids both a second object listing and a long retry on a full or
 	// unreachable destination. verifyIdentity only runs "cat config".
@@ -125,7 +128,7 @@ func (r Repository) runInput(ctx context.Context, dir string, in io.Reader, out 
 	cmd := exec.CommandContext(run, r.Restic, args...)
 	cmd.Stdin = in
 	cmd.Dir = dir
-	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "HOME=/root", "LANG=C", "GOMAXPROCS=2", "RESTIC_REPOSITORY=" + r.Repo, "RESTIC_PASSWORD_FILE=" + r.Key, "RESTIC_CACHE_DIR=" + r.Work + "/cache", "TMPDIR=" + r.Work}, r.Env...)
+	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "HOME=/root", "LANG=C", "GOMAXPROCS=2", "RESTIC_REPOSITORY=" + r.Repo, "RESTIC_PASSWORD_FILE=" + r.Key, "RESTIC_CACHE_DIR=" + r.Work + "/cache", "TMPDIR=" + r.Work}, r.credentials()...)
 	isolate(cmd)
 	// A rejected path or a full staging disk can stop a consumer early.
 	// Drain dump output so restic can release its shared lock before a

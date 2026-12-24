@@ -8,18 +8,21 @@ die "Invalid panel session" unless defined($who) && defined($ENV{REMOTE_USER}) &
 my $account = $0 =~ /index\.live\.pl$/;
 die "Invalid account session" if $> == 0 && $account;
 
-# WHM supplies the header and menu. A same-origin frame keeps its styles and
-# scripts separate from the panel, which has a stricter content policy.
-if (!$account && ($ENV{REQUEST_METHOD} // '') eq 'GET' && ($ENV{QUERY_STRING} // '') ne 'view=panel') {
-    require Whostmgr::ACLS;
-    require Whostmgr::HTMLInterface;
-    Whostmgr::ACLS::init_acls();
+my $live;
+if ($account) {
+    require Cpanel::LiveAPI;
+    $live = Cpanel::LiveAPI->new();
+}
+
+# WHM and cPanel supply the header and menu. A same-origin frame keeps their
+# styles and scripts separate from the panel, which has a stricter policy.
+if (($ENV{REQUEST_METHOD} // '') eq 'GET' && ($ENV{QUERY_STRING} // '') ne 'view=panel') {
     print "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n\r\n";
-    Whostmgr::HTMLInterface::defheader('TheBackup', undef, '/cgi/addon_thebackup.cgi', 1, 1, undef, undef, 'jupiter');
-    print <<'HTML';
+    my $frame = <<'HTML';
 <style>
-#masterContainer, #contentContainer { padding: 0; }
-.cp-layout-footer { display: none; }
+#masterContainer, #contentContainer, #content { padding: 0; }
+#content > .container-lg { max-width: none; }
+.cp-layout-footer, #content .page-header { display: none; }
 #thebackup { display: block; width: 100%; height: 80vh; border: 0; color-scheme: light; }
 </style>
 <iframe id="thebackup" src="?view=panel" title="TheBackup"></iframe>
@@ -36,14 +39,18 @@ if (!$account && ($ENV{REQUEST_METHOD} // '') eq 'GET' && ($ENV{QUERY_STRING} //
 })();
 </script>
 HTML
+    if ($live) {
+        print $live->header('TheBackup'), $frame, $live->footer();
+        $live->end();
+        exit;
+    }
+    require Whostmgr::ACLS;
+    require Whostmgr::HTMLInterface;
+    Whostmgr::ACLS::init_acls();
+    Whostmgr::HTMLInterface::defheader('TheBackup', undef, '/cgi/addon_thebackup.cgi', 1, 1, undef, undef, 'jupiter');
+    print $frame;
     Whostmgr::HTMLInterface::deffooter(undef, 1, undef, 'jupiter');
     exit;
-}
-
-my $live;
-if ($account) {
-    require Cpanel::LiveAPI;
-    $live = Cpanel::LiveAPI->new();
 }
 
 # cpsrvd can strip Origin and split HTTP_HOST from its TLS port. Only

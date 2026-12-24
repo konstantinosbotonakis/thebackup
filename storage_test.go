@@ -80,8 +80,18 @@ func TestStorageScopeAndRedaction(t *testing.T) {
 	got := svc.storageView(book)
 	data, err := json.Marshal(got)
 	must(t, err)
-	if strings.Contains(string(data), "example.test") || strings.Contains(string(data), "secretprefix") || len(got.Repositories) != 1 || got.Repositories[0].Destination != "east" {
-		t.Fatal("leaked location or wrong binding")
+	// The administrator sees the address. The digest that binds a policy to
+	// it, keys and account IDs stay on the server.
+	if len(got.Repositories) != 1 || got.Repositories[0].Destination != "east" || got.Repositories[0].Address != sub+"/alice" || got.Profiles[0].Address != sub {
+		t.Fatal("wrong binding or address")
+	}
+	if strings.Contains(string(data), child.Binding) || strings.Contains(string(data), r.ID) {
+		t.Fatal("leaked internal identity")
+	}
+	for repo, want := range map[string]string{"sftp://u:hidden@box/a": "sftp://u:xxxxx@box/a", "s3:https://id:hidden@s3.example.test/b": "s3:https://id:xxxxx@s3.example.test/b", "sftp:alias:/a": "sftp:alias:/a", "/srv/a": "/srv/a"} {
+		if got := shownAddress(repo); got != want {
+			t.Fatal(got)
+		}
 	}
 	for _, action := range []string{"storage", "saveStorage", "removeStorage", "attachStorage", "checkStorage"} {
 		for _, uid := range []uint32{22, 33} {

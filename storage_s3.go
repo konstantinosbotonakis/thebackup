@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"math"
 	"net"
@@ -131,7 +132,7 @@ func (r Repository) openObjects() (*objectStore, error) {
 		return nil, capacityUnavailable
 	}
 	env := map[string]string{}
-	for _, line := range r.Env {
+	for _, line := range r.credentials() {
 		key, value, _ := strings.Cut(line, "=")
 		if strings.HasPrefix(key, "AWS_") {
 			env[key] = value
@@ -149,7 +150,7 @@ func (r Repository) openObjects() (*objectStore, error) {
 	return s, nil
 }
 
-func (s *objectStore) request(ctx context.Context, method, key string, q url.Values, body []byte, headers http.Header) (*http.Response, error) {
+func (s *objectStore) send(ctx context.Context, method, key string, q url.Values, body []byte, headers http.Header) (*http.Response, error) {
 	endpoint := s.endpoint
 	if key != "" {
 		endpoint.Path += "/" + s.prefix + key
@@ -157,7 +158,7 @@ func (s *objectStore) request(ctx context.Context, method, key string, q url.Val
 	endpoint.RawQuery = q.Encode()
 	req, err := http.NewRequestWithContext(ctx, method, endpoint.String(), bytes.NewReader(body))
 	if err != nil {
-		return nil, capacityUnavailable
+		return nil, err
 	}
 	if headers != nil {
 		req.Header = headers.Clone()
@@ -169,7 +170,11 @@ func (s *objectStore) request(ctx context.Context, method, key string, q url.Val
 		checksum := md5.Sum(body)
 		req.Header.Set("Content-MD5", base64.StdEncoding.EncodeToString(checksum[:]))
 	}
-	response, err := s.client.Do(signer.SignV4(*req, s.access, s.secret, s.session, s.region))
+	return s.client.Do(signer.SignV4(*req, s.access, s.secret, s.session, s.region))
+}
+
+func (s *objectStore) request(ctx context.Context, method, key string, q url.Values, body []byte, headers http.Header) (*http.Response, error) {
+	response, err := s.send(ctx, method, key, q, body, headers)
 	if err != nil {
 		return nil, capacityUnavailable
 	}
@@ -221,6 +226,24 @@ func (s *objectStore) walk(ctx context.Context, visit func(string, uint64) error
 		query.Set("continuation-token", page.NextContinuationToken)
 	}
 	return capacityUnavailable
+}
+
+// One listed page confirms the endpoint, bucket and credentials. Keep the
+// provider's own error code, which is what an administrator needs to fix it.
+func (s *objectStore) verify(ctx context.Context) error {
+	query := url.Values{"list-type": {"2"}, "encoding-type": {"url"}, "prefix": {s.prefix}, "max-keys": {"1"}}
+	response, err := s.send(ctx, http.MethodGet, "", query, nil, nil)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		var reply struct{ Code, Message string }
+		xml.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&reply)
+		return fmt.Errorf("%s %s %s", response.Status, reply.Code, reply.Message)
+	}
+	_, err = readObjectList(response.Body, s.endpoint.Path[1:], s.prefix)
+	return err
 }
 
 func (r Repository) objectUsage(ctx context.Context) (capacityReport, error) {
