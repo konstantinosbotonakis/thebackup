@@ -1,7 +1,66 @@
 #!/usr/local/cpanel/3rdparty/bin/perl
 use strict;
 use warnings;
+use lib '/usr/local/cpanel';
+
 my $who = getpwuid($>);
 die "Invalid panel session" unless defined($who) && defined($ENV{REMOTE_USER}) && $who eq $ENV{REMOTE_USER};
-die "Invalid account session" if $> == 0 && $0 =~ /index\.live\.pl$/;
-exec { '/usr/local/thebackup/thebackup' } '/usr/local/thebackup/thebackup', 'panel' or die "Service unavailable";
+my $account = $0 =~ /index\.live\.pl$/;
+die "Invalid account session" if $> == 0 && $account;
+
+# WHM supplies the header and menu. A same-origin frame keeps its styles and
+# scripts separate from the panel, which has a stricter content policy.
+if (!$account && ($ENV{REQUEST_METHOD} // '') eq 'GET' && ($ENV{QUERY_STRING} // '') ne 'view=panel') {
+    require Whostmgr::ACLS;
+    require Whostmgr::HTMLInterface;
+    Whostmgr::ACLS::init_acls();
+    print "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n\r\n";
+    Whostmgr::HTMLInterface::defheader('TheBackup', undef, '/cgi/addon_thebackup.cgi', 1, 1, undef, undef, 'jupiter');
+    print <<'HTML';
+<style>
+#masterContainer, #contentContainer { padding: 0; }
+.cp-layout-footer { display: none; }
+#thebackup { display: block; width: 100%; height: 80vh; border: 0; color-scheme: light; }
+</style>
+<iframe id="thebackup" src="?view=panel" title="TheBackup"></iframe>
+<script>
+(() => {
+  const frame = document.getElementById("thebackup");
+  const fit = () => {
+    const top = frame.getBoundingClientRect().top + window.scrollY;
+    frame.style.height = Math.max(480, window.innerHeight - top) + "px";
+  };
+  new ResizeObserver(fit).observe(document.body);
+  window.addEventListener("resize", fit);
+  fit();
+})();
+</script>
+HTML
+    Whostmgr::HTMLInterface::deffooter(undef, 1, undef, 'jupiter');
+    exit;
+}
+
+my $live;
+if ($account) {
+    require Cpanel::LiveAPI;
+    $live = Cpanel::LiveAPI->new();
+}
+
+# cpsrvd can strip Origin and split HTTP_HOST from its TLS port. Only
+# reconstruct an absent origin from a matching HTTPS referrer on that port.
+my $host = $ENV{HTTP_HOST} // '';
+my $port = $ENV{SERVER_PORT} // '';
+if (($ENV{HTTPS} // '') eq 'on' && $host =~ /\A(?:[a-zA-Z0-9._-]+|\[[0-9a-fA-F:]+\])\z/ && $port =~ /\A(?:2083|2087|443)\z/) {
+    $host .= ":$port" if $port ne '443';
+    $ENV{HTTP_HOST} = $host;
+    my $origin = "https://$host";
+    if (!defined($ENV{HTTP_ORIGIN}) && index($ENV{HTTP_REFERER} // '', "$origin/") == 0) {
+        $ENV{HTTP_ORIGIN} = $origin;
+    }
+}
+
+# Keep the LiveAPI connection open until the CGI response has finished.
+system { '/usr/local/thebackup/thebackup' } '/usr/local/thebackup/thebackup', 'panel';
+my $status = $?;
+$live->end() if $live;
+die "Service unavailable" if $status;

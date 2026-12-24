@@ -20,6 +20,7 @@ import (
 
 type peerKey struct{}
 type Overview struct {
+	Pilot                   bool `json:",omitempty"`
 	Changed                 bool `json:",omitempty"`
 	HistoryCount            int  `json:",omitempty"`
 	Missing                 bool `json:",omitempty"`
@@ -191,7 +192,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 			if strings.HasPrefix(t.repo.Repo, "/") || !remote {
 				dest = "local"
 			}
-			item := Overview{Directory: t.repo.Directory != "", Name: t.repo.Name, Role: role, Destination: strings.ToUpper(dest), Count: len(state.Points), Active: state.active(), Failed: state.lastFailed()}
+			item := Overview{Pilot: s.pilot != nil, Directory: t.repo.Directory != "", Name: t.repo.Name, Role: role, Destination: strings.ToUpper(dest), Count: len(state.Points), Active: state.active(), Failed: state.lastFailed()}
 			if uid == 0 {
 				item.Held = t.repo.Held != nil
 				item.Missing = t.repo.missingAccount()
@@ -818,6 +819,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid request", 400)
 		return
 	}
+	if s.pilot != nil && !s.pilot.permitsPilot(uid, q) {
+		http.Error(w, "This pilot is restricted to the test account and manual backup and recovery.", 403)
+		return
+	}
 	// Authentication covers both transports, notices and download forms.
 	client := "cli"
 	if id := r.Header.Get("X-TheBackup-Panel"); id != "" {
@@ -935,7 +940,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(res)
 }
 
-func serve(ctx context.Context) error {
+func serve(ctx context.Context, pilot string) error {
 	limits, err := loadLimits()
 	if err != nil {
 		return err
@@ -985,6 +990,16 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if pilot != "" {
+		if len(files) != 1 || files[0] != filepath.Join(configDir, pilot+".json") || len(book.Jobs) > 0 || len(svc.hooks.book.Items) > 0 {
+			return denied
+		}
+		who, owner, e := identify(pilot)
+		if e != nil || owner != "root" {
+			return denied
+		}
+		svc.pilot = &who
+	}
 	ids := map[string]bool{}
 	for _, p := range files {
 		a, err := loadAccount(strings.TrimSuffix(filepath.Base(p), ".json"))
@@ -1009,6 +1024,12 @@ func serve(ctx context.Context) error {
 		t, err := svc.managedTenant(r)
 		if err != nil {
 			return err
+		}
+		if svc.pilot != nil && (a.Identity != *svc.pilot || a.Directory != "" || a.Held != nil || a.Reseller != nil || len(a.History) != 0 || len(a.Copies) != 0 || !filepath.IsAbs(a.Repo) || t.state.Schedule != "" || t.state.Retention != (Retention{}) || len(t.state.Plans) != 0 || t.state.AlertEmail != "") {
+			return denied
+		}
+		if svc.pilot != nil {
+			t.state.OnDemand = true
 		}
 		svc.tenants[a.Name] = t
 	}
@@ -1051,14 +1072,24 @@ func serve(ctx context.Context) error {
 	done := make(chan struct{})
 	vaultDone := make(chan struct{})
 	orphanDone := make(chan struct{})
-	go func() { svc.orphanLoop(run); close(orphanDone) }()
+	go func() {
+		if svc.pilot == nil {
+			svc.orphanLoop(run)
+		}
+		close(orphanDone)
+	}()
 	activityDone := make(chan struct{})
 	go func() { svc.activityLoop(run); close(activityDone) }()
 	monitorDone := make(chan struct{})
 	go func() { svc.monitorLoop(run); close(monitorDone) }()
 	groupDone := make(chan struct{})
 	go func() { svc.groupLoop(run); close(groupDone) }()
-	go func() { svc.vaultLoop(run); close(vaultDone) }()
+	go func() {
+		if svc.pilot == nil {
+			svc.vaultLoop(run)
+		}
+		close(vaultDone)
+	}()
 	go func() { svc.work(run); close(done) }()
 	go func() { <-ctx.Done(); server.Close() }()
 	err = server.Serve(listener)

@@ -122,7 +122,7 @@ out=$(thebackup recover alice "$point")
 grep -q 'Private config' "$out/mysql/db.sql"
 test "$(stat -c %U "$out")" = root
 for user in alice partner root; do
- su -s /bin/sh "$user" -c "REMOTE_USER=$user REQUEST_METHOD=GET SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example perl /packaging/panel.pl" > /tmp/page
+ su -s /bin/sh "$user" -c "REMOTE_USER=$user REQUEST_METHOD=GET QUERY_STRING=view=panel SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example perl /packaging/panel.pl" > /tmp/page
  grep -qi 'Content-Security-Policy:' /tmp/page
  grep -q '<title>TheBackup' /tmp/page
  grep -Fq '<footer class="wrap"><span>TheBackup 0.1.0</span></footer>' /tmp/page
@@ -132,6 +132,49 @@ printf %s "$payload" | su -s /bin/sh alice -c "REMOTE_USER=alice REQUEST_METHOD=
 grep -q '"Role":"Account"' /tmp/response
 if grep -q '"Name":"bob"' /tmp/response; then exit 1;fi
 if su -s /bin/sh alice -c 'REMOTE_USER=root perl /packaging/panel.pl' 2>/dev/null; then exit 1; fi
+# WHM draws the header and menu around a frame that loads the panel. These
+# modules record the calls. They do not reproduce the WHM templates.
+mkdir -p /usr/local/cpanel/Whostmgr /usr/local/cpanel/Cpanel
+cat >/usr/local/cpanel/Whostmgr/ACLS.pm <<'PM'
+package Whostmgr::ACLS;
+our $ready = 0;
+sub init_acls { $ready = 1 }
+1;
+PM
+cat >/usr/local/cpanel/Whostmgr/HTMLInterface.pm <<'PM'
+package Whostmgr::HTMLInterface;
+sub defheader { die "access list not loaded" unless $Whostmgr::ACLS::ready; print "[whm header $_[0] $_[2] $_[7]]\n" }
+sub deffooter { print "[whm footer $_[3]]\n" }
+1;
+PM
+cat >/usr/local/cpanel/Cpanel/LiveAPI.pm <<'PM'
+package Cpanel::LiveAPI;
+sub new { bless {} }
+sub end { print "\n[liveapi closed]" }
+1;
+PM
+for user in partner root; do
+ su -s /bin/sh "$user" -c "REMOTE_USER=$user REQUEST_METHOD=GET SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example perl /packaging/panel.pl" >/tmp/page
+ perl -0777 -ne 'exit !(/\AContent-Type: text\/html[^\n]*\r\nCache-Control: no-store\r\n\r\n\[whm header TheBackup \/cgi\/addon_thebackup\.cgi jupiter\].*<iframe id="thebackup" src="\?view=panel".*\[whm footer jupiter\]\s*\z/s)' /tmp/page
+done
+# cPanel closes the session unless its LiveAPI connection outlives the page.
+cp /packaging/panel.pl /tmp/index.live.pl
+su -s /bin/sh alice -c 'REMOTE_USER=alice REQUEST_METHOD=GET SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example perl /tmp/index.live.pl' >/tmp/page
+grep -q '<title>TheBackup' /tmp/page
+test "$(tail -n 1 /tmp/page)" = '[liveapi closed]'
+if grep -q 'whm header' /tmp/page;then exit 1;fi
+if REMOTE_USER=root REQUEST_METHOD=GET perl /tmp/index.live.pl >/dev/null 2>&1;then exit 1;fi
+# cpsrvd removes Origin and the port. Accept only a same-origin referrer.
+referred(){
+ printf %s "$payload" | su -s /bin/sh alice -c "REMOTE_USER=alice REQUEST_METHOD=POST SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example SERVER_PORT=2087 HTTPS=on $1 HTTP_X_THEBACKUP=1 CONTENT_LENGTH=${#payload} CONTENT_TYPE=application/json perl /packaging/panel.pl" >/tmp/response
+}
+referred HTTP_REFERER=https://lab.example:2087/cpsess1/cgi/addon_thebackup.cgi?view=panel
+grep -q '"Role":"Account"' /tmp/response
+for header in HTTP_REFERER=https://other.example/ HTTP_REFERER=https://lab.example:2087.other.example/ HTTP_REFERER=http://lab.example:2087/ HTTP_REFERER= 'HTTP_ORIGIN=https://other.example HTTP_REFERER=https://lab.example:2087/';do
+ referred "$header"
+ grep -q '^Status: 403' /tmp/response
+done
+echo 'PASS: WHM layout, LiveAPI lifetime and same-origin requests'
 sed -i s/partner/stranger/ /var/cpanel/users/alice
 expect_denied partner '{"Action":"status","Account":"alice"}'
 sed -i s/123/124/ /var/cpanel/users/alice

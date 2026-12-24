@@ -285,9 +285,10 @@ async function queueView() {
       : "One job at a time per account. Older requests gain priority as they wait.",
     btn("Refresh", () => queueView()),
     btn("Recent jobs", recentJobs, "", "history"),
-    btn("Backup monitoring", monitorScreen, "", "activity"),
-    hookButton(),
-    btn("Server limits", () => workerSettings(Limits), "primary", "policy"),
+    ...(!active?.Pilot ? [btn("Backup monitoring", monitorScreen, "", "activity")] : []),
+    ...(!active?.Pilot
+      ? [hookButton(), btn("Server limits", () => workerSettings(Limits), "primary", "policy")]
+      : []),
   );
   $("view").append(
     div(

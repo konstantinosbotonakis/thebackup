@@ -19,6 +19,8 @@ cat >"$cpanel/bin/register_appconfig" <<'SH'
 #!/bin/sh
 set -eu
 grep -qx 'user=$authuser' "$1"
+# WHM adds /cgi/ to entryurl, so a prefix here gives the menu a dead link.
+grep -qx 'entryurl=addon_thebackup.cgi' "$1"
 cp "$1" /var/cpanel/apps/thebackup.conf
 SH
 cat >"$cpanel/bin/unregister_appconfig" <<'SH'

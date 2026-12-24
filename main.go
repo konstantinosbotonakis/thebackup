@@ -100,7 +100,13 @@ func run(args []string) error {
 		}
 		defer lock.Close()
 		if args[0] == "serve" {
-			return serve(ctx)
+			if len(args) == 1 {
+				return serve(ctx, "")
+			}
+			if len(args) == 3 && args[1] == "--pilot" && username.MatchString(args[2]) && args[2] != "root" {
+				return serve(ctx, args[2])
+			}
+			return invalid
 		}
 		if args[0] == "add-copy" {
 			if len(args) != 4 {

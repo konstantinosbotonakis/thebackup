@@ -254,8 +254,9 @@ async function load(name = active?.Name, next = tab) {
   if (active && adminTabs.includes(tab) && !isAdmin()) tab = "history";
   $("account").hidden = !active;
   $("account").replaceChildren(...list.map((a) => new Option(a.Name, a.Name, false, a === chosen)));
-  $("role").textContent = active?.Role || "Administrator";
-  securityControls(secure);
+  $("role").textContent = (active?.Pilot ? "Restricted pilot · " : "") + (active?.Role || "Administrator");
+  if (active?.Pilot) $("security").replaceChildren();
+  else securityControls(secure);
   render();
 }
 $("account").onchange = () => {
@@ -267,6 +268,7 @@ function render() {
   $("view").setAttribute("aria-busy", "false");
   $("nav").replaceChildren();
   for (const [key, title] of Object.entries(tabs)) {
+    if (active?.Pilot && !["history", "activity", "queue"].includes(key)) continue;
     if (!active && !setupTabs.includes(key)) continue;
     if (active && adminTabs.includes(key) && !isAdmin()) continue;
     if (
@@ -379,7 +381,7 @@ function points() {
     last = list[0];
   const actions = [btn("Refresh", () => load())];
   if (isAdmin() && (active.HistoryCount || active.Missing)) actions.push(historyAccessButton());
-  const liveAccount = !active.Directory && !active.HoldApproval;
+  const liveAccount = !active.Directory && !active.HoldApproval && !active.Pilot;
   if (active.PrivacyEnabled) actions.push(btn("Privacy and terms", viewNotices, "", "lock"));
   const files = resellerCan("browse") ? list.filter(pointFiles) : [];
   const groups = new Map();
