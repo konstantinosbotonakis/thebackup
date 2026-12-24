@@ -22,6 +22,7 @@ type GroupJob struct {
 }
 
 type GroupReport struct {
+	RunID             string            `json:",omitempty"`
 	Members           []monitoredMember `json:",omitempty"`
 	Enrolled          []string          `json:",omitempty"`
 	Time              time.Time
@@ -143,6 +144,10 @@ func (s *Service) groupAction(ctx context.Context, q Request, uid uint32) (Resul
 	if uid != 0 {
 		return res, denied
 	}
+	if q.Action == "groupRuns" {
+		res.GroupRuns = s.runHistory()
+		return res, nil
+	}
 	if q.Action == "groupProfiles" {
 		dests, err := profiles()
 		if err != nil {
@@ -222,8 +227,7 @@ func (s *Service) groupAction(ctx context.Context, q Request, uid uint32) (Resul
 	if preview.Approval != q.Approval || len(preview.Members) == 0 {
 		return res, groupChanged
 	}
-	res.Batch, err = s.dispatchGroup(ctx, tenants, g, preview, "", time.Now())
-	return res, err
+	return s.dispatchGroup(ctx, tenants, g, preview, "", time.Now())
 }
 
 type matchState uint8
@@ -307,16 +311,19 @@ func matchAccounts(ctx context.Context, tenants map[string]*Tenant, g GroupJob) 
 	return preview, nil
 }
 
-func (t *Tenant) queueGroup(g GroupJob, member groupMember, slot string, now time.Time) error {
+func (t *Tenant) queueGroup(g GroupJob, member groupMember, slot string, now time.Time, run groupRun) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.retired || t.switching || t.repo.Held != nil || t.repo.Directory != "" || g.Plan.Disabled {
 		return denied
 	}
 	s := t.state
-	j := Job{ID: token(), Action: "backup", Created: now, State: "Queued", PlanID: g.Plan.ID, PlanName: g.Plan.Name, GroupVersion: g.Version}
+	j := Job{ID: token(), Action: "backup", Created: now, State: "Queued", PlanID: g.Plan.ID, PlanName: g.Plan.Name, GroupVersion: g.Version, GroupRun: run.ID, groupGate: run.gate}
 	if slot != "" {
 		if s.GroupSlots[j.PlanID] == slot {
+			if run.ID != "" {
+				return busy
+			}
 			return nil
 		}
 		s.GroupSlots = maps.Clone(s.GroupSlots)
@@ -341,12 +348,12 @@ func (t *Tenant) queueGroup(g GroupJob, member groupMember, slot string, now tim
 	return t.save(s)
 }
 
-// Each slot is recorded with its queue entry before advancing the shared
-// schedule. Replaying a partially submitted batch cannot queue it twice.
-func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant, g GroupJob, preview groupPreview, slot string, now time.Time) ([]BatchResult, error) {
+// Reserve a scheduled slot before writing any account receipts. A crash
+// during admission aborts that invocation instead of repeating a hook.
+func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant, g GroupJob, preview groupPreview, slot string, now time.Time) (Result, error) {
 	if g.Clone != nil {
 		if _, err := g.destination(); err != nil {
-			return nil, err
+			return Result{}, err
 		}
 	}
 	var enrolled []string
@@ -357,7 +364,7 @@ func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant,
 				continue
 			}
 			if ctx.Err() != nil {
-				return nil, ctx.Err()
+				return Result{}, ctx.Err()
 			}
 			t, err := s.enrolMember(ctx, g, preview.newAccounts[m.Name])
 			if err != nil {
@@ -372,26 +379,47 @@ func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant,
 	defer gs.mu.Unlock()
 	idx := slices.IndexFunc(gs.jobs, func(item GroupJob) bool { return item.Plan.ID == g.Plan.ID && item.Version == g.Version })
 	if idx < 0 || gs.jobs[idx].Plan.Disabled {
-		return nil, groupChanged
+		return Result{}, groupChanged
 	}
 	// The vault takes the same lock while linking its configuration files.
 	lock, err := acquire("enrol.lock")
 	if err != nil {
-		return nil, err
+		return Result{}, err
 	}
 	defer lock.Close()
-	report := GroupReport{Members: monitorMembers(g, tenants, preview, now), Time: now, Enrolled: enrolled, Matched: len(preview.Members), Unavailable: preview.Unavailable}
+	if slot != "" {
+		if reviewDigest(gs.jobs[idx].Plan.Times) == slot {
+			return Result{}, busy
+		}
+		jobs := slices.Clone(gs.jobs)
+		jobs[idx].Plan.Times = g.Plan.Times
+		if err := gs.publish(jobs); err != nil {
+			return Result{}, err
+		}
+	}
+	run := s.newRun(g, preview, tenants, slot != "", now)
+	if err := s.runs.save(run); err != nil {
+		return Result{}, err
+	}
+	report := GroupReport{RunID: run.ID, Members: monitorMembers(g, tenants, preview, now), Time: now, Enrolled: enrolled, Matched: len(preview.Members), Unavailable: preview.Unavailable}
 	var batch []BatchResult
 	defer s.signal()
+	defer func() {
+		if run.Phase == "Admitting" {
+			run.Phase, run.Status, run.Blocked = "Blocked", "Interrupted", true
+			run.Counts.Queued = report.Queued
+			s.saveRun(run)
+		}
+	}()
 	for _, m := range preview.Members {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return Result{}, ctx.Err()
 		}
 		entry := BatchResult{Account: m.Name}
 		if tenants[m.Name] == nil {
 			entry.Reason = "Could not enrol account. Check the destination and current account details."
 			report.Busy = append(report.Busy, m.Name)
-		} else if err := tenants[m.Name].queueGroup(g, m, slot, now); err != nil {
+		} else if err := tenants[m.Name].queueGroup(g, m, slot, now, run); err != nil {
 			entry.Reason = "Could not queue job"
 			if errors.Is(err, busy) {
 				entry.Reason = "Already queued or running"
@@ -404,19 +432,17 @@ func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant,
 		batch = append(batch, entry)
 	}
 	jobs := slices.Clone(gs.jobs)
-	if slot != "" {
-		jobs[idx].Plan.Times = g.Plan.Times
-	}
 	jobs[idx].Report = &report
 	if err := gs.publish(jobs); err != nil {
-		// The receipt in each tenant is authoritative even when we cannot
-		// update the shared summary. Never invite a blind manual replay.
-		if slot != "" {
-			return batch, err
-		}
-		log.Printf("group job %s: could not persist summary: %v", g.Plan.ID, err)
+		return Result{}, err
 	}
-	return batch, nil
+	ready := run
+	ready.Counts.Queued, ready.Phase = report.Queued, "Waiting"
+	if err := s.runs.save(ready); err != nil {
+		return Result{}, err
+	}
+	run = ready
+	return Result{RunID: run.ID, Batch: batch}, nil
 }
 
 func (s *Service) groupLoop(ctx context.Context) {

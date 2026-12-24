@@ -24,7 +24,7 @@ func (j Job) hookEvent() string {
 	switch j.Action {
 	case "download", "downloadArchive", "downloadDatabase":
 		return "download"
-	case "clone", "check", "index", "sync", "compact":
+	case "backupJob", "cloneJob", "clone", "check", "index", "sync", "compact":
 		return j.Action
 	}
 	return ""
@@ -72,6 +72,10 @@ func (b hookBook) lookup(version string) (hookDefinition, bool) {
 // enabled and identical when it is about to run. Never substitute a new
 // script partway through an operation.
 func runHooks(ctx context.Context, r Repository, j *Job, points []Point, phase string, load func() (hookBook, error), record func(Job) error) error {
+	return executeHooks(ctx, j, phase, load, record, func(h hookDefinition, job Job) string { return h.run(ctx, r, job, points) })
+}
+
+func executeHooks(ctx context.Context, j *Job, phase string, load func() (hookBook, error), record func(Job) error, run func(hookDefinition, Job) string) error {
 	var issue error
 	for i, result := range j.Hooks {
 		if result.Attempt != j.Attempt || result.When != phase || result.Status != "Waiting" {
@@ -94,7 +98,7 @@ func runHooks(ctx context.Context, r Repository, j *Job, points []Point, phase s
 		case err != nil || !ok:
 			result.Status = "Changed"
 		default:
-			result.Status = h.run(ctx, r, *j, points)
+			result.Status = run(h, *j)
 		}
 		result.Millis = time.Since(started).Milliseconds()
 		j.Hooks = slices.Clone(j.Hooks)

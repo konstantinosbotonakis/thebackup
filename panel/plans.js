@@ -552,7 +552,7 @@ function planList() {
   sharedPlanList();
 }
 function sharedPlanList() {
-  const shared = div("panel plan-rows", div("row", "Loading shared jobs…"));
+  const shared = div("panel plan-rows shared-jobs", div("row", "Loading shared jobs…"));
   $("view").append(
     div(
       "head",
@@ -563,6 +563,7 @@ function sharedPlanList() {
       ),
       div(
         "actions",
+        btn("Run history", () => sharedHistory(), "", "history"),
         btn("Account filters", () => filterLibrary(), "", "policy"),
         btn("New shared job", () => newSharedJob(), "", "plus"),
         btn("New clone job", () => editClone(), "", "arrow"),

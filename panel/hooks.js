@@ -1,6 +1,8 @@
 const hookEvents = {
-  backup: "Backup",
-  clone: "Clone account",
+  backup: "Backup · per account",
+  backupJob: "Shared backup · whole job",
+  clone: "Clone · per account",
+  cloneJob: "Clone · whole job",
   restore: "Restore or undo",
   download: "Prepare download",
   index: "Refresh catalogue",
@@ -9,18 +11,24 @@ const hookEvents = {
   compact: "Reclaim storage",
 };
 const hookFields = {
-  plan: "Job ID",
+  plan: "Plan ID and shared run ID",
+  definition: "Job name, contents, format and destinations",
   point: "Recovery point ID",
   timing: "Start and finish times",
-  size: "Recovery point size and file count or clone size",
+  size: "Size and file count when available",
 };
+const wholeHook = (event) => event === "backupJob" || event === "cloneJob";
 function hookButton() {
   return btn("Automation hooks", manageHooks, "", "hooks");
 }
 function hookStatus(run) {
   const active = ["Waiting", "Running"].includes(run.Status);
-  const style = active ? "muted" : run.Status === "Completed" ? "ok" : "bad";
-  return el("small", style, run.Status + (active ? "" : " · " + run.Millis.toLocaleString() + " ms"));
+  const style = active || run.Status === "Skipped" ? "muted" : run.Status === "Completed" ? "ok" : "bad";
+  return el(
+    "small",
+    style,
+    run.Status + (active || run.Status === "Skipped" ? "" : " · " + run.Millis.toLocaleString() + " ms"),
+  );
 }
 function hookProgress(job) {
   if (!job.Hooks?.length) return [];
@@ -114,8 +122,12 @@ async function manageHooks() {
             " · " +
             hookEvents[hook.Event] +
             " · " +
-            (hook.Account || "All accounts and directories") +
-            (hook.PlanID ? " · " + jobName(hook.Account, hook.PlanID) : ""),
+            (wholeHook(hook.Event)
+              ? hook.PlanID
+                ? jobName("", hook.PlanID)
+                : "All matching jobs"
+              : (hook.Account || "All accounts and directories") +
+                (hook.PlanID ? " · " + jobName(hook.Account, hook.PlanID) : "")),
         ),
         el("code", "", hook.Script + " · " + hook.Timeout + " s"),
       );
@@ -124,7 +136,7 @@ async function manageHooks() {
         row.append(
           div(
             "hook-progress",
-            el("small", "", "Last run · " + last.Account + " · " + when(last.Started)),
+            el("small", "", "Last run · " + (last.Account || "Whole job") + " · " + when(last.Started)),
             hookStatus(last.Result),
           ),
         );
@@ -137,7 +149,11 @@ async function manageHooks() {
     modal(
       "Automation hooks",
       el("p", "", "Server settings · " + items.filter((h) => !h.Disabled).length + " enabled"),
-      el("p", "", "Hooks run in the order shown for each matching account. View results in Activity."),
+      el(
+        "p",
+        "",
+        "Hooks run in the order shown. Check Run history for whole jobs and Activity for individual accounts.",
+      ),
       note,
       list,
       ...(items.length >= 32
@@ -234,8 +250,16 @@ async function manageHooks() {
     if (h?.Account && scope(h.Account)?.Binding !== h.Binding) account.selectedIndex = -1;
     const plan = el("select", "");
     const jobField = field("Job", plan);
+    const accountField = field("Account or directory", account);
+    const dataNote = el("p", "muted");
     function jobs(id = "") {
-      if (event.value === "clone") {
+      if (event.value === "backupJob") {
+        plan.replaceChildren(new Option("All shared backup jobs", ""));
+        for (const [key, label] of Object.entries(state.Shared)) plan.append(new Option(label, key));
+        plan.value = id;
+        return;
+      }
+      if (event.value === "clone" || event.value === "cloneJob") {
         plan.replaceChildren(new Option("All clone jobs", ""));
         for (const [key, label] of Object.entries(state.Clones || {})) plan.append(new Option(label, key));
         plan.value = id;
@@ -264,12 +288,23 @@ async function manageHooks() {
       choices.append(el("label", "", input, label));
     }
     function update() {
-      jobField.hidden = !["backup", "clone"].includes(event.value);
+      const whole = wholeHook(event.value);
+      jobField.hidden = !whole && !["backup", "clone"].includes(event.value);
+      accountField.hidden = whole;
+      fields.definition.parentElement.hidden = !whole;
+      fields.point.parentElement.hidden = whole;
+      dataNote.textContent = whole
+        ? "Runs once for the shared job. The program receives the run ID, status and account totals without account names."
+        : "The program receives the account name, action, job ID, attempt and status as JSON on standard input.";
       hash.textContent = program.value ? "SHA-256 · " + state.Programs[program.value] : "";
       summary.textContent =
         phase.value === "before"
-          ? "A failed or timed-out program stops this operation."
-          : "The operation keeps its result even if the program fails.";
+          ? whole
+            ? "If this check fails or times out, no account in this run will start."
+            : "A failed or timed-out program stops this operation."
+          : whole
+            ? "Runs after all accounts and retries finish. A failed hook leaves the job result intact."
+            : "The operation keeps its result even if the program fails.";
     }
     phase.onchange = program.onchange = update;
     event.onchange = () => {
@@ -282,7 +317,10 @@ async function manageHooks() {
       "Save hook",
       async () => {
         for (const input of [name, program, deadline]) if (!input.reportValidity()) return;
-        if (account.selectedIndex < 0 || (!jobField.hidden && plan.selectedIndex < 0)) {
+        if (
+          (!accountField.hidden && account.selectedIndex < 0) ||
+          (!jobField.hidden && plan.selectedIndex < 0)
+        ) {
           error.textContent = "Select the account and job again.";
           error.focus();
           return;
@@ -295,12 +333,14 @@ async function manageHooks() {
           Runner: state.Runner,
           Event: event.value,
           When: phase.value,
-          Account: account.value,
-          Binding: scope(account.value)?.Binding || "",
+          Account: accountField.hidden ? "" : account.value,
+          Binding: accountField.hidden ? "" : scope(account.value)?.Binding || "",
           PlanID: jobField.hidden ? "" : plan.value,
           Timeout: deadline.valueAsNumber,
           Disabled: !enabled.checked,
-          Fields: Object.keys(fields).filter((key) => fields[key].checked),
+          Fields: Object.keys(fields).filter(
+            (key) => !fields[key].parentElement.hidden && fields[key].checked,
+          ),
         };
         await change("saveHook", hook, error, enabled.checked ? "Hook enabled." : "Hook saved as disabled.");
       },
@@ -318,17 +358,13 @@ async function manageHooks() {
         field("Program", program),
         field("Operation", event),
         field("Run", phase),
-        field("Account or directory", account),
+        accountField,
         jobField,
         field("Timeout in seconds", deadline),
       ),
       hash,
       choices,
-      el(
-        "p",
-        "",
-        "The program receives the account name, action, job ID, attempt and status as JSON on standard input.",
-      ),
+      dataNote,
       el("label", "condition-check", enabled, "Enable this hook"),
       summary,
       error,

@@ -174,13 +174,22 @@ if [[ $1 = interrupt ]];then
  echo 'PASS: transfer interrupted after two complete blocks without a cPanel handoff'
 elif [[ $1 = initial ]];then
  source /tests/hook-lab.sh
+ plan=$(ctl root '{"Action":"groupJobs"}'|field Groups.0.Plan.ID)
+ add "Clone started" record cloneJob before all "$plan"
+ add "Clone delivered" record cloneJob after all "$plan"
  add Before record clone before alice
  add After record clone after alice
  runjob 0
  waitjob Review
- for i in $(seq 100);do if test -e /var/tmp/receipts/events && [[ $(wc -l </var/tmp/receipts/events) = 2 ]];then break;fi;sleep .1;done
- test "$(wc -l </var/tmp/receipts/events)" = 2
- grep -q '"Event":"clone"' /var/tmp/receipts/events
+ for i in $(seq 100);do if [[ $(ctl root '{"Action":"groupRuns"}'|field GroupRuns.0.Phase) = Done ]];then break;fi;sleep .1;done
+ test "$(wc -l </var/tmp/receipts/events)" = 4
+ perl -MJSON::PP -ne '
+ my $e=decode_json($_);
+ die unless $e->{Event} eq (qw(cloneJob clone clone cloneJob))[$.-1];
+ die unless $e->{When} eq ($.<3?"before":"after");
+ if ($.==1){$id=$e->{JobID};die if $e->{Account} || $e->{Scheduled} || $e->{Definition}{Destinations}[0] ne "standby"}
+ elsif ($.==4){die unless $e->{JobID} eq $id && $e->{Status} eq "Review" && $e->{Counts}{Review}==1 && $e->{Bytes}>0 && !$e->{Account}}
+ else {die unless $e->{Account} eq "alice" && $e->{GroupRun} eq $id}' /var/tmp/receipts/events
  test "$(( $(job Clone.Bytes)-$(job Clone.Sent) ))" -ge 1048576
  test "$(job Clone.Skipped)" = 1
  if ctl partner '{"Action":"status","Account":"alice"}'|grep -qiE 'standby|applyclone|sendclone|"Action":"clone"';then exit 1;fi

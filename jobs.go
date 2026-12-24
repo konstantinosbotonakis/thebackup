@@ -86,6 +86,9 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
+	GroupRun                               string `json:",omitempty"`
+	GroupBytes, GroupFiles                 int64  `json:",omitempty"`
+	groupGate                              *atomic.Uint32
 	RouteKind                              routeKind         `json:",omitempty"`
 	Routing                                *routeSelection   `json:",omitempty"`
 	Routes                                 int               `json:",omitempty"`
@@ -200,6 +203,7 @@ type Tenant struct {
 	previewWaiting               atomic.Bool
 }
 type Service struct {
+	runs       runStore
 	mailPages  mailboxCache
 	factors    *mfaStore
 	notices    noticeStore

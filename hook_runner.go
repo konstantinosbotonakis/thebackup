@@ -119,12 +119,16 @@ func hookPrograms(gid uint32) map[string]string {
 }
 
 type hookPayload struct {
-	Event, When, Account, JobID, Action, Status string
-	Attempt                                     int
-	Blocked                                     bool      `json:",omitempty"`
-	PlanID, PointID                             string    `json:",omitempty"`
-	Started, Finished                           time.Time `json:",omitzero"`
-	Bytes, Files                                *int64    `json:",omitempty"`
+	Event, When, JobID, Action, Status string
+	Account, GroupRun                  string         `json:",omitempty"`
+	Counts                             *runCounts     `json:",omitempty"`
+	Definition                         *runDefinition `json:",omitempty"`
+	Scheduled                          *bool          `json:",omitempty"`
+	Attempt                            int
+	Blocked                            bool      `json:",omitempty"`
+	PlanID, PointID                    string    `json:",omitempty"`
+	Started, Finished                  time.Time `json:",omitzero"`
+	Bytes, Files                       *int64    `json:",omitempty"`
 }
 
 func (h hookDefinition) payload(account string, j Job, points []Point) hookPayload {
@@ -136,7 +140,7 @@ func (h hookDefinition) payload(account string, j Job, points []Point) hookPaylo
 		p.Blocked = false
 	}
 	if slices.Contains(h.Fields, "plan") {
-		p.PlanID = j.PlanID
+		p.PlanID, p.GroupRun = j.PlanID, j.GroupRun
 	}
 	if slices.Contains(h.Fields, "timing") {
 		p.Started, p.Finished = j.Started.UTC(), j.Finished.UTC()
@@ -162,8 +166,12 @@ func (h hookDefinition) payload(account string, j Job, points []Point) hookPaylo
 }
 
 func (h hookDefinition) run(ctx context.Context, r Repository, j Job, points []Point) string {
+	return h.program(ctx, h.payload(r.Name, j, points), func(uid uint32) bool { return uid != r.UID && r.hookIdentity(j) })
+}
+
+func (h hookDefinition) program(ctx context.Context, payload hookPayload, authorized func(uint32) bool) string {
 	cred, err := hookCredential()
-	if err != nil || cred.Uid == r.UID || reviewDigest(cred) != h.Runner {
+	if err != nil || reviewDigest(cred) != h.Runner {
 		return "Unavailable"
 	}
 	dir, err := openHookDir()
@@ -179,10 +187,10 @@ func (h hookDefinition) run(ctx context.Context, r Repository, j Job, points []P
 	if sum != h.SHA256 {
 		return "Changed"
 	}
-	if !r.hookIdentity(j) {
+	if !authorized(cred.Uid) {
 		return "Account changed"
 	}
-	data, err := json.Marshal(h.payload(r.Name, j, points))
+	data, err := json.Marshal(payload)
 	if err != nil {
 		return "Failed"
 	}

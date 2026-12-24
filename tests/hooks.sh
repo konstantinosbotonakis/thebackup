@@ -51,6 +51,7 @@ waitjob(){
 job(){ ctl root "$(printf '{"Account":"alice","Action":"%s"}' "$1")" >/dev/null; }
 start
 # Browser fixture ready
+if [[ "${1:-}" = whole ]];then source /tests/job-hooks.sh;exit;fi
 rules='{"Action":"hooks"}'
 deny ctl alice "$rules"
 deny ctl partner "$rules"

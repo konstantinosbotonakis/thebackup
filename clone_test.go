@@ -201,8 +201,8 @@ func TestCloneQueueAndRecovery(t *testing.T) {
 	g.Clone.Skip = nil
 	tenant, err := openTenant(Repository{Work: t.TempDir()})
 	must(t, err)
-	must(t, tenant.queueGroup(g, groupMember{}, "daily", time.Now()))
-	must(t, tenant.queueGroup(g, groupMember{}, "daily", time.Now()))
+	must(t, tenant.queueGroup(g, groupMember{}, "daily", time.Now(), groupRun{}))
+	must(t, tenant.queueGroup(g, groupMember{}, "daily", time.Now(), groupRun{}))
 	state := tenant.view()
 	if len(state.Jobs) != 1 {
 		t.Fatal("duplicate scheduled clone")

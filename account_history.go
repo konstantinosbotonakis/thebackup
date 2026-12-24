@@ -165,7 +165,7 @@ func (a Account) changedIdentity() bool {
 
 func historyBusy(state State) bool {
 	return slices.ContainsFunc(state.Jobs, func(j Job) bool {
-		return j.active() || j.afterPending() || j.CleanupUser != ""
+		return j.active() || j.afterPending() || j.pinnedRun() || j.CleanupUser != ""
 	}) || len(state.Jobs) > 0 && state.Jobs[0].Action == "restoreMissing" && (state.Jobs[0].Unconfirmed || state.Jobs[0].State == "Review")
 }
 

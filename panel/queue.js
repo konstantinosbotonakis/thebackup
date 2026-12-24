@@ -80,6 +80,7 @@ function queuePolicy() {
 
 function jobProgress(j) {
   const lines = [];
+  if (j.Stage === "sharedStart") lines.push("Waiting for the shared job to start");
   if (j.Attempt && (j.RetryLimit || j.Attempt > 1))
     lines.push("Attempt " + j.Attempt + " of " + (1 + (j.RetryLimit || 0)));
   if (inProgress(j) && j.Stage === "replicate") lines.push("Secondary copy");
@@ -249,6 +250,7 @@ function queueRow({ Job: j, Account: name, Slow }, busy) {
     ),
     ...jobProgress(j),
   );
+  if (j.GroupRun) text.append(btn("View shared run", () => sharedHistory(j.GroupRun), "link"));
   if (!running && !j.Paused && busy.has(name))
     text.append(el("small", "", "Waiting for the current job on this account."));
   const status = div(

@@ -33,6 +33,7 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	GroupRuns         []groupRun        `json:",omitempty"`
 	Histories         *historyView      `json:",omitempty"`
 	HistoryPoints     []Point           `json:",omitempty"`
 	Routing           *routeReview      `json:",omitempty"`
@@ -82,6 +83,7 @@ type Result struct {
 	Review            *fileReview       `json:",omitempty"`
 	Candidates        []Candidate
 	Destinations      []Destination
+	RunID             string `json:",omitempty"`
 	Batch             []BatchResult
 	Accounts          []Overview
 	Account           string
@@ -134,7 +136,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		choices, err := cloneChoices()
 		res.ClonePeers = choices
 		return res, err
-	case "groupProfiles", "groupJobs", "saveGroup", "removeGroup", "previewGroup", "runGroup":
+	case "groupRuns", "groupProfiles", "groupJobs", "saveGroup", "removeGroup", "previewGroup", "runGroup":
 		return s.groupAction(ctx, q, uid)
 	}
 	if q.Action == "queue" || q.Action == "queueLimits" {
@@ -762,7 +764,8 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 				j.LockSet, j.Point = "", ""
 			}
 			j.Hooks = nil
-			j.PlanID, j.PlanName, j.GroupVersion = "", "", ""
+			j.PlanID, j.PlanName, j.GroupVersion, j.GroupRun = "", "", "", ""
+			j.GroupBytes, j.GroupFiles = 0, 0
 			j.LimitMinutes = 0
 			j.CleanupUser = ""
 			if j.UID != uid {
@@ -986,6 +989,9 @@ func serve(ctx context.Context) error {
 			return err
 		}
 		svc.tenants[a.Name] = t
+	}
+	if err = svc.loadRuns(runPath); err != nil {
+		return errors.New("invalid or unreadable shared job receipts")
 	}
 	if st, err := os.Lstat(socket); err == nil {
 		if st.Mode()&os.ModeSocket == 0 {

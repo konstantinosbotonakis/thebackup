@@ -31,7 +31,7 @@ makeHook(){
  my ($t)=grep {$_->{Account} eq $ENV{ACCOUNT}} @{$v->{Targets}};
  my $file=$ENV{SCRIPT};
  die unless $v->{Programs}{$file} && $v->{Runner};
- my $hook={Name=>$ENV{NAME},Script=>$file,Event=>$ENV{EVENT},When=>$ENV{PHASE},Timeout=>int($ENV{TIME}),SHA256=>$v->{Programs}{$file},Runner=>$v->{Runner},Fields=>[qw(timing point plan size)],PlanID=>$ENV{PLAN}};
+ my $hook={Name=>$ENV{NAME},Script=>$file,Event=>$ENV{EVENT},When=>$ENV{PHASE},Timeout=>int($ENV{TIME}),SHA256=>$v->{Programs}{$file},Runner=>$v->{Runner},Fields=>[$ENV{EVENT}=~/Job$/?qw(timing definition plan size):qw(timing point plan size)],PlanID=>$ENV{PLAN}};
  if ($t) { $hook->{Account}=$t->{Account};$hook->{Binding}=$t->{Binding}; }
  print encode_json({Action=>"saveHook",Approval=>$v->{Revision},Hook=>$hook});'
 }

@@ -103,6 +103,9 @@ func (j Job) sameWork(other Job) bool {
 func (s *State) enqueue(j Job, allowWaiting bool) error {
 	reserved := map[string]bool{}
 	for _, other := range s.Jobs {
+		if other.pinnedRun() {
+			reserved[other.ID] = true
+		}
 		if !other.active() {
 			continue
 		}
@@ -283,6 +286,9 @@ func queueItems(tenants map[string]*Tenant, now time.Time) []queueItem {
 	for name, t := range tenants {
 		state := t.view()
 		for _, j := range state.Jobs {
+			if j.pending() && !j.released() {
+				j.Stage = "sharedStart"
+			}
 			if j.afterPending() {
 				// The operation is finished, but its worker slot is still occupied.
 				j.State, j.Stage = "Running", "afterHook"
@@ -366,6 +372,7 @@ func (s *Service) work(ctx context.Context) {
 	var workers sync.WaitGroup
 	defer workers.Wait()
 	running := make(map[*Tenant]bool)
+	var wholeWorker string
 	done := make(chan *Tenant, maxWorkers)
 	timer := time.NewTimer(0)
 	defer timer.Stop()
@@ -376,7 +383,11 @@ func (s *Service) work(ctx context.Context) {
 			return
 		case <-s.wake:
 		case t := <-done:
-			delete(running, t)
+			if t == nil {
+				wholeWorker = ""
+			} else {
+				delete(running, t)
+			}
 		case <-timer.C:
 		}
 		now := time.Now()
@@ -411,9 +422,24 @@ func (s *Service) work(ctx context.Context) {
 				captures++
 			}
 		}
+		used := len(running)
+		if wholeWorker != "" {
+			used++
+		}
+		if id, run := s.advanceRuns(ctx, now, wholeWorker, used < limits.Workers, limits.Paused); run != nil {
+			wholeWorker = id
+			used++
+			workers.Go(func() {
+				run()
+				select {
+				case done <- nil:
+				case <-ctx.Done():
+				}
+			})
+		}
 		for _, row := range queueItems(tenants, now) {
 			t, j := tenants[row.Account], row.Job
-			if limits.Paused || len(running) >= limits.Workers || ctx.Err() != nil {
+			if limits.Paused || used >= limits.Workers || ctx.Err() != nil {
 				break
 			}
 			if _, exists := running[t]; exists || j.Paused || !j.pending() {
@@ -441,6 +467,7 @@ func (s *Service) work(ctx context.Context) {
 			}
 			creating = creating || t.repo.Held != nil
 			running[t] = j.usesBackupWorker()
+			used++
 			if j.usesBackupWorker() {
 				captures++
 			}

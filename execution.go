@@ -21,7 +21,7 @@ func (t *Tenant) claim(parent context.Context, id string, now time.Time) (func()
 	defer t.mu.Unlock()
 	state := t.state
 	i := state.jobIndex(id)
-	if parent.Err() != nil || t.retired || t.managing || t.cancel != nil || i < 0 || !state.Jobs[i].ready(now) || (t.repo.Held != nil) != (state.Jobs[i].Action == "restoreMissing") {
+	if parent.Err() != nil || t.retired || t.managing || t.cancel != nil || i < 0 || !state.Jobs[i].ready(now) || !state.Jobs[i].released() || (t.repo.Held != nil) != (state.Jobs[i].Action == "restoreMissing") {
 		return nil, nil
 	}
 	state.Jobs = slices.Clone(state.Jobs)
@@ -312,6 +312,17 @@ func (j *Job) outcome(now time.Time, ctxErr, err error) {
 func (t *Tenant) finish(parent, ctx context.Context, j Job, points []Point, err error) {
 	now := time.Now()
 	j.outcome(now, ctx.Err(), err)
+	if j.GroupRun != "" && !j.active() {
+		if j.Clone != nil && j.State == "Review" {
+			j.GroupBytes = j.Clone.Bytes
+		}
+		for _, pt := range points {
+			if pt.RunID == j.ID && pt.PlanID == j.PlanID {
+				j.GroupBytes, j.GroupFiles = pt.Bytes, pt.Files
+				break
+			}
+		}
+	}
 	if err != nil {
 		log.Printf("job %s %s attempt %d: %v", j.ID, j.Action, j.Attempt, err)
 	}

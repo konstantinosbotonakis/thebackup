@@ -392,35 +392,29 @@ async function reviewGroup(g) {
   };
   const { GroupPreview: preview } = await api("previewGroup", { Group });
   if (seq !== browseID || !$("dialog").open) return;
-  if (g.Clone && !g.Plan.Disabled && preview.Members?.length) {
-    confirmClone(
-      g,
-      true,
-      async (Confirmation) => {
-        const { Batch } = await api("runGroup", { Group, Approval: preview.Approval, Confirmation });
-        const failed = Batch.filter((item) => !item.Queued);
-        modal(
-          "Clone job",
-          el(
-            "p",
-            "",
-            Batch.length -
-              failed.length +
-              " of " +
-              Batch.length +
-              " accounts queued for " +
-              g.Clone.Peer +
-              ".",
-          ),
-          ...failed.map((item) => el("p", "bad", item.Account + " · " + item.Reason)),
-          btn("View queue", async () => {
-            $("dialog").close();
-            await load(active?.Name, "queue");
-          }),
-        );
-      },
-      preview,
+  const start = async (Confirmation) => {
+    const { Batch, RunID } = await api("runGroup", { Group, Approval: preview.Approval, Confirmation });
+    if (seq !== browseID || !$("dialog").open) return;
+    const failed = Batch.filter((item) => !item.Queued);
+    const count = Batch.length - failed.length + " of " + Batch.length;
+    modal(
+      g.Clone ? "Clone job" : "Shared job",
+      el("p", "", count + (g.Clone ? " accounts queued for " + g.Clone.Peer + "." : " backups queued.")),
+      ...failed.map((item) => el("p", "bad", item.Account + " · " + item.Reason)),
+      div(
+        "actions",
+        btn("View run", () => sharedHistory(RunID), "primary"),
+        btn("View queue", async () => {
+          $("dialog").close();
+          await load(active?.Name, "queue");
+        }),
+      ),
     );
+    const shared = $("view").querySelector(".shared-jobs");
+    if (shared) await sharedJobs(shared);
+  };
+  if (g.Clone && !g.Plan.Disabled && preview.Members?.length) {
+    confirmClone(g, true, start, preview);
     return;
   }
   const actions = div(
@@ -428,25 +422,7 @@ async function reviewGroup(g) {
     btn("Close", () => $("dialog").close()),
   );
   if (!g.Plan.Disabled && preview.Members?.length)
-    actions.append(
-      btn(
-        "Start backups",
-        async () => {
-          const { Batch } = await api("runGroup", { Group, Approval: preview.Approval });
-          const failed = Batch.filter((item) => !item.Queued);
-          modal(
-            "Shared job",
-            el("p", "", Batch.length - failed.length + " of " + Batch.length + " backups queued."),
-            ...failed.map((item) => el("p", "bad", item.Account + " · " + item.Reason)),
-            btn("View queue", async () => {
-              $("dialog").close();
-              await load(active?.Name, "queue");
-            }),
-          );
-        },
-        "primary",
-      ),
-    );
+    actions.append(btn("Start backups", () => start(), "primary"));
   modal(
     g.Plan.Name,
     el(
@@ -548,6 +524,7 @@ async function sharedJobs(container) {
       details.append(
         el("small", "", "Last run " + when(r.Time) + " · " + r.Queued + " of " + r.Matched + " queued"),
       );
+      if (r.RunID) details.append(btn("View run", () => sharedHistory(r.RunID), "link"));
       if (r.Enrolled?.length)
         details.append(
           el(
@@ -578,4 +555,193 @@ async function sharedJobs(container) {
       ),
     );
   }
+}
+
+function runNeedsAttention(r) {
+  return (
+    r.Phase === "Done" &&
+    (!["Completed", "Skipped"].includes(r.Status) ||
+      r.Hooks?.some((h) => !["Completed", "Skipped"].includes(h.Status)))
+  );
+}
+
+function renderRun(row, r) {
+  const c = r.Counts;
+  const done = r.Phase === "Done";
+  const label = done
+    ? r.Status === "Review"
+      ? "Review clone"
+      : r.Status
+    : {
+        Admitting: "Adding accounts",
+        Waiting: "Queued",
+        Before: "Checking prerequisites",
+        Blocked: "Cancelling",
+        Accounts: "Running",
+        After: "Running after-hooks",
+      }[r.Phase];
+  const finished = c.Completed + c.Review + c.Partial + c.Failed + c.Cancelled + c.Interrupted;
+  const tone = done
+    ? runNeedsAttention(r) && r.Status !== "Completed"
+      ? "bad"
+      : r.Status === "Skipped"
+        ? "muted"
+        : "ok"
+    : "";
+  const summary = row.querySelector("summary");
+  summary.replaceChildren(
+    div(
+      "run-name",
+      el("strong", "", r.Definition.Name),
+      el("small", "muted", (r.Scheduled ? "Scheduled" : "Manual") + " · " + when(r.Created)),
+    ),
+    div(
+      "run-outcome",
+      el("strong", tone, label),
+      el(
+        "small",
+        "muted",
+        done ? c.Queued + " of " + c.Matched + " queued" : finished + " of " + c.Queued + " finished",
+      ),
+    ),
+  );
+  const totals = [
+    [c.Completed, "completed"],
+    [c.Review, "to review"],
+    [c.Partial, "partial"],
+    [c.Failed, "failed"],
+    [c.Cancelled, "cancelled"],
+    [c.Interrupted, "interrupted"],
+    [c.Matched - c.Queued, "not queued"],
+    [c.Unavailable, "unavailable"],
+  ]
+    .filter(([n]) => n)
+    .map(([n, label]) => n.toLocaleString() + " " + label);
+  const postFailed = r.Hooks?.some(
+    (h) => h.When === "after" && !["Waiting", "Running", "Completed", "Skipped"].includes(h.Status),
+  );
+  const detail = row.lastElementChild;
+  const volume = [c.Attempts + (c.Attempts === 1 ? " attempt" : " attempts")];
+  if (r.Bytes) volume.push(bytes(r.Bytes));
+  if (r.Files) volume.push(r.Files.toLocaleString() + (r.Files === 1 ? " file" : " files"));
+  detail.replaceChildren(
+    el("p", "", totals.join(" · ") || (c.Queued ? "No accounts finished yet." : "No matching accounts.")),
+    el("small", "", volume.join(" · ")),
+    el(
+      "small",
+      "",
+      "Started " +
+        (r.Started ? when(r.Started) : "—") +
+        " · Finished " +
+        (r.Finished ? when(r.Finished) : "—"),
+    ),
+    el("small", "", "Run ID · ", el("code", "", r.ID)),
+  );
+  if (r.Blocked)
+    detail.append(
+      el("p", "bad", "The run stopped before account work began. Check the job and before-hooks."),
+    );
+  if (postFailed) summary.lastElementChild.append(el("small", "bad", "After-hook issue"));
+  if (r.Hooks?.length) detail.append(el("strong", "run-subhead", "Whole-job hooks"), ...hookProgress(r));
+  if (postFailed)
+    detail.append(
+      el("p", "bad", "An after-hook did not finish successfully. The account results above still apply."),
+    );
+}
+
+async function sharedHistory(id = "") {
+  const seq = ++browseID;
+  let rows = [],
+    timer,
+    loading = false;
+  const list = div("run-history hooks-private");
+  const feedback = el("p", "muted", "Loading shared runs…");
+  feedback.setAttribute("role", "status");
+  const search = el("input", "");
+  search.type = "search";
+  search.placeholder = "Find a job or run ID";
+  search.setAttribute("aria-label", search.placeholder);
+  search.value = id;
+  const filter = groupSelect({ all: "All runs", active: "In progress", issues: "Needs attention" }, "all");
+  filter.setAttribute("aria-label", "Run status");
+  const current = () => seq === browseID && list.isConnected && $("dialog").open;
+  function show() {
+    const term = search.value.trim().toLowerCase();
+    const matches = rows.filter(
+      (r) =>
+        (r.Definition.Name.toLowerCase().includes(term) || r.ID.includes(term)) &&
+        (filter.value === "all" || (filter.value === "active" ? r.Phase !== "Done" : runNeedsAttention(r))),
+    );
+    const message = !rows.length
+      ? "No shared jobs have run yet."
+      : !matches.length
+        ? "No matching runs. Clear the filters to see all recent runs."
+        : matches.length +
+          (matches.length === 1 ? " run" : " runs") +
+          " · Updated " +
+          new Date().toLocaleTimeString();
+    feedback.textContent = message;
+    feedback.className = "muted";
+    const previous = new Map(Array.from(list.children, (node) => [node.dataset.id, node]));
+    let next = list.firstElementChild;
+    for (const r of matches) {
+      let row = previous.get(r.ID);
+      if (!row) {
+        row = el("details", "", el("summary", ""), div("run-detail"));
+        row.dataset.id = r.ID;
+        row.open = r.ID === id;
+      }
+      if (row !== next) list.insertBefore(row, next);
+      next = row.nextElementSibling;
+      previous.delete(r.ID);
+      renderRun(row, r);
+    }
+    for (const row of previous.values()) row.remove();
+  }
+  async function refresh() {
+    if (loading || !current()) return;
+    loading = true;
+    clearTimeout(timer);
+    try {
+      const result = await api("groupRuns");
+      if (!current()) return;
+      rows = result.GroupRuns || [];
+      show();
+      if (rows.some((r) => r.Phase !== "Done")) timer = setTimeout(refresh, 5000);
+    } catch (e) {
+      if (!current()) return;
+      feedback.textContent = "Could not update run history. " + e.message;
+      feedback.className = "bad";
+    } finally {
+      loading = false;
+    }
+  }
+  search.oninput = filter.onchange = show;
+  modal(
+    "Run history",
+    el("p", "", "Shared backups and clones · Active runs and up to 100 finished runs."),
+    div(
+      "run-search",
+      search,
+      filter,
+      btn(
+        "Clear",
+        () => {
+          search.value = "";
+          filter.value = "all";
+          show();
+          search.focus();
+        },
+        "link",
+      ),
+    ),
+    feedback,
+    list,
+    div(
+      "actions condition-actions",
+      btn("Refresh", refresh),
+      btn("Done", () => $("dialog").close(), "primary"),
+    ),
+  );
+  await refresh();
 }

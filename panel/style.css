@@ -2497,3 +2497,95 @@ dialog .condition-empty {
     width: 100%;
   }
 }
+.run-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+.run-history details {
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.run-history summary {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  padding: 14px 4px;
+  list-style: none;
+}
+.run-history summary::-webkit-details-marker {
+  display: none;
+}
+.run-history summary::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid var(--blue);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+.run-history details[open] summary::before {
+  transform: rotate(45deg);
+}
+.run-history summary:hover {
+  background: var(--bg);
+}
+.run-history summary:focus-visible {
+  outline: 2px solid var(--blue);
+}
+.run-name,
+.run-outcome,
+.run-detail {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.run-outcome {
+  text-align: right;
+}
+.run-detail {
+  padding: 14px 18px;
+  margin-bottom: 12px;
+  background: var(--bg);
+  border-radius: 10px;
+}
+.run-detail p {
+  margin: 0 0 6px;
+}
+.run-detail code {
+  font-size: 12px;
+}
+.run-subhead {
+  margin-top: 12px;
+}
+.run-detail .hook-progress {
+  justify-content: space-between;
+}
+@media (max-width: 560px) {
+  .run-search {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .run-search input {
+    grid-column: 1/-1;
+    min-width: 0;
+  }
+  .run-history summary {
+    grid-template-columns: 10px minmax(0, 1fr);
+    gap: 5px 10px;
+  }
+  .run-outcome {
+    grid-column: 2;
+    display: flex;
+    flex-wrap: wrap;
+    text-align: left;
+    gap: 4px 10px;
+    align-items: baseline;
+  }
+  .run-detail {
+    padding: 12px;
+  }
+}

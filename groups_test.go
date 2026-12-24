@@ -137,14 +137,14 @@ func TestGroupSlotRecovery(t *testing.T) {
 	r := Repository{Account: Account{Identity: Identity{Name: "alice", UID: 200}}, Work: t.TempDir()}
 	tenant, err := openTenant(r)
 	must(t, err)
-	must(t, tenant.queueGroup(g, groupMember{}, "slot-1", now))
+	must(t, tenant.queueGroup(g, groupMember{}, "slot-1", now, groupRun{}))
 	tenant, err = openTenant(r)
 	must(t, err)
-	must(t, tenant.queueGroup(g, groupMember{}, "slot-1", now))
+	must(t, tenant.queueGroup(g, groupMember{}, "slot-1", now, groupRun{}))
 	if len(tenant.state.Jobs) != 1 || tenant.state.Jobs[0].GroupVersion != g.Version {
 		t.Fatal("duplicate schedule after restart")
 	}
-	if tenant.queueGroup(g, groupMember{}, "slot-2", now) != busy || tenant.state.GroupSlots[g.Plan.ID] != "slot-1" {
+	if tenant.queueGroup(g, groupMember{}, "slot-2", now, groupRun{}) != busy || tenant.state.GroupSlots[g.Plan.ID] != "slot-1" {
 		t.Fatal("busy queue consumed schedule")
 	}
 	if _, err = tenant.liveGroup(t.Context(), tenant.state.Jobs[0]); err != groupChanged {
@@ -162,7 +162,7 @@ func TestGroupSlotRecovery(t *testing.T) {
 		t.Fatal("unsafe recovered group state")
 	}
 	svc := Service{tenants: map[string]*Tenant{"alice": tenant}}
-	for _, action := range []string{"previewGroup", "saveGroup", "removeGroup", "runGroup", "groupJobs", "groupProfiles"} {
+	for _, action := range []string{"previewGroup", "saveGroup", "removeGroup", "runGroup", "groupJobs", "groupRuns", "groupProfiles"} {
 		if _, err := svc.dispatch(t.Context(), Request{Action: action, Group: &g}, 200); err != denied {
 			t.Fatal("non-admin group operation", action)
 		}

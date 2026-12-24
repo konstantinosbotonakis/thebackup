@@ -62,6 +62,8 @@ type hookView struct {
 	Clones   map[string]string
 }
 
+func wholeEvent(event string) bool { return event == "backupJob" || event == "cloneJob" }
+
 func (h hookDefinition) valid() bool {
 	if !digest.MatchString(h.ID) || h.Name == "" || h.Name != strings.TrimSpace(h.Name) || utf8.RuneCountInString(h.Name) > 80 || strings.IndexFunc(h.Name, func(r rune) bool { return unicode.IsControl(r) || unicode.In(r, unicode.Cf) || r == utf8.RuneError }) >= 0 {
 		return false
@@ -69,17 +71,21 @@ func (h hookDefinition) valid() bool {
 	if !hookFilename.MatchString(h.Script) || !digest.MatchString(h.SHA256) || !digest.MatchString(h.Runner) || h.Timeout < 1 || h.Timeout > maxHookSeconds {
 		return false
 	}
-	if h.When != "before" && h.When != "after" || !slices.Contains([]string{"backup", "clone", "restore", "download", "index", "check", "sync", "compact"}, h.Event) {
+	if h.When != "before" && h.When != "after" || !slices.Contains([]string{"backupJob", "cloneJob", "backup", "clone", "restore", "download", "index", "check", "sync", "compact"}, h.Event) {
 		return false
 	}
 	if h.Account != "" && (!username.MatchString(h.Account) || !digest.MatchString(h.Binding)) || h.Account == "" && h.Binding != "" {
 		return false
 	}
-	if h.PlanID != "" && (h.Event != "backup" && h.Event != "clone" || h.Event == "clone" && h.PlanID == "default" || h.PlanID != "default" && !digest.MatchString(h.PlanID)) {
+	if wholeEvent(h.Event) {
+		if h.Account != "" || h.Binding != "" || h.PlanID != "" && !digest.MatchString(h.PlanID) {
+			return false
+		}
+	} else if h.PlanID != "" && (h.Event != "backup" && h.Event != "clone" || h.Event == "clone" && h.PlanID == "default" || h.PlanID != "default" && !digest.MatchString(h.PlanID)) {
 		return false
 	}
 	for i, field := range h.Fields {
-		if !slices.Contains([]string{"plan", "point", "timing", "size"}, field) || slices.Contains(h.Fields[:i], field) {
+		if !slices.Contains([]string{"plan", "point", "timing", "size", "definition"}, field) || slices.Contains(h.Fields[:i], field) || field == "point" && wholeEvent(h.Event) || field == "definition" && !wholeEvent(h.Event) {
 			return false
 		}
 	}
@@ -162,6 +168,14 @@ func (s *Service) hookOptions() hookView {
 			view.Shared[g.Plan.ID] = g.Plan.Name
 		}
 	}
+	for _, run := range s.runs.snapshot() {
+		for _, result := range run.Hooks {
+			id := configured[result.Version]
+			if id != "" && run.Started.After(view.Latest[id].Started) {
+				view.Latest[id] = hookLastRun{"", run.Started, result}
+			}
+		}
+	}
 	tenants := s.registry()
 	for _, name := range slices.Sorted(maps.Keys(tenants)) {
 		t := tenants[name]
@@ -201,6 +215,12 @@ func (v hookView) check(h hookDefinition) error {
 			return hookChanged
 		}
 		plans = v.Targets[i].Plans
+	}
+	if wholeEvent(h.Event) {
+		if h.PlanID != "" && (h.Event == "cloneJob" && v.Clones[h.PlanID] == "" || h.Event == "backupJob" && v.Shared[h.PlanID] == "") {
+			return hookChanged
+		}
+		return nil
 	}
 	if h.Event == "clone" && h.PlanID != "" && v.Clones[h.PlanID] == "" {
 		return hookChanged
