@@ -13,9 +13,11 @@ import (
 )
 
 type CaptureScope struct {
-	Parts   []string
-	Include []string
-	Exclude []string
+	Parts    []string
+	Include  []string
+	Exclude  []string
+	MySQL    *DatabaseFilter `json:",omitempty"`
+	Postgres *DatabaseFilter `json:",omitempty"`
 }
 
 type Trigger struct {
@@ -94,6 +96,11 @@ func (s CaptureScope) valid(directory bool) bool {
 			return false
 		}
 	}
+	for _, engine := range databaseEngines {
+		if filter := s.filter(engine); filter != nil && (!s.has(string(engine)) || !filter.valid(engine)) {
+			return false
+		}
+	}
 	if len(s.Include) > 0 && !directory && !s.has("home") {
 		return false
 	}
@@ -117,6 +124,16 @@ func (p BackupPlan) group() string {
 	if p.ID == "" {
 		return ""
 	}
+	if p.Scope.filteredDB() {
+		// Different membership must not expire a former selection's history.
+		parts := []any{p.Scope}
+		for _, e := range databaseEngines {
+			if f := p.Scope.filter(e); f != nil {
+				parts = append(parts, f.selected)
+			}
+		}
+		return p.ID + ":" + reviewDigest(parts)
+	}
 	b, _ := json.Marshal(p.Scope)
 	sum := sha256.Sum256(b)
 	return p.ID + ":" + hex.EncodeToString(sum[:])
@@ -124,7 +141,7 @@ func (p BackupPlan) group() string {
 
 func (p BackupPlan) tag() string {
 	filter := "all"
-	if len(p.Scope.Include)+len(p.Scope.Exclude) > 0 {
+	if len(p.Scope.Include)+len(p.Scope.Exclude) > 0 || p.Scope.filteredDB() {
 		filter = "filtered"
 	}
 	return "tb-job:" + p.group() + ":" + strings.Join(p.Scope.Parts, "+") + ":" + filter
@@ -153,7 +170,7 @@ func (s State) changePlan(q Request, directory bool) (State, error) {
 			return s, invalid
 		}
 	}
-	p.Scope = CaptureScope{normalized(p.Scope.Parts), normalizePaths(p.Scope.Include), normalizePaths(p.Scope.Exclude)}
+	p.Scope = CaptureScope{Parts: normalized(p.Scope.Parts), Include: normalizePaths(p.Scope.Include), Exclude: normalizePaths(p.Scope.Exclude), MySQL: p.Scope.MySQL.normalized(), Postgres: p.Scope.Postgres.normalized()}
 	if !p.Scope.valid(directory) {
 		return s, invalid
 	}
@@ -274,13 +291,15 @@ func (t *Tenant) visiblePoints(uid uint32, s State) []Point {
 	}
 	var out []Point
 	for _, p := range s.Points {
-		visible := p.files() || p.supports("mysql") && t.databaseAccess(uid, s) ||
+		visible := p.files() || p.supports("mysql") && t.databaseAccess(uid, s, mysqlEngine) ||
+			p.supports("postgres") && t.databaseAccess(uid, s, postgresEngine) ||
 			p.supports("dns") && t.dnsAccess(uid, s) || p.supports("cron") && t.cronAccess(uid, s) ||
 			p.supports("ssl") && t.sslAccess(uid, s) || p.FTPIndex && t.ftpAccess(uid, s)
 		if !visible {
 			continue
 		}
 		p.PlanID, p.Original, p.Tree = "", "", ""
+		p.SelectedDatabases, p.SkippedDatabases = 0, 0
 		p.FTPIndex = p.FTPIndex && t.ftpAccess(uid, s)
 		out = append(out, p)
 	}

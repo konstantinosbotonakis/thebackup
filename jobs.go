@@ -18,6 +18,7 @@ import (
 )
 
 type Request struct {
+	Engine                                      databaseEngine
 	FTP                                         *ftpSelection
 	FTPRecovery                                 bool
 	SSL                                         *sslSelection
@@ -42,6 +43,7 @@ type Request struct {
 	Target, Folder                              string
 	OriginalRestore, Overwrite                  bool
 	DatabaseRecovery                            bool
+	PostgresRecovery                            bool
 	Destination                                 string
 	Reseller                                    bool
 	AlertEmail                                  string
@@ -97,6 +99,7 @@ type State struct {
 	MailRecovery                  bool
 	OriginalRestore               bool
 	DatabaseRecovery              bool
+	PostgresRecovery              bool
 	AlertEmail                    string
 	LastAlert                     time.Time
 	Calendar                      Calendar
@@ -231,7 +234,7 @@ func (t *Tenant) allowsExport(uid uint32, s State, action, p string) bool {
 		return t.fileAccess(uid, s) && validPath(p) && homePath(p) && p != "homedir/mail" && !strings.HasPrefix(p, mailRoot)
 	}
 	if action == "restoreDatabase" || action == "downloadDatabase" {
-		return t.databaseAccess(uid, s) && databaseName(p) != ""
+		return t.databaseAccess(uid, s, dumpEngine(p))
 	}
 	return !(action == "copy" && t.repo.Directory != "") && allowedPath(uid, action, p)
 }
@@ -310,7 +313,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 				return invalid
 			}
 		}
-		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.OriginalRestore || q.MailRecovery || q.DNSRecovery || q.CronRecovery || q.SSLRecovery || q.FTPRecovery) {
+		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.PostgresRecovery || q.OriginalRestore || q.MailRecovery || q.DNSRecovery || q.CronRecovery || q.SSLRecovery || q.FTPRecovery) {
 			return invalid
 		}
 		if !q.Retention.valid() || !q.Calendar.valid() || !validRecipient(q.AlertEmail) {
@@ -325,6 +328,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		s.Schedule = q.Schedule
 		s.OnDemand = q.OnDemand
 		s.DatabaseRecovery = q.DatabaseRecovery
+		s.PostgresRecovery = q.PostgresRecovery
 		s.DNSRecovery = q.DNSRecovery
 		s.CronRecovery = q.CronRecovery
 		s.SSLRecovery = q.SSLRecovery
@@ -503,7 +507,8 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if !t.allowsExport(uid, s, q.Action, q.Path) {
 			return denied
 		}
-		if !hasPoint(s.Points, q.ID) {
+		pt, ok := findPoint(s.Points, q.ID)
+		if !ok || (q.Action == "restoreDatabase" || q.Action == "downloadDatabase") && !pt.supports(string(dumpEngine(q.Path))) {
 			return invalid
 		}
 	default:
@@ -578,7 +583,8 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		if !t.allowsExport(j.UID, t.view(), j.Action, j.Path) {
 			return nil, denied
 		}
-		if !hasPoint(pts, j.Point) {
+		pt, ok := findPoint(pts, j.Point)
+		if !ok || (j.Action == "restoreDatabase" || j.Action == "downloadDatabase") && !pt.supports(string(dumpEngine(j.Path))) {
 			return nil, missing
 		}
 		tmp, err := os.CreateTemp(r.Work, "export-")
@@ -599,6 +605,9 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 				return nil, missing
 			}
 			if j.Action == "restoreDatabase" {
+				if dumpEngine(j.Path) == postgresEngine {
+					return nil, t.recoverPostgres(ctx, j, tmp)
+				}
 				return nil, t.recoverDatabase(ctx, j, tmp)
 			}
 		}
@@ -637,7 +646,7 @@ func (t *Tenant) download(id string, uid uint32, now time.Time) (*os.File, strin
 	}
 	state := t.view()
 	for _, j := range state.Jobs {
-		if j.ID == id && (j.Action == "download" || j.Action == "downloadDatabase" && t.databaseAccess(uid, state)) && j.State == "Completed" && uid == j.UID && now.Before(j.Finished.Add(lifetime)) {
+		if j.ID == id && (j.Action == "download" || j.Action == "downloadDatabase" && t.databaseAccess(uid, state, dumpEngine(j.Path))) && j.State == "Completed" && uid == j.UID && now.Before(j.Finished.Add(lifetime)) {
 			f, err := os.Open(filepath.Join(t.repo.Work, "download-"+id))
 			return f, j.Result, err
 		}

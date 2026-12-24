@@ -519,6 +519,12 @@ dialog select {
 .database-list .actions {
   margin: 0;
 }
+@media (max-width: 400px) {
+  .database-list .actions {
+    display: grid;
+    width: 100%;
+  }
+}
 .database-result {
   margin-top: 8px;
 }
@@ -1212,4 +1218,43 @@ dialog select {
   .ftp-actions button {
     padding-inline: 10px;
   }
+}
+.database-rule {
+  min-width: 0;
+  margin: 20px 0 0;
+  padding: 0 16px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.database-rule legend {
+  padding: 0 6px;
+  font-weight: 650;
+}
+.database-rule select,
+.database-chooser > input {
+  width: 100%;
+  min-width: 0;
+}
+.database-choices {
+  max-height: 15rem;
+  overflow-y: auto;
+  margin-top: 8px;
+  padding: 0 6px;
+}
+.database-choices label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.database-choices small {
+  margin: 0;
+  max-width: 10ch;
+  text-align: right;
+}
+.database-rule .link {
+  padding: 0;
 }

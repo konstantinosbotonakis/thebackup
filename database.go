@@ -16,39 +16,44 @@ import (
 	"time"
 )
 
-// Only expose database payloads, never the grants, users or control files
-// that may also be present in a cpmove package.
-var dumpPath = regexp.MustCompile(`^mysql/([a-zA-Z0-9_]{1,64})\.sql(\.gz)?$`)
 var dbPrefix = regexp.MustCompile(`^[a-z0-9]{1,16}_$`)
 
 func databaseName(p string) string {
-	m := dumpPath.FindStringSubmatch(p)
-	if m == nil {
-		return ""
-	}
-	switch strings.ToLower(m[1]) {
-	case "mysql", "sys", "information_schema", "performance_schema":
-		return ""
-	}
-	return m[1]
+	return mysqlEngine.dumpName(p)
 }
 
-func (t *Tenant) databaseAccess(uid uint32, s State) bool {
-	return t.repo.Directory == "" && (uid == 0 || uid == t.repo.UID && s.DatabaseRecovery)
+func dumpEngine(p string) databaseEngine {
+	for _, engine := range databaseEngines {
+		if engine.dumpName(p) != "" {
+			return engine
+		}
+	}
+	return ""
 }
 
-func (r Repository) dumpList(ctx context.Context, id string) ([]Node, error) {
-	_, entries, err := r.browse(ctx, id, "mysql")
-	if errors.Is(err, missing) {
-		return nil, nil
+func (t *Tenant) databaseAccess(uid uint32, s State, engine databaseEngine) bool {
+	if t.repo.Directory != "" || engine.module() == "" {
+		return false
 	}
-	if err != nil {
-		return nil, err
-	}
+	return uid == 0 || uid == t.repo.UID && (engine == mysqlEngine && s.DatabaseRecovery || engine == postgresEngine && s.PostgresRecovery)
+}
+
+// Only expose database payloads, never the grants, users or control files
+// that may also be present in a cpmove package.
+func (r Repository) dumpList(ctx context.Context, id string, engine databaseEngine) ([]Node, error) {
 	var dumps []Node
-	for _, n := range entries {
-		if n.Type == "file" && n.Size > 0 && databaseName(strings.TrimPrefix(n.Path, "/")) != "" {
-			dumps = append(dumps, n)
+	for _, root := range engine.roots() {
+		_, entries, err := r.browse(ctx, id, root)
+		if errors.Is(err, missing) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, n := range entries {
+			if n.Type == "file" && n.Size > 0 && engine.dumpName(strings.TrimPrefix(n.Path, "/")) != "" {
+				dumps = append(dumps, n)
+			}
 		}
 	}
 	return dumps, nil

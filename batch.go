@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -52,7 +53,7 @@ func (s *Service) planTargets(q Request, uid uint32) (Result, error) {
 
 // Validate every target before the first enqueue. One busy account does
 // not block the rest. Persist each job separately and report every result.
-func (s *Service) batch(q Request, uid uint32) (Result, error) {
+func (s *Service) batch(ctx context.Context, q Request, uid uint32) (Result, error) {
 	var res Result
 	if uid != 0 {
 		return res, denied
@@ -103,6 +104,17 @@ func (s *Service) batch(q Request, uid uint32) (Result, error) {
 	}
 	for _, name := range q.Targets {
 		item := BatchResult{Account: name}
+		if template != nil && template.Scope.filteredDB() {
+			copy := *template
+			scope, err := tenants[q.Account].repo.copyDatabaseRules(ctx, tenants[name].repo.Account, template.Scope)
+			if err != nil {
+				item.Reason = "Cannot match the database selection on this account"
+				res.Batch = append(res.Batch, item)
+				continue
+			}
+			copy.Scope = scope
+			request.Plan = &copy
+		}
 		err := tenants[name].request(request, uid, "Administrator", time.Now())
 		switch {
 		case err == nil:

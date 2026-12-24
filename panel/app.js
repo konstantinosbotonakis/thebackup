@@ -82,7 +82,7 @@ const labels = {
   applyFiles: "Restore to original location",
   undoFiles: "Undo file restore",
   download: "Prepare download",
-  downloadDatabase: "Download SQL dump",
+  downloadDatabase: "Download database dump",
   restoreDatabase: "Restore database copy",
   prepareMail: "Read mailbox backup",
   restoreMail: "Recover messages",
@@ -331,7 +331,10 @@ function points() {
             ? [btn("Email", () => mailboxes(p), "", "mail")]
             : []),
           ...(!active.Directory && pointPart(p, "mysql") && (isAdmin() || state.DatabaseRecovery)
-            ? [btn("Databases", () => databases(p), "", "database")]
+            ? [btn("MySQL", () => databases(p, "mysql"), "", "database")]
+            : []),
+          ...(!active.Directory && pointPart(p, "postgres") && (isAdmin() || state.PostgresRecovery)
+            ? [btn("PostgreSQL", () => databases(p, "postgres"), "", "database")]
             : []),
           ...(!active.Directory && pointPart(p, "dns") && (isAdmin() || state.DNSRecovery)
             ? [btn("DNS", () => dnsZones(p), "", "dns")]
@@ -950,7 +953,8 @@ function databaseResult(job) {
         "ok",
         job.Tables.toLocaleString() +
           (job.Tables === 1 ? " table" : " tables") +
-          " restored. Review the copy in phpMyAdmin.",
+          " restored. Review the copy in " +
+          (job.Path.startsWith("mysql/") ? "phpMyAdmin." : "PostgreSQL before connecting your application."),
       ),
     );
   } else if (job.State !== "Running") {
@@ -1028,6 +1032,9 @@ function settings() {
   const databaseRecovery = el("input", "");
   databaseRecovery.type = "checkbox";
   databaseRecovery.checked = state.DatabaseRecovery;
+  const postgresRecovery = el("input", "");
+  postgresRecovery.type = "checkbox";
+  postgresRecovery.checked = state.PostgresRecovery;
   const dnsRecovery = el("input", "");
   dnsRecovery.type = "checkbox";
   dnsRecovery.checked = state.DNSRecovery;
@@ -1053,6 +1060,7 @@ function settings() {
       Schedule: At,
       OnDemand: allowed.checked,
       DatabaseRecovery: databaseRecovery.checked,
+      PostgresRecovery: postgresRecovery.checked,
       DNSRecovery: dnsRecovery.checked,
       CronRecovery: cronRecovery.checked,
       SSLRecovery: sslRecovery.checked,
@@ -1093,10 +1101,11 @@ function settings() {
               "Account users and their applications can copy messages to another mailbox on this account or merge missing messages into the original mailbox.",
             ),
             el("label", "", databaseRecovery, "Allow the account to download and restore MySQL backups"),
+            el("label", "", postgresRecovery, "Allow the account to download and restore PostgreSQL backups"),
             el(
               "p",
               "",
-              "This also gives applications running as the account access to its SQL dumps. Resellers do not inherit this permission.",
+              "Applications running as the account can also read the enabled database dumps. Resellers do not inherit these permissions.",
             ),
             el("label", "", dnsRecovery, "Allow the account to restore DNS records"),
             el(
@@ -1242,7 +1251,7 @@ function confirmTask(action, data = {}, point) {
       "Create database copy",
     ],
     downloadDatabase: [
-      "Prepare SQL download?",
+      "Prepare database download?",
       "Database dumps can contain private information. Only you can download this copy from Activity. The link expires after 30 minutes.",
       "Prepare download",
     ],
@@ -1517,22 +1526,24 @@ async function mailReview(job) {
   const point = state.Points?.find((p) => p.ID === job.Point);
   overview();
 }
-async function databases(point) {
+async function databases(point, Engine) {
   const seq = ++browseID;
-  modal("MySQL databases", el("p", "", "Reading the recovery point…"));
-  const { Entries } = await api("databases", { ID: point.ID });
+  const title = partLabels[Engine] + " databases";
+  const format = Engine === "postgres" ? "PostgreSQL archive" : "SQL";
+  modal(title, el("p", "", "Reading the recovery point…"));
+  const { Entries } = await api("databases", { ID: point.ID, Engine });
   if (seq !== browseID || !$("dialog").open) return;
   const list = div("database-list");
   for (const n of Entries || []) {
     const data = { ID: point.ID, Path: n.Path.slice(1) };
-    const name = n.Name.replace(/\.sql(?:\.gz)?$/, "");
+    const name = n.Name.replace(/\.(?:sql|tar)(?:\.gz)?$/, "");
     list.append(
       div(
         "row",
         div(
           "grow",
           el("strong", "", name),
-          el("small", "", bytes(n.Size) + (n.Name.endsWith(".gz") ? " · Compressed SQL" : " · SQL")),
+          el("small", "", bytes(n.Size) + " · " + format + (n.Name.endsWith(".gz") ? " · gzip" : "")),
         ),
         div(
           "actions",
@@ -1543,12 +1554,10 @@ async function databases(point) {
     );
   }
   if (!Entries?.length)
-    list.append(el("p", "", "No supported MySQL dumps were found in this recovery point."));
-  modal(
-    "MySQL databases",
-    el("p", "", active.Name + " · " + when(point.Time) + " · " + point.ID.slice(0, 8)),
-    list,
-  );
+    list.append(
+      el("p", "", "No supported " + partLabels[Engine] + " dumps were found in this recovery point."),
+    );
+  modal(title, el("p", "", active.Name + " · " + when(point.Time) + " · " + point.ID.slice(0, 8)), list);
 }
 async function browse(point, path) {
   const seq = ++browseID;

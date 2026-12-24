@@ -59,7 +59,7 @@ if [[ $1 = source ]];then
  waitjob
  point=$(printf %s "$status" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
  ctl root "$(printf '{"Action":"annotate","Account":"alice","ID":"%s","Annotation":{"Pinned":true,"Note":"keep for audit"}}' "$point")" >/dev/null
- ctl root '{"Action":"policy","Account":"alice","OnDemand":true,"DatabaseRecovery":true,"OriginalRestore":true,"MailRecovery":true,"Retention":{"Last":2},"AlertEmail":"ops@example.invalid"}' >/dev/null
+ ctl root '{"Action":"policy","Account":"alice","OnDemand":true,"DatabaseRecovery":true,"PostgresRecovery":true,"OriginalRestore":true,"MailRecovery":true,"Retention":{"Last":2},"AlertEmail":"ops@example.invalid"}' >/dev/null
  ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Website","Scope":{"Parts":["home"],"Exclude":["**/*.log"]},"Times":[{"At":"00:00","Calendar":{"Zone":"Europe/Athens"}}],"Retention":{"Last":2}}}' >/dev/null
  for n in $(seq 160);do
   if [[ -e /tmp/captures && $(wc -l </tmp/captures) = 2 ]]; then break;fi
@@ -67,6 +67,7 @@ if [[ $1 = source ]];then
  done
  waitjob
  test "$(wc -l </tmp/captures)" = 2
+ ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Databases","Disabled":true,"Scope":{"Parts":["mysql","postgres"],"MySQL":{"Mode":"only","Names":["alice_shop"],"MaxMiB":1024},"Postgres":{"Mode":"except","Names":["alice_logs"]}}}}' >/dev/null
  vault init
  deny thebackup vault backup /storage/vault /etc/thebackup/alice.json
  head -c 36 /dev/urandom | base64 >/root/reused.key
@@ -103,9 +104,11 @@ head -c 36 /dev/urandom | base64 > /root/wrong.key
 deny thebackup vault inspect /storage/vault /root/wrong.key "$point"
 vault inspect "$point" >/tmp/report
 grep -q '"Protected":1' /tmp/report
-grep -q '"Plans":1' /tmp/report
+grep -q '"Plans":2' /tmp/report
+grep -q 'PostgreSQL' /tmp/report
+grep -q 'MySQL / MariaDB' /tmp/report
 grep -q '"IdentityChanged":true' /tmp/report
-if grep -E 'keep for audit|ops@example|AWS_|/storage/alice' /tmp/report;then exit 1;fi
+if grep -E 'keep for audit|ops@example|AWS_|/storage/alice|alice_shop|alice_logs' /tmp/report;then exit 1;fi
 test -z "$(ls -A /etc/thebackup)"
 deny vault import "$point"
 touch /etc/thebackup/existing
@@ -173,9 +176,15 @@ status=$(ctl root '{"Action":"status","Account":"alice"}')
 printf %s "$status" | perl -MJSON::PP -0777 -ne '
  my $s=decode_json($_)->{State};
  die unless $s->{ExpiryHold} && $s->{Retention}{Last}==2 && $s->{DatabaseRecovery} && $s->{OriginalRestore} && $s->{MailRecovery} && $s->{OnDemand};
+ my $db=$s->{Plans}[1];
+ die unless $s->{PostgresRecovery} && $db->{Disabled} && $db->{Name} eq "Databases";
+ my ($sql,$pg)=@{$db->{Scope}}{qw(MySQL Postgres)};
+ die unless $sql->{Mode} eq "only" && $sql->{Names}[0] eq "alice_shop" && $sql->{MaxMiB}==1024;
+ die unless $pg->{Mode} eq "except" && $pg->{Names}[0] eq "alice_logs";
  die unless @{$s->{Points}}==2 && !$s->{Jobs} && $s->{Plans}[0]{Name} eq "Website" && $s->{Plans}[0]{Times}[0]{Last};
  die unless grep {$_->{Pinned} && $_->{Note} eq "keep for audit"} values %{$s->{Notes}};
 '
+echo 'PASS: both database permissions, paused selections, name rules and size limit restored across hosts'
 test ! -e /tmp/captures
 ctl alice '{"Action":"list"}' | grep -q '"Count":2'
 for n in 1 2 3;do

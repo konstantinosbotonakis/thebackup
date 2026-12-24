@@ -20,9 +20,15 @@ The default job still captures a full account or its enrolled server directory. 
 
 For a website-only job, select **Home files** and put `public_html` in the inclusion list. Enter `public_html/cache` and `**/*.log` on separate lines in the exclusion list to skip that directory and matching log files. Include paths are literal. Exclusions accept wildcard patterns. Paths are relative to the account home or the selected server directory. Do not start a path with a slash. Home files and email messages are separate component choices. A missing inclusion path or missing requested component fails the job.
 
+For **MySQL / MariaDB** and **PostgreSQL**, choose which databases to include for each engine. **Only selected** keeps the list fixed. **All except selected** includes new databases automatically. A maximum size applies to each database separately. Leave it blank or set it to zero for no limit. The limit uses cPanel’s reported disk usage in MiB, before compression.
+
+TheBackup checks the account’s database list before and after packaging. If an explicitly included database disappears, a required size is unknown, the selected set changes during capture or a filter leaves no eligible databases, the job stops. Check the rules in **Edit** and try again. A change to the set of databases included by a filter starts a separate retention history.
+
+Allow enough staging space for all databases of the selected type. cPanel’s packager may write all their dumps to the private staging area. For a filtered engine, TheBackup stores only matching dump files and omits account-wide users and grants. It checks the stored file list before showing the recovery point.
+
 Use **Add schedule** for each run time. A job without a schedule runs manually. Enabled jobs can catch up a missed time on the same local day. If several schedules for one job are due at once, they produce one capture. Different jobs take turns when the previous operation finishes.
 
-**Copy to…** lets an administrator select other enrolled accounts by account name, domain, owner or hosting package. Each copy starts paused with its own storage and history. Review paths and retention before resuming it. These are independent copies. Future edits do not propagate to them.
+**Copy to…** lets an administrator select other enrolled accounts by account name, domain, owner or hosting package. Each copy starts paused with its own storage and history. For named database rules, TheBackup substitutes the destination account’s cPanel prefix and checks that each resulting name exists. It skips accounts where it cannot confirm the match. Review paths, databases and retention before resuming each copy. Future edits to the source job do not change the copies.
 
 **Partial** recovery points contain selected components or use path filters. A partial backup never counts as a full backup on the account overview. Only the available recovery actions appear. A partial point can be staged for inspection, but cannot be used to recreate a missing account. Compare partial file sets only when the same job and path rules produced them.
 
@@ -64,11 +70,19 @@ The current adapter targets Dovecot 2.4 and individual Maildir or mdbox mailboxe
 
 ### MySQL and MariaDB recovery
 
-Open **Recovery points → Databases** to download an SQL dump or restore a copy. The service creates a new database in the hosting account, imports with a temporary login limited to that database and checks the resulting base table count. **Activity** shows the new database name. Review the data in phpMyAdmin before changing an application's connection settings. An interrupted or failed recovery may leave an incomplete database. The service never drops it automatically.
+Open **Recovery points → MySQL** to download an SQL dump or restore a copy. The service creates a new database in the hosting account, imports with a temporary login limited to that database and checks the resulting base table count. **Activity** shows the new database name. Review the data in phpMyAdmin before changing an application's connection settings. An interrupted or failed recovery may leave an incomplete database. The service never drops it automatically.
 
 WHM administrators have access by default. To enable self-service, choose **Settings → Allow the account to download and restore MySQL backups**. This gives local processes running under the account access to its database dumps. A reseller's home-directory grant does not include database access.
 
 The importer supports plain and gzip-compressed SQL files in the package's `mysql` directory and a local MySQL or MariaDB Unix socket. It requires a free database slot and a free database user slot. Dumps that require global privileges, another schema or a privileged definer may fail. Check the activity result and application data before relying on a copy.
+
+### PostgreSQL recovery
+
+Choose **Recovery points → PostgreSQL** and select **Download** or **Restore a copy**. For self-service, enable **Settings → Allow the account to download and restore PostgreSQL backups** in WHM. This permission is independent of MySQL access. It extends to programs running as the account. Resellers do not inherit it.
+
+The recovery worker reads PostgreSQL tar archives, including gzip-compressed archives, from the package’s `psql` or `pgsql` directory. It asks cPanel to create a new database, confirms ownership and runs `pg_restore` as the account’s Unix user in a single transaction. It skips ownership and privilege statements. Check the new name and table count in **Activity** and verify your data before switching applications.
+
+The server needs local `psql` and `pg_restore` tools, a free database slot and a restricted PostgreSQL login matching the account. The login must work without a password prompt through the local PostgreSQL socket on port 5432. Recovery stops if it cannot confirm ownership or detects elevated role privileges. An archive with no user tables fails verification. A failed operation may leave a new database for inspection. TheBackup never drops it automatically.
 
 ### Restore DNS records
 
@@ -133,6 +147,7 @@ Use Go 1.26.12 or newer, Bash, Perl, Node.js for the JavaScript syntax check, an
 go vet ./...
 node --check panel/app.js
 node --check panel/plans.js
+node --check panel/database-rules.js
 node --check panel/recovery.js
 node --check panel/queue.js
 node --check panel/dns.js
@@ -158,7 +173,11 @@ The FTP test uses a real ProFTPD server over TLS on loopback. It checks which fi
 
 Run `bash tests/ftp-quota.sh` to test quota enforcement on Docker's native architecture. It verifies the Pure-FTPd source archive against Alpine's published checksum and builds with quotas enabled. The test restores a synthetic login from an encrypted snapshot and uses its directory, credential and quota in Pure-FTPd. A 1 MiB limit must accept a 4 KiB upload and reject a 1,100 KiB upload. A licensed cPanel host still needs to confirm native password-file compatibility, feature grants and how cPanel applies the settings.
 
-Run `bash tests/databases.sh` for the database checks. It runs real MySQL 8.0 and MariaDB 10.11 engines without network access. The MariaDB queue test uses a stand-in for the WHM API and a synthetic cPanel package. It covers permission revocation, cancellation, service interruption, temporary login cleanup and cross-account isolation.
+Run `bash tests/databases.sh` for MySQL and MariaDB. It runs real MySQL 8.0 and MariaDB 10.11 engines without network access. The MariaDB queue test uses a stand-in for the WHM API and a synthetic cPanel package. It covers permission revocation, cancellation, service interruption, temporary login cleanup and cross-account isolation.
+
+Run `bash tests/postgres-run.sh` for PostgreSQL 16. The test uses local peer authentication, real tar dumps and a simulated cPanel API. It checks that filtered recovery points omit other databases, grants and user files, that revoking permission blocks downloads and that a restore preserves both the source and a neighbouring account’s data.
+
+Set `TEST_PERFORMANCE=1` when running the PostgreSQL test to add a million-row table. The test measures two captures separated by a one-row edit, restores the second capture and compares the entire table with an ordered binary export. Times include queue polling. The synthetic rows compress well, so use a representative workload to estimate production capacity.
 
 The Linux suite also starts two separate containers for a disaster recovery drill. Only the test repositories and a separately mounted vault key survive between hosts. The drill checks a changed account identity, an offline primary, a rebuilt repository, protected snapshots and the expiry hold.
 
@@ -251,9 +270,9 @@ The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and availab
 
 | Area | Current coverage | Still to verify or implement |
 | --- | --- | --- |
-| Account backup | Named jobs, selected components, file rules, multiple schedules, independent retention, encrypted snapshots and directory jobs | Real cPanel package coverage, automatic account filters, archive formats and per-database filters |
+| Account backup | Named jobs, selected components, database name and size filters, file rules, multiple schedules, independent retention, encrypted snapshots and directory jobs | Real cPanel package coverage, automatic account filters and archive formats |
 | Destinations | Local disk, SFTP, local S3 protocol tests and secondary copies | Cloud backend acceptance, destination management, immutable storage and capacity controls |
-| Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, SQL recovery to a new database, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging | Real account recovery, in-place component restores, email account settings and rules, database users and grants, licensed DNS, cron, SSL and FTP acceptance |
+| Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, MySQL, MariaDB and PostgreSQL recovery to new databases, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging | Real account recovery, in-place component restores, email account settings and rules, database users and grants, licensed database, DNS, cron, SSL and FTP acceptance |
 | Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, run time and backup age warnings, email alerts, notes, protection, retention and integrity checks | Hooks, additional notification providers, per-job monitoring, MFA and advanced permissions |
 | Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs, cloning and full server rebuild |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, reseller permissions and panel acceptance |

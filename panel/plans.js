@@ -196,7 +196,10 @@ function pointLabel(p) {
     : active.Directory
       ? "Server directory"
       : "Full account";
-  return [plan?.Name, p.Partial ? "Partial" : null, contents].filter(Boolean).join(" · ");
+  const counts = p.SelectedDatabases
+    ? p.SelectedDatabases + " included, " + p.SkippedDatabases + " skipped by database filters"
+    : null;
+  return [plan?.Name, p.Partial ? "Partial" : null, contents, counts].filter(Boolean).join(" · ");
 }
 function describeTime(t) {
   const rule = t.Calendar;
@@ -209,7 +212,11 @@ function describeTime(t) {
   return cycle + " at " + t.At + " " + (rule.Zone || "UTC") + freq;
 }
 function describeScope(p) {
-  const parts = p.Scope.Parts.map((k) => partLabels[k]).join(", ");
+  const parts = p.Scope.Parts.map(
+    (k) =>
+      partLabels[k] +
+      describeDatabaseRule(k === "mysql" ? p.Scope.MySQL : k === "postgres" ? p.Scope.Postgres : null),
+  ).join(", ");
   return (p.Scope.Include?.length || p.Scope.Exclude?.length ? "Filtered · " : "") + parts;
 }
 function runPlan(p) {
@@ -285,6 +292,15 @@ async function copyPlan(p) {
         "Copy " + p.Name + "?",
         el("p", "", describeScope(p)),
         el("p", "", Targets.join(", ")),
+        ...(p.Scope.MySQL?.Names?.length || p.Scope.Postgres?.Names?.length
+          ? [
+              el(
+                "p",
+                "",
+                "Database names use each account’s cPanel prefix. Accounts without a matching database are skipped.",
+              ),
+            ]
+          : []),
         el(
           "p",
           "",
@@ -480,6 +496,13 @@ function editPlan(p = {}) {
     checks[key] = checkbox;
     parts.append(el("label", "", checkbox, label));
   }
+  const mysql = databaseRules("mysql", p.Scope?.MySQL);
+  const postgres = databaseRules("postgres", p.Scope?.Postgres);
+  const staging = el(
+    "p",
+    "muted",
+    "cPanel may temporarily stage all dumps for an engine. With a filter, only matching dumps enter backup storage. Account-wide grants are omitted for that engine.",
+  );
   const inputList = (list, example) => {
     const area = el("textarea", "");
     area.rows = 3;
@@ -503,6 +526,9 @@ function editPlan(p = {}) {
   const summary = el("p", "scope-label", "");
   function sync() {
     parts.hidden = active.Directory || full.checked;
+    mysql.show(!parts.hidden && checks.mysql.checked);
+    postgres.show(!parts.hidden && checks.postgres.checked);
+    staging.hidden = mysql.element.hidden && postgres.element.hidden;
     includeBox.hidden = !active.Directory && (full.checked || !checks.home.checked);
     excludeBox.hidden = !active.Directory && !full.checked && !checks.home.checked && !checks.mail.checked;
     note.hidden = excludeBox.hidden;
@@ -531,6 +557,9 @@ function editPlan(p = {}) {
       : [
           el("label", "", full, "Full account"),
           parts,
+          mysql.element,
+          postgres.element,
+          staging,
           el("p", "muted", "For a custom selection, choose home files and email messages separately."),
         ]),
     includeBox,
@@ -609,6 +638,11 @@ function editPlan(p = {}) {
       return;
     }
     const Scope = { Parts, Include: lines(includeBox), Exclude: lines(excludeBox) };
+    const MySQL = mysql.read(),
+      Postgres = postgres.read();
+    if (MySQL === undefined || Postgres === undefined) return;
+    if (MySQL) Scope.MySQL = MySQL;
+    if (Postgres) Scope.Postgres = Postgres;
     const Times = [];
     for (const field of rules.values()) {
       const value = field.read();

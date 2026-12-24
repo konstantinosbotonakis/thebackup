@@ -30,6 +30,7 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	Databases    []databaseInfo   `json:",omitempty"`
 	FTP          *ftpReview       `json:",omitempty"`
 	SSLSites     []string         `json:",omitempty"`
 	SSL          *sslReview       `json:",omitempty"`
@@ -95,7 +96,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		return s.planTargets(q, uid)
 	}
 	if q.Action == "batchBackup" || q.Action == "batchCheck" || q.Action == "copyPlan" {
-		return s.batch(q, uid)
+		return s.batch(ctx, q, uid)
 	}
 	if q.Action == "list" {
 		for _, t := range s.registry() {
@@ -185,6 +186,32 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		defer cancel()
 	}
 	switch q.Action {
+	case "databaseInventory":
+		if uid != 0 || t.repo.Directory != "" {
+			return res, denied
+		}
+		select {
+		case s.reads <- struct{}{}:
+			defer func() { <-s.reads }()
+		default:
+			return res, busy
+		}
+		rows, err := t.repo.databases(ctx, q.Engine)
+		res.Databases = rows
+		return res, err
+	case "savePlan":
+		if uid != 0 {
+			return res, denied
+		}
+		if q.Plan != nil && q.Plan.Scope.filteredDB() && !q.Plan.Disabled {
+			if _, err := t.repo.resolveDatabases(ctx, q.Plan.Scope, true); err != nil {
+				return res, err
+			}
+		}
+		if err := t.request(q, uid, role, time.Now()); err != nil {
+			return res, err
+		}
+		s.signal()
 	case "ftpReview", "restoreFTP":
 		review, change, err := t.planFTP(ctx, uid, q.ID, q.Target)
 		if err != nil {
@@ -323,7 +350,10 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		if q.Action == "mailboxes" && !t.mailAccess(uid, state) {
 			return res, denied
 		}
-		if q.Action == "databases" && !t.databaseAccess(uid, state) {
+		if q.Engine == "" {
+			q.Engine = mysqlEngine
+		}
+		if q.Action == "databases" && !t.databaseAccess(uid, state, q.Engine) {
 			return res, denied
 		}
 		pts := t.visiblePoints(uid, state)
@@ -337,7 +367,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 				return res, invalid
 			}
 		}
-		if q.Action == "databases" && !point.supports("mysql") || q.Action == "mailboxes" && !point.supports("mail") {
+		if q.Action == "databases" && !point.supports(string(q.Engine)) || q.Action == "mailboxes" && !point.supports("mail") {
 			return res, invalid
 		}
 		if q.Action == "mailboxes" {
@@ -346,7 +376,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 			return res, err
 		}
 		if q.Action == "databases" {
-			entries, err := t.repo.dumpList(ctx, q.ID)
+			entries, err := t.repo.dumpList(ctx, q.ID, q.Engine)
 			res.Entries = entries
 			return res, err
 		}
@@ -377,7 +407,8 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		state.NextSchedule = ""
 		state.Notes = nil
 		state.AlertEmail = ""
-		state.DatabaseRecovery = t.databaseAccess(uid, state)
+		state.DatabaseRecovery = t.databaseAccess(uid, state, mysqlEngine)
+		state.PostgresRecovery = t.databaseAccess(uid, state, postgresEngine)
 		state.DNSRecovery = t.dnsAccess(uid, state)
 		state.CronRecovery = t.cronAccess(uid, state)
 		state.SSLRecovery = t.sslAccess(uid, state)
@@ -432,12 +463,13 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 				j.CanReview = !undo
 			}
 		}
-		j.CanFetch = j.UID == uid && (j.Action != "downloadDatabase" || t.databaseAccess(uid, state))
+		dbDenied := (j.Action == "downloadDatabase" || j.Action == "restoreDatabase") && !t.databaseAccess(uid, state, dumpEngine(j.Path))
+		j.CanFetch = j.UID == uid && !dbDenied
 		if uid != 0 {
 			j.PlanID, j.PlanName = "", ""
 			j.CleanupUser = ""
 		}
-		if uid != 0 && (j.UID != uid || ((j.Action == "prepareMail" || j.Action == "restoreMail") && !state.MailRecovery) || ((j.Action == "downloadDatabase" || j.Action == "restoreDatabase") && !state.DatabaseRecovery)) {
+		if uid != 0 && (j.UID != uid || ((j.Action == "prepareMail" || j.Action == "restoreMail") && !state.MailRecovery) || dbDenied) {
 			j.Target, j.Folder, j.Messages, j.Reused, j.MessageKey, j.Merge = "", "", 0, false, "", false
 			j.Totals = nil
 			j.Tables = 0
@@ -491,7 +523,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch err {
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, missing, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex:
+		case invalid, missing, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
 		case busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)

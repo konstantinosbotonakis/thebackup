@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 )
@@ -25,6 +26,9 @@ var componentPaths = map[string][]string{
 
 func (s CaptureScope) pkgacctArgs(name, dir string) []string {
 	args := []string{"--incremental"}
+	if s.filteredDB() {
+		args = append(args, "--dbbackup=all")
+	}
 	if len(s.Parts) > 0 && !s.has("account") {
 		if !s.has("home") && !s.has("mail") && !s.has("ssl") {
 			args = append(args, "--skiphomedir")
@@ -87,6 +91,14 @@ func (s CaptureScope) sources(root string) ([]string, error) {
 	}
 	var paths []string
 	for _, part := range s.Parts {
+		if f := s.filter(databaseEngine(part)); f != nil {
+			files, err := f.files(root, databaseEngine(part))
+			if err != nil {
+				return nil, err
+			}
+			paths = append(paths, files...)
+			continue
+		}
 		switch part {
 		case "home", "directory":
 			prefix := ""
@@ -147,6 +159,9 @@ func (s CaptureScope) sources(root string) ([]string, error) {
 func (p BackupPlan) backupArgs(dir, kind, id string) ([]string, error) {
 	args := []string{"backup", "--quiet", "--json", "--host", id, "--tag", kind, "--one-file-system"}
 	if p.ID == "" {
+		if p.Scope.filteredDB() {
+			return nil, invalid
+		}
 		return append(args, "."), nil
 	}
 	if !digest.MatchString(p.ID) || !p.Scope.valid(kind == "directory") {
@@ -189,6 +204,9 @@ func (r Repository) storeRun(ctx context.Context, dir, kind string, p BackupPlan
 		}
 		args = slices.Insert(args, 1, "--tag", "tb-run:"+runID)
 	}
+	if p.Scope.filteredDB() {
+		args = slices.Insert(args, 1, "--tag", p.Scope.dbTag())
+	}
 	if kind == "account" && (p.ID == "" || p.Scope.has("account") || p.Scope.has("ftp")) {
 		info, e := os.Lstat(filepath.Join(dir, ftpIndexName))
 		if e == nil && info.Mode().IsRegular() {
@@ -211,6 +229,11 @@ func (r Repository) storeRun(ctx context.Context, dir, kind string, p BackupPlan
 	if p.ID != "" && summary.Files == 0 {
 		return errors.New("selection produced no files")
 	}
+	if p.Scope.filteredDB() {
+		if err = r.verifyDBSelection(ctx, summary.ID, p.Scope); err != nil {
+			return err
+		}
+	}
 	// A vault point must pass a full data read before we advertise it
 	// as a recovery source. A failed check leaves it outside the catalogue.
 	if kind == "configuration" {
@@ -226,6 +249,15 @@ func (r Repository) storeRun(ctx context.Context, dir, kind string, p BackupPlan
 
 func (pt *Point) readTags(tags []string) error {
 	for _, tag := range tags {
+		if value, ok := strings.CutPrefix(tag, "tb-db:"); ok {
+			count, skipped, ok := strings.Cut(value, ":")
+			a, e1 := strconv.Atoi(count)
+			b, e2 := strconv.Atoi(skipped)
+			if !ok || e1 != nil || e2 != nil || a < 1 || b < 0 || pt.SelectedDatabases != 0 {
+				return invalid
+			}
+			pt.SelectedDatabases, pt.SkippedDatabases = a, b
+		}
 		if id, ok := strings.CutPrefix(tag, "tb-run:"); ok {
 			if !digest.MatchString(id) || pt.RunID != "" {
 				return invalid
@@ -249,6 +281,9 @@ func (pt *Point) readTags(tags []string) error {
 		pt.Partial = fields[4] == "filtered" || !directory && !slices.Contains(pt.Parts, "account")
 	}
 	pt.Account = slices.Contains(tags, "account") && !pt.Partial
+	if pt.SelectedDatabases > 0 && (!pt.Partial || !slices.Contains(pt.Parts, "mysql") && !slices.Contains(pt.Parts, "postgres")) {
+		return invalid
+	}
 	pt.FTPIndex = slices.Contains(tags, "tb-ftp:1") && slices.Contains(tags, "account") && pt.supports("ftp")
 	return nil
 }

@@ -80,6 +80,11 @@ func (j Job) retryable(err error) bool {
 // Only fixed descriptions reach the panel. Command output can contain
 // secrets, repository addresses or filenames private to another operator.
 func problem(j Job, err error) string {
+	for _, issue := range []error{postgresUnavailable, postgresImportFailed, databaseEmpty, databaseUnavailable, databaseChanged, databaseDumpMissing} {
+		if errors.Is(err, issue) {
+			return issue.Error()
+		}
+	}
 	var failure *exec.ExitError
 	switch {
 	case errors.Is(err, ftpRejected), errors.Is(err, ftpUnavailable):
@@ -253,7 +258,7 @@ func (t *Tenant) captureJob(ctx context.Context, j *Job) ([]Point, error) {
 		if r.Directory == "" {
 			group := plan.group()
 			for _, pt := range s.Points {
-				if pt.Group == group {
+				if pt.Group == group || plan.Scope.filteredDB() && pt.PlanID == plan.ID {
 					need = pt.Bytes
 					break
 				}
@@ -284,5 +289,5 @@ func (t *Tenant) captureJob(ctx context.Context, j *Job) ([]Point, error) {
 	if err = t.checkpoint(*j); err != nil {
 		return nil, err
 	}
-	return r.retainPlan(ctx, t.view(), plan)
+	return r.retainRun(ctx, t.view(), plan, j.ID)
 }

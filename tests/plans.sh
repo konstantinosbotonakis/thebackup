@@ -13,14 +13,27 @@ printf 'STARTDATE=123\nOWNER=root\n' >/var/cpanel/users/alice
 adduser -D bob
 printf 'STARTDATE=124\nOWNER=partner\nPLAN=shop\nDNS=bob.example.test\n' >/var/cpanel/users/bob
 cat >/usr/local/cpanel/bin/whmapi1 <<'SH'
-#!/bin/bash
-read -r request || test -n "$request"
-case "$request" in
- *get_ftp_daemon_info*) data='{"enabled":1,"name":"pure-ftpd","supports":{"quota":1}}';;
- *list_ftp_with_disk*) data='[]';;
- *) exit 1;;
-esac
-printf '{"metadata":{"result":1},"data":{"uapi":{"status":1,"data":%s}}}' "$data"
+#!/usr/bin/perl
+use strict;
+use JSON::PP;
+my $p=decode_json(do { local $/; <STDIN> });
+my ($user,$module,$fn)=@$p{qw(cpanel.user cpanel.module cpanel.function)};
+die unless $user eq 'alice' || $user eq 'bob';
+my $data;
+if ($fn eq 'get_ftp_daemon_info') {
+ $data={enabled=>1,name=>'pure-ftpd',supports=>{quota=>1}};
+} elsif ($fn eq 'list_ftp_with_disk') {
+ $data=[];
+} elsif ($module eq 'Mysql' || $module eq 'Postgresql') {
+ if ($fn eq 'get_restrictions') {
+  $data={prefix=>$user.'_'};
+ } elsif ($fn eq 'list_databases') {
+  my %size=$module eq 'Mysql' ? (shop=>4,analytics=>64,logs=>512) : (orders=>9,reports=>40);
+  delete $size{shop} if -e '/tmp/removed';
+  $data=[map {{database=>$user.'_'.$_,disk_usage=>$size{$_}*1048576,users=>['hidden_login']}} sort keys %size];
+ } else {die}
+} else {die}
+print encode_json({metadata=>{result=>1},data=>{uapi=>{status=>1,data=>$data}}});
 SH
 chmod +x /usr/local/cpanel/bin/whmapi1
 cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
@@ -33,7 +46,16 @@ user=${@: -2:1}
 dest="$stage/cpmove-$user"
 mkdir -p "$dest"/{mysql,cron,cp,dnszones,ssl,proftpd,psql}
 # Always emit extra directories to verify the storage selection itself.
-echo sql >"$dest/mysql/alice_shop.sql"
+echo sql >"$dest/mysql/${user}_shop.sql"
+if [[ " $* " == *' --dbbackup=all '* ]];then
+ for item in "${user}_analytics" "${user}_logs" another_customer;do echo sql >"$dest/mysql/$item.sql";done
+ echo grants >"$dest/mysql.sql"
+ echo grants >"$dest/psql/psql_grants.sql"
+ echo users >"$dest/psql/1psql_users.sql"
+ printf PGDMP >"$stage/toc.dat"
+ for db in orders reports;do tar -cf "$dest/psql/${user}_$db.tar" -C "$stage" toc.dat;done
+ if test -f /tmp/remove-on-capture;then touch /tmp/removed;fi
+fi
 echo cron >"$dest/cron/alice"
 echo settings >"$dest/cp/alice"
 echo zone >"$dest/dnszones/example.test.db"
@@ -69,7 +91,7 @@ waitjob(){
  for n in $(seq 180); do
   status=$(ctl root "{\"Action\":\"status\",\"Account\":\"$account\"}")
   current=$(printf %s "$status" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Jobs}[0]{State}')
-  if [[ $current == Completed ]];then return;fi
+  if [[ $current == ${1:-Completed} ]];then return;fi
   if [[ $current != Queued && $current != Running ]]; then echo "got $current";exit 1;fi
   sleep .25
  done
@@ -92,6 +114,28 @@ runjob(){
 account=alice
 denied alice '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Test","Scope":{"Parts":["home"]}}}'
 denied root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Bad","Scope":{"Parts":["home"],"Include":["../mysql"]}}}'
+inventory='{"Action":"databaseInventory","Engine":"mysql","Account":"alice"}'
+denied alice "$inventory"
+denied bob "$inventory"
+rows=$(ctl root "$inventory")
+[[ $rows == *alice_shop* && $rows == *67108864* && $rows != *hidden_login* && $rows != *bob_* ]]
+denied root '{"Action":"databaseInventory","Engine":"postgres","Account":"reports"}'
+denied root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Foreign","Scope":{"Parts":["mysql"],"MySQL":{"Mode":"only","Names":["bob_shop"]}}}}'
+save '{"Name":"Selected databases","NoRetry":true,"Times":[{"At":"00:00"}],"Scope":{"Parts":["mysql","postgres"],"MySQL":{"Mode":"only","Names":["alice_shop","alice_logs"],"MaxMiB":4},"Postgres":{"Mode":"except","Names":["alice_reports"]}}}'
+waitjob
+[[ $status == *'"Action":"scheduled"'* && $status == *'"SelectedDatabases":2'* && $status == *'"SkippedDatabases":3'* ]]
+filtered=$(printf %s "$status" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
+copy=$(thebackup recover alice "$filtered")
+test "$(cd "$copy";find . -type f | sort)" = $'./mysql/alice_shop.sql\n./psql/alice_orders.tar'
+ctl root "$(printf '{"Action":"copyPlan","Account":"alice","PlanID":"%s","Targets":["bob"]}' "$plan")" | grep -q '"Saved":true'
+other=$(ctl root '{"Action":"status","Account":"bob"}')
+[[ $other == *bob_shop* && $other == *bob_reports* && $other == *'"Disabled":true'* && $other != *alice_* ]]
+touch /tmp/remove-on-capture
+ctl root "$(printf '{"Action":"backup","Account":"alice","PlanID":"%s"}' "$plan")" >/dev/null
+waitjob Failed
+printf %s "$status" | perl -MJSON::PP -0777 -e 'my $a=decode_json(<STDIN>)->{State}{Points}; die unless @$a == 1 && $a->[0]{ID} eq $ARGV[0]' "$filtered"
+rm /tmp/remove-on-capture /tmp/removed
+echo 'PASS: scheduled database selection, isolated inventory, paused prefix mapping and ownership change during capture'
 save '{"Name":"Private SQL schedule","Scope":{"Parts":["mysql"]}}'
 kill "$pid";wait "$pid";start_queue
 runjob

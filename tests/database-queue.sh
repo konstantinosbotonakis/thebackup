@@ -18,8 +18,15 @@ done
 cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
 #!/bin/bash
 set -eu
-dest="$3/cpmove-$2"
+dest="${!#}/cpmove-alice"
 mkdir -p "$dest/homedir" "$dest/mysql"
+if [[ " $* " == *' --dbbackup=all '* ]];then
+ mariadb-dump -uroot --skip-comments --single-transaction alice_live | gzip >"$dest/mysql/alice_live.sql.gz"
+ mariadb-dump -uroot --skip-comments --single-transaction alice_sandbox >"$dest/mysql/alice_sandbox.sql"
+ mariadb-dump -uroot --skip-comments --single-transaction bob_live >"$dest/mysql/bob_live.sql"
+ echo "Account-wide grants" >"$dest/mysql.sql"
+ exit 0
+fi
 gzip -c /tmp/original.sql >"$dest/mysql/alice_shop.sql.gz"
 echo "GRANT failure" >"$dest/mysql/grants.txt"
 echo "CREATE TABLE bob_live.forbidden(id int);" >"$dest/mysql/alice_bad.sql"
@@ -112,3 +119,21 @@ waitjob Interrupted
 no_user
 test -z "$(value CleanupUser)"
 echo 'PASS: encrypted snapshot, owned SQL list, revocation, queued recovery, denied sibling writes and interrupted login cleanup'
+plan=$(ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Selected SQL","Scope":{"Parts":["mysql"],"MySQL":{"Mode":"only","Names":["alice_live"]}}}}' | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Plans}[-1]{ID}')
+test "${#plan}" = 64
+ctl root "$(printf '{"Account":"alice","Action":"backup","PlanID":"%s"}' "$plan")" >/dev/null
+waitjob Completed
+point=$(printf %s "$result" | perl -MJSON::PP -0777 -ne 'my $pt=decode_json($_)->{State}{Points}[0];die unless $pt->{Partial} && $pt->{SelectedDatabases}==1;print $pt->{ID}')
+copy=$(thebackup recover alice "$point")
+test "$(find "$copy" -type f -printf '%P\n')" = mysql/alice_live.sql.gz
+entries=$(ctl alice "$(request databases '')")
+[[ $entries == *alice_live.sql.gz* && $entries != *sandbox* && $entries != *bob_live* ]]
+ctl alice "$(request restoreDatabase alice_live.sql.gz)" >/dev/null
+waitjob Completed
+newdb=$(value Result)
+[[ $newdb =~ ^alice_tb[a-f0-9]{12}$ ]]
+test "$(mariadb -uroot -N -e "SELECT name FROM $newdb.inventory WHERE id=1")" = modified
+test "$(mariadb -uroot -N -e 'SELECT name FROM alice_live.inventory WHERE id=1')" = modified
+test "$(mariadb -uroot -N -e 'SHOW TABLES FROM bob_live')" = ''
+no_user
+echo 'PASS: selected MariaDB dump restored into a separate database, grants and sibling dumps absent'

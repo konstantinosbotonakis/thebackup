@@ -27,15 +27,16 @@ type Repository struct {
 }
 
 type Point struct {
-	FTPIndex            bool     `json:",omitempty"`
-	RunID               string   `json:",omitempty"`
-	Original, Tree      string   `json:",omitempty"`
-	PlanID, Group       string   `json:",omitempty"`
-	Parts               []string `json:",omitempty"`
-	Partial, Account    bool     `json:",omitempty"`
-	ID                  string
-	Time                time.Time
-	Files, Bytes, Added int64
+	SelectedDatabases, SkippedDatabases int      `json:",omitempty"`
+	FTPIndex                            bool     `json:",omitempty"`
+	RunID                               string   `json:",omitempty"`
+	Original, Tree                      string   `json:",omitempty"`
+	PlanID, Group                       string   `json:",omitempty"`
+	Parts                               []string `json:",omitempty"`
+	Partial, Account                    bool     `json:",omitempty"`
+	ID                                  string
+	Time                                time.Time
+	Files, Bytes, Added                 int64
 }
 type Node struct {
 	Mode             uint32 `json:"mode"`
@@ -191,6 +192,10 @@ func (r Repository) capture(ctx context.Context, p BackupPlan, runID string) err
 	if err != nil || live != r.Identity {
 		return denied
 	}
+	p.Scope, err = r.resolveDatabases(ctx, p.Scope, false)
+	if err != nil {
+		return err
+	}
 	tmp, err := os.MkdirTemp(r.Work, "capture-")
 	if err != nil {
 		return err
@@ -224,6 +229,16 @@ func (r Repository) capture(ctx context.Context, p BackupPlan, runID string) err
 	}
 	if err = r.stageFTP(ctx, dir, p); err != nil {
 		return err
+	}
+	if p.Scope.filteredDB() {
+		after, err := r.resolveDatabases(ctx, p.Scope, false)
+		if err != nil {
+			return err
+		}
+		if !p.Scope.equalSelection(after) {
+			return databaseChanged
+		}
+		p.Scope = after
 	}
 	return r.storeRun(ctx, dir, "account", p, runID)
 }

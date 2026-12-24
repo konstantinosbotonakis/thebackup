@@ -47,7 +47,22 @@ func (a Account) reviewRecovery() (recoverySummary, Account) {
 		report.Access = append(report.Access, "Original file locations")
 	}
 	if p.DatabaseRecovery {
-		report.Access = append(report.Access, "Databases")
+		report.Access = append(report.Access, "MySQL / MariaDB")
+	}
+	if p.PostgresRecovery {
+		report.Access = append(report.Access, "PostgreSQL")
+	}
+	if p.DNSRecovery {
+		report.Access = append(report.Access, "DNS")
+	}
+	if p.CronRecovery {
+		report.Access = append(report.Access, "Cron jobs")
+	}
+	if p.SSLRecovery {
+		report.Access = append(report.Access, "SSL certificates")
+	}
+	if p.FTPRecovery {
+		report.Access = append(report.Access, "FTP accounts")
 	}
 	if p.MailRecovery {
 		report.Access = append(report.Access, "Mailboxes")
@@ -232,7 +247,7 @@ func (p savedPolicy) resume(now time.Time, points []Point, snapshot string) Stat
 	// Only future schedules are eligible. Never replay a slot that elapsed
 	// during the outage. Expiry requires a separate post-recovery decision.
 	s := State{QueuePolicy: p.QueuePolicy, Calendar: p.Calendar, Schedule: p.Schedule, Retention: p.Retention, Plans: p.Plans, Notes: p.remapNotes(points),
-		OnDemand: p.OnDemand, OriginalRestore: p.OriginalRestore, DatabaseRecovery: p.DatabaseRecovery, MailRecovery: p.MailRecovery,
+		OnDemand: p.OnDemand, OriginalRestore: p.OriginalRestore, DatabaseRecovery: p.DatabaseRecovery, PostgresRecovery: p.PostgresRecovery, MailRecovery: p.MailRecovery,
 		DNSRecovery: p.DNSRecovery, CronRecovery: p.CronRecovery, SSLRecovery: p.SSLRecovery, FTPRecovery: p.FTPRecovery, AlertEmail: p.AlertEmail, Points: points, Indexed: now, RecoveredFrom: snapshot, ExpiryHold: true}
 	s.LastScheduled = s.Calendar.slot(now, s.Schedule)
 	s.Plans = slices.Clone(s.Plans)

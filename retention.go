@@ -84,6 +84,10 @@ func (r Repository) retain(ctx context.Context, s State) ([]Point, error) {
 }
 
 func (r Repository) retainPlan(ctx context.Context, s State, p BackupPlan) ([]Point, error) {
+	return r.retainRun(ctx, s, p, "")
+}
+
+func (r Repository) retainRun(ctx context.Context, s State, p BackupPlan, runID string) ([]Point, error) {
 	pts, err := r.snapshots(ctx)
 	if err != nil {
 		return nil, err
@@ -92,6 +96,20 @@ func (r Repository) retainPlan(ctx context.Context, s State, p BackupPlan) ([]Po
 		return pts, nil
 	}
 	group := p.group()
+	if p.Scope.filteredDB() && runID != "" {
+		group = ""
+		for _, pt := range pts {
+			if pt.RunID == runID && pt.PlanID == p.ID && pt.SelectedDatabases > 0 {
+				if group != "" {
+					return pts, invalid
+				}
+				group = pt.Group
+			}
+		}
+		if group == "" {
+			return pts, missing
+		}
+	}
 	var owned []Point
 	for _, pt := range pts {
 		if pt.Group == group {
