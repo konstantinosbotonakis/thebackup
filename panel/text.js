@@ -1,0 +1,46 @@
+// Every visible text lives in panel/i18n. The page carries the chosen language.
+const language = document.documentElement.lang;
+const locale = { el: "el-GR", en: "en-GB" }[language];
+const t = (key, values = {}) => texts[key].replace(/\{(\w+)\}/g, (_, name) => values[name]);
+const amount = (n, unit) => n.toLocaleString(locale, { style: "unit", unit, unitDisplay: "long" });
+
+// The service writes its messages in English. A message without a translation
+// stays exactly as it came, so the real reason is never lost.
+const servicePatterns = Object.entries(serviceTexts)
+  .filter(([message]) => message.includes("{}"))
+  .map(([message, text]) => [
+    new RegExp("^" + message.split("{}").map(RegExp.escape).join("(.+)") + "$"),
+    text,
+  ]);
+function said(message) {
+  return message
+    ?.split("\n")
+    .map((line) => {
+      if (Object.hasOwn(serviceTexts, line)) return serviceTexts[line];
+      for (const [pattern, text] of servicePatterns) {
+        const found = line.match(pattern);
+        if (found) return found.slice(1).reduce((out, part) => out.replace("{}", () => said(part)), text);
+      }
+      return line;
+    })
+    .join("\n");
+}
+
+for (const node of document.querySelectorAll("[data-text]")) node.textContent = t(node.dataset.text);
+for (const node of document.querySelectorAll("[data-label]")) node.ariaLabel = t(node.dataset.label);
+
+// Changing the language loads the page again. The frame around it reads the
+// saved choice on the next visit.
+const languageButton = document.getElementById("language");
+const otherLanguage = language === "el" ? "en" : "el";
+languageButton.textContent = t("other_language_short");
+languageButton.title = languageButton.ariaLabel = t("other_language");
+languageButton.lang = otherLanguage;
+languageButton.onclick = () => {
+  try {
+    localStorage.setItem("thebackup.language", otherLanguage);
+  } catch {
+    // Storage can be blocked. The choice then lasts until the next visit.
+  }
+  location.search = "?view=panel&lang=" + otherLanguage;
+};

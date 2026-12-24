@@ -3,12 +3,12 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -193,8 +193,7 @@ func notifyMonitor(ctx context.Context, to string, n monitorNotice) error {
 	}
 	// Only fixed text and counts leave WHM. User names, plan labels, paths,
 	// destinations and command output are never part of a notice.
-	body := fmt.Sprintf("To: %s\r\nSubject: TheBackup critical backup alerts\r\n\r\nMissing backups: %d\r\nOverdue clones: %d\r\nRunning too long: %d\r\nWaiting too long: %d\r\nRecent alerts cleared: %d\r\n\r\nOpen Queue > Backup monitoring in WHM to review the affected jobs.\r\n", to, n.Missing, n.MissingClones, n.Running, n.Waiting, n.Cleared)
-	return sendNotice(ctx, body)
+	return sendNotice(ctx, composeNotice(to, "mail_monitor", "{missing}", strconv.Itoa(n.Missing), "{clones}", strconv.Itoa(n.MissingClones), "{running}", strconv.Itoa(n.Running), "{waiting}", strconv.Itoa(n.Waiting), "{cleared}", strconv.Itoa(n.Cleared)))
 }
 
 type monitorService struct {

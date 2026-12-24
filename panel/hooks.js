@@ -1,25 +1,25 @@
 const hookEvents = {
-  backup: "Backup · per account",
-  backupJob: "Shared backup · whole job",
-  clone: "Clone · per account",
-  cloneJob: "Clone · whole job",
-  restore: "Restore or undo",
-  download: "Prepare download",
-  index: "Refresh catalogue",
-  sync: "Sync copies",
-  check: "Integrity check",
-  compact: "Reclaim storage",
+  backup: t("backup") + " · " + t("per_account"),
+  backupJob: t("shared_backup") + " · " + t("whole_job"),
+  clone: t("clone") + " · " + t("per_account"),
+  cloneJob: t("clone") + " · " + t("whole_job"),
+  restore: t("restore_or_undo"),
+  download: t("prepare_download"),
+  index: t("refresh_catalogue"),
+  sync: t("sync_copies"),
+  check: t("integrity_check"),
+  compact: t("reclaim_storage"),
 };
 const hookFields = {
-  plan: "Plan ID and shared run ID",
-  definition: "Job name, contents, format and destinations",
-  point: "Recovery point ID",
-  timing: "Start and finish times",
-  size: "Size and file count when available",
+  plan: t("plan_id_and_shared_run_id"),
+  definition: t("job_name_contents_format_and_destinations"),
+  point: t("recovery_point_id"),
+  timing: t("start_and_finish_times"),
+  size: t("size_and_file_count_when_available"),
 };
 const wholeHook = (event) => event === "backupJob" || event === "cloneJob";
 function hookButton() {
-  return btn("Automation hooks", manageHooks, "", "hooks");
+  return btn(t("automation_hooks"), manageHooks, "", "hooks");
 }
 function hookStatus(run) {
   const active = ["Waiting", "Running"].includes(run.Status);
@@ -27,7 +27,10 @@ function hookStatus(run) {
   return el(
     "small",
     style,
-    run.Status + (active || run.Status === "Skipped" ? "" : " · " + run.Millis.toLocaleString() + " ms"),
+    said(run.Status) +
+      (active || run.Status === "Skipped"
+        ? ""
+        : " · " + t("ms", { millis: run.Millis.toLocaleString(locale) })),
   );
 }
 function hookProgress(job) {
@@ -38,8 +41,8 @@ function hookProgress(job) {
       el(
         "small",
         "",
-        (job.Attempt > 1 ? "Attempt " + run.Attempt + " · " : "") +
-          (run.When === "before" ? "Before" : "After") +
+        (job.Attempt > 1 ? t("attempt_2", { attempt: run.Attempt }) + " · " : "") +
+          (run.When === "before" ? t("before") : t("after")) +
           " · " +
           run.Name,
       ),
@@ -49,21 +52,21 @@ function hookProgress(job) {
 }
 async function manageHooks() {
   const seq = ++browseID;
-  modal("Automation hooks", el("p", "", "Checking programs and current settings…"));
+  modal(t("automation_hooks"), el("p", "", t("checking_programs_and_current_settings")));
   const result = await api("hooks");
   if (seq !== browseID || !$("dialog").open) return;
   let state = result.Hooks;
   const scope = (name) => (state.Targets || []).find((t) => t.Account === name);
   const jobName = (account, id) => {
-    if (id === "default") return "Default backup";
-    return state.Clones?.[id] || state.Shared[id] || scope(account)?.Plans[id] || "Job unavailable";
+    if (id === "default") return t("default_backup");
+    return state.Clones?.[id] || state.Shared[id] || scope(account)?.Plans[id] || t("job_unavailable");
   };
   const ready = () => state.Runner && Object.keys(state.Programs).length > 0;
   function missing(h) {
-    if (!state.Runner || !state.Programs[h.Script]) return "Program or service user unavailable";
+    if (!state.Runner || !state.Programs[h.Script]) return t("program_or_service_user_unavailable");
     if (h.Runner !== state.Runner || state.Programs[h.Script] !== h.SHA256)
-      return "Program or service user changed";
-    if (h.Account && scope(h.Account)?.Binding !== h.Binding) return "Account changed or unavailable";
+      return t("program_or_service_user_changed");
+    if (h.Account && scope(h.Account)?.Binding !== h.Binding) return t("account_changed_or_unavailable");
     if (
       h.PlanID &&
       h.PlanID !== "default" &&
@@ -71,7 +74,7 @@ async function manageHooks() {
       !state.Clones?.[h.PlanID] &&
       !scope(h.Account)?.Plans[h.PlanID]
     )
-      return "Job unavailable";
+      return t("job_unavailable");
     return "";
   }
   function show(message = "") {
@@ -79,26 +82,19 @@ async function manageHooks() {
     const items = state.Items || [];
     const note = el("p", "ok", message);
     note.setAttribute("role", "status");
-    const add = btn("Add hook", () => edit(), "primary", "plus");
+    const add = btn(t("add_hook"), () => edit(), "primary", "plus");
     add.disabled = !ready() || items.length >= 32;
     if (!ready())
       list.append(
         div(
           "hook-help",
-          el("strong", "", state.Runner ? "No eligible programs" : "Service user unavailable"),
-          el(
-            "p",
-            "",
-            "A server administrator must create the locked user and group thebackup-hooks and install root-owned executables in",
-          ),
+          el("strong", "", state.Runner ? t("no_eligible_programs") : t("service_user_unavailable")),
+          el("p", "", t("a_server_administrator_must_create_the")),
           el("code", "", "/usr/local/libexec/thebackup-hooks"),
-          el("p", "", "Only programs that pass ownership and permission checks appear here."),
+          el("p", "", t("only_programs_that_pass_ownership_and")),
         ),
       );
-    else if (!items.length)
-      list.append(
-        el("p", "hook-help", "No hooks yet. Add one to run a local program before or after a job."),
-      );
+    else if (!items.length) list.append(el("p", "hook-help", t("no_hooks_yet_add_one_to")));
     for (const hook of items) {
       const row = div("hook-row");
       const controls = div("actions");
@@ -113,56 +109,62 @@ async function manageHooks() {
         div(
           "hook-title",
           el("strong", "", hook.Name),
-          el("small", hook.Disabled ? "muted" : issue ? "bad" : "ok", hook.Disabled ? "Disabled" : "Enabled"),
+          el(
+            "small",
+            hook.Disabled ? "muted" : issue ? "bad" : "ok",
+            hook.Disabled ? t("disabled") : t("enabled"),
+          ),
         ),
         el(
           "div",
           "",
-          (hook.When === "before" ? "Before" : "After") +
+          (hook.When === "before" ? t("before") : t("after")) +
             " · " +
             hookEvents[hook.Event] +
             " · " +
             (wholeHook(hook.Event)
               ? hook.PlanID
                 ? jobName("", hook.PlanID)
-                : "All matching jobs"
-              : (hook.Account || "All accounts and directories") +
+                : t("all_matching_jobs")
+              : (hook.Account || t("all_accounts_and_directories")) +
                 (hook.PlanID ? " · " + jobName(hook.Account, hook.PlanID) : "")),
         ),
-        el("code", "", hook.Script + " · " + hook.Timeout + " s"),
+        el("code", "", hook.Script + " · " + t("s", { timeout: hook.Timeout })),
       );
-      if (issue) row.append(el("p", "bad", issue + ". Review this hook before the next run."));
+      if (issue) row.append(el("p", "bad", t("review_this_hook_before_the_next", { issue })));
       if (last)
         row.append(
           div(
             "hook-progress",
-            el("small", "", "Last run · " + (last.Account || "Whole job") + " · " + when(last.Started)),
+            el(
+              "small",
+              "",
+              t("last_run_2") + " · " + (last.Account || t("whole_job_2")) + " · " + when(last.Started),
+            ),
             hookStatus(last.Result),
           ),
         );
-      if (ready()) action("Edit", () => edit(hook));
-      if (!hook.Disabled) action("Disable", () => confirm(hook, false));
-      action("Remove", () => confirm(hook, true));
+      if (ready()) action(t("edit_2"), () => edit(hook));
+      if (!hook.Disabled) action(t("disable"), () => confirm(hook, false));
+      action(t("remove_2"), () => confirm(hook, true));
       row.append(controls);
       list.append(row);
     }
     modal(
-      "Automation hooks",
-      el("p", "", "Server settings · " + items.filter((h) => !h.Disabled).length + " enabled"),
+      t("automation_hooks"),
       el(
         "p",
         "",
-        "Hooks run in the order shown. Check Run history for whole jobs and Activity for individual accounts.",
+        t("server_settings") + " · " + t("enabled_2", { count: items.filter((h) => !h.Disabled).length }),
       ),
+      el("p", "", t("hooks_run_in_the_order_shown")),
       note,
       list,
-      ...(items.length >= 32
-        ? [el("p", "muted", "Remove a hook before adding another. The limit is 32.")]
-        : []),
+      ...(items.length >= 32 ? [el("p", "muted", t("remove_a_hook_before_adding_another"))] : []),
       div(
         "actions condition-actions",
-        btn("Done", () => $("dialog").close()),
-        btn("Refresh", manageHooks),
+        btn(t("done"), () => $("dialog").close()),
+        btn(t("refresh"), manageHooks),
         add,
       ),
     );
@@ -182,33 +184,28 @@ async function manageHooks() {
     } catch (e) {
       if (seq !== browseID || !$("dialog").open) return;
       error.replaceChildren(e.message);
-      if (e.status === 409) error.append(btn("Reload hooks", manageHooks, "link"));
+      if (e.status === 409) error.append(btn(t("reload_hooks"), manageHooks, "link"));
       error.focus();
     }
   }
   function confirm(h, remove) {
-    const verb = remove ? "Remove" : "Disable";
     const error = feedback();
     modal(
-      verb + " hook?",
+      remove ? t("remove_hook") : t("disable_hook"),
       el("p", "condition-text hooks-private", h.Name),
-      el(
-        "p",
-        "",
-        "This stops future runs. A program already running can finish. The program file stays on the server.",
-      ),
+      el("p", "", t("this_stops_future_runs_a_program")),
       error,
       div(
         "actions condition-actions",
-        btn("Cancel", () => show()),
+        btn(t("cancel"), () => show()),
         btn(
-          verb + " hook",
+          remove ? t("remove_hook_2") : t("disable_hook_2"),
           () =>
             change(
               remove ? "removeHook" : "disableHook",
               { ID: h.ID },
               error,
-              remove ? "Hook removed." : "Hook disabled.",
+              remove ? t("hook_removed") : t("hook_disabled"),
             ),
           "primary",
         ),
@@ -229,11 +226,11 @@ async function manageHooks() {
     name.maxLength = 80;
     name.value = h?.Name || "";
     const event = select(hookEvents, h?.Event || "backup");
-    const phase = select({ before: "Before", after: "After" }, h?.When || "after");
+    const phase = select({ before: t("before"), after: t("after") }, h?.When || "after");
     const deadline = queueNumber(h?.Timeout || 30, 1, 120);
     const program = select(
       {
-        "": "Select a program",
+        "": t("select_a_program"),
         ...Object.fromEntries(
           Object.keys(state.Programs)
             .sort()
@@ -244,32 +241,32 @@ async function manageHooks() {
     );
     program.required = true;
     const account = el("select", "");
-    account.append(new Option("All accounts and directories", ""));
+    account.append(new Option(t("all_accounts_and_directories"), ""));
     for (const item of state.Targets || []) account.append(new Option(item.Account, item.Account));
     account.value = h ? h.Account : scope(active?.Name)?.Account || "";
     if (h?.Account && scope(h.Account)?.Binding !== h.Binding) account.selectedIndex = -1;
     const plan = el("select", "");
-    const jobField = field("Job", plan);
-    const accountField = field("Account or directory", account);
+    const jobField = field(t("job_3"), plan);
+    const accountField = field(t("account_or_directory"), account);
     const dataNote = el("p", "muted");
     function jobs(id = "") {
       if (event.value === "backupJob") {
-        plan.replaceChildren(new Option("All shared backup jobs", ""));
+        plan.replaceChildren(new Option(t("all_shared_backup_jobs"), ""));
         for (const [key, label] of Object.entries(state.Shared)) plan.append(new Option(label, key));
         plan.value = id;
         return;
       }
       if (event.value === "clone" || event.value === "cloneJob") {
-        plan.replaceChildren(new Option("All clone jobs", ""));
+        plan.replaceChildren(new Option(t("all_clone_jobs"), ""));
         for (const [key, label] of Object.entries(state.Clones || {})) plan.append(new Option(label, key));
         plan.value = id;
         return;
       }
-      plan.replaceChildren(new Option("All backup jobs", ""), new Option("Default backup", "default"));
+      plan.replaceChildren(new Option(t("all_backup_jobs"), ""), new Option(t("default_backup"), "default"));
       for (const [key, label] of Object.entries(scope(account.value)?.Plans || {}))
         plan.append(new Option(label, key));
       for (const [key, label] of Object.entries(state.Shared))
-        plan.append(new Option("Shared · " + label, key));
+        plan.append(new Option(t("shared") + " · " + label, key));
       plan.value = id;
     }
     jobs(h?.PlanID);
@@ -279,7 +276,7 @@ async function manageHooks() {
     enabled.type = "checkbox";
     enabled.checked = !!h && !h.Disabled && !missing(h);
     const fields = {};
-    const choices = el("fieldset", "hook-fields", el("legend", "", "Optional event data"));
+    const choices = el("fieldset", "hook-fields", el("legend", "", t("optional_event_data")));
     for (const [key, label] of Object.entries(hookFields)) {
       const input = el("input", "");
       input.type = "checkbox";
@@ -294,17 +291,17 @@ async function manageHooks() {
       fields.definition.parentElement.hidden = !whole;
       fields.point.parentElement.hidden = whole;
       dataNote.textContent = whole
-        ? "Runs once for the shared job. The program receives the run ID, status and account totals without account names."
-        : "The program receives the account name, action, job ID, attempt and status as JSON on standard input.";
-      hash.textContent = program.value ? "SHA-256 · " + state.Programs[program.value] : "";
+        ? t("runs_once_for_the_shared_job")
+        : t("the_program_receives_the_account_name");
+      hash.textContent = program.value ? t("sha_256") + " · " + state.Programs[program.value] : "";
       summary.textContent =
         phase.value === "before"
           ? whole
-            ? "If this check fails or times out, no account in this run will start."
-            : "A failed or timed-out program stops this operation."
+            ? t("if_this_check_fails_or_times")
+            : t("a_failed_or_timed_out_program")
           : whole
-            ? "Runs after all accounts and retries finish. A failed hook leaves the job result intact."
-            : "The operation keeps its result even if the program fails.";
+            ? t("runs_after_all_accounts_and_retries")
+            : t("the_operation_keeps_its_result_even");
     }
     phase.onchange = program.onchange = update;
     event.onchange = () => {
@@ -314,14 +311,14 @@ async function manageHooks() {
     account.onchange = () => jobs();
     update();
     const save = btn(
-      "Save hook",
+      t("save_hook"),
       async () => {
         for (const input of [name, program, deadline]) if (!input.reportValidity()) return;
         if (
           (!accountField.hidden && account.selectedIndex < 0) ||
           (!jobField.hidden && plan.selectedIndex < 0)
         ) {
-          error.textContent = "Select the account and job again.";
+          error.textContent = t("select_the_account_and_job_again");
           error.focus();
           return;
         }
@@ -342,35 +339,40 @@ async function manageHooks() {
             (key) => !fields[key].parentElement.hidden && fields[key].checked,
           ),
         };
-        await change("saveHook", hook, error, enabled.checked ? "Hook enabled." : "Hook saved as disabled.");
+        await change(
+          "saveHook",
+          hook,
+          error,
+          enabled.checked ? t("hook_enabled") : t("hook_saved_as_disabled"),
+        );
       },
       "primary",
     );
     modal(
-      h ? "Edit hook" : "Add hook",
-      el("p", "", "Programs run as thebackup-hooks. Check the program fingerprint before enabling."),
+      h ? t("edit_hook") : t("add_hook"),
+      el("p", "", t("programs_run_as_thebackup_hooks_check")),
       ...(h && missing(h)
-        ? [el("p", "bad", missing(h) + ". Select a trusted program and check the scope again.")]
+        ? [el("p", "bad", t("select_a_trusted_program_and_check", { missing: missing(h) }))]
         : []),
       div(
         "hook-grid hooks-private",
-        field("Hook name", name),
-        field("Program", program),
-        field("Operation", event),
-        field("Run", phase),
+        field(t("hook_name"), name),
+        field(t("program"), program),
+        field(t("operation"), event),
+        field(t("run"), phase),
         accountField,
         jobField,
-        field("Timeout in seconds", deadline),
+        field(t("timeout_in_seconds"), deadline),
       ),
       hash,
       choices,
       dataNote,
-      el("label", "condition-check", enabled, "Enable this hook"),
+      el("label", "condition-check", enabled, t("enable_this_hook")),
       summary,
       error,
       div(
         "actions condition-actions",
-        btn("Cancel", () => show()),
+        btn(t("cancel"), () => show()),
         save,
       ),
     );

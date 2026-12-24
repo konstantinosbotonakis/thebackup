@@ -20,8 +20,8 @@ async function lockPanel() {
 function securityControls(enabled) {
   const bar = $("security");
   bar.replaceChildren();
-  if (enabled || !active || isAdmin()) bar.append(btn("Security", showSecurity, "link", "lock"));
-  if (sessionToken) bar.append(btn("Lock", lockPanel));
+  if (enabled || !active || isAdmin()) bar.append(btn(t("security"), showSecurity, "link", "lock"));
+  if (sessionToken) bar.append(btn(t("lock"), lockPanel));
 }
 
 function authPage(title, actor, ...body) {
@@ -55,7 +55,7 @@ function codeEntry(label, action, numeric, run) {
     async () => {
       const value = input.value.trim();
       if (!value || (numeric && !/^[0-9]{6}$/.test(value))) {
-        error.textContent = numeric ? "Enter six digits." : "Enter your code.";
+        error.textContent = numeric ? t("enter_six_digits") : t("enter_your_code");
         input.focus();
         return;
       }
@@ -84,69 +84,61 @@ function codeEntry(label, action, numeric, run) {
 function requestFactor(v, alternate = false) {
   rememberSession();
   if (v.Enrolled) {
-    const title = v.Verified ? "Verify again" : "Verify your identity";
+    const title = v.Verified ? t("verify_again") : t("verify_your_identity");
     authPage(
       title,
       v.Actor,
       el(
         "p",
         "",
-        alternate
-          ? "Enter one unused recovery code. This code will stop working after you use it."
-          : "Open your authenticator app and enter the current code for TheBackup.",
+        alternate ? t("enter_one_unused_recovery_code_this") : t("open_your_authenticator_app_and_enter"),
       ),
-      codeEntry(alternate ? "Recovery code" : "Six-digit code", "Verify", !alternate, async (Code) => {
-        const { Security } = await api("mfaUnlock", { Auth: { Code } });
-        rememberSession(Security);
-        await load();
-        if (v.Verified) notice("Verified. Open Security again to continue.");
-      }),
+      codeEntry(
+        alternate ? t("recovery_code") : t("six_digit_code"),
+        t("verify"),
+        !alternate,
+        async (Code) => {
+          const { Security } = await api("mfaUnlock", { Auth: { Code } });
+          rememberSession(Security);
+          await load();
+          if (v.Verified) notice(t("verified_open_security_again_to_continue"));
+        },
+      ),
       btn(
-        alternate ? "Use authenticator app" : "Use a recovery code",
+        alternate ? t("use_authenticator_app") : t("use_a_recovery_code"),
         () => requestFactor(v, !alternate),
         "link",
       ),
       el(
         "p",
         "muted",
-        v.Admin
-          ? "Lost your device and codes? Use the administrator recovery command on the server."
-          : "Lost your device and codes? Contact the server administrator.",
+        v.Admin ? t("lost_your_device_and_codes_use") : t("lost_your_device_and_codes_contact"),
       ),
     );
   } else if (v.Admin) {
     authPage(
-      "Set up your authenticator",
+      t("set_up_your_authenticator"),
       v.Actor,
-      el(
-        "p",
-        "",
-        "This server requires a new administrator authenticator. Existing devices and recovery codes cannot unlock it.",
-      ),
-      btn("Start setup", () => beginFactor(""), "primary"),
+      el("p", "", t("this_server_requires_a_new_administrator")),
+      btn(t("start_setup"), () => beginFactor(""), "primary"),
     );
   } else {
-    authPage("Set up two-step verification", v.Actor, inviteHelp(), inviteField());
+    authPage(t("set_up_two_step_verification"), v.Actor, inviteHelp(), inviteField());
   }
 }
 
-const inviteHelp = () =>
-  el(
-    "p",
-    "",
-    "Ask the WHM administrator for a setup code. It is valid for ten minutes and can start one enrolment.",
-  );
-const inviteField = () => codeEntry("Setup code", "Continue", false, beginFactor);
+const inviteHelp = () => el("p", "", t("ask_the_whm_administrator_for_a"));
+const inviteField = () => codeEntry(t("setup_code"), t("continue"), false, beginFactor);
 
 async function beginFactor(Code) {
   const { Security: v } = await api("mfaBegin", { Auth: { Code } });
   const qr = el("img", "");
-  qr.alt = "Scan with your authenticator app or use the manual key below";
+  qr.alt = t("scan_with_your_authenticator_app_or");
   qr.src = "data:image/png;base64," + v.QR;
   const manual = el(
     "details",
     "",
-    el("summary", "", "Enter the key manually"),
+    el("summary", "", t("enter_the_key_manually")),
     el("code", "factor-secret", v.SetupKey),
   );
   const node = div(
@@ -154,22 +146,22 @@ async function beginFactor(Code) {
     qr,
     div(
       "",
-      el("p", "", "Scan the QR code with your authenticator app. Keep the setup key private."),
+      el("p", "", t("scan_the_qr_code_with_your")),
       manual,
-      el("p", "muted", "Finish by " + when(v.Deadline) + "."),
+      el("p", "muted", t("finish_by", { date: when(v.Deadline) })),
     ),
   );
   authPage(
-    "Connect an authenticator",
+    t("connect_an_authenticator"),
     v.Actor,
     node,
-    codeEntry("Six-digit code", "Confirm setup", true, async (code) => {
+    codeEntry(t("six_digit_code"), t("confirm_setup"), true, async (code) => {
       const { Security } = await api("mfaConfirm", { Auth: { Ticket: v.Ticket, Code: code } });
       rememberSession(Security);
       recoveryCodes(Security);
     }),
     btn(
-      "Cancel setup",
+      t("cancel_setup"),
       async () => {
         node.replaceChildren();
         await api("mfaCancel", { Auth: { Ticket: v.Ticket } });
@@ -181,7 +173,7 @@ async function beginFactor(Code) {
   const duration = Math.max(0, Date.parse(v.Deadline) - Date.now());
   setTimeout(() => {
     if (node.isConnected) {
-      node.replaceChildren(el("p", "bad", "Setup expired. Refresh and start again."));
+      node.replaceChildren(el("p", "bad", t("setup_expired_refresh_and_start_again")));
       load().catch(report);
     }
   }, duration);
@@ -190,21 +182,17 @@ async function beginFactor(Code) {
 function recoveryCodes(v) {
   const saved = el("input", "");
   saved.type = "checkbox";
-  const done = btn("Continue to backups", () => load(), "primary");
+  const done = btn(t("continue_to_backups"), () => load(), "primary");
   done.disabled = true;
   saved.onchange = () => {
     done.disabled = !saved.checked;
   };
   authPage(
-    "Save your recovery codes",
+    t("save_your_recovery_codes"),
     v.Actor,
-    el(
-      "p",
-      "",
-      "Each code works once in place of your authenticator. Store them somewhere private, away from this server. You will only see them here.",
-    ),
+    el("p", "", t("each_code_works_once_in_place")),
     div("factor-codes", ...v.BackupCodes.map((code) => el("code", "", code))),
-    el("label", "condition-check", saved, "I saved my recovery codes."),
+    el("label", "condition-check", saved, t("i_saved_my_recovery_codes")),
     done,
   );
 }
@@ -215,25 +203,21 @@ async function showSecurity() {
   const actions = [];
   const settings = [];
   if (v.Admin && v.Verified) {
-    settings.push(btn("Server settings", () => factorSettings(v), "", "policy"));
-    if (v.Mode !== "off") settings.push(btn("Manage users", manageFactors, "", "accounts"));
+    settings.push(btn(t("server_settings"), () => factorSettings(v), "", "policy"));
+    if (v.Mode !== "off") settings.push(btn(t("manage_users"), manageFactors, "", "accounts"));
   }
   if (v.Enrolled) {
-    actions.push(btn("Replace device", () => beginFactor("")));
+    actions.push(btn(t("replace_device"), () => beginFactor("")));
     actions.push(
-      btn("New recovery codes", () =>
+      btn(t("new_recovery_codes"), () =>
         modal(
-          "Replace recovery codes?",
-          el(
-            "p",
-            "",
-            "All previous recovery codes and other sessions will stop working. Your authenticator stays connected.",
-          ),
+          t("replace_recovery_codes"),
+          el("p", "", t("all_previous_recovery_codes_and_other")),
           div(
             "actions",
-            btn("Back", showSecurity),
+            btn(t("back"), showSecurity),
             btn(
-              "Replace codes",
+              t("replace_codes"),
               async () => {
                 const { Security } = await api("mfaCodes");
                 rememberSession(Security);
@@ -248,26 +232,22 @@ async function showSecurity() {
     if (!v.Admin && v.Mode === "optional")
       actions.push(
         btn(
-          "Turn off",
+          t("turn_off"),
           () =>
             modal(
-              "Turn off two-step verification?",
-              el(
-                "p",
-                "",
-                "Other processes running under your hosting account will be able to access TheBackup without a code.",
-              ),
+              t("turn_off_two_step_verification"),
+              el("p", "", t("other_processes_running_under_your_hosting")),
               div(
                 "actions",
-                btn("Back", showSecurity),
+                btn(t("back"), showSecurity),
                 btn(
-                  "Turn off verification",
+                  t("turn_off_verification"),
                   async () => {
                     await api("mfaRemove", { Confirmation: v.Actor });
                     rememberSession();
                     $("dialog").close();
                     await load();
-                    notice("Two-step verification turned off.");
+                    notice(t("two_step_verification_turned_off"));
                   },
                   "primary",
                 ),
@@ -279,45 +259,35 @@ async function showSecurity() {
   }
   const server =
     v.Mode === "off"
-      ? "Off"
+      ? t("off")
       : v.Mode === "required"
-        ? "Required for all accounts"
-        : "Optional for customers and resellers";
+        ? t("required_for_all_accounts")
+        : t("optional_for_customers_and_resellers");
   modal(
-    "Two-step verification",
+    t("two_step_verification"),
     el(
       "p",
       "grant-context",
-      v.Actor + " · " + (v.Enrolled ? "Authenticator connected" : "No authenticator connected"),
+      v.Actor + " · " + (v.Enrolled ? t("authenticator_connected") : t("no_authenticator_connected")),
     ),
-    ...(v.Admin ? [el("p", "", "Server policy · " + server)] : []),
+    ...(v.Admin ? [el("p", "", t("server_policy") + " · " + server)] : []),
     ...(v.Verified
-      ? [
-          el(
-            "p",
-            "muted",
-            "This session expires " + when(v.Expires) + ". Reloading the page ends access from this tab.",
-          ),
-        ]
+      ? [el("p", "muted", t("this_session_expires_reloading_the_page", { date: when(v.Expires) }))]
       : []),
     ...(v.Enrolled
       ? [div("actions", ...actions)]
       : v.Admin
         ? [
-            el(
-              "p",
-              "",
-              "Connect an authenticator to protect WHM and the root CLI. Customer and reseller enrolment starts as optional. Check scripts that use the CLI before enabling this.",
-            ),
-            btn("Set up administrator", () => beginFactor(""), "primary"),
+            el("p", "", t("connect_an_authenticator_to_protect_whm")),
+            btn(t("set_up_administrator"), () => beginFactor(""), "primary"),
           ]
         : [inviteHelp(), inviteField()]),
     ...(settings.length
-      ? [div("factor-admin", el("h3", "", "Server administration"), div("actions", ...settings))]
+      ? [div("factor-admin", el("h3", "", t("server_administration")), div("actions", ...settings))]
       : []),
     div(
       "actions",
-      btn("Done", () => $("dialog").close()),
+      btn(t("done"), () => $("dialog").close()),
     ),
   );
 }
@@ -325,9 +295,9 @@ async function showSecurity() {
 function factorSettings(v) {
   const mode = el("select", "");
   for (const [key, name] of [
-    ["off", "Off"],
-    ["optional", "Optional for customers and resellers"],
-    ["required", "Required for everyone"],
+    ["off", t("off")],
+    ["optional", t("optional_for_customers_and_resellers")],
+    ["required", t("required_for_everyone")],
   ])
     mode.append(new Option(name, key));
   mode.value = v.Mode;
@@ -341,18 +311,16 @@ function factorSettings(v) {
     cli.disabled = mode.value === "off";
     impact.textContent =
       mode.value === "off"
-        ? "Turning this off lets everyone access TheBackup without verification. Existing devices are retained."
+        ? t("turning_this_off_lets_everyone_access")
         : (mode.value === "required"
-            ? "Unenrolled users will need a setup code from you. "
-            : "Enrolled users must still verify. ") +
-          (cli.checked
-            ? "Automation using the root CLI will also need a verified session."
-            : "The root CLI can run ordinary operations without a code. Security changes still require verification.");
+            ? t("unenrolled_users_will_need_a_setup") + " "
+            : t("enrolled_users_must_still_verify") + " ") +
+          (cli.checked ? t("automation_using_the_root_cli_will") : t("the_root_cli_can_run_ordinary"));
   }
   mode.onchange = cli.onchange = update;
   update();
   const save = btn(
-    "Apply settings",
+    t("apply_settings"),
     async () => {
       if (!duration.reportValidity()) return;
       const { Security } = await api("mfaPolicy", {
@@ -363,24 +331,18 @@ function factorSettings(v) {
       rememberSession(Security);
       $("dialog").close();
       await load();
-      notice(
-        "Server security updated. Other sessions and outstanding setup codes have ended. Update the recovery vault.",
-      );
+      notice(t("server_security_updated_other_sessions_and"));
     },
     "primary",
   );
   modal(
-    "Server verification settings",
-    el("label", "mail-field", "Two-step verification", mode),
-    el("label", "mail-field", "Session length in minutes (5–60)", duration),
-    el("label", "condition-check", cli, "Require verification for the root CLI"),
+    t("server_verification_settings"),
+    el("label", "mail-field", t("two_step_verification"), mode),
+    el("label", "mail-field", t("session_length_in_minutes_5_60"), duration),
+    el("label", "condition-check", cli, t("require_verification_for_the_root_cli")),
     impact,
-    el(
-      "p",
-      "",
-      "Saving signs out other sessions and cancels setup codes. The customer and reseller CLI follows the same rules as their panel.",
-    ),
-    div("actions", btn("Back", showSecurity), save),
+    el("p", "", t("saving_signs_out_other_sessions_and")),
+    div("actions", btn(t("back"), showSecurity), save),
   );
 }
 
@@ -389,16 +351,16 @@ async function manageFactors() {
   const targets = v.Targets || [];
   const find = el("input", "");
   find.type = "search";
-  find.placeholder = "Find an account or reseller";
+  find.placeholder = t("find_an_account_or_reseller");
   find.setAttribute("aria-label", find.placeholder);
   const list = div("factor-people factor-private");
   function draw() {
     const rows = targets.filter((t) => t.Name.includes(find.value.trim().toLowerCase()));
     list.replaceChildren();
-    if (!rows.length) list.append(el("p", "", "No matching accounts."));
+    if (!rows.length) list.append(el("p", "", t("no_matching_accounts")));
     for (const entry of rows.slice(0, 100)) {
-      const manage = btn("Manage", () => edit(entry));
-      manage.setAttribute("aria-label", "Manage " + entry.Name);
+      const manage = btn(t("manage"), () => edit(entry));
+      manage.setAttribute("aria-label", t("manage_2", { name: entry.Name }));
       list.append(
         div(
           "row",
@@ -408,38 +370,33 @@ async function manageFactors() {
             el(
               "small",
               entry.Enrolled ? "ok" : "",
-              entry.Enrolled ? "Connected" : entry.Pending ? "Setup pending" : "No device",
+              entry.Enrolled ? t("connected") : entry.Pending ? t("setup_pending") : t("no_device"),
             ),
           ),
           manage,
         ),
       );
     }
-    if (rows.length > 100)
-      list.append(el("p", "", "Showing 100 of " + rows.length + ". Search for a name to narrow the list."));
+    if (rows.length > 100) list.append(el("p", "", t("showing_100_of_search_for_a", { count: rows.length })));
   }
   function edit(entry) {
     const name = entry.Name;
     const data = { Target: name, Confirmation: name, Approval: entry.Approval };
     const invite = btn(
-      entry.Enrolled ? "Replace device" : "Issue setup code",
+      entry.Enrolled ? t("replace_device") : t("issue_setup_code"),
       async () => {
         const { Security } = await api("mfaInvite", data);
         const item = el("code", "factor-secret factor-private", Security.Invitation);
         modal(
-          "Setup code for " + name,
-          el("p", "", "Verify the recipient’s identity before sharing this code through a private channel."),
+          t("setup_code_for", { name }),
+          el("p", "", t("verify_the_recipients_identity_before_sharing")),
           item,
-          el(
-            "p",
-            "muted",
-            "Use once before " + when(Security.Deadline) + ". The code cannot be shown again.",
-          ),
-          div("actions", btn("Done", manageFactors)),
+          el("p", "muted", t("use_once_before_the_code_cannot", { date: when(Security.Deadline) })),
+          div("actions", btn(t("done"), manageFactors)),
         );
         setTimeout(
           () => {
-            if (item.isConnected) item.textContent = "Expired";
+            if (item.isConnected) item.textContent = t("expired");
           },
           Math.max(0, Date.parse(Security.Deadline) - Date.now()),
         );
@@ -447,16 +404,12 @@ async function manageFactors() {
       "primary",
     );
     modal(
-      "Verification for " + name,
-      el(
-        "p",
-        "factor-private",
-        "Issuing a code immediately disconnects the previous authenticator, ends all sessions and requires setup before this user can access TheBackup. Verify the owner first.",
-      ),
-      div("actions", btn("Back", manageFactors), invite),
+      t("verification_for", { name }),
+      el("p", "factor-private", t("issuing_a_code_immediately_disconnects_the")),
+      div("actions", btn(t("back"), manageFactors), invite),
       ...(entry.Enrolled
         ? [
-            btn("End all sessions", async () => {
+            btn(t("end_all_sessions"), async () => {
               await api("mfaSignOut", data);
               await manageFactors();
             }),
@@ -465,7 +418,7 @@ async function manageFactors() {
       ...(entry.Pending && v.Mode === "optional"
         ? [
             btn(
-              "Remove setup requirement",
+              t("remove_setup_requirement"),
               async () => {
                 await api("mfaRelease", data);
                 await manageFactors();
@@ -479,14 +432,10 @@ async function manageFactors() {
   find.oninput = draw;
   draw();
   modal(
-    "Manage verification",
-    el(
-      "p",
-      "",
-      "Only active, enrolled hosting accounts and linked resellers are listed. Each login uses its own device.",
-    ),
+    t("manage_verification"),
+    el("p", "", t("only_active_enrolled_hosting_accounts_and")),
     div("ftp-search", find),
     list,
-    div("actions", btn("Back", showSecurity)),
+    div("actions", btn(t("back"), showSecurity)),
   );
 }

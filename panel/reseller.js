@@ -1,53 +1,53 @@
 const resellerSections = [
   [
-    "Files and backups",
+    t("files_and_backups"),
     {
-      backup: "Request a full backup",
-      browse: "Browse home files and compare versions",
-      copy: "Restore a separate home copy",
-      download: "Download home files and archives",
-      original: "Restore files in place and undo changes",
+      backup: t("request_a_full_backup"),
+      browse: t("browse_home_files_and_compare_versions"),
+      copy: t("restore_a_separate_home_copy"),
+      download: t("download_home_files_and_archives"),
+      original: t("restore_files_in_place_and_undo"),
     },
   ],
   [
-    "Databases",
+    t("databases_2"),
     {
-      mysqlRestore: "Restore MySQL or MariaDB copies",
-      mysqlReplace: "Replace MySQL or MariaDB databases and undo",
-      mysqlDownload: "Download MySQL or MariaDB dumps",
-      mysqlUsers: "Export and restore MySQL or MariaDB users and grants",
-      postgresRestore: "Restore PostgreSQL copies",
-      postgresReplace: "Replace PostgreSQL databases and undo",
-      postgresDownload: "Download PostgreSQL dumps",
-      postgresUsers: "Export and restore PostgreSQL users and grants",
+      mysqlRestore: t("restore_mysql_or_mariadb_copies"),
+      mysqlReplace: t("replace_mysql_or_mariadb_databases_and"),
+      mysqlDownload: t("download_mysql_or_mariadb_dumps"),
+      mysqlUsers: t("export_and_restore_mysql_or_mariadb"),
+      postgresRestore: t("restore_postgresql_copies"),
+      postgresReplace: t("replace_postgresql_databases_and_undo"),
+      postgresDownload: t("download_postgresql_dumps"),
+      postgresUsers: t("export_and_restore_postgresql_users_and"),
     },
   ],
   [
-    "Email",
+    t("email"),
     {
-      mail: "Read and recover email messages",
-      mailboxes: "Recreate mailboxes and restore quotas",
-      mailRestrictions: "Reapply saved mailbox restrictions",
-      forwarders: "Restore address forwarders",
-      domainForwarders: "Restore domain forwarders",
-      defaultAddresses: "Change default email addresses and undo",
-      globalFilters: "Restore global email filters and undo",
-      mailboxFilters: "Restore mailbox filters and undo",
+      mail: t("read_and_recover_email_messages"),
+      mailboxes: t("recreate_mailboxes_and_restore_quotas"),
+      mailRestrictions: t("reapply_saved_mailbox_restrictions"),
+      forwarders: t("restore_address_forwarders"),
+      domainForwarders: t("restore_domain_forwarders"),
+      defaultAddresses: t("change_default_email_addresses_and_undo"),
+      globalFilters: t("restore_global_email_filters_and_undo"),
+      mailboxFilters: t("restore_mailbox_filters_and_undo"),
     },
   ],
   [
-    "Account services",
+    t("account_services"),
     {
-      dns: "Restore DNS records",
-      ssl: "Install SSL certificates",
-      ftp: "Restore FTP accounts and settings",
-      cron: "Read and restore cron jobs",
+      dns: t("restore_dns_records"),
+      ssl: t("install_ssl_certificates"),
+      ftp: t("restore_ftp_accounts_and_settings"),
+      cron: t("read_and_restore_cron_jobs"),
     },
   ],
 ];
 const resellerLabels = Object.assign({}, ...resellerSections.map(([, labels]) => labels));
 const resellerCan = (key) => active?.Role !== "Reseller" || active.Rights?.[key] === true;
-const resellerButton = () => btn("Reseller defaults", () => resellerSettings(""), "", "accounts");
+const resellerButton = () => btn(t("reseller_defaults"), () => resellerSettings(""), "", "accounts");
 const managedMailPath = (path) =>
   /^homedir\/(?:mail(?:\/|$)|etc\/[^/]+\/(?:passwd|shadow|quota|@pwcache)(?:\/|$)|\.cpanel\/email_accounts(?:\.json|_count)$)/.test(
     path,
@@ -61,54 +61,56 @@ const canRecoverHome = (point, path) =>
 async function resellerSettings(account) {
   const global = !account,
     seq = ++browseID;
-  const title = global ? "Reseller defaults" : "Reseller access";
-  modal(title, el("p", "", "Checking permissions and current ownership…"));
+  const title = global ? t("reseller_defaults") : t("reseller_access");
+  modal(title, el("p", "", t("checking_permissions_and_current_ownership")));
   const { Reseller: v } = await api(global ? "resellerDefaults" : "resellerPermissions", {}, account);
   if (seq !== browseID || !$("dialog").open) return;
   const owner = v.Owner;
   const builtIn = (key) =>
     key === "backup"
       ? global
-        ? "Account setting"
+        ? "account"
         : v.OnDemand
-          ? "Allow"
-          : "Deny"
+          ? "allow"
+          : "deny"
       : ["browse", "copy", "download"].includes(key)
-        ? "Allow"
-        : "Deny";
-  const defaultValue = (key) =>
-    ({ allow: "Allow", deny: "Deny", never: "Never" })[v.Defaults?.[key]] || builtIn(key);
+        ? "allow"
+        : "deny";
+  const defaultValue = (key) => v.Defaults?.[key] || builtIn(key);
+  const ruleNames = { allow: t("allow"), deny: t("deny"), never: t("never"), account: t("account_setting") };
   const selectors = {},
     results = {};
   const content = div("grant-list grant-private");
   const impact = global
-    ? "Changes affect all linked accounts and invalidate previous reseller reviews, download links and waiting jobs."
-    : "Changes invalidate this account’s previous reseller reviews, download links and waiting jobs.";
+    ? t("changes_affect_all_linked_accounts_and")
+    : t("changes_invalidate_this_accounts_previous_reseller");
   const context = () =>
     el(
       "p",
       "grant-context grant-private",
       global
-        ? "All linked accounts on this server"
-        : account + " · " + (owner ? "Current owner " + owner : "No verified reseller owner"),
+        ? t("all_linked_accounts_on_this_server")
+        : account + " · " + (owner ? t("current_owner", { owner }) : t("no_verified_reseller_owner")),
     );
-  const security = () =>
-    el(
-      "p",
-      "muted",
-      "Home copies and downloads can include private mail, credentials and keys. Separate service permissions control recovery actions. Only grant access to trusted operators.",
-    );
+  const security = () => el("p", "muted", t("home_copies_and_downloads_can_include"));
   const note = el("p", "muted");
   note.setAttribute("role", "status");
   const choices = global
-    ? { allow: "Allow", deny: "Deny", never: "Never" }
-    : { allow: "Allow", deny: "Deny" };
+    ? { allow: t("allow"), deny: t("deny"), never: t("never") }
+    : { allow: t("allow"), deny: t("deny") };
   for (const [heading, labels] of resellerSections) {
     content.append(el("h3", "grant-heading", heading));
     for (const [key, label] of Object.entries(labels)) {
       const select = el("select", "");
       select.setAttribute("aria-label", label);
-      select.append(new Option(global ? "Built-in · " + builtIn(key) : "Inherit · " + defaultValue(key), ""));
+      select.append(
+        new Option(
+          global
+            ? t("built_in") + " · " + ruleNames[builtIn(key)]
+            : t("inherit") + " · " + ruleNames[defaultValue(key)],
+          "",
+        ),
+      );
       for (const [value, name] of Object.entries(choices)) select.append(new Option(name, value));
       const locked = !global && v.Defaults?.[key] === "never";
       select.value = locked ? "" : (global ? v.Defaults : v.Active ? v.Overrides : null)?.[key] || "";
@@ -122,42 +124,43 @@ async function resellerSettings(account) {
       content.append(div("grant-row", div("grow", el("strong", "", label), result), select));
     }
   }
+  const outcomes = {
+    allow: t("allowed"),
+    deny: t("denied"),
+    never: t("never") + " · " + t("locked"),
+    account: t("follows_on_demand_setting"),
+    browsing: t("needs_browsing"),
+    restore: t("needs_copy_restore"),
+    mailboxes: t("needs_mailbox_settings"),
+  };
   function effective() {
     const rules = {};
     for (const [key, select] of Object.entries(selectors)) {
       const value = select.value;
-      rules[key] = choices[value] || (global ? builtIn(key) : defaultValue(key));
+      rules[key] = value || (global ? builtIn(key) : defaultValue(key));
     }
-    if (rules.browse !== "Allow")
-      for (const key of ["copy", "download", "original"])
-        if (rules[key] === "Allow") rules[key] = "Needs browsing";
+    if (rules.browse !== "allow")
+      for (const key of ["copy", "download", "original"]) if (rules[key] === "allow") rules[key] = "browsing";
     for (const engine of ["mysql", "postgres"])
-      if (rules[engine + "Restore"] !== "Allow" && rules[engine + "Replace"] === "Allow")
-        rules[engine + "Replace"] = "Needs copy restore";
-    if (rules.mailboxes !== "Allow" && rules.mailRestrictions === "Allow")
-      rules.mailRestrictions = "Needs mailbox settings";
+      if (rules[engine + "Restore"] !== "allow" && rules[engine + "Replace"] === "allow")
+        rules[engine + "Replace"] = "restore";
+    if (rules.mailboxes !== "allow" && rules.mailRestrictions === "allow")
+      rules.mailRestrictions = "mailboxes";
     return rules;
   }
   function update() {
     const rules = effective();
     for (const [key, value] of Object.entries(rules)) {
-      results[key].textContent =
-        {
-          Allow: "Allowed",
-          Deny: "Denied",
-          Never: "Never · locked",
-          "Account setting": "Follows on-demand setting",
-        }[value] || value;
-      if (!global && v.Active && value === "Never" && v.Overrides?.[key]) {
-        results[key].textContent += " · " + choices[v.Overrides[key]] + " suspended";
+      results[key].textContent = outcomes[value];
+      if (!global && v.Active && value === "never" && v.Overrides?.[key]) {
+        results[key].textContent += " · " + t("suspended_2", { value: choices[v.Overrides[key]] });
       }
-      results[key].className = value === "Allow" ? "ok" : value === "Never" ? "bad" : "muted";
+      results[key].className = value === "allow" ? "ok" : value === "never" ? "bad" : "muted";
     }
     note.textContent =
-      Object.values(rules).filter((v) => v === "Allow").length +
-      " allowed · " +
-      Object.keys(rules).length +
-      " permissions";
+      t("allowed_2", { count: Object.values(rules).filter((v) => v === "allow").length }) +
+      " · " +
+      t("permissions", { count: Object.keys(rules).length });
   }
   function review(revoke) {
     const rules = Object.fromEntries(
@@ -166,7 +169,13 @@ async function resellerSettings(account) {
         .map(([k, s]) => [k, s.value]),
     );
     const confirm = btn(
-      revoke ? "Revoke access" : global ? "Apply defaults" : v.Active ? "Save permissions" : "Grant access",
+      revoke
+        ? t("revoke_access")
+        : global
+          ? t("apply_defaults")
+          : v.Active
+            ? t("save_permissions")
+            : t("grant_access"),
       async () => {
         await api(
           revoke ? "revokeReseller" : global ? "saveResellerDefaults" : "saveReseller",
@@ -181,10 +190,12 @@ async function resellerSettings(account) {
         await load();
         notice(
           (revoke
-            ? "Reseller access revoked."
+            ? t("reseller_access_revoked")
             : global
-              ? "Reseller defaults saved."
-              : "Reseller access saved for " + account + ".") + " Update the recovery vault.",
+              ? t("reseller_defaults_saved")
+              : t("reseller_access_saved_for", { account })) +
+            " " +
+            t("update_the_recovery_vault"),
         );
       },
       "primary",
@@ -192,34 +203,27 @@ async function resellerSettings(account) {
     const list = el("ul", "grant-review");
     const rights = effective();
     for (const key of Object.keys(rights)) {
-      if (global) list.append(el("li", "", resellerLabels[key] + " · " + rights[key]));
-      else if (rights[key] === "Allow") list.append(el("li", "", resellerLabels[key]));
+      if (global) list.append(el("li", "", resellerLabels[key] + " · " + outcomes[rights[key]]));
+      else if (rights[key] === "allow") list.append(el("li", "", resellerLabels[key]));
     }
     modal(
-      revoke ? "Revoke reseller access?" : "Review reseller permissions",
+      revoke ? t("revoke_reseller_access") : t("review_reseller_permissions"),
       context(),
       ...(revoke
-        ? [
-            el(
-              "p",
-              "",
-              "Remove access for " + v.GrantedTo + ". A restore already applying changes may finish.",
-            ),
-          ]
+        ? [el("p", "", t("remove_access_for_a_restore_already", { grantedTo: v.GrantedTo }))]
         : [
             el(
               "p",
               "",
               global
-                ? "Account overrides take priority. Never suspends them. Removing Never reactivates any saved overrides."
-                : owner +
-                    " will see the account’s recovery dates, sizes and activity. The following actions will also be available.",
+                ? t("account_overrides_take_priority_never_suspends")
+                : t("will_see_the_accounts_recovery_dates", { owner }),
             ),
-            ...(list.children.length ? [list] : [el("p", "muted", "No additional actions.")]),
+            ...(list.children.length ? [list] : [el("p", "muted", t("no_additional_actions"))]),
             security(),
           ]),
       el("p", "", impact),
-      div("actions condition-actions", btn("Back", show), confirm),
+      div("actions condition-actions", btn(t("back"), show), confirm),
     );
   }
   function show() {
@@ -227,33 +231,19 @@ async function resellerSettings(account) {
       title,
       context(),
       ...(v.GrantedTo && !v.Active
-        ? [
-            el(
-              "p",
-              "bad",
-              "The previous grant for " +
-                v.GrantedTo +
-                " is inactive. A new owner starts with the server defaults.",
-            ),
-          ]
+        ? [el("p", "bad", t("the_previous_grant_for_is_inactive", { grantedTo: v.GrantedTo }))]
         : []),
       ...(!global && !owner
-        ? [
-            el(
-              "p",
-              "",
-              "No reseller can be granted access until cPanel confirms both the account and its owner.",
-            ),
-          ]
+        ? [el("p", "", t("no_reseller_can_be_granted_access"))]
         : [
             el(
               "p",
               "",
               global
-                ? "Allow and Deny can be overridden for a linked account. Never cannot be overridden. These rules do not link new accounts."
+                ? t("allow_and_deny_can_be_overridden")
                 : v.Active
-                  ? "This reseller already has access. Choose Inherit to follow the server default."
-                  : "Access is off. Review the permissions before linking this reseller.",
+                  ? t("this_reseller_already_has_access_choose")
+                  : t("access_is_off_review_the_permissions"),
             ),
             security(),
             content,
@@ -261,9 +251,9 @@ async function resellerSettings(account) {
           ]),
       div(
         "actions condition-actions grant-actions",
-        btn("Cancel", () => $("dialog").close()),
-        ...(v.GrantedTo ? [btn("Revoke access", () => review(true), "link bad")] : []),
-        ...(global || owner ? [btn("Review permissions", () => review(false), "primary")] : []),
+        btn(t("cancel"), () => $("dialog").close()),
+        ...(v.GrantedTo ? [btn(t("revoke_access"), () => review(true), "link bad")] : []),
+        ...(global || owner ? [btn(t("review_permissions"), () => review(false), "primary")] : []),
       ),
     );
   }

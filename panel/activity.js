@@ -1,16 +1,16 @@
 function activityButton(done) {
-  return btn("History retention", () => manageActivity(done), "", "history");
+  return btn(t("history_retention"), () => manageActivity(done), "", "history");
 }
 
 function cleanupCounts(counts) {
   const box = div("cleanup-counts");
   for (const [label, value] of [
-    ["Account activity", counts.Jobs],
-    ["Shared runs", counts.Runs],
-    ["Last-run summaries", counts.Reports],
-    ["Cleared alerts", counts.Alerts],
+    [t("account_activity"), counts.Jobs],
+    [t("shared_runs"), counts.Runs],
+    [t("last_run_summaries"), counts.Reports],
+    [t("cleared_alerts"), counts.Alerts],
   ]) {
-    box.append(div("", el("span", "", label), el("strong", "", value.toLocaleString())));
+    box.append(div("", el("span", "", label), el("strong", "", value.toLocaleString(locale))));
   }
   return box;
 }
@@ -19,7 +19,7 @@ async function manageActivity(done) {
   if (!isAdmin()) return;
   const seq = ++browseID;
   const current = () => seq === browseID && $("dialog").open && isAdmin();
-  modal("History retention", el("p", "", "Loading server settings…"));
+  modal(t("history_retention"), el("p", "", t("loading_server_settings")));
   const { Activity: initial } = await api("activityRetention");
   if (!current()) return;
   const policy = initial.Policy;
@@ -35,43 +35,43 @@ async function manageActivity(done) {
   const error = (e) => {
     if (!current() || e.locked) return;
     message.replaceChildren(e.message);
-    if (e.status === 409) message.append(btn("Reload settings", () => manageActivity(done), "link"));
+    if (e.status === 409) message.append(btn(t("reload_settings"), () => manageActivity(done), "link"));
     message.focus();
   };
   function edit() {
     message.textContent = "";
     modal(
-      "History retention",
-      el("p", "", "Applies across this server. Cleanup runs when you save, at startup and hourly."),
+      t("history_retention"),
+      el("p", "", t("applies_across_this_server_cleanup_runs")),
       div(
         "queue-fields activity-private",
-        el("label", "", "Activity history (days)", logs),
-        el("label", "", "Cleared alerts (days)", alerts),
+        el("label", "", t("activity_history_days"), logs),
+        el("label", "", t("cleared_alerts_days"), alerts),
       ),
-      el("p", "muted", "Zero turns off age-based cleanup. The existing 100-record limits still apply."),
-      el("label", "dispatch", pause, "Pause automatic cleanup"),
-      div("queue-fields", el("label", "", "Recent jobs (hours)", hours)),
-      el("p", "muted", "This window filters the queue history. Zero shows all retained activity."),
+      el("p", "muted", t("zero_turns_off_age_based_cleanup")),
+      el("label", "dispatch", pause, t("pause_automatic_cleanup")),
+      div("queue-fields", el("label", "", t("recent_jobs_hours"), hours)),
+      el("p", "muted", t("this_window_filters_the_queue_history")),
       ...(initial.Last
         ? [
             el(
               "small",
               initial.Last.Failed ? "bad" : "muted",
-              "Last check · " +
+              t("last_check") +
+                " · " +
                 when(initial.Last.Checked) +
                 " · " +
-                initial.Last.Failed +
-                " failed writes · " +
-                initial.Last.Deferred +
-                " deferred",
+                t("failed_writes", { failed: initial.Last.Failed }) +
+                " · " +
+                t("deferred", { deferred: initial.Last.Deferred }),
             ),
           ]
         : []),
       message,
       div(
         "actions condition-actions",
-        btn("Cancel", () => $("dialog").close()),
-        btn("Preview changes", preview, "primary"),
+        btn(t("cancel"), () => $("dialog").close()),
+        btn(t("preview_changes"), preview, "primary"),
       ),
     );
   }
@@ -90,42 +90,46 @@ async function manageActivity(done) {
       if (!current()) return;
       const c = review.Counts;
       const cleaning = !Activity.Paused && (Activity.LogDays > 0 || Activity.AlertDays > 0);
-      const age = (n) => (n ? n + (n === 1 ? " day" : " days") : "Off");
+      const age = (n) => (n ? (n === 1 ? t("day_2", { n }) : t("days_3", { n })) : t("off"));
       modal(
-        "Review history retention",
+        t("review_history_retention"),
         el(
           "p",
           "",
           Activity.Paused
-            ? "Automatic cleanup will be paused."
-            : "Activity · " + age(Activity.LogDays) + " · Cleared alerts · " + age(Activity.AlertDays),
+            ? t("automatic_cleanup_will_be_paused")
+            : t("activity") +
+                " · " +
+                age(Activity.LogDays) +
+                " · " +
+                t("cleared_alerts") +
+                " · " +
+                age(Activity.AlertDays),
         ),
         el(
           "p",
           "muted",
           Activity.QueueHours
-            ? "Recent jobs · Last " + Activity.QueueHours + " hours"
-            : "Recent jobs · All retained activity",
+            ? t("recent_jobs") + " · " + t("last_hours", { queueHours: Activity.QueueHours })
+            : t("recent_jobs") + " · " + t("all_retained_activity"),
         ),
-        el("h3", "", "Records eligible now"),
+        el("h3", "", t("records_eligible_now")),
         cleanupCounts(c),
-        el("p", "muted", c.Protected + " protected records · " + c.Deferred + " deferred checks"),
-        el("p", "", "Backups, open alerts, active operations and pending schedules stay in place."),
-        ...(cleaning
-          ? [
-              el(
-                "p",
-                "bad",
-                "Removing history is permanent. New records expire as they reach the selected age.",
-              ),
-            ]
-          : []),
+        el(
+          "p",
+          "muted",
+          t("protected_records", { protected: c.Protected }) +
+            " · " +
+            t("deferred_checks", { deferred: c.Deferred }),
+        ),
+        el("p", "", t("backups_open_alerts_active_operations_and")),
+        ...(cleaning ? [el("p", "bad", t("removing_history_is_permanent_new_records"))] : []),
         message,
         div(
           "actions condition-actions",
-          btn("Back", edit),
+          btn(t("back"), edit),
           btn(
-            cleaning ? "Save and apply" : "Save settings",
+            cleaning ? t("save_and_apply") : t("save_settings"),
             () => save(Activity, review.Approval),
             "primary",
           ),
@@ -141,26 +145,18 @@ async function manageActivity(done) {
       if (!current()) return;
       const c = result.Counts;
       modal(
-        "History retention saved",
-        el("p", "", Activity.Paused ? "Automatic cleanup is paused." : "Records removed in this check"),
+        t("history_retention_saved"),
+        el("p", "", Activity.Paused ? t("automatic_cleanup_is_paused") : t("records_removed_in_this_check")),
         cleanupCounts(c),
-        ...(c.Failed
-          ? [
-              el(
-                "p",
-                "bad",
-                c.Failed + " writes failed. Check disk space and permissions before the next cleanup.",
-              ),
-            ]
-          : []),
+        ...(c.Failed ? [el("p", "bad", t("writes_failed_check_disk_space_and", { failed: c.Failed }))] : []),
         ...(c.Deferred
-          ? [el("p", "muted", c.Deferred + " checks deferred. Active work can finish before the next check.")]
+          ? [el("p", "muted", t("checks_deferred_active_work_can_finish", { deferred: c.Deferred }))]
           : []),
-        el("p", "", "Update the recovery vault to include these settings."),
+        el("p", "", t("update_the_recovery_vault_to_include")),
         div(
           "actions condition-actions",
           btn(
-            "Done",
+            t("done"),
             async () => {
               $("dialog").close();
               if (done) await done();
@@ -184,31 +180,36 @@ async function recentJobs() {
     request = 0;
   const query = el("input", "");
   query.type = "search";
-  query.placeholder = "Account, job name or ID";
+  query.placeholder = t("account_job_name_or_id");
   query.maxLength = 80;
   query.setAttribute("aria-label", query.placeholder);
   const stateFilter = groupSelect(
-    { "": "All results", attention: "Needs attention", completed: "Completed", cancelled: "Cancelled" },
+    {
+      "": t("all_results"),
+      attention: t("needs_attention"),
+      completed: t("completed_2"),
+      cancelled: t("cancelled_2"),
+    },
     "",
   );
-  stateFilter.setAttribute("aria-label", "Job result");
+  stateFilter.setAttribute("aria-label", t("job_result"));
   const results = div("panel history-rows recent-rows");
   const status = el("p", "muted recent-status", "");
   status.setAttribute("role", "status");
-  const previous = btn("Newer", () => read(Math.max(0, page - 50)));
-  const next = btn("Older", () => read(page + 50));
+  const previous = btn(t("newer"), () => read(Math.max(0, page - 50)));
+  const next = btn(t("older"), () => read(page + 50));
   const controls = div(
     "actions filters",
     query,
     stateFilter,
-    btn("Search", () => read(0)),
+    btn(t("search"), () => read(0)),
     previous,
     next,
   );
   const current = () => seq === revision && tab === "queue" && results.isConnected;
   async function read(offset) {
     const id = ++request;
-    status.textContent = "Loading finished jobs…";
+    status.textContent = t("loading_finished_jobs");
     results.setAttribute("aria-busy", "true");
     previous.hidden = next.hidden = true;
     try {
@@ -223,25 +224,29 @@ async function recentJobs() {
       previous.hidden = !page;
       next.hidden = !r.Next;
       const period = r.Hours
-        ? "Last " + r.Hours + (r.Hours === 1 ? " hour" : " hours")
-        : "All retained activity";
+        ? r.Hours === 1
+          ? t("last_hour", { hours: r.Hours })
+          : t("last_hours_2", { hours: r.Hours })
+        : t("all_retained_activity");
       status.textContent =
         period +
         " · " +
-        (rows.length ? page + 1 + "–" + (page + rows.length) + " of " + r.Total : "No matching jobs");
+        (rows.length
+          ? t("of_2", { count: page + 1, count2: page + rows.length, total: r.Total })
+          : t("no_matching_jobs"));
       results.replaceChildren();
       for (const row of rows) {
         const issue = row.Unconfirmed || !["Completed", "Cancelled"].includes(row.State);
         const account = btn(row.Account, () => load(row.Account, "activity"), "link");
-        account.setAttribute("aria-label", "Activity for " + row.Account);
+        account.setAttribute("aria-label", t("activity_for", { account: row.Account }));
         results.append(
           div(
             "row",
             div(
               "grow",
               el("strong", "", jobTitle(row) || row.Action),
-              el("small", "", "Finished " + when(row.Finished) + " · " + row.ID.slice(0, 12)),
-              ...(row.Attempt > 1 ? [el("small", "muted", row.Attempt + " attempts")] : []),
+              el("small", "", t("finished", { date: when(row.Finished) }) + " · " + row.ID.slice(0, 12)),
+              ...(row.Attempt > 1 ? [el("small", "muted", t("attempts_2", { attempt: row.Attempt }))] : []),
             ),
             account,
             div(
@@ -249,17 +254,14 @@ async function recentJobs() {
               el(
                 "strong",
                 issue ? "bad" : row.State === "Completed" ? "ok" : "muted",
-                row.Unconfirmed ? "Unconfirmed" : row.State,
+                row.Unconfirmed ? t("unconfirmed") : said(row.State),
               ),
-              ...(row.HookIssue ? [el("small", "bad", "Hook issue")] : []),
+              ...(row.HookIssue ? [el("small", "bad", t("hook_issue"))] : []),
             ),
           ),
         );
       }
-      if (!rows.length)
-        results.append(
-          el("p", "monitor-empty", "No finished jobs match this view. Try another account or time window."),
-        );
+      if (!rows.length) results.append(el("p", "monitor-empty", t("no_finished_jobs_match_this_view")));
     } finally {
       if (id === request) results.setAttribute("aria-busy", "false");
     }
@@ -272,13 +274,13 @@ async function recentJobs() {
   };
   stateFilter.onchange = () => read(0).catch(report);
   $("view").replaceChildren();
-  document.title = "Recent jobs · TheBackup";
+  document.title = t("recent_jobs") + " · TheBackup";
   head(
-    "Recent jobs",
-    "Choose an account to see its activity and recovery options.",
-    btn("Back to queue", queueView),
+    t("recent_jobs"),
+    t("choose_an_account_to_see_its"),
+    btn(t("back_to_queue"), queueView),
     ...(!active?.Pilot ? [activityButton(() => read(0)), orphanButton()] : []),
-    btn("Refresh", () => read(0)),
+    btn(t("refresh"), () => read(0)),
   );
   $("view").append(controls, status, results);
   await read(0);

@@ -12,25 +12,17 @@ function replacementPermission(parent, enabled) {
 
 function prepareDatabaseSwitch(point, engine, name, data) {
   modal(
-    "Prepare a replacement?",
+    t("prepare_a_replacement"),
     div(
       "db-switch-private",
       el("p", "", el("strong", "", name), " · ", active.Name, " · ", when(point.Time)),
-      el(
-        "p",
-        "",
-        "First pause application writes and close database connections. TheBackup will restore this backup to a separate database and check both copies. This uses one database slot.",
-      ),
-      el(
-        "p",
-        "",
-        "The live database stays in place until you review the copy in Activity and confirm the replacement.",
-      ),
+      el("p", "", t("first_pause_application_writes_and_close")),
+      el("p", "", t("the_live_database_stays_in_place")),
       div(
         "actions ftp-actions",
-        btn("Back to databases", () => databases(point, engine)),
+        btn(t("back_to_databases"), () => databases(point, engine)),
         btn(
-          "Prepare copy",
+          t("prepare_copy"),
           () => submit("restoreDatabase", { ...data, PrepareSwap: true }),
           "primary",
           "database",
@@ -42,17 +34,15 @@ function prepareDatabaseSwitch(point, engine, name, data) {
 
 function switchResult(job) {
   const result = div("database-result");
-  result.append(el("small", "", "Live database · ", el("code", "", job.Target)));
+  result.append(el("small", "", t("live_database") + " · ", el("code", "", job.Target)));
   if (job.State === "Completed") {
-    const label = job.Action === "undoDatabase" ? "Restored copy" : "Previous data";
+    const label = job.Action === "undoDatabase" ? t("restored_copy") : t("previous_data");
     result.append(el("small", "", label + " · ", el("code", "", job.Result)));
-    if (job.CanUndo)
-      result.append(
-        el("small", "ok", "Undo is available for up to 24 hours while both databases remain unchanged."),
-      );
+    if (job.CanUndo) result.append(el("small", "ok", t("undo_is_available_for_up_to")));
   } else {
-    result.append(el("small", "", "Second database · ", el("code", "", job.Result)));
-    if (inProgress(job)) result.append(el("small", "bad", "Keep writes paused until verification finishes."));
+    result.append(el("small", "", t("second_database") + " · ", el("code", "", job.Result)));
+    if (inProgress(job))
+      result.append(el("small", "bad", t("keep_writes_paused_until_verification_finishes")));
   }
   return result;
 }
@@ -65,7 +55,11 @@ function switchColumn(title, name, tables, size, unique) {
     el(
       "span",
       "",
-      tables.toLocaleString() + (tables === 1 ? " table" : " tables") + " · " + bytes(size) + " export",
+      (tables === 1
+        ? t("table", { tables: tables.toLocaleString(locale) })
+        : t("tables", { tables: tables.toLocaleString(locale) })) +
+        " · " +
+        t("export", { bytes: bytes(size) }),
     ),
   );
   if (unique?.length) {
@@ -73,7 +67,7 @@ function switchColumn(title, name, tables, size, unique) {
       el(
         "details",
         "",
-        el("summary", "", unique.length.toLocaleString() + " only here"),
+        el("summary", "", t("only_here", { count: unique.length.toLocaleString(locale) })),
         el("ul", "", ...unique.map((table) => el("li", "", el("code", "", table)))),
       ),
     );
@@ -84,8 +78,8 @@ function switchColumn(title, name, tables, size, unique) {
 async function reviewDatabaseSwitch(job, undo) {
   const seq = ++browseID,
     account = active.Name;
-  const title = undo ? "Review database undo" : "Review database replacement";
-  modal(title, el("p", "db-switch-private", "Checking both databases and permissions…"));
+  const title = undo ? t("review_database_undo") : t("review_database_replacement");
+  modal(title, el("p", "db-switch-private", t("checking_both_databases_and_permissions")));
   const current = () => seq === browseID && active?.Name === account && $("dialog").open;
   let v;
   try {
@@ -94,7 +88,7 @@ async function reviewDatabaseSwitch(job, undo) {
   } catch (error) {
     if (!current()) return;
     if (error.status === 403 && active.Role === "Account") {
-      error.message = "Database replacement is no longer available. Refresh to check your access.";
+      error.message = t("database_replacement_is_no_longer_available");
     }
     throw error;
   }
@@ -108,7 +102,7 @@ async function reviewDatabaseSwitch(job, undo) {
   paused.type = "checkbox";
   const ready = () => typed.value === v.Live && paused.checked;
   const apply = btn(
-    undo ? "Undo replacement" : "Replace database",
+    undo ? t("undo_replacement") : t("replace_database"),
     () => {
       if (!ready() || !current()) return;
       return submit(undo ? "undoDatabase" : "restoreDatabaseInPlace", {
@@ -138,16 +132,16 @@ async function reviewDatabaseSwitch(job, undo) {
         partLabels[v.Engine],
         " · ",
         undo
-          ? "Replaced " + when(job.Finished)
+          ? t("replaced", { date: when(job.Finished) })
           : point
-            ? "Backup from " + when(point.Time)
-            : "Copy prepared " + when(job.Finished),
+            ? t("backup_from", { date: when(point.Time) })
+            : t("copy_prepared", { date: when(job.Finished) }),
       ),
       div(
         "ftp-compare",
-        switchColumn("Live now", v.Live, v.CurrentTables, v.CurrentBytes, v.OnlyCurrent),
+        switchColumn(t("live_now"), v.Live, v.CurrentTables, v.CurrentBytes, v.OnlyCurrent),
         switchColumn(
-          undo ? "Previous data" : "Restored copy",
+          undo ? t("previous_data") : t("restored_copy"),
           v.Copy,
           v.RestoredTables,
           v.RestoredBytes,
@@ -157,31 +151,20 @@ async function reviewDatabaseSwitch(job, undo) {
       el(
         "p",
         "",
-        "Applications using ",
-        el("strong", "", v.Live),
-        " will see the ",
-        undo ? "previous" : "restored",
-        " data. All current tables move to ",
-        el("code", "", v.Copy),
-        ".",
+        undo
+          ? t("applications_using_will_see_the_previous", { live: v.Live, copy: v.Copy })
+          : t("applications_using_will_see_the_restored", { live: v.Live, copy: v.Copy }),
       ),
       el(
         "p",
         "muted",
-        undo
-          ? "Both databases will stay on this account. This undo can run only once."
-          : "Check the result before resuming writes. You can undo from Activity for up to 24 hours while both databases remain unchanged.",
+        undo ? t("both_databases_will_stay_on_this") : t("check_the_result_before_resuming_writes"),
       ),
-      el(
-        "label",
-        "db-switch-confirm",
-        paused,
-        el("span", "", "I’ve paused writes and closed connections to both databases."),
-      ),
-      el("label", "mail-field", "Type " + v.Live + " to confirm", typed),
+      el("label", "db-switch-confirm", paused, el("span", "", t("ive_paused_writes_and_closed_connections"))),
+      el("label", "mail-field", t("type_to_confirm", { live: v.Live }), typed),
       div(
         "actions ftp-actions",
-        btn("Cancel", () => $("dialog").close()),
+        btn(t("cancel"), () => $("dialog").close()),
         apply,
       ),
     ),

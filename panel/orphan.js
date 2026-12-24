@@ -1,16 +1,18 @@
 function orphanButton() {
-  return btn("Orphan retention", orphanPolicies, "", "history");
+  return btn(t("orphan_retention"), orphanPolicies, "", "history");
 }
 
 function orphanSummary(rule) {
   const attention = ["Interrupted", "Blocked", "Review"].includes(rule.State);
   return div(
     "orphan-summary",
-    el("strong", attention ? "bad" : "", rule.State === "Review" ? "Check storage" : rule.State),
+    el("strong", attention ? "bad" : "", rule.State === "Review" ? t("check_storage") : said(rule.State)),
     el(
       "small",
       "muted",
-      "Keep for " + rule.Days + (rule.Days === 1 ? " day" : " days") + " from each backup",
+      rule.Days === 1
+        ? t("keep_for_day_from_each_backup", { days: rule.Days })
+        : t("keep_for_days_from_each_backup", { days: rule.Days }),
     ),
     ...(rule.Next
       ? [
@@ -18,21 +20,21 @@ function orphanSummary(rule) {
             "small",
             "",
             Date.parse(rule.Next) <= Date.now()
-              ? "Due now · Waiting for a cleanup run"
-              : "Next expiry · " + when(rule.Next),
+              ? t("due_now") + " · " + t("waiting_for_a_cleanup_run")
+              : t("next_expiry") + " · " + when(rule.Next),
           ),
         ]
       : []),
-    ...(rule.Checked ? [el("small", "", "Last check · " + when(rule.Checked))] : []),
-    ...(rule.Removed ? [el("small", "", "Verified removals across stores · " + rule.Removed)] : []),
+    ...(rule.Checked ? [el("small", "", t("last_check") + " · " + when(rule.Checked))] : []),
+    ...(rule.Removed ? [el("small", "", t("verified_removals_across_stores") + " · " + rule.Removed)] : []),
     ...(attention
       ? [
           el(
             "small",
             "bad",
             rule.State === "Blocked"
-              ? "Account or storage checks failed. Review before rescheduling."
-              : "Removal may be incomplete. Inspect every copy before a new preview.",
+              ? t("account_or_storage_checks_failed_review")
+              : t("removal_may_be_incomplete_inspect_every"),
           ),
         ]
       : []),
@@ -47,7 +49,7 @@ async function pauseOrphan(rule) {
 async function orphanPolicies() {
   if (!isAdmin()) return;
   const seq = ++browseID;
-  modal("Orphan retention", el("p", "", "Checking schedules…"));
+  modal(t("orphan_retention"), el("p", "", t("checking_schedules")));
   const { OrphanRules: rules = [] } = await api("orphanRules");
   if (seq !== browseID || !$("dialog").open) return;
   if ($("view").querySelector(".history-workspace:not(.reassign)")) {
@@ -55,20 +57,13 @@ async function orphanPolicies() {
     if (seq !== browseID || !$("dialog").open) return;
   }
   const rows = div("history-private");
-  if (!rules.length)
-    rows.append(
-      el(
-        "p",
-        "hook-help",
-        "No expiry schedules. Open Account histories and choose Retention beside a disconnected history.",
-      ),
-    );
+  if (!rules.length) rows.append(el("p", "hook-help", t("no_expiry_schedules_open_account_histories")));
   for (const rule of rules) {
     const controls = div("actions");
-    if (rule.State === "Scheduled") controls.append(btn("Pause expiry", () => pauseOrphan(rule)));
+    if (rule.State === "Scheduled") controls.append(btn(t("pause_expiry"), () => pauseOrphan(rule)));
     if (accounts.some((a) => a.Name === rule.Account))
       controls.append(
-        btn("View histories", async () => {
+        btn(t("view_histories"), async () => {
           $("dialog").close();
           await load(rule.Account, "history");
           if (active?.Name === rule.Account && (!active.Changed || active.Held)) await accountHistories();
@@ -84,17 +79,13 @@ async function orphanPolicies() {
     );
   }
   modal(
-    "Orphan retention",
-    el(
-      "p",
-      "",
-      "Only histories you approved on this server can expire. A paused queue stops new cleanup runs.",
-    ),
+    t("orphan_retention"),
+    el("p", "", t("only_histories_you_approved_on_this")),
     rows,
     div(
       "actions condition-actions",
-      btn("Refresh", orphanPolicies),
-      btn("Done", () => $("dialog").close(), "primary"),
+      btn(t("refresh"), orphanPolicies),
+      btn(t("done"), () => $("dialog").close(), "primary"),
     ),
   );
 }
@@ -114,7 +105,7 @@ function orphanEditor(history, entry) {
     err.replaceChildren(
       e.message,
       btn(
-        "Reload histories",
+        t("reload_histories"),
         async () => {
           $("dialog").close();
           await accountHistories();
@@ -122,19 +113,19 @@ function orphanEditor(history, entry) {
         "link",
       ),
     );
-    modal("Review unavailable", err);
+    modal(t("review_unavailable"), err);
     err.focus();
   };
   function edit() {
     err.textContent = "";
     const inspect = btn(
-      "Preview expiry",
+      t("preview_expiry"),
       async () => {
         if (!days.reportValidity()) return;
         const OrphanDays = days.valueAsNumber;
-        const wait = el("p", "", "Verifying the primary repository and all copies…");
+        const wait = el("p", "", t("verifying_the_primary_repository_and_all"));
         wait.setAttribute("role", "status");
-        modal("Preview expiry", wait, err);
+        modal(t("preview_expiry"), wait, err);
         try {
           const { Orphan: p } = await api("previewOrphan", { ...fields, OrphanDays }, history.Name);
           if (current()) preview(p);
@@ -146,32 +137,28 @@ function orphanEditor(history, entry) {
     );
     const enabled = entry.CanExpire && rule?.State !== "Running";
     modal(
-      "Orphan retention",
+      t("orphan_retention"),
       historyContext(history, entry),
       ...(rule ? [orphanSummary(rule)] : []),
       ...(enabled
         ? [
-            el("label", "mail-field", "Keep each backup for this many days", days),
-            el(
-              "p",
-              "",
-              "Age starts when the backup was made. Older points can expire immediately, including secondary copies. The preview checks storage without removing data.",
-            ),
+            el("label", "mail-field", t("keep_each_backup_for_this_many"), days),
+            el("p", "", t("age_starts_when_the_backup_was")),
           ]
         : [
             el(
               "p",
               "muted",
               rule?.State === "Running"
-                ? "Cleanup has started. Refresh the schedule list to check progress."
-                : "This history is in use, on hold or no longer eligible.",
+                ? t("cleanup_has_started_refresh_the_schedule")
+                : t("this_history_is_in_use_on"),
             ),
           ]),
       err,
       div(
         "actions condition-actions",
-        btn("Cancel", () => $("dialog").close()),
-        ...(rule?.State === "Scheduled" ? [btn("Pause expiry", () => pauseOrphan(rule))] : []),
+        btn(t("cancel"), () => $("dialog").close()),
+        ...(rule?.State === "Scheduled" ? [btn(t("pause_expiry"), () => pauseOrphan(rule))] : []),
         ...(enabled ? [inspect] : [orphanButton()]),
       ),
     );
@@ -181,14 +168,14 @@ function orphanEditor(history, entry) {
     const box = el(
       "details",
       "orphan-points",
-      el("summary", "", "Backups due for removal (" + points.length + ")"),
+      el("summary", "", t("backups_due_for_removal", { count: points.length })),
       rows,
     );
     let offset = 0;
     function more() {
       const start = offset;
       for (const pt of points.slice(start, start + 25)) {
-        const date = el("time", "", when(pt.Time) + (pt.Archive ? " · Includes archive" : ""));
+        const date = el("time", "", when(pt.Time) + (pt.Archive ? " · " + t("includes_archive") : ""));
         date.dateTime = pt.Time;
         date.title = pt.Time;
         rows.append(div("", date, el("code", "", pt.ShortID)));
@@ -200,7 +187,7 @@ function orphanEditor(history, entry) {
         rows.children[start].focus();
       }
     }
-    const show = btn("Show more", more, "link");
+    const show = btn(t("show_more"), more, "link");
     box.append(show);
     box.ontoggle = () => {
       if (box.open && offset === 0) more();
@@ -216,13 +203,17 @@ function orphanEditor(history, entry) {
           "orphan-location",
           div(
             "grow",
-            el("strong", "", (l.Label ? "Copy · " + l.Label : "Primary") + " · " + l.Type),
-            el("small", "muted", l.Points + " stored · " + l.Protected + " protected"),
-            ...(l.Oldest ? [el("small", "muted", "Oldest stored · " + when(l.Oldest))] : []),
+            el("strong", "", (l.Label ? t("copy") + " · " + l.Label : t("primary_2")) + " · " + l.Type),
+            el(
+              "small",
+              "muted",
+              t("stored", { points: l.Points }) + " · " + t("protected_2", { protected: l.Protected }),
+            ),
+            ...(l.Oldest ? [el("small", "muted", t("oldest_stored") + " · " + when(l.Oldest))] : []),
           ),
           div(
             "orphan-count",
-            el("strong", l.Due ? "bad" : "", l.Due + " due now"),
+            el("strong", l.Due ? "bad" : "", t("due_now_2", { due: l.Due })),
             el("small", "", bytes(l.Bytes)),
           ),
           ...(l.DuePoints?.length ? [dueList(l.DuePoints)] : []),
@@ -231,9 +222,9 @@ function orphanEditor(history, entry) {
     }
     const phrase = "EXPIRE " + p.Account + " " + p.ID.slice(0, 12);
     const approve = async () => {
-      const wait = el("p", "", "Rechecking the selection before scheduling…");
+      const wait = el("p", "", t("rechecking_the_selection_before_scheduling"));
       wait.setAttribute("role", "status");
-      modal("Orphan retention", wait, err);
+      modal(t("orphan_retention"), wait, err);
       try {
         await api(
           "saveOrphan",
@@ -246,7 +237,7 @@ function orphanEditor(history, entry) {
       }
     };
     modal(
-      "Review permanent expiry",
+      t("review_permanent_expiry"),
       div(
         "history-private",
         el("strong", "", p.Account),
@@ -256,33 +247,34 @@ function orphanEditor(history, entry) {
       el(
         "p",
         "",
-        "Retention · " +
-          p.Days +
-          (p.Days === 1 ? " day" : " days") +
-          " from each backup. Sizes show file data. Space reclaimed depends on shared blocks.",
+        t("retention") +
+          " · " +
+          (p.Days === 1
+            ? t("day_from_each_backup_sizes_show", { days: p.Days })
+            : t("days_from_each_backup_sizes_show", { days: p.Days })),
       ),
       list,
       el(
         "p",
         due ? "bad" : "",
         due
-          ? "Eligible snapshots and their archives will be removed when cleanup starts. This cannot be undone."
+          ? t("eligible_snapshots_and_their_archives_will")
           : p.Next
-            ? "Nothing is due now. The first expiry is scheduled for " + when(p.Next) + "."
-            : "No eligible snapshots. Protected points stay in place.",
+            ? t("nothing_is_due_now_the_first", { date: when(p.Next) })
+            : t("no_eligible_snapshots_protected_points_stay"),
       ),
-      btn("Change retention", edit, "link"),
+      btn(t("change_retention"), edit, "link"),
       err,
       ...(p.Next
         ? [
             accountConfirmation(
               phrase,
-              "Schedule permanent expiry",
+              t("schedule_permanent_expiry"),
               approve,
-              "I verified the former customer and every destination listed above.",
+              t("i_verified_the_former_customer_and"),
             ),
           ]
-        : [btn("Done", () => $("dialog").close())]),
+        : [btn(t("done"), () => $("dialog").close())]),
     );
   }
   edit();

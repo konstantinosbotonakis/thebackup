@@ -16,7 +16,7 @@ if ($account) {
 
 # WHM and cPanel supply the header and menu. A same-origin frame keeps their
 # styles and scripts separate from the panel, which has a stricter policy.
-if (($ENV{REQUEST_METHOD} // '') eq 'GET' && ($ENV{QUERY_STRING} // '') ne 'view=panel') {
+if (($ENV{REQUEST_METHOD} // '') eq 'GET' && ($ENV{QUERY_STRING} // '') !~ /\Aview=panel(?:&lang=(?:el|en))?\z/) {
     print "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n\r\n";
     my $frame = <<'HTML';
 <style>
@@ -25,7 +25,7 @@ if (($ENV{REQUEST_METHOD} // '') eq 'GET' && ($ENV{QUERY_STRING} // '') ne 'view
 .cp-layout-footer, #content .page-header { display: none; }
 #thebackup { display: block; width: 100%; height: 80vh; border: 0; color-scheme: light; }
 </style>
-<iframe id="thebackup" src="?view=panel" title="TheBackup"></iframe>
+<iframe id="thebackup" title="TheBackup"></iframe>
 <script>
 (() => {
   const frame = document.getElementById("thebackup");
@@ -36,6 +36,11 @@ if (($ENV{REQUEST_METHOD} // '') eq 'GET' && ($ENV{QUERY_STRING} // '') ne 'view
   new ResizeObserver(fit).observe(document.body);
   window.addEventListener("resize", fit);
   fit();
+  let language;
+  try {
+    language = localStorage.getItem("thebackup.language");
+  } catch {}
+  frame.src = "?view=panel" + (language === "en" ? "&lang=en" : "");
 })();
 </script>
 HTML

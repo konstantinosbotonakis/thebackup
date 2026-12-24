@@ -17,6 +17,18 @@ var layout string
 //go:embed panel/style.css
 var css string
 
+//go:embed panel/text.js
+var textScript string
+
+//go:embed panel/i18n/el.json
+var greek []byte
+
+//go:embed panel/i18n/en.json
+var english []byte
+
+//go:embed panel/i18n/service.el.json
+var greekService []byte
+
 //go:embed panel/app.js
 var javascript string
 
@@ -116,8 +128,22 @@ var locationScript string
 //go:embed brand/icon.svg
 var icon []byte
 
-func page(nonce string) string {
-	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{javascript, securityScript, privacyScript, resellerScript, planScript, accountHistoryScript, orphanScript, reassignmentScript, accountRecoveryScript, recoveryScript, conditionScript, hookScript, monitorScript, queueScript, activityScript, dnsScript, cronScript, sslScript, ftpScript, mailboxScript, databaseScript, databaseUsersScript, databaseSwitchScript, filtersScript, groupsScript, cloneScript, mailRuleScript, forwardScript, archiveScript, storageScript, locationScript, homeScript}, "\n")).Replace(layout)
+// Greek is the default. The page carries one language, and the service keeps
+// writing its messages in English.
+func page(nonce, lang string) string {
+	texts, service := greek, greekService
+	if lang == "en" {
+		texts, service = english, []byte("{}")
+	} else {
+		lang = "el"
+	}
+	return strings.NewReplacer("@lang", lang, "@texts", script(texts), "@service", script(service), "@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{textScript, javascript, securityScript, privacyScript, resellerScript, planScript, accountHistoryScript, orphanScript, reassignmentScript, accountRecoveryScript, recoveryScript, conditionScript, hookScript, monitorScript, queueScript, activityScript, dnsScript, cronScript, sslScript, ftpScript, mailboxScript, databaseScript, databaseUsersScript, databaseSwitchScript, filtersScript, groupsScript, cloneScript, mailRuleScript, forwardScript, archiveScript, storageScript, locationScript, homeScript}, "\n")).Replace(layout)
+}
+
+func script(data []byte) string {
+	var safe bytes.Buffer
+	json.HTMLEscape(&safe, data)
+	return safe.String()
 }
 
 func panel(w http.ResponseWriter, r *http.Request) {
@@ -129,7 +155,7 @@ func panel(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; img-src data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'")
 	if r.Method == "GET" {
 		h.Set("Content-Type", "text/html; charset=utf-8")
-		io.WriteString(w, page(nonce))
+		io.WriteString(w, page(nonce, r.URL.Query().Get("lang")))
 		return
 	}
 	origin, err := url.Parse(r.Header.Get("Origin"))
@@ -174,7 +200,7 @@ func panel(w http.ResponseWriter, r *http.Request) {
 	if resp.StatusCode == http.StatusPreconditionRequired && r.Header.Get("Content-Type") == "application/x-www-form-urlencoded" {
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(resp.StatusCode)
-		io.WriteString(w, page(nonce))
+		io.WriteString(w, page(nonce, r.URL.Query().Get("lang")))
 		return
 	}
 	for _, k := range []string{"Content-Type", "Content-Length", "Content-Disposition", "Content-Security-Policy"} {

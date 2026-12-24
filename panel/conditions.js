@@ -1,15 +1,14 @@
 function restoreConditionsButton() {
-  return btn("Restore conditions", manageConditions, "", "check");
+  return btn(t("restore_conditions"), manageConditions, "", "check");
 }
 
 async function manageConditions() {
   const seq = ++browseID;
-  modal("Restore conditions", el("p", "", "Loading server settings…"));
+  modal(t("restore_conditions"), el("p", "", t("loading_server_settings")));
   const result = await api("restoreConditions");
   if (seq !== browseID || !$("dialog").open) return;
   let policy = result.Conditions;
-  const impact =
-    "Changing the active conditions stops waiting restores that used different terms. Running restores continue.";
+  const impact = t("changing_the_active_conditions_stops_waiting");
   function show(message = "") {
     const rows = div("condition-list conditions-private");
     const items = policy.Items || [];
@@ -17,7 +16,7 @@ async function manageConditions() {
     for (const [index, item] of items.entries()) {
       const action = (title, run) => {
         const b = btn(title, run);
-        b.setAttribute("aria-label", title + " condition " + (index + 1));
+        b.setAttribute("aria-label", title + " · " + t("condition_2", { count: index + 1 }));
         return b;
       };
       rows.append(
@@ -26,45 +25,41 @@ async function manageConditions() {
           el(
             "small",
             item.Disabled ? "muted" : "ok",
-            "Condition " + (index + 1) + " · " + (item.Disabled ? "Disabled" : "Enabled"),
+            t("condition_2", { count: index + 1 }) + " · " + (item.Disabled ? t("disabled") : t("enabled")),
           ),
           el("div", "condition-text", item.Text),
           div(
             "actions",
-            action("Edit", () => edit(item)),
-            action(item.Disabled ? "Enable" : "Disable", () => confirmChange(item, false)),
-            action("Remove", () => confirmChange(item, true)),
+            action(t("edit_2"), () => edit(item)),
+            action(item.Disabled ? t("enable") : t("disable"), () => confirmChange(item, false)),
+            action(t("remove_2"), () => confirmChange(item, true)),
           ),
         ),
       );
     }
     const note = el("p", "ok", message);
     note.setAttribute("role", "status");
-    const add = btn("Add condition", () => edit(), "primary", "plus");
+    const add = btn(t("add_condition"), () => edit(), "primary", "plus");
     add.disabled = items.length >= 24;
     modal(
-      "Restore conditions",
+      t("restore_conditions"),
       el(
         "p",
         "",
-        "All accounts on this server · " +
-          live +
-          " enabled" +
-          (policy.ActiveVersion ? " · Version " + policy.ActiveVersion.slice(0, 12) : ""),
+        t("all_accounts_on_this_server") +
+          " · " +
+          t("enabled_3", { live }) +
+          (policy.ActiveVersion
+            ? " · " + t("version", { activeVersion: policy.ActiveVersion.slice(0, 12) })
+            : ""),
       ),
-      el(
-        "p",
-        "",
-        "Administrators, resellers and account users must accept every enabled condition before a restore or undo. Previews and downloads stay available.",
-      ),
+      el("p", "", t("administrators_resellers_and_account_users_must")),
       note,
-      items.length
-        ? rows
-        : el("p", "condition-empty", "No conditions yet. Restores use the usual confirmation."),
-      ...(add.disabled ? [el("p", "", "Remove a condition before adding another. The limit is 24.")] : []),
+      items.length ? rows : el("p", "condition-empty", t("no_conditions_yet_restores_use_the")),
+      ...(add.disabled ? [el("p", "", t("remove_a_condition_before_adding_another"))] : []),
       div(
         "actions condition-actions",
-        btn("Done", () => $("dialog").close()),
+        btn(t("done"), () => $("dialog").close()),
         add,
       ),
     );
@@ -81,7 +76,7 @@ async function manageConditions() {
     } catch (e) {
       if (seq !== browseID || !$("dialog").open) return;
       error.replaceChildren(e.message);
-      if (e.status === 409) error.append(btn("Reload conditions", manageConditions, "link"));
+      if (e.status === 409) error.append(btn(t("reload_conditions"), manageConditions, "link"));
       error.focus();
     }
   }
@@ -96,7 +91,7 @@ async function manageConditions() {
     text.rows = 5;
     text.required = true;
     text.value = item?.Text || "";
-    text.setAttribute("aria-label", "Condition text");
+    text.setAttribute("aria-label", t("condition_text"));
     text.setAttribute("aria-describedby", "condition-length");
     const counter = el("small", "muted");
     counter.id = "condition-length";
@@ -105,13 +100,13 @@ async function manageConditions() {
     enabled.checked = !item?.Disabled;
     const error = feedback();
     const commit = btn(
-      "Save condition",
+      t("save_condition"),
       async () => {
         if (!text.reportValidity()) return;
         await save(
           { ID: item?.ID || "", Text: text.value.trim(), Disabled: !enabled.checked },
           false,
-          "Condition saved.",
+          t("condition_saved"),
           error,
         );
       },
@@ -119,48 +114,55 @@ async function manageConditions() {
     );
     function update() {
       const n = [...text.value.trim()].length;
-      counter.textContent = n.toLocaleString() + " of 1,000 characters";
+      counter.textContent = t("of_1_000_characters", { n: n.toLocaleString(locale) });
       text.setCustomValidity(
-        !n ? "Enter a condition." : n > 1000 ? "Shorten the condition to 1,000 characters." : "",
+        !n ? t("enter_a_condition") : n > 1000 ? t("shorten_the_condition_to_1_000") : "",
       );
       commit.disabled = !n || n > 1000;
     }
     text.oninput = update;
     update();
     modal(
-      item ? "Edit condition" : "Add condition",
-      el("p", "", "All accounts on this server"),
-      el("label", "condition-editor conditions-private", "Condition text", text, counter),
-      el("label", "condition-check", enabled, "Require acceptance before restores and undo"),
+      item ? t("edit_condition") : t("add_condition"),
+      el("p", "", t("all_accounts_on_this_server")),
+      el("label", "condition-editor conditions-private", t("condition_text"), text, counter),
+      el("label", "condition-check", enabled, t("require_acceptance_before_restores_and_undo")),
       el("p", "muted", impact),
       error,
       div(
         "actions condition-actions",
-        btn("Cancel", () => show()),
+        btn(t("cancel"), () => show()),
         commit,
       ),
     );
     text.focus();
   }
   function confirmChange(item, remove) {
-    const verb = remove ? "Remove" : item.Disabled ? "Enable" : "Disable";
     const error = feedback();
     modal(
-      verb + " condition?",
-      el("p", "", "All accounts on this server"),
+      remove ? t("remove_condition") : item.Disabled ? t("enable_condition") : t("disable_condition"),
+      el("p", "", t("all_accounts_on_this_server")),
       el("div", "condition-sample condition-text conditions-private", item.Text),
       ...(remove && item.Disabled ? [] : [el("p", "", impact)]),
       error,
       div(
         "actions condition-actions",
-        btn("Cancel", () => show()),
+        btn(t("cancel"), () => show()),
         btn(
-          verb + " condition",
+          remove
+            ? t("remove_condition_2")
+            : item.Disabled
+              ? t("enable_condition_2")
+              : t("disable_condition_2"),
           () =>
             save(
               remove ? { ID: item.ID } : { ...item, Disabled: !item.Disabled },
               remove,
-              remove ? "Condition removed." : item.Disabled ? "Condition enabled." : "Condition disabled.",
+              remove
+                ? t("condition_removed")
+                : item.Disabled
+                  ? t("condition_enabled")
+                  : t("condition_disabled"),
               error,
             ),
           "primary",
@@ -177,7 +179,7 @@ function confirmConditions(account, action, data, review) {
   const count = el("span", "muted");
   count.setAttribute("role", "status");
   const submitReview = btn(
-    action.startsWith("undo") ? "Accept and undo" : "Accept and restore",
+    action.startsWith("undo") ? t("accept_and_undo") : t("accept_and_restore"),
     async () => {
       if (active?.Name !== account || !checks.every((input) => input.checked)) return;
       return submit(action, {
@@ -190,7 +192,7 @@ function confirmConditions(account, action, data, review) {
   );
   function update() {
     const n = checks.filter((input) => input.checked).length;
-    count.textContent = n + " of " + checks.length + " accepted";
+    count.textContent = t("of_accepted", { n, count: checks.length });
     submitReview.disabled = !checks.length || n !== checks.length;
   }
   for (const item of review.Items) {
@@ -203,21 +205,15 @@ function confirmConditions(account, action, data, review) {
   update();
   const target = [data.Path, data.Target].filter(Boolean).join(" → ");
   modal(
-    "Restore conditions",
+    t("restore_conditions"),
     el("p", "condition-text", account + " · " + labels[action]),
     ...(target ? [el("code", "condition-target", target)] : []),
-    el(
-      "p",
-      "",
-      "Select each condition to accept it for this request. This review expires on " +
-        when(review.Expires) +
-        ".",
-    ),
+    el("p", "", t("select_each_condition_to_accept_it", { date: when(review.Expires) })),
     list,
     div(
       "actions condition-actions",
       count,
-      btn("Cancel", () => $("dialog").close()),
+      btn(t("cancel"), () => $("dialog").close()),
       submitReview,
     ),
   );
@@ -228,11 +224,10 @@ function conditionReceipt(job) {
   return el(
     "small",
     "",
-    Role +
-      " accepted " +
-      Count +
-      (Count === 1 ? " condition" : " conditions") +
-      " · Version " +
-      Version.slice(0, 12),
+    (Count === 1
+      ? t("accepted_condition", { role: said(Role), count: Count })
+      : t("accepted_conditions", { role: said(Role), count: Count })) +
+      " · " +
+      t("version_2", { version: Version.slice(0, 12) }),
   );
 }

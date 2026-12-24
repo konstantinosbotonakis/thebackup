@@ -5,7 +5,7 @@ function reassignable(a) {
 }
 
 function savedIdentity(e) {
-  return [e.Domain, "UID " + e.UID, creationDate(e.Created)].filter(Boolean).join(" · ");
+  return [e.Domain, t("uid", { uid: e.UID }), creationDate(e.Created)].filter(Boolean).join(" · ");
 }
 
 async function reassignHistories() {
@@ -19,7 +19,7 @@ async function reassignHistories() {
     seq = 0;
   const query = el("input", "");
   query.type = "search";
-  query.placeholder = "Find a username";
+  query.placeholder = t("find_a_username");
   query.setAttribute("aria-label", query.placeholder);
   const current = () => view.isConnected && isAdmin();
   $("view").replaceChildren(view);
@@ -28,30 +28,22 @@ async function reassignHistories() {
     document.title = title + " · TheBackup";
     const h = el("h1", "", title);
     h.tabIndex = -1;
-    view.replaceChildren(div("head", div("", h, el("p", "", help)), btn("Accounts", home)));
+    view.replaceChildren(div("head", div("", h, el("p", "", help)), btn(t("accounts"), home)));
     h.focus();
   };
   const names = () => scope.filter((a) => a.Name.includes(query.value.trim().toLowerCase()));
   function confirm(choices, activate, complete) {
     const phrase = (activate ? "ACTIVATE " : "HOLD ") + choices.length;
     const message = activate
-      ? "The current owners will gain access to the selected histories. Future schedules will resume. Automatic expiry stays off."
-      : "This pauses customer and reseller access, schedules and automatic expiry for the selected accounts. You will review access before activation.";
+      ? t("the_current_owners_will_gain_access")
+      : t("this_pauses_customer_and_reseller_access");
     const apply = async () => {
-      const status = el(
-        "p",
-        "",
-        "Checking identities and repositories. Large histories can take several minutes.",
-      );
+      const status = el("p", "", t("checking_identities_and_repositories_large_histories"));
       status.setAttribute("role", "status");
-      modal(activate ? "Checking activation" : "Checking selected histories", status);
+      modal(activate ? t("checking_activation") : t("checking_selected_histories"), status);
       const token = ++browseID;
       view.inert = true;
-      const progress = el(
-        "p",
-        "muted",
-        "Checking the selected accounts. Closing this dialog does not cancel work already in progress.",
-      );
+      const progress = el("p", "muted", t("checking_the_selected_accounts_closing_this"));
       progress.setAttribute("role", "status");
       view.prepend(progress);
       try {
@@ -67,30 +59,30 @@ async function reassignHistories() {
         if (!current() || err.locked) return;
         if (token === browseID) $("dialog").close();
         heading(
-          "Check account status",
+          t("check_account_status"),
           err.status === 409
-            ? "The selection changed before the operation started. Refresh and review the current accounts."
-            : "Some accounts may already have changed. Refresh the list before trying again.",
+            ? t("the_selection_changed_before_the_operation")
+            : t("some_accounts_may_already_have_changed"),
         );
-        view.append(el("p", "bad", err.message), btn("Refresh accounts", home, "primary"));
+        view.append(el("p", "bad", err.message), btn(t("refresh_accounts"), home, "primary"));
       } finally {
         view.inert = false;
         progress.remove();
       }
     };
     modal(
-      activate ? "Activate selected histories?" : "Place selected histories on hold?",
+      activate ? t("activate_selected_histories") : t("place_selected_histories_on_hold"),
       el("p", "history-private", choices.map((c) => c.Account).join(", ")),
       el("p", "", message),
-      accountConfirmation(phrase, activate ? "Activate histories" : "Place on hold", apply),
+      accountConfirmation(phrase, activate ? t("activate_histories") : t("place_on_hold_2"), apply),
     );
   }
 
   function results(rows) {
     const count = rows.filter((r) => r.Activated).length;
     heading(
-      "Activation results",
-      count + " of " + rows.length + " activated. Review expiry separately and refresh the recovery vault.",
+      t("activation_results"),
+      t("of_activated_review_expiry_separately_and", { count, count2: rows.length }),
     );
     const table = div("panel history-rows");
     for (const row of rows)
@@ -98,27 +90,30 @@ async function reassignHistories() {
         div(
           "row",
           el("strong", "", row.Account),
-          row.Activated ? el("span", "ok", "Active · Expiry suspended") : el("span", "bad", row.Issue),
-          btn("Review account", () => load(row.Account, "history")),
+          row.Activated
+            ? el("span", "ok", t("active") + " · " + t("expiry_suspended"))
+            : el("span", "bad", said(row.Issue)),
+          btn(t("review_account"), () => load(row.Account, "history")),
         ),
       );
-    view.append(table, div("actions", btn("Back to accounts", home, "primary")));
+    view.append(table, div("actions", btn(t("back_to_accounts"), home, "primary")));
   }
 
   function reviewAccess(held, choices) {
     const ready = held.filter((r) => r.Recovery);
     heading(
-      "Review access",
-      ready.length +
-        " of " +
-        held.length +
-        " histories on hold. Select the customers who should regain access.",
+      t("review_access"),
+      t("of_histories_on_hold_select_the", { count: ready.length, count2: held.length }),
     );
     const picked = new Map();
     const list = div("panel history-rows");
-    const activate = btn("Review activation", () => confirm([...picked.values()], true, results), "primary");
+    const activate = btn(
+      t("review_activation"),
+      () => confirm([...picked.values()], true, results),
+      "primary",
+    );
     function update() {
-      activate.textContent = "Review activation (" + picked.size + ")";
+      activate.textContent = t("review_activation_2", { count: picked.size });
       activate.disabled = !picked.size;
     }
     const checks = [];
@@ -126,7 +121,7 @@ async function reassignHistories() {
       const name = row.Account;
       const r = row.Recovery;
       if (!r) {
-        list.append(div("row", el("strong", "", name), el("span", "bad", row.Issue)));
+        list.append(div("row", el("strong", "", name), el("span", "bad", said(row.Issue))));
         continue;
       }
       const saved = choices.find((c) => c.Account === name);
@@ -138,51 +133,58 @@ async function reassignHistories() {
         el(
           "small",
           "",
-          "Saved · " +
+          t("saved_2") +
+            " · " +
             savedIdentity({ Domain: r.PreviousDomain, UID: r.PreviousUID, Created: r.PreviousCreated }),
         ),
         ...historyOriginLine(r.Origin),
         el(
           "small",
           "",
-          "Current · " + savedIdentity({ Domain: r.Domain, UID: r.CurrentUID, Created: r.CurrentCreated }),
+          t("current") +
+            " · " +
+            savedIdentity({ Domain: r.Domain, UID: r.CurrentUID, Created: r.CurrentCreated }),
         ),
         el(
           "small",
           "",
-          "WHM owner · " +
+          t("whm_owner") +
+            " · " +
             r.CurrentOwner +
             " · " +
-            r.Schedules +
-            " schedules · " +
-            r.Protected +
-            " protected points",
+            t("schedules_2", { schedules: r.Schedules }) +
+            " · " +
+            t("protected_points", { protected: r.Protected }),
         ),
-        el("small", "", "Customer access · " + ["Home backups", ...(r.Access || [])].join(", ")),
+        el(
+          "small",
+          "",
+          t("customer_access") +
+            " · " +
+            [t("home_backups"), ...(r.Access || []).map((name) => said(name))].join(", "),
+        ),
         el(
           "small",
           "",
           r.ResellerRetained
-            ? "Reseller " +
-                r.ResellerName +
+            ? t("reseller_2", { resellerName: r.ResellerName }) +
                 " · " +
-                ["History and activity", ...(r.ResellerRights || []).map((k) => resellerLabels[k] || k)].join(
-                  ", ",
-                )
-            : "No reseller access",
+                [
+                  t("history_and_activity"),
+                  ...(r.ResellerRights || []).map((k) => resellerLabels[k] || k),
+                ].join(", ")
+            : t("no_reseller_access"),
         ),
         el("code", "history-id", saved.ID),
         el(
           "label",
           "condition-check",
           box,
-          row.VerifyOwner
-            ? "I checked the ownership change and approve access for " + name
-            : "Activate for " + name,
+          row.VerifyOwner ? t("i_checked_the_ownership_change_and", { name }) : t("activate_for", { name }),
         ),
       );
       if (row.VerifyOwner)
-        customer.prepend(el("small", "bad", "Check ownership before giving this customer access."));
+        customer.prepend(el("small", "bad", t("check_ownership_before_giving_this_customer")));
       box.onchange = () => {
         if (box.checked)
           picked.set(name, {
@@ -203,10 +205,10 @@ async function reassignHistories() {
       list,
       div(
         "actions reassign-actions",
-        btn("Leave on hold", home),
+        btn(t("leave_on_hold"), home),
         ...(checks.length
           ? [
-              btn("Select unchanged accounts", () =>
+              btn(t("select_unchanged_accounts"), () =>
                 checks.forEach((box) => {
                   box.checked = true;
                   box.onchange();
@@ -226,48 +228,46 @@ async function reassignHistories() {
     const status = el("p", "muted", "");
     status.setAttribute("role", "status");
     const hold = btn(
-      "Review selection",
+      t("review_selection"),
       () => {
         const chosen = [...choices.values()];
         confirm(chosen, false, (held) => reviewAccess(held, chosen));
       },
       "primary",
     );
-    const clear = btn("Clear selection", () => controls.forEach((c) => c.pick("")), "link");
-    const exact = btn("Select identity matches", () => controls.forEach((c) => c.match()));
-    const dates = btn("Check backup dates", async () => {
+    const clear = btn(t("clear_selection"), () => controls.forEach((c) => c.pick("")), "link");
+    const exact = btn(t("select_identity_matches"), () => controls.forEach((c) => c.match()));
+    const dates = btn(t("check_backup_dates"), async () => {
       const id = ++seq;
       const open = () => current() && id === seq && list.isConnected;
       actions.inert = list.inert = true;
       try {
         let verified = 0;
         for (let i = 0; i < controls.length; i++) {
-          status.textContent = "Reading primary repositories · " + (i + 1) + " of " + controls.length;
+          status.textContent =
+            t("reading_primary_repositories") + " · " + t("of_3", { count: i + 1, count2: controls.length });
           if (await controls[i].check(open)) verified++;
           if (!open()) return;
         }
         newest.hidden = !controls.some((c) => c.hasLatest());
         status.className = verified === controls.length ? "muted" : "bad";
         status.textContent =
-          "Dates verified for " +
-          verified +
-          " of " +
-          controls.length +
-          " accounts. " +
+          t("dates_verified_for_of_accounts", { verified, count: controls.length }) +
+          " " +
           (verified !== controls.length
-            ? "Review the accounts marked below."
+            ? t("review_the_accounts_marked_below")
             : newest.hidden
-              ? "No newer history could be selected."
-              : "Ties are skipped.");
+              ? t("no_newer_history_could_be_selected")
+              : t("ties_are_skipped"));
       } finally {
         actions.inert = list.inert = false;
       }
     });
-    const newest = btn("Choose newest backups", () => controls.forEach((c) => c.latest()));
+    const newest = btn(t("choose_newest_backups"), () => controls.forEach((c) => c.latest()));
     newest.hidden = true;
     const actions = div("actions reassign-actions", exact, dates, newest, clear, hold);
     const update = () => {
-      hold.textContent = "Review selection (" + choices.size + ")";
+      hold.textContent = t("review_selection_2", { count: choices.size });
       hold.disabled = clear.disabled = choices.size === 0;
       exact.disabled = !controls.some((c) => c.matchID && !c.unavailable());
       dates.disabled = controls.length === 0;
@@ -279,24 +279,30 @@ async function reassignHistories() {
       const name = row.Account,
         h = row.View;
       if (!h) {
-        list.append(div("row", el("strong", "", name), el("span", "muted", row.Issue)));
+        list.append(div("row", el("strong", "", name), el("span", "muted", said(row.Issue))));
         continue;
       }
       const account = div(
         "grow",
         el("strong", "", name),
-        el("small", "", "Current · " + savedIdentity({ ...h.Live, Domain: h.Domain })),
-        el("small", "", "WHM owner · " + h.Owner),
+        el("small", "", t("current") + " · " + savedIdentity({ ...h.Live, Domain: h.Domain })),
+        el("small", "", t("whm_owner") + " · " + h.Owner),
       );
       const source = el("select", "");
-      source.setAttribute("aria-label", "Saved history for " + name);
+      source.setAttribute("aria-label", t("saved_history_for", { name }));
       const detail = div("reassign-detail");
       const feedback = el("small", "", "");
       const populate = () => {
-        source.replaceChildren(new Option("Skip this account", ""));
+        source.replaceChildren(new Option(t("skip_this_account"), ""));
         for (const entry of row.View.Entries) {
           const label =
-            (entry.Current ? (entry.Held ? "On hold" : entry.Matches ? "Active" : "Saved") : "Previous") +
+            (entry.Current
+              ? entry.Held
+                ? t("on_hold")
+                : entry.Matches
+                  ? t("active")
+                  : t("saved_2")
+              : t("previous")) +
             " · " +
             savedIdentity(entry) +
             " · " +
@@ -314,19 +320,25 @@ async function reassignHistories() {
         if (e) {
           choices.set(name, { Account: name, ID: e.ID, Approval: e.Select, Latest: useLatest });
           const count =
-            e.Count < 0 ? "Count unavailable" : e.Count + " recovery " + (e.Count === 1 ? "point" : "points");
+            e.Count < 0
+              ? t("count_unavailable")
+              : e.Count === 1
+                ? t("recovery_point_3", { count: e.Count })
+                : t("recovery_points_3", { count: e.Count });
           detail.append(
             el(
               "small",
               e.Matches ? "ok" : "bad",
-              e.Matches ? "Same cPanel identity" : "Different cPanel identity · Verify ownership",
+              e.Matches
+                ? t("same_cpanel_identity")
+                : t("different_cpanel_identity") + " · " + t("verify_ownership"),
             ),
             ...historyOriginLine(e.Origin),
-            el("small", "", count + (e.Latest ? " · Last backup " + when(e.Latest) : "")),
+            el("small", "", count + (e.Latest ? " · " + t("last_backup", { date: when(e.Latest) }) : "")),
             el(
               "details",
               "",
-              el("summary", "", "History ID · " + e.ID.slice(0, 8)),
+              el("summary", "", t("history_id") + " · " + e.ID.slice(0, 8)),
               el("code", "history-id", e.ID),
             ),
           );
@@ -367,8 +379,8 @@ async function reassignHistories() {
             feedback.className = "muted";
             const latest = row.View.Entries.find((e) => e.ID === row.Recent);
             feedback.textContent = latest
-              ? "Newest · " + when(latest.Latest) + " · " + latest.ID.slice(0, 8)
-              : "No single newer history to select.";
+              ? t("newest") + " · " + when(latest.Latest) + " · " + latest.ID.slice(0, 8)
+              : t("no_single_newer_history_to_select");
             return true;
           } catch (e) {
             if (!open()) return;
@@ -378,24 +390,24 @@ async function reassignHistories() {
             if (viaDate || source.disabled) pick("");
             feedback.className = "bad";
             feedback.textContent = source.disabled
-              ? "This review is out of date. Refresh accounts before selecting a history."
-              : "Could not verify every repository. Check storage and try again.";
+              ? t("this_review_is_out_of_date")
+              : t("could_not_verify_every_repository_check");
             return false;
           }
         },
       });
       list.append(div("row reassign-row", account, div("reassign-source", source, feedback, detail)));
     }
-    const selectionHelp = el("small", "muted", "Clear the selection to search or change pages.");
+    const selectionHelp = el("small", "muted", t("clear_the_selection_to_search_or"));
     update();
     body.replaceChildren(actions, selectionHelp, status, list);
   }
 
   const body = div("");
-  const prev = btn("Previous", () => read(page - 1));
-  const next = btn("Next", () => read(page + 1));
+  const prev = btn(t("previous"), () => read(page - 1));
+  const next = btn(t("next"), () => read(page + 1));
   const total = el("span", "muted", "");
-  const find = btn("Find", () => read(0));
+  const find = btn(t("find"), () => read(0));
   const filters = div("actions filters", query, find, prev, total, next);
   async function read(index) {
     const id = ++seq;
@@ -405,13 +417,13 @@ async function reassignHistories() {
     next.hidden = (page + 1) * limit >= entries.length;
     const slice = entries.slice(page * limit, (page + 1) * limit);
     total.textContent = slice.length
-      ? page * limit + 1 + "–" + (page * limit + slice.length) + " of " + entries.length
+      ? t("of_5", { count: page * limit + 1, count2: page * limit + slice.length, count3: entries.length })
       : "";
     if (!slice.length) {
-      body.replaceChildren(el("p", "muted", "No matching accounts."));
+      body.replaceChildren(el("p", "muted", t("no_matching_accounts")));
       return;
     }
-    body.replaceChildren(el("p", "muted", "Checking current cPanel identities…"));
+    body.replaceChildren(el("p", "muted", t("checking_current_cpanel_identities")));
     const { HistoryRows } = await api("historyCandidates", { Targets: slice.map((a) => a.Name) });
     if (id === seq && current()) choose(HistoryRows);
   }
@@ -421,18 +433,7 @@ async function reassignHistories() {
       read(0).catch(report);
     }
   };
-  heading(
-    "Reassign histories",
-    "Match saved backups to current cPanel accounts. Changes apply only to the histories you select.",
-  );
-  view.append(
-    filters,
-    el(
-      "p",
-      "muted",
-      "Check backup dates to compare primary repositories. A recent backup alone cannot confirm ownership.",
-    ),
-    body,
-  );
+  heading(t("reassign_histories"), t("match_saved_backups_to_current_cpanel"));
+  view.append(filters, el("p", "muted", t("check_backup_dates_to_compare_primary")), body);
   await read(0);
 }

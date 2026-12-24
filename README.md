@@ -25,6 +25,12 @@ Use the account name at the top right to switch accounts or open **All accounts*
 
 The main page says that an account is safe when the last backup succeeded, a schedule is active, a copy exists away from the server and no copy is behind. TheBackup records the time of each copy from this version on. An existing copy shows as empty until the next backup or **Update the copies** finishes. Shared jobs count towards the schedule after their first backup of the account.
 
+### Languages
+
+The panel is in Greek and English. It opens in Greek. Use **EN** or **ΕΛ** at the top right to switch. The browser remembers the choice separately for WHM and cPanel.
+
+Every text is in `panel/i18n/el.json` and `panel/i18n/en.json`. The service writes its messages in English, and `panel/i18n/service.el.json` holds their Greek translations. A message without a translation appears unchanged. `go test` fails when a text is missing in either language, is no longer used, or when a new service message has no translation. The command line stays in English. Email alerts contain both languages.
+
 ### Reseller access in WHM
 
 Only a server administrator can link a reseller to a customer. Start in **Accounts → Reseller defaults**. These rules apply to linked accounts only. **Allow** and **Deny** can be overridden for individual accounts. **Never** blocks the action across the server. If you remove a **Never** rule, saved exceptions take effect again.

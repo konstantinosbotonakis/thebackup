@@ -1,22 +1,22 @@
-const dnsCount = (n) => n.toLocaleString() + (n === 1 ? " record set" : " record sets");
-const dnsAction = (c) => (!c.Current?.length ? "Add" : c.Backup?.length ? "Replace" : "Remove");
+const dnsCount = (n) =>
+  n === 1
+    ? t("record_set", { n: n.toLocaleString(locale) })
+    : t("record_sets", { n: n.toLocaleString(locale) });
+const dnsAction = (c) => (!c.Current?.length ? t("add_2") : c.Backup?.length ? t("replace") : t("remove_2"));
 
 async function dnsZones(point) {
   notice();
   const request = ++browseID;
-  modal("DNS recovery", el("p", "", "Checking the domains on this account…"));
+  modal(t("dns_recovery"), el("p", "", t("checking_the_domains_on_this_account")));
   const { Zones = [] } = await api("zones", { ID: point.ID });
   if (request !== browseID || !$("dialog").open) return;
   if (!Zones.length) {
-    modal(
-      "DNS recovery",
-      el("p", "", "This backup contains no DNS zones for domains currently on this account."),
-    );
+    modal(t("dns_recovery"), el("p", "", t("this_backup_contains_no_dns_zones")));
     return;
   }
   async function compareZone(zone) {
     const seq = ++browseID;
-    modal("Compare DNS records", el("p", "", "Reading " + zone + " from this backup and cPanel…"));
+    modal(t("compare_dns_records"), el("p", "", t("reading_from_this_backup_and_cpanel", { zone })));
     const { DNS } = await api("dnsReview", { ID: point.ID, Target: zone });
     if (seq !== browseID || !$("dialog").open) return;
     dnsChoice(point, DNS);
@@ -25,25 +25,25 @@ async function dnsZones(point) {
   const select = el("select", "");
   Zones.forEach((name) => select.append(new Option(name, name)));
   modal(
-    "DNS recovery",
+    t("dns_recovery"),
     el("p", "", active.Name + " · " + when(point.Time)),
-    el("label", "mail-field", "Domain", select),
+    el("label", "mail-field", t("domain"), select),
     div(
       "actions",
-      btn("Cancel", () => $("dialog").close()),
-      btn("Compare records", () => compareZone(select.value), "primary", "dns"),
+      btn(t("cancel"), () => $("dialog").close()),
+      btn(t("compare_records"), () => compareZone(select.value), "primary", "dns"),
     ),
   );
 }
 
 function dnsValues(label, records) {
   const col = div("dns-values", el("small", "", label));
-  if (!records?.length) col.append(el("span", "muted", "No records"));
+  if (!records?.length) col.append(el("span", "muted", t("no_records")));
   for (const record of records || []) {
     const value = record.data
       .map((field) => (record.record_type === "TXT" ? JSON.stringify(field) : field))
       .join(" ");
-    col.append(el("code", "", value), el("small", "", "TTL " + record.ttl + " s"));
+    col.append(el("code", "", value), el("small", "", t("ttl_s", { ttl: record.ttl })));
   }
   return col;
 }
@@ -54,32 +54,32 @@ function dnsChoice(point, dns) {
   const stats = el(
     "p",
     "muted",
-    dns.Identical +
-      " matching sets · " +
-      dns.Protected +
-      " managed records kept · Current serial " +
-      dns.Serial,
+    t("matching_sets", { identical: dns.Identical }) +
+      " · " +
+      t("managed_records_kept", { protected: dns.Protected }) +
+      " · " +
+      t("current_serial", { serial: dns.Serial }),
   );
   if (!changes.length) {
     modal(
-      "DNS records match",
+      t("dns_records_match"),
       context(),
       stats,
-      el("p", "", "All supported records already match this backup."),
+      el("p", "", t("all_supported_records_already_match_this")),
     );
     return;
   }
   const picked = new Set();
   const search = el("input", "");
   search.type = "search";
-  search.placeholder = "Find a name or type";
+  search.placeholder = t("find_a_name_or_type");
   search.setAttribute("aria-label", search.placeholder);
   const list = div("dns-list");
   const count = el("span", "muted");
   count.setAttribute("role", "status");
-  const review = btn("Review changes", confirm, "primary", "arrow");
+  const review = btn(t("review_changes"), confirm, "primary", "arrow");
   const clear = btn(
-    "Clear",
+    t("clear"),
     () => {
       picked.clear();
       draw();
@@ -87,14 +87,14 @@ function dnsChoice(point, dns) {
     "link",
   );
   let visible = [];
-  const missing = btn("Select missing", () => {
+  const missing = btn(t("select_missing"), () => {
     for (const i of visible) if (!changes[i].Current?.length) picked.add(i);
     draw();
   });
   function update() {
-    count.textContent = dnsCount(picked.size) + " selected";
+    count.textContent = t("selected_3", { records: dnsCount(picked.size) });
     review.disabled = !picked.size || picked.size > 2500;
-    if (picked.size > 2500) count.textContent = "Choose up to 2,500 sets at a time.";
+    if (picked.size > 2500) count.textContent = t("choose_up_to_2_500_sets");
   }
   function draw() {
     const filter = search.value.toLowerCase().trim();
@@ -118,25 +118,21 @@ function dnsChoice(point, dns) {
         el("strong", "", c.Name + " " + c.Kind),
         el("span", !c.Backup?.length ? "bad" : c.Current?.length ? "muted" : "ok", dnsAction(c)),
       );
-      const details = div("dns-pair", dnsValues("Current", c.Current), dnsValues("Backup", c.Backup));
+      const details = div("dns-pair", dnsValues(t("current"), c.Current), dnsValues(t("backup"), c.Backup));
       details.id = "dns-pair-" + i;
       box.setAttribute("aria-describedby", details.id);
       rows.append(div("dns-set", label, details));
     }
-    if (!visible.length) rows.append(el("p", "", "No changed records match this search."));
+    if (!visible.length) rows.append(el("p", "", t("no_changed_records_match_this_search")));
     list.replaceChildren(rows);
     update();
   }
   function show() {
     modal(
-      "Compare DNS records",
+      t("compare_dns_records"),
       context(),
       stats,
-      el(
-        "p",
-        "",
-        "Each selection restores all values for that name and type. Unselected records stay as they are.",
-      ),
+      el("p", "", t("each_selection_restores_all_values_for")),
       div("dns-tools", search, missing, clear),
       list,
       div("actions dns-bottom", count, review),
@@ -153,12 +149,12 @@ function dnsChoice(point, dns) {
         div(
           "dns-set",
           el("strong", c.Backup?.length ? "" : "bad", dnsAction(c) + " · " + c.Name + " " + c.Kind),
-          div("dns-pair", dnsValues("Current", c.Current), dnsValues("After restore", c.Backup)),
+          div("dns-pair", dnsValues(t("current"), c.Current), dnsValues(t("after_restore"), c.Backup)),
         ),
       );
     }
     const save = btn(
-      "Restore DNS",
+      t("restore_dns"),
       () =>
         submit("restoreDNS", {
           ID: point.ID,
@@ -176,18 +172,12 @@ function dnsChoice(point, dns) {
     };
     save.disabled = overwrite;
     modal(
-      "Restore " + dnsCount(groups.length) + "?",
+      t("restore_2", { records: dnsCount(groups.length) }),
       context(),
-      el(
-        "p",
-        "",
-        "Changes affect this cPanel zone. If another provider hosts your public DNS, update it separately. The restore stops if the zone has changed.",
-      ),
+      el("p", "", t("changes_affect_this_cpanel_zone_if")),
       rows,
-      ...(overwrite
-        ? [el("label", "restore-option", ack, "I confirm the replacements or removals shown above.")]
-        : []),
-      div("actions", btn("Go back", show), save),
+      ...(overwrite ? [el("label", "restore-option", ack, t("i_confirm_the_replacements_or_removals"))] : []),
+      div("actions", btn(t("go_back"), show), save),
     );
   }
   search.oninput = draw;
@@ -196,17 +186,13 @@ function dnsChoice(point, dns) {
 
 function undoDNS(job) {
   modal(
-    "Undo DNS restore?",
+    t("undo_dns_restore_2"),
     el("p", "dns-context", job.Target + " · " + when(job.Finished)),
-    el(
-      "p",
-      "",
-      "Return the affected records to their previous values. The undo stops if the zone has changed since this restore.",
-    ),
+    el("p", "", t("return_the_affected_records_to_their")),
     div(
       "actions",
-      btn("Cancel", () => $("dialog").close()),
-      btn("Undo DNS restore", () => submit("undoDNS", { ID: job.ID }), "primary", "history"),
+      btn(t("cancel"), () => $("dialog").close()),
+      btn(t("undo_dns_restore"), () => submit("undoDNS", { ID: job.ID }), "primary", "history"),
     ),
   );
 }

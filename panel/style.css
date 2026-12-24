@@ -177,8 +177,9 @@ footer {
     max-width: 210px;
     margin: auto;
   }
-  #security button {
-    font-size: 13px;
+  /* The lock alone is enough here. Screen readers still get the word. */
+  #security button:has(svg) {
+    font-size: 0;
     padding: 7px;
   }
 }
@@ -689,6 +690,9 @@ dialog select {
 .filters input {
   flex: 1;
   min-width: 170px;
+}
+.filters select {
+  max-width: 100%;
 }
 .database-list {
   margin-top: 20px;
@@ -3361,6 +3365,7 @@ button > svg:last-child:not(:first-child) {
 }
 .list-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
@@ -3560,6 +3565,7 @@ button > svg:last-child:not(:first-child) {
 }
 .settings .keep label {
   display: grid;
+  align-content: start;
   gap: 1px;
   margin: 0;
   padding: 12px 14px;

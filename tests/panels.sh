@@ -124,9 +124,14 @@ test "$(stat -c %U "$out")" = root
 for user in alice partner root; do
  su -s /bin/sh "$user" -c "REMOTE_USER=$user REQUEST_METHOD=GET QUERY_STRING=view=panel SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example perl /packaging/panel.pl" > /tmp/page
  grep -qi 'Content-Security-Policy:' /tmp/page
+ grep -q '<html lang="el">' /tmp/page
  grep -q '<title>TheBackup' /tmp/page
  grep -Fq '<footer class="wrap"><span>TheBackup 0.1.0</span></footer>' /tmp/page
 done
+view(){ REMOTE_USER=root REQUEST_METHOD=GET QUERY_STRING="$1" SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example perl /packaging/panel.pl;}
+view 'view=panel&lang=en' >/tmp/page
+grep -q '<html lang="en">' /tmp/page
+grep -q 'serviceTexts = {};' /tmp/page
 payload='{"Action":"list"}'
 printf %s "$payload" | su -s /bin/sh alice -c "REMOTE_USER=alice REQUEST_METHOD=POST SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example HTTPS=on HTTP_ORIGIN=https://lab.example HTTP_X_THEBACKUP=1 CONTENT_LENGTH=${#payload} CONTENT_TYPE=application/json perl /packaging/panel.pl" > /tmp/response
 grep -q '"Role":"Account"' /tmp/response
@@ -157,14 +162,15 @@ sub end { print "\n[liveapi closed]" }
 PM
 for user in partner root; do
  su -s /bin/sh "$user" -c "REMOTE_USER=$user REQUEST_METHOD=GET SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example perl /packaging/panel.pl" >/tmp/page
- perl -0777 -ne 'exit !(/\AContent-Type: text\/html[^\n]*\r\nCache-Control: no-store\r\n\r\n\[whm header TheBackup \/cgi\/addon_thebackup\.cgi jupiter\].*<iframe id="thebackup" src="\?view=panel".*\[whm footer jupiter\]\s*\z/s)' /tmp/page
+ perl -0777 -ne 'exit !(/\AContent-Type: text\/html[^\n]*\r\nCache-Control: no-store\r\n\r\n\[whm header TheBackup \/cgi\/addon_thebackup\.cgi jupiter\].*<iframe id="thebackup" title="TheBackup"><\/iframe>.*frame\.src = "\?view=panel" \+ .*\[whm footer jupiter\]\s*\z/s)' /tmp/page
 done
+view 'view=panel&lang=xx' | grep -q '<iframe id="thebackup"'
 # cPanel closes the session unless its LiveAPI connection outlives the page.
 cp /packaging/panel.pl /tmp/index.live.pl
 for view in '' view=panel;do
  su -s /bin/sh alice -c "REMOTE_USER=alice REQUEST_METHOD=GET QUERY_STRING=$view SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example perl /tmp/index.live.pl" >/tmp/page
  if test -n "$view";then break;fi
- perl -0777 -ne 'exit !(/\AContent-Type: text\/html[^\n]*\r\nCache-Control: no-store\r\n\r\n\[cpanel header TheBackup\]\n.*<iframe id="thebackup" src="\?view=panel".*\[cpanel footer\]\n\n\[liveapi closed\]\z/s)' /tmp/page
+ perl -0777 -ne 'exit !(/\AContent-Type: text\/html[^\n]*\r\nCache-Control: no-store\r\n\r\n\[cpanel header TheBackup\]\n.*<iframe id="thebackup" title="TheBackup"><\/iframe>.*frame\.src = "\?view=panel" \+ .*\[cpanel footer\]\n\n\[liveapi closed\]\z/s)' /tmp/page
 done
 grep -q '<title>TheBackup' /tmp/page
 test "$(tail -n 1 /tmp/page)" = '[liveapi closed]'

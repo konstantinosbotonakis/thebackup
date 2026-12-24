@@ -1,13 +1,13 @@
 const cloneParts = {
-  home: "Home files",
-  mysql: "MySQL and users",
-  postgres: "PostgreSQL and users",
-  mailconfig: "Email settings",
-  mail: "Email messages",
-  ftp: "FTP accounts",
-  dns: "DNS zones",
-  ssl: "SSL certificates",
-  cron: "Cron jobs",
+  home: t("home_files"),
+  mysql: t("mysql_and_users"),
+  postgres: t("postgresql_and_users"),
+  mailconfig: t("email_settings"),
+  mail: t("email_messages"),
+  ftp: t("ftp_accounts"),
+  dns: t("dns_zones"),
+  ssl: t("ssl_certificates"),
+  cron: t("cron_jobs"),
 };
 
 async function editClone(g) {
@@ -16,27 +16,19 @@ async function editClone(g) {
   if (seq !== revision || tab !== "plans") return;
   if (!peers.length) {
     modal(
-      "Pair a receiving server",
-      el(
-        "p",
-        "",
-        "Use a dedicated SSH key and verify the host key before pairing. Only root can register a server.",
-      ),
-      el("p", "", "On the destination, allow the accounts that may be created."),
+      t("pair_a_receiving_server"),
+      el("p", "", t("use_a_dedicated_ssh_key_and")),
+      el("p", "", t("on_the_destination_allow_the_accounts")),
       el("code", "condition-target", "thebackup clone-allow east --refresh alice"),
-      el(
-        "p",
-        "",
-        "Restrict the source key to the receiver command in the destination’s authorized_keys file.",
-      ),
+      el("p", "", t("restrict_the_source_key_to_the")),
       el("code", "condition-target", 'restrict,command="/usr/local/thebackup/thebackup clone-receive east"'),
-      el("p", "", "On this server, register the verified SSH alias under a short name."),
+      el("p", "", t("on_this_server_register_the_verified")),
       el("code", "condition-target", "thebackup clone-add standby my-ssh-alias"),
       div(
         "actions",
-        btn("Close", () => $("dialog").close()),
+        btn(t("close"), () => $("dialog").close()),
         btn(
-          "Check again",
+          t("check_again"),
           async () => {
             $("dialog").close();
             await editClone(g);
@@ -54,7 +46,7 @@ async function editClone(g) {
 function cloneEditor(c, peers) {
   const target = el("select", "");
   target.required = true;
-  target.append(new Option("Select a paired server", ""));
+  target.append(new Option(t("select_a_paired_server"), ""));
   for (const p of peers) target.append(new Option(p.Name, p.Name));
   const paired = peers.find((p) => p.Name === c.Peer && p.Version === c.Version);
   target.value = paired?.Name || "";
@@ -72,7 +64,7 @@ function cloneEditor(c, peers) {
   owner.maxLength = 16;
   pkg.value = c.Package || "";
   pkg.maxLength = 128;
-  owner.placeholder = pkg.placeholder = "Use the account package";
+  owner.placeholder = pkg.placeholder = t("use_the_account_package");
   const desc = el("p", "muted");
   desc.setAttribute("role", "status");
   const fields = {},
@@ -93,11 +85,11 @@ function cloneEditor(c, peers) {
     if (refresh.disabled) refresh.checked = false;
     desc.textContent = !peer
       ? c.Peer
-        ? "The saved pairing has changed. Choose the server again."
-        : "Only servers paired by root are listed."
+        ? t("the_saved_pairing_has_changed_choose")
+        : t("only_servers_paired_by_root_are")
       : peer.Refresh
-        ? "Only accounts previously created by this pairing can be refreshed."
-        : "The receiving server allows new accounts only.";
+        ? t("only_accounts_previously_created_by_this")
+        : t("the_receiving_server_allows_new_accounts");
   }
   target.onchange = () => {
     refresh.checked = false;
@@ -107,24 +99,20 @@ function cloneEditor(c, peers) {
   return {
     element: div(
       "clone-editor",
-      el("label", "path-field", "Receiving server", target),
+      el("label", "path-field", t("receiving_server"), target),
       desc,
-      el("label", "", refresh, "Refresh accounts this pairing created"),
-      el("label", "", suspend, "Suspend the destination account after restore"),
-      el(
-        "p",
-        "muted",
-        "Use an isolated standby. Sites and mail can start during a restore, before suspension takes effect.",
-      ),
+      el("label", "", refresh, t("refresh_accounts_this_pairing_created")),
+      el("label", "", suspend, t("suspend_the_destination_account_after_restore")),
+      el("p", "muted", t("use_an_isolated_standby_sites_and")),
       el(
         "details",
         "",
-        el("summary", "", "Destination owner and package"),
-        el("label", "path-field", "Owner override", owner),
-        el("label", "path-field", "Package override", pkg),
+        el("summary", "", t("destination_owner_and_package")),
+        el("label", "path-field", t("owner_override"), owner),
+        el("label", "path-field", t("package_override"), pkg),
       ),
-      el("h2", "subhead", "Account contents"),
-      el("p", "muted", "Panel settings are required. Leave cron jobs off to avoid running work twice."),
+      el("h2", "subhead", t("account_contents")),
+      el("p", "muted", t("panel_settings_are_required_leave_cron")),
       parts,
     ),
     read() {
@@ -145,11 +133,10 @@ function cloneEditor(c, peers) {
 
 function cloneDescription(c) {
   return (
-    "Clone to " +
-    c.Peer +
+    t("clone_to_2", { peer: c.Peer }) +
     " · " +
-    (c.Refresh ? "Create and refresh" : "Create only") +
-    (c.Suspend ? " · Suspend after restore" : "")
+    (c.Refresh ? t("create_and_refresh") : t("create_only")) +
+    (c.Suspend ? " · " + t("suspend_after_restore") : "")
   );
 }
 
@@ -161,7 +148,7 @@ function confirmClone(g, run, proceed, members, jobs = []) {
   typed.spellcheck = false;
   typed.autocapitalize = "none";
   const commit = btn(
-    run ? "Start clone" : "Save clone job",
+    run ? t("start_clone") : t("save_clone_job"),
     () => {
       if (typed.value === c.Peer) return proceed(typed.value);
     },
@@ -175,54 +162,52 @@ function confirmClone(g, run, proceed, members, jobs = []) {
     .filter(([key]) => !c.Skip?.includes(key))
     .map(([, label]) => label);
   modal(
-    run ? "Clone matching accounts?" : "Enable this clone job?",
+    run ? t("clone_matching_accounts") : t("enable_this_clone_job"),
     div(
       "creation-confirm clone-private",
       el("p", "muted", g.Plan.Name),
       div(
         "clone-route",
-        div("", el("small", "", "Source"), el("strong", "", "This server")),
+        div("", el("small", "", t("source")), el("strong", "", t("this_server"))),
         icon("arrow"),
-        div("", el("small", "", "Destination"), el("strong", "", c.Peer)),
+        div("", el("small", "", t("destination")), el("strong", "", c.Peer)),
       ),
-      el(
-        "p",
-        "",
-        c.Refresh
-          ? "This can replace live data on accounts created by this pairing. Other existing accounts are refused."
-          : "Only new accounts can be created.",
-      ),
+      el("p", "", c.Refresh ? t("this_can_replace_live_data_on") : t("only_new_accounts_can_be_created")),
       el(
         "p",
         c.Suspend ? "muted" : "bad",
         c.Suspend
-          ? "The receiver will suspend each account after restore."
-          : "Destination accounts can become active immediately.",
+          ? t("the_receiver_will_suspend_each_account")
+          : t("destination_accounts_can_become_active_immediately"),
       ),
-      el("p", "muted", ["Panel settings", ...selected].join(" · ")),
+      el("p", "muted", [t("panel_settings"), ...selected].join(" · ")),
       ...(g.Plan.Scope.Exclude?.length
-        ? [el("p", "muted", "Excluded paths · " + g.Plan.Scope.Exclude.join(", "))]
+        ? [el("p", "muted", t("excluded_paths") + " · " + g.Plan.Scope.Exclude.join(", "))]
         : []),
       ...(c.Owner || c.Package
         ? [
             el(
               "p",
               "",
-              "Owner · " + (c.Owner || "From package") + " / Package · " + (c.Package || "From package"),
+              t("owner") +
+                " · " +
+                t("package_2", { owner: c.Owner || t("from_package") }) +
+                " · " +
+                (c.Package || t("from_package")),
             ),
           ]
         : []),
       ...(!run
         ? [
             el("p", "", sharedTiming(g, jobs)),
-            el("p", "muted", "Account selection · " + describeGroup(g.Filter)),
+            el("p", "muted", t("account_selection") + " · " + describeGroup(g.Filter)),
           ]
         : []),
       ...(members ? [showMembers(members)] : []),
-      el("label", "mail-field", "Type " + c.Peer + " to confirm", typed),
+      el("label", "mail-field", t("type_to_confirm_4", { peer: c.Peer }), typed),
       div(
         "actions ftp-actions",
-        btn("Cancel", () => $("dialog").close()),
+        btn(t("cancel"), () => $("dialog").close()),
         commit,
       ),
     ),

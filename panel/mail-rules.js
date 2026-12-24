@@ -1,7 +1,7 @@
 const mailRuleKinds = [
-  ["defaultAddresses", "Defaults", "Mail sent to an address that has no mailbox"],
-  ["globalFilters", "Global", "Filters for incoming mail across this account"],
-  ["mailboxFilters", "Mailbox", "Filters for individual mailboxes"],
+  ["defaultAddresses", t("defaults"), t("mail_sent_to_an_address_that")],
+  ["globalFilters", t("global"), t("filters_for_incoming_mail_across_this")],
+  ["mailboxFilters", t("mailbox"), t("filters_for_individual_mailboxes")],
 ];
 
 function mailRuleChoice(point) {
@@ -13,7 +13,7 @@ function mailRuleChoice(point) {
   async function choose() {
     if (!isAdmin()) {
       const seq = ++browseID;
-      modal("Mail rules", el("p", "routing-private", "Checking your current permissions…"));
+      modal(t("mail_rules"), el("p", "routing-private", t("checking_your_current_permissions")));
       const details = await api("status", {}, account);
       if (!$("dialog").open || active?.Name !== account || seq !== browseID) return;
       const fresh = details.State?.Points?.find((p) => p.ID === point.ID);
@@ -27,11 +27,9 @@ function mailRuleChoice(point) {
       }
     }
     modal(
-      "Mail rules",
+      t("mail_rules"),
       el("p", "routing-private", active.Name, " · ", when(point.Time)),
-      ...(!available.length
-        ? [el("p", "muted", "There are no mail rules available with your current permissions.")]
-        : []),
+      ...(!available.length ? [el("p", "muted", t("there_are_no_mail_rules_available"))] : []),
       ...available.map(([kind, , note]) =>
         div(
           "restore-choice",
@@ -41,7 +39,7 @@ function mailRuleChoice(point) {
       ),
     );
   }
-  return [{ title: "Mail rules", note: "Default addresses and filters", symbol: "mail", run: choose }];
+  return [{ title: t("mail_rules"), note: t("default_addresses_and_filters"), symbol: "mail", run: choose }];
 }
 
 function rulePermissions() {
@@ -51,7 +49,7 @@ function rulePermissions() {
     input.type = "checkbox";
     input.checked = !!state.MailRules?.[flag];
     fields[flag] = input;
-    return el("label", "", input, "Allow recovery of " + partLabels[kind].toLowerCase());
+    return el("label", "", input, t("allow_recovery_of", { value: partLabels[kind].toLowerCase() }));
   });
   return { items, read: () => Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v.checked])) };
 }
@@ -59,41 +57,43 @@ function rulePermissions() {
 function defaultDescription(rule) {
   switch (rule.Method) {
     case "system":
-      return "Deliver to the system inbox";
+      return t("deliver_to_the_system_inbox");
     case "blackhole":
-      return "Discard without notifying the sender";
+      return t("discard_without_notifying_the_sender");
     case "fail":
-      return "Reject mail" + (rule.Destination ? " · " + rule.Destination : "");
+      return t("reject_mail") + (rule.Destination ? " · " + rule.Destination : "");
     case "fwd":
-      return "Forward to " + rule.Destination;
+      return t("forward_to", { destination: rule.Destination });
   }
 }
 function filterDescription(rule) {
   const fields = {
-    "$header_subject:": "Subject",
-    "$header_to:": "To",
-    "$header_from:": "From",
-    "$reply_address:": "Reply address",
-    $message_body: "Message body",
-    $message_headers: "Headers",
-    "$h_x-Spam-Bar:": "Spam level",
-    "$h_x-Spam-Score:": "Spam score",
-    "$h_X-Spam-Status:": "Spam status",
-    "$h_List-Id:": "List ID",
+    "$header_subject:": t("subject"),
+    "$header_to:": t("to"),
+    "$header_from:": t("from"),
+    "$reply_address:": t("reply_address"),
+    $message_body: t("message_body"),
+    $message_headers: t("headers"),
+    "$h_x-Spam-Bar:": t("spam_level"),
+    "$h_x-Spam-Score:": t("spam_score"),
+    "$h_X-Spam-Status:": t("spam_status"),
+    "$h_List-Id:": t("list_id"),
   };
   const test = rule.Rules.map((r) =>
-    [fields[r.Part] || r.Part, r.Match, "“" + r.Val + "”", r.Opt?.toUpperCase()].filter(Boolean).join(" "),
+    [fields[r.Part] || r.Part, said(r.Match), "“" + r.Val + "”", said(r.Opt?.toUpperCase())]
+      .filter(Boolean)
+      .join(" "),
   ).join(" ");
   const actions = rule.Actions.map((a) => {
     switch (a.Action) {
       case "deliver":
-        return "Deliver to " + a.Dest;
+        return t("deliver_to", { dest: a.Dest });
       case "finish":
-        return "Stop processing";
+        return t("stop_processing");
       case "save":
-        return "Discard message";
+        return t("discard_message");
       case "fail":
-        return "Reject message" + (a.Dest ? " · " + a.Dest : "");
+        return t("reject_message") + (a.Dest ? " · " + a.Dest : "");
     }
   }).join(" · ");
   return [test, actions];
@@ -104,25 +104,30 @@ function mailRuleDetail(row, undo) {
   if (rule.Name) {
     const [test, actions] = filterDescription(rule);
     info.append(
-      el("small", "", rule.Scope + (undo ? "" : " · Saved order " + row.Position)),
-      el("small", "", "If " + test),
+      el("small", "", rule.Scope + (undo ? "" : " · " + t("saved_order", { position: row.Position }))),
+      el("small", "", t("if", { test })),
       el("span", "", icon("arrow"), actions),
     );
     if (row.Current && row.Issue !== "Already active")
-      info.append(el("small", "", "Current · " + filterDescription(row.Current).join(" → ")));
+      info.append(el("small", "", t("current") + " · " + filterDescription(row.Current).join(" → ")));
   } else {
-    if (row.Current) info.append(el("small", "", "Current · " + defaultDescription(row.Current)));
+    if (row.Current) info.append(el("small", "", t("current") + " · " + defaultDescription(row.Current)));
     info.append(
-      el("span", "", icon("arrow"), (undo ? "Return to · " : "Saved · ") + defaultDescription(rule)),
+      el(
+        "span",
+        "",
+        icon("arrow"),
+        (undo ? t("return_to") + " · " : t("saved_2") + " · ") + defaultDescription(rule),
+      ),
     );
   }
-  if (row.Issue) info.append(el("small", "muted", row.Issue));
+  if (row.Issue) info.append(el("small", "muted", said(row.Issue)));
   else if (row.External || row.Loss) {
     info.append(
       el(
         "small",
         "forward-impact",
-        [row.External ? "Outside this account" : "", row.Loss ? "May stop delivery" : ""]
+        [row.External ? t("outside_this_account") : "", row.Loss ? t("may_stop_delivery") : ""]
           .filter(Boolean)
           .join(" · "),
       ),
@@ -138,7 +143,7 @@ async function reviewMailRules(source, kind, undo = false, back) {
   const current = () => seq === browseID && active?.Name === account && $("dialog").open;
   const title = partLabels[kind],
     defaults = kind === "defaultAddresses";
-  modal(title, el("p", "routing-private", "Checking live settings and account ownership…"));
+  modal(title, el("p", "routing-private", t("checking_live_settings_and_account_ownership")));
   let review;
   try {
     const result = await api(undo ? "routingUndoReview" : "routingReview", { ID, Routing: { Kind: kind } });
@@ -148,10 +153,7 @@ async function reviewMailRules(source, kind, undo = false, back) {
     if (error.status === 403 && active.Role === "Account") {
       $("dialog").close();
       await load(account, tab);
-      notice(
-        "This mail rule is no longer available. Check your permissions and email features in cPanel.",
-        true,
-      );
+      notice(t("this_mail_rule_is_no_longer"), true);
       return;
     }
     throw error;
@@ -167,33 +169,32 @@ async function reviewMailRules(source, kind, undo = false, back) {
           el(
             "p",
             "muted",
-            review.Skipped +
-              " disabled or unsupported " +
-              (review.Skipped === 1 ? "rule needs" : "rules need") +
-              " manual review in cPanel.",
+            review.Skipped === 1
+              ? t("disabled_or_unsupported_rule_needs_manual", { skipped: review.Skipped })
+              : t("disabled_or_unsupported_rules_need_manual", { skipped: review.Skipped }),
           ),
         ]
       : [];
   const search = el("input", "");
   search.type = "search";
-  search.placeholder = defaults ? "Find a domain or recipient" : "Find a filter, mailbox or phrase";
+  search.placeholder = defaults ? t("find_a_domain_or_recipient") : t("find_a_filter_mailbox_or_phrase");
   search.setAttribute("aria-label", search.placeholder);
   const scope = groupSelect(
     {
-      all: "All rules",
-      available: "Available to restore",
-      external: "External recipients",
-      loss: "May stop delivery",
+      all: t("all_rules"),
+      available: t("available_to_restore"),
+      external: t("external_recipients"),
+      loss: t("may_stop_delivery"),
     },
     "all",
   );
-  scope.setAttribute("aria-label", "Show mail rules");
+  scope.setAttribute("aria-label", t("show_mail_rules"));
   const list = div("forward-list");
   const count = el("small", "muted");
   count.setAttribute("role", "status");
-  const next = btn("Review changes", confirm, "primary", "arrow");
+  const next = btn(t("review_changes"), confirm, "primary", "arrow");
   const clear = btn(
-    "Clear selection",
+    t("clear_selection"),
     () => {
       selected.clear();
       draw();
@@ -205,7 +206,7 @@ async function reviewMailRules(source, kind, undo = false, back) {
   );
   let limit = 50;
   function update() {
-    count.textContent = selected.size + " selected · Up to 32";
+    count.textContent = t("selected_2", { count: selected.size }) + " · " + t("up_to_32");
     next.disabled = selected.size === 0 || selected.size > 32;
     clear.hidden = !selected.size;
   }
@@ -233,11 +234,11 @@ async function reviewMailRules(source, kind, undo = false, back) {
       };
       list.append(el("label", "forward-item", box, mailRuleDetail(row, false)));
     });
-    if (!total) list.append(el("p", "", "No matching mail rules."));
+    if (!total) list.append(el("p", "", t("no_matching_mail_rules")));
     if (total > limit)
       list.append(
         btn(
-          "Show more",
+          t("show_more"),
           () => {
             limit += 50;
             draw();
@@ -254,14 +255,12 @@ async function reviewMailRules(source, kind, undo = false, back) {
       el(
         "p",
         "",
-        defaults
-          ? "Choose which domains should use their saved default addresses. Existing mailboxes keep receiving their own mail."
-          : "Missing filters will follow the current filters in the order shown. Existing filters stay in place.",
+        defaults ? t("choose_which_domains_should_use_their") : t("missing_filters_will_follow_the_current"),
       ),
       div("forward-search", search, scope),
       list,
       ...skipped(),
-      div("actions forward-actions", btn("Back", back, "link"), count, clear, next),
+      div("actions forward-actions", btn(t("back"), back, "link"), count, clear, next),
     );
     draw();
   }
@@ -269,27 +268,23 @@ async function reviewMailRules(source, kind, undo = false, back) {
     const indices = undo ? rows.map((_, i) => i) : [...selected].sort((a, b) => a - b);
     const chosen = indices.map((i) => rows[i]);
     if (!chosen.length || chosen.some((row) => row.Issue)) {
-      modal(
-        title,
-        context(),
-        el("p", "bad", "These rules can no longer be changed safely. Check the current settings in cPanel."),
-      );
+      modal(title, context(), el("p", "bad", t("these_rules_can_no_longer_be")));
       return;
     }
     const fields = Object.entries({
-      Replace: "Replace the current default addresses for these domains.",
-      External: "I trust the external recipients to receive future mail.",
-      Loss: "I understand that these rules may reject, discard or stop processing messages.",
+      Replace: t("replace_the_current_default_addresses_for"),
+      External: t("i_trust_the_external_recipients_to"),
+      Loss: t("i_understand_that_these_rules_may"),
     }).filter(([key]) => chosen.some((row) => row[key]));
     if (!fields.length)
       fields.push([
-        "Confirm",
-        undo ? "Remove only the filters added by this restore." : "Apply the selected rules to future mail.",
+        t("confirm"),
+        undo ? t("remove_only_the_filters_added_by") : t("apply_the_selected_rules_to_future"),
       ]);
     const boxes = [];
     const ready = () => boxes.every((box) => box.checked);
     const apply = btn(
-      undo ? "Undo changes" : defaults ? "Replace defaults" : "Add filters",
+      undo ? t("undo_changes") : defaults ? t("replace_defaults") : t("add_filters"),
       () => {
         if (!current() || !ready()) return;
         const Routing = { Kind: kind, Revision: review.Revision, Selected: indices, Confirm: true };
@@ -310,20 +305,20 @@ async function reviewMailRules(source, kind, undo = false, back) {
       return el("label", "restore-option forward-check", box, text);
     });
     modal(
-      undo ? "Undo mail rule changes?" : "Review mail rules",
+      undo ? t("undo_mail_rule_changes_2") : t("review_mail_rules"),
       context(),
       el(
         "p",
         "",
         undo && !defaults
-          ? "These filters will be removed. Other filters stay in place."
-          : "These changes affect new mail. Undo cannot recall or recover messages already delivered or discarded.",
+          ? t("these_filters_will_be_removed_other")
+          : t("these_changes_affect_new_mail_undo"),
       ),
       div("forward-list", ...chosen.map((row) => div("forward-confirm", mailRuleDetail(row, undo)))),
       ...checks,
       div(
         "actions forward-actions",
-        btn(undo ? "Cancel" : "Go back", undo ? () => $("dialog").close() : show),
+        btn(undo ? t("cancel") : t("go_back"), undo ? () => $("dialog").close() : show),
         apply,
       ),
     );
@@ -337,9 +332,9 @@ async function reviewMailRules(source, kind, undo = false, back) {
     modal(
       title,
       context(),
-      el("p", "", "No supported mail rules are available for this account."),
+      el("p", "", t("no_supported_mail_rules_are_available")),
       ...skipped(),
-      ...(back ? [btn("Back", back)] : []),
+      ...(back ? [btn(t("back"), back)] : []),
     );
   else if (undo) confirm();
   else show();

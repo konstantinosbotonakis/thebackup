@@ -1,4 +1,4 @@
-const storageModes = { active: "Active", readonly: "Read-only", disabled: "Disabled" };
+const storageModes = { active: t("active"), readonly: t("read_only"), disabled: t("disabled") };
 
 function storageLabel(p) {
   return p.Name + " · " + p.Type.toUpperCase();
@@ -8,7 +8,7 @@ function storageName(value = "") {
   box.required = true;
   box.maxLength = 16;
   box.pattern = "[a-z][a-z0-9]{0,15}";
-  box.title = "Start with a lowercase letter. Use up to 16 lowercase letters and digits.";
+  box.title = t("start_with_a_lowercase_letter_use");
   box.value = value;
   box.autocomplete = "off";
   return box;
@@ -35,41 +35,28 @@ function editStorage(profiles, current) {
   const lock = queueNumber(current?.LockDays || 0, current?.LockDays || 0, 36500);
   const ack = el("input", "");
   ack.type = "checkbox";
-  const consent = el(
-    "label",
-    "lock-consent",
-    ack,
-    "I understand this period cannot be shortened and retained versions may increase storage costs.",
-  );
+  const consent = el("label", "lock-consent", ack, t("i_understand_this_period_cannot_be"));
   const note = el("small", "muted");
-  const lockBlock = div("storage-lock", el("label", "", "Object Lock minimum (days)", lock), note, consent);
+  const lockBlock = div("storage-lock", el("label", "", t("object_lock_minimum_days"), lock), note, consent);
   function updateLock() {
     ack.checked = false;
     consent.hidden = !(lock.valueAsNumber > (current?.LockDays || 0));
     note.textContent = lock.valueAsNumber
-      ? "Requires versioning, a default Compliance rule and no lifecycle rules. Each backup or sync renews protection for current files, including shared data."
-      : "Zero leaves protection to the parent destination. TheBackup does not change bucket settings.";
+      ? t("requires_versioning_a_default_compliance_rule")
+      : t("zero_leaves_protection_to_the_parent");
   }
   lock.oninput = updateLock;
   name.oninput = updateLock;
   const connections = queueNumber(current?.Connections || 0, 0, 64);
   const cap = div(
     "storage-cap",
-    el("label", "", "Stop new backups at disk usage (%)", limit),
-    el(
-      "small",
-      "muted",
-      "Zero disables this limit. New writes stop at the threshold or if usage cannot be checked.",
-    ),
+    el("label", "", t("stop_new_backups_at_disk_usage"), limit),
+    el("small", "muted", t("zero_disables_this_limit_new_writes")),
   );
   const objectCap = div(
     "storage-cap",
-    el("label", "", "Budget per S3 repository (MiB)", budget),
-    el(
-      "small",
-      "muted",
-      "Zero disables the budget. TheBackup lists current objects before writes. Your provider may charge for those requests.",
-    ),
+    el("label", "", t("budget_per_s3_repository_mib"), budget),
+    el("small", "muted", t("zero_disables_the_budget_thebackup_lists")),
   );
   const inherited = el("small", "muted");
   const root = () => current || roots[parent.selectedIndex];
@@ -81,20 +68,20 @@ function editStorage(profiles, current) {
     const higher = current ? profiles.find((p) => p.Name === current.Root) : root();
     const higherLimit = higher?.Limits;
     inherited.textContent = higherLimit?.BudgetMiB
-      ? "The parent budget of " + bytes(higherLimit.BudgetMiB * 2 ** 20) + " per repository also applies."
+      ? t("the_parent_budget_of_per_repository", { bytes: bytes(higherLimit.BudgetMiB * 2 ** 20) })
       : higherLimit?.DiskLimit
-        ? "The parent stops writes at " + higherLimit.DiskLimit + "% usage."
+        ? t("the_parent_stops_writes_at_usage", { diskLimit: higherLimit.DiskLimit })
         : "";
     if (higherLimit?.LockDays)
       inherited.textContent +=
-        " The parent requires at least " + higherLimit.LockDays + " days of Object Lock.";
+        " " + t("the_parent_requires_at_least_days", { lockDays: higherLimit.LockDays });
     inherited.hidden = !inherited.textContent;
     message.textContent =
       mode.value === "disabled"
-        ? "All reads and writes to this destination stop."
+        ? t("all_reads_and_writes_to_this")
         : mode.value === "readonly"
-          ? "Allow inspection, downloads and recovery. New backups, copies and expiry stop."
-          : "Allow backups, recovery and configured retention.";
+          ? t("allow_inspection_downloads_and_recovery_new")
+          : t("allow_backups_recovery_and_configured_retention");
   }
   parent.onchange = mode.onchange = update;
   update();
@@ -109,12 +96,12 @@ function editStorage(profiles, current) {
     )
       return;
     if (!current && profiles.some((p) => p.Name === name.value)) {
-      warning.textContent = "This name is already in use.";
+      warning.textContent = t("this_name_is_already_in_use");
       name.focus();
       return;
     }
     if (!lockBlock.hidden && !consent.hidden && !ack.checked) {
-      warning.textContent = "Confirm the retention period and potential costs before saving.";
+      warning.textContent = t("confirm_the_retention_period_and_potential");
       ack.focus();
       return;
     }
@@ -134,56 +121,50 @@ function editStorage(profiles, current) {
       warning.textContent = error.message;
       return;
     }
-    await refreshStorage("Destination saved. Refresh the recovery vault to include these settings.");
+    await refreshStorage(t("destination_saved_refresh_the_recovery_vault"));
   }
   modal(
-    current ? "Edit " + current.Name : "New subfolder",
+    current ? t("edit", { name: current.Name }) : t("new_subfolder"),
     el(
       "p",
       "",
       current
-        ? "Changes apply to this destination and any destinations under it. Affected repositories · " +
-            current.Accounts +
-            "."
-        : "Choose a server location. TheBackup will create a separate folder there when the first account uses this destination.",
+        ? t("changes_apply_to_this_destination_and") + " · " + current.Accounts + "."
+        : t("choose_a_server_location_thebackup_will"),
     ),
     div(
       "storage-form",
-      ...(current ? [] : [el("label", "", "Name", name), el("label", "", "Server location", parent)]),
-      el("label", "", "Access", mode),
+      ...(current ? [] : [el("label", "", t("name"), name), el("label", "", t("server_location"), parent)]),
+      el("label", "", t("access"), mode),
       message,
       cap,
       objectCap,
       lockBlock,
       inherited,
-      el("label", "", "Connections per operation", connections),
-      el(
-        "small",
-        "muted",
-        "Use 1–64 connections or zero for the backend default. Parent limits still apply.",
-      ),
+      el("label", "", t("connections_per_operation"), connections),
+      el("small", "muted", t("use_1_64_connections_or_zero")),
       warning,
     ),
     div(
       "actions",
-      btn("Cancel", () => $("dialog").close()),
-      btn("Save destination", save, "primary"),
+      btn(t("cancel"), () => $("dialog").close()),
+      btn(t("save_destination"), save, "primary"),
     ),
   );
 }
 
 function removeStorage(p) {
   modal(
-    "Remove " + p.Name + "?",
-    el("p", "", "This removes an unused profile. Stored data, keys and server locations stay in place."),
+    t("remove", { name: p.Name }),
+    el("p", "", t("this_removes_an_unused_profile_stored")),
     div(
       "actions",
-      btn("Cancel", () => $("dialog").close()),
+      btn(t("cancel"), () => $("dialog").close()),
       btn(
-        "Remove profile",
+        t("remove_profile"),
         async () => {
           await api("removeStorage", { Profile: { Name: p.Name }, Approval: p.Version });
-          await refreshStorage("Destination profile removed.");
+          await refreshStorage(t("destination_profile_removed"));
         },
         "bad",
       ),
@@ -197,20 +178,20 @@ function storageCapacity(p) {
   report.setAttribute("role", "status");
   const object = p.Type === "s3",
     repo = !!p.Account;
-  const label = repo ? (p.Label || "primary") + " on " + p.Account : p.Name;
+  const label = repo ? t("on", { label: p.Label || t("primary"), account: p.Account }) : p.Name;
   const { DiskLimit: limit, BudgetMiB } = p.Limits;
   const budget = BudgetMiB * 2 ** 20;
   const policy = object
     ? budget
-      ? bytes(budget) + " budget per repository"
-      : "No repository budget"
+      ? t("budget_per_repository", { bytes: bytes(budget) })
+      : t("no_repository_budget")
     : limit
-      ? "Stop writes at " + limit + "% used"
-      : "No disk limit";
+      ? t("stop_writes_at_used", { limit })
+      : t("no_disk_limit");
   const tip = (text, css = "muted") => el("small", css, text);
   if (p.Changed || p.Limits.Disabled || p.Held)
-    return tip(p.Changed ? "Review the location" : p.Held ? "On recovery hold" : "Checks disabled");
-  if (!["local", "sftp", "s3"].includes(p.Type)) return tip("Check capacity with your provider");
+    return tip(p.Changed ? t("review_the_location") : p.Held ? t("on_recovery_hold") : t("checks_disabled"));
+  if (!["local", "sftp", "s3"].includes(p.Type)) return tip(t("check_capacity_with_your_provider"));
   if (object && !repo) return tip(policy);
 
   function show(usage) {
@@ -220,40 +201,41 @@ function storageCapacity(p) {
     const percent = size ? (used / size) * 100 : 0;
     const full = AtLimit ?? (limit > 0 && percent >= limit);
     const description = object
-      ? bytes(used) +
-        (budget ? " of " + bytes(budget) : "") +
+      ? (budget ? t("of", { bytes: bytes(used), bytes2: bytes(budget) }) : bytes(used) + "") +
         " · " +
-        Objects.toLocaleString() +
-        (Objects === 1 ? " object" : " objects")
-      : Math.floor(percent) +
-        "% used · " +
-        bytes(Available) +
-        " free" +
-        (limit ? " · Limit " + limit + "%" : "");
+        (Objects === 1
+          ? t("object", { objects: Objects.toLocaleString(locale) })
+          : t("objects", { objects: Objects.toLocaleString(locale) }))
+      : t("used", { count: Math.floor(percent) }) +
+        " · " +
+        t("free", { bytes: bytes(Available) }) +
+        (limit ? " · " + t("limit", { limit }) : "");
     report.replaceChildren();
     if (size) {
       const bar = el("progress", full ? "at-limit" : "");
       bar.max = 100;
       bar.value = Math.min(percent, 100);
-      bar.setAttribute("aria-label", label + (object ? " repository budget" : " volume used"));
+      bar.setAttribute(
+        "aria-label",
+        object ? t("repository_budget", { label }) : t("volume_used", { label }),
+      );
       bar.setAttribute("aria-valuetext", description);
       report.append(bar);
     }
     report.append(tip(description, full ? "bad" : "muted"));
-    if (full)
-      report.append(tip("Limit reached. New backups and copies to this location are blocked.", "bad"));
-    if (Parent) report.append(tip("Parent volume · Folder not created yet"));
-    if (Checked) report.append(tip("Checked " + when(Checked)));
+    if (full) report.append(tip(t("limit_reached_new_backups_and_copies"), "bad"));
+    if (Parent) report.append(tip(t("parent_volume") + " · " + t("folder_not_created_yet")));
+    if (Checked) report.append(tip(t("checked", { date: when(Checked) })));
   }
   box.append(report);
   if (p.Usage) show(p.Usage);
-  else report.append(tip(p.Type === "local" ? "Capacity unavailable" : policy));
+  else report.append(tip(p.Type === "local" ? t("capacity_unavailable") : policy));
   if (p.Type !== "local") {
-    const action = object ? "Measure usage" : "Check capacity";
+    const action = object ? t("measure_usage") : t("check_capacity");
     const button = btn(
       action,
       async () => {
-        report.replaceChildren(tip(object ? "Counting current objects…" : "Checking free space…"));
+        report.replaceChildren(tip(object ? t("counting_current_objects") : t("checking_free_space")));
         report.setAttribute("aria-busy", "true");
         try {
           const selection = repo ? { Target: p.Label } : { Destination: p.Name };
@@ -271,7 +253,7 @@ function storageCapacity(p) {
       },
       "link",
     );
-    button.setAttribute("aria-label", action + " for " + label);
+    button.setAttribute("aria-label", action + " · " + label);
     box.append(button);
   }
   return box;
@@ -279,15 +261,12 @@ function storageCapacity(p) {
 
 async function browseCopy(repository) {
   const seq = ++browseID;
-  const title = "Secondary · " + repository.Label;
-  modal(title, el("p", "", "Checking the repository and loading its recovery points…"));
+  const title = t("secondary_2") + " · " + repository.Label;
+  modal(title, el("p", "", t("checking_the_repository_and_loading_its")));
   const { CopyPoints = [] } = await api("copyPoints", { Target: repository.Label }, repository.Account);
   if (seq !== browseID || !$("dialog").open || active?.Name !== repository.Account) return;
   if (!CopyPoints.length) {
-    modal(
-      title,
-      el("p", "", "There are no recovery points here yet. Run Sync copies to populate this repository."),
-    );
+    modal(title, el("p", "", t("there_are_no_recovery_points_here")));
     return;
   }
   const points = el("select", "");
@@ -301,13 +280,13 @@ async function browseCopy(repository) {
   points.onchange();
   modal(
     title,
-    el("p", "", repository.Account + " · Download from this copy even when the primary is offline."),
-    div("storage-form", el("label", "", "Recovery point", points), detail),
+    el("p", "", repository.Account + " · " + t("download_from_this_copy_even_when")),
+    div("storage-form", el("label", "", t("recovery_point"), points), detail),
     div(
       "actions",
-      btn("Cancel", () => $("dialog").close()),
+      btn(t("cancel"), () => $("dialog").close()),
       btn(
-        "Choose archive",
+        t("choose_archive"),
         () => archiveDownload(CopyPoints[points.selectedIndex], repository.Label),
         "primary",
         "down",
@@ -319,31 +298,37 @@ async function browseCopy(repository) {
 async function protectedHistory(repo) {
   const request = (ID = "") =>
     api("lockedSets", { Target: repo.Label, Approval: repo.Version, ID }, repo.Account);
-  const title = "Protected recovery sets";
+  const title = t("protected_recovery_sets");
   const seq = ++browseID;
   const current = () => seq === browseID && $("dialog").open && active?.Name === repo.Account;
-  modal(title, el("p", "", "Checking S3 retention and looking for versioned recovery sets…"));
+  modal(title, el("p", "", t("checking_s3_retention_and_looking_for")));
   const {
     Protected: { Default: rule, Sets = [] },
   } = await request();
   if (!current()) return;
   const policy = rule
-    ? "Compliance · Bucket default " +
+    ? t("compliance") +
+      " · " +
       (rule.Days
-        ? rule.Days + (rule.Days === 1 ? " day" : " days")
-        : rule.Years + (rule.Years === 1 ? " year" : " years"))
-    : "Bucket compliance unverified. Check S3 defaults and permissions before relying on new backups.";
-  const context = () => el("p", "lock-private", repo.Account + " · " + (repo.Label || "Primary") + " · S3");
+        ? rule.Days === 1
+          ? t("bucket_default_day", { days: rule.Days })
+          : t("bucket_default_days", { days: rule.Days })
+        : rule.Years === 1
+          ? t("bucket_default_year", { years: rule.Years })
+          : t("bucket_default_years", { years: rule.Years }))
+    : t("bucket_compliance_unverified_check_s3_defaults");
+  const context = () =>
+    el("p", "lock-private", repo.Account + " · " + (repo.Label || t("primary_2")) + " · S3");
   const sets = el("select", "");
   for (const set of Sets) sets.append(new Option(when(set.Created) + " · " + set.ID.slice(0, 8), set.ID));
   function list() {
     const feedback = el("p", "muted");
     feedback.setAttribute("role", "status");
     const verify = btn(
-      "Verify set",
+      t("verify_set"),
       async () => {
         const id = sets.value;
-        feedback.textContent = "Reading the protected index…";
+        feedback.textContent = t("reading_the_protected_index");
         sets.disabled = true;
         try {
           const {
@@ -355,7 +340,7 @@ async function protectedHistory(repo) {
           if (error.locked || error.privacy) throw error;
           if (current()) {
             feedback.className = "bad";
-            feedback.textContent = error.message + " Try an earlier set or refresh Storage.";
+            feedback.textContent = t("try_an_earlier_set_or_refresh", { message: error.message });
           }
         } finally {
           sets.disabled = false;
@@ -368,31 +353,19 @@ async function protectedHistory(repo) {
       title,
       context(),
       el("p", rule ? "ok" : "bad", policy),
-      ...(rule && !rule.LifecycleChecked
-        ? [
-            el(
-              "p",
-              "muted",
-              "This provider has no lifecycle API. Verify manually that automatic expiry and transitions are off.",
-            ),
-          ]
-        : []),
+      ...(rule && !rule.LifecycleChecked ? [el("p", "muted", t("this_provider_has_no_lifecycle_api"))] : []),
       ...(Sets.length
         ? [
-            el(
-              "p",
-              "",
-              "Each set records the exact S3 versions for a backup or sync. Choose a set from before the damage. Verification reads the encrypted index without changing the source.",
-            ),
-            div("storage-form", el("label", "", "Set created", sets)),
+            el("p", "", t("each_set_records_the_exact_s3")),
+            div("storage-form", el("label", "", t("set_created"), sets)),
             feedback,
             div(
               "actions",
-              btn("Close", () => $("dialog").close()),
+              btn(t("close"), () => $("dialog").close()),
               verify,
             ),
           ]
-        : [el("p", "", "No recovery sets found. Run a backup or sync to create the first set.")]),
+        : [el("p", "", t("no_recovery_sets_found_run_a"))]),
     );
   }
   function show(set, id) {
@@ -408,33 +381,27 @@ async function protectedHistory(repo) {
     points.onchange();
     const expired = Date.parse(set.Until) <= Date.now();
     modal(
-      "Verified recovery index",
+      t("verified_recovery_index"),
       context(),
       div(
         "lock-facts",
-        div("", el("small", "", "Set created"), el("strong", "", when(set.Created))),
+        div("", el("small", "", t("set_created")), el("strong", "", when(set.Created))),
         div(
           "",
-          el("small", "", expired ? "Retention window ended" : "Minimum protection until"),
+          el("small", "", expired ? t("retention_window_ended") : t("minimum_protection_until")),
           el("strong", expired ? "bad" : "ok", when(set.Until)),
         ),
-        div("", el("small", "", "Encrypted staging data"), el("strong", "", bytes(set.Bytes))),
-        div("", el("small", "", "Object versions"), el("strong", "", set.Objects.toLocaleString())),
+        div("", el("small", "", t("encrypted_staging_data")), el("strong", "", bytes(set.Bytes))),
+        div("", el("small", "", t("object_versions")), el("strong", "", set.Objects.toLocaleString(locale))),
       ),
-      ...(expired
-        ? [el("p", "bad", "Versions may have expired. Recovery requires every recorded object.")]
-        : []),
-      div("storage-form", el("label", "", "Recovery point", points), detail),
-      el(
-        "p",
-        "",
-        "TheBackup downloads this set to private server storage and checks all data before preparing the archive. Allow space for both. The S3 repository stays unchanged.",
-      ),
+      ...(expired ? [el("p", "bad", t("versions_may_have_expired_recovery_requires"))] : []),
+      div("storage-form", el("label", "", t("recovery_point"), points), detail),
+      el("p", "", t("thebackup_downloads_this_set_to_private")),
       div(
         "actions",
-        btn("Back to sets", list),
+        btn(t("back_to_sets"), list),
         btn(
-          "Choose archive",
+          t("choose_archive"),
           () => archiveDownload(selected(), repo.Label, { LockSet: id, Approval: repo.Version }),
           "primary",
           "down",
@@ -446,7 +413,7 @@ async function protectedHistory(repo) {
 }
 
 async function storageView() {
-  const box = div("storage-view", el("p", "muted", "Reading storage settings…"));
+  const box = div("storage-view", el("p", "muted", t("reading_storage_settings")));
   $("view").append(box);
   const { Storage } = await api("storage");
   if (!box.isConnected) return;
@@ -454,12 +421,12 @@ async function storageView() {
   const stores = (Storage.Repositories || []).filter((r) => r.Account === active?.Name);
   box.remove();
   head(
-    "Storage",
-    "Where backups are saved on this server and elsewhere.",
-    btn("Refresh", () => load()),
-    ...(!active ? [btn("Enrol account", enrol)] : []),
-    btn("New subfolder", () => editStorage(profiles)),
-    btn("Add save location", () => addLocation(), "primary", "plus"),
+    t("storage"),
+    t("where_backups_are_saved_on_this"),
+    btn(t("refresh"), () => load()),
+    ...(!active ? [btn(t("enrol_account"), enrol)] : []),
+    btn(t("new_subfolder"), () => editStorage(profiles)),
+    btn(t("add_save_location"), () => addLocation(), "primary", "plus"),
   );
   if (active) {
     const area = div("panel");
@@ -468,25 +435,27 @@ async function storageView() {
         "small",
         "muted",
         r.Held
-          ? "On recovery hold"
+          ? t("on_recovery_hold")
           : r.Pinned
             ? ""
-            : "Older repository · Identity not recorded",
+            : t("older_repository") + " · " + t("identity_not_recorded"),
       );
       status.setAttribute("role", "status");
       const check = btn(
-        "Check storage",
+        t("check_storage"),
         async () => {
-          status.textContent = "Checking credentials and reading repository data…";
+          status.textContent = t("checking_credentials_and_reading_repository_data");
           status.className = "muted";
           try {
             const { StorageCheck: c } = await api("checkStorage", { Target: r.Label }, r.Account);
             status.className = c.Pinned ? "ok" : "muted";
             status.textContent = [
-              c.Pinned ? "Identity verified" : "Connected · Identity not recorded",
-              c.Points + (c.Points === 1 ? " recovery point" : " recovery points"),
-              bytes(c.Referenced) + " referenced",
-              c.Points ? "Latest " + when(c.Latest) : "",
+              c.Pinned ? t("identity_verified") : t("connected") + " · " + t("identity_not_recorded"),
+              c.Points === 1
+                ? t("recovery_point_2", { points: c.Points })
+                : t("recovery_points", { points: c.Points }),
+              t("referenced", { bytes: bytes(c.Referenced) }),
+              c.Points ? t("latest", { date: when(c.Latest) }) : "",
             ]
               .filter(Boolean)
               .join(" · ");
@@ -498,31 +467,40 @@ async function storageView() {
         "",
         "check",
       );
-      check.setAttribute("aria-label", "Check storage for " + (r.Label || "primary") + " on " + r.Account);
+      check.setAttribute(
+        "aria-label",
+        t("check_storage_for_on", { label: r.Label || t("primary"), account: r.Account }),
+      );
       check.disabled = r.Held || r.Limits.Disabled;
-      const protectedButton = btn("Protected sets", () => protectedHistory(r), "", "lock");
+      const protectedButton = btn(t("protected_sets"), () => protectedHistory(r), "", "lock");
       protectedButton.setAttribute(
         "aria-label",
-        "Protected sets for " + (r.Label || "primary") + " on " + r.Account,
+        t("protected_sets_for_on", { label: r.Label || t("primary"), account: r.Account }),
       );
       area.append(
         div(
           "row",
           div(
             "grow",
-            el("strong", "", r.Label ? "Copy · " + r.Label : "Main backup"),
-            el("small", "", (r.Destination || "Server configuration") + " · " + storageKind(r.Type)),
+            el("strong", "", r.Label ? t("copy") + " · " + r.Label : t("main_backup")),
+            el("small", "", (r.Destination || t("server_configuration")) + " · " + storageKind(r.Type)),
             el("code", "address", r.Address),
             status,
             ...(r.Limits.LockDays
-              ? [el("small", "lock-requirement", "Object Lock required · " + r.Limits.LockDays + " days")]
+              ? [
+                  el(
+                    "small",
+                    "lock-requirement",
+                    t("object_lock_required") + " · " + t("days", { lockDays: r.Limits.LockDays }),
+                  ),
+                ]
               : []),
             ...(!r.Held && ["sftp", "s3"].includes(r.Type) ? [storageCapacity(r)] : []),
           ),
           div(
             "actions",
             ...(r.Label && !r.Held && !r.Limits.Disabled
-              ? [btn("Recovery points", () => browseCopy(r), "", "history")]
+              ? [btn(t("recovery_points_2"), () => browseCopy(r), "", "history")]
               : []),
             ...(r.Type === "s3" && r.Pinned && !r.Held && !r.Limits.Disabled && r.Limits.LockDays
               ? [protectedButton]
@@ -535,13 +513,13 @@ async function storageView() {
     $("view").append(
       div(
         "storage-heading",
-        el("h2", "", "Where " + active.Name + " is saved"),
+        el("h2", "", t("where_is_saved", { name: active.Name })),
         ...(!active.Held
           ? [
               div(
                 "actions",
-                ...(active.Copies?.length ? [btn("Sync copies", () => confirmTask("sync"))] : []),
-                btn("Add a second copy", () => addLocation({ copy: true }), "", "plus"),
+                ...(active.Copies?.length ? [btn(t("sync_copies"), () => confirmTask("sync"))] : []),
+                btn(t("add_a_second_copy"), () => addLocation({ copy: true }), "", "plus"),
               ),
             ]
           : []),
@@ -550,46 +528,49 @@ async function storageView() {
       el(
         "p",
         "storage-note muted",
-        "Check storage reads the catalogue and referenced data size. Use Check all data in Settings to verify every stored block." +
-          (stores.some((r) => r.Type === "s3")
-            ? " Measure usage lists current S3 objects. Versions and incomplete uploads are excluded. Your provider may charge for listing."
-            : ""),
+        t("check_storage_reads_the_catalogue_and") +
+          (stores.some((r) => r.Type === "s3") ? " " + t("measure_usage_lists_current_s3_objects") : ""),
       ),
     );
   }
   const rows = div("panel");
   for (const p of profiles) {
     const stateText = p.Changed
-      ? "Location changed"
+      ? t("location_changed")
       : !p.Available && p.Mode === "active"
-        ? "Parent restricted"
+        ? t("parent_restricted")
         : storageModes[p.Mode];
     const stats = [
       storageKind(p.Type),
-      p.Root ? "Under " + p.Root : "Server location",
-      "Used by " + p.Accounts + (p.Accounts === 1 ? " backup" : " backups"),
-      p.Groups ? p.Groups + " shared jobs" : "",
-      p.Limits.LockDays ? "Object Lock · " + p.Limits.LockDays + " days" : "",
+      p.Root ? t("under", { root: p.Root }) : t("server_location"),
+      p.Accounts === 1
+        ? t("used_by_backup", { accounts: p.Accounts })
+        : t("used_by_backups", { accounts: p.Accounts }),
+      p.Groups ? t("shared_jobs", { groups: p.Groups }) : "",
+      p.Limits.LockDays ? t("object_lock") + " · " + t("days", { lockDays: p.Limits.LockDays }) : "",
       p.Limits.Connections
-        ? p.Limits.Connections + (p.Limits.Connections === 1 ? " connection" : " connections")
+        ? p.Limits.Connections === 1
+          ? t("connection", { connections: p.Limits.Connections })
+          : t("connections", { connections: p.Limits.Connections })
         : "",
     ]
       .filter(Boolean)
       .join(" · ");
     const actions = div("actions");
     if (!p.Changed) {
-      const edit = btn("Edit", () => editStorage(profiles, p));
-      edit.setAttribute("aria-label", "Edit destination " + p.Name);
+      const edit = btn(t("edit_2"), () => editStorage(profiles, p));
+      edit.setAttribute("aria-label", t("edit_destination", { name: p.Name }));
       actions.append(edit);
       if (p.Root && !p.Accounts && !p.Groups && !p.LockDays) {
-        const remove = btn("Remove", () => removeStorage(p), "link bad");
-        remove.setAttribute("aria-label", "Remove destination " + p.Name);
+        const remove = btn(t("remove_2"), () => removeStorage(p), "link bad");
+        remove.setAttribute("aria-label", t("remove_destination", { name: p.Name }));
         actions.append(remove);
       }
-      if (p.Type === "s3" && !p.Root) actions.append(btn("Update keys", () => addLocation({ current: p }), "link"));
+      if (p.Type === "s3" && !p.Root)
+        actions.append(btn(t("update_keys"), () => addLocation({ current: p }), "link"));
       if (!p.Root && p.Name !== "local" && !p.Accounts && !p.Groups && !p.LockDays) {
-        const forget = btn("Remove", () => removeLocation(p), "link bad");
-        forget.setAttribute("aria-label", "Remove save location " + p.Name);
+        const forget = btn(t("remove_2"), () => removeLocation(p), "link bad");
+        forget.setAttribute("aria-label", t("remove_save_location", { name: p.Name }));
         actions.append(forget);
       }
     }
@@ -604,12 +585,8 @@ async function storageView() {
     );
   }
   $("view").append(
-    el("h2", "subhead", "Save locations"),
+    el("h2", "subhead", t("save_locations")),
     rows,
-    el(
-      "p",
-      "storage-note muted",
-      "Local and SFTP capacity refers to the entire volume. An S3 budget applies separately to each repository. The strictest parent limit applies.",
-    ),
+    el("p", "storage-note muted", t("local_and_sftp_capacity_refers_to")),
   );
 }

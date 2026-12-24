@@ -1,15 +1,15 @@
 function mailboxLimits(box) {
   const limits = [];
-  if (box.Login) limits.push("Sign-in suspended");
-  if (box.Incoming) limits.push("Incoming mail blocked");
-  if (box.Outgoing) limits.push("Outgoing mail blocked");
-  if (box.Held) limits.push("Outgoing mail held");
-  return limits.join(" · ") || "No mail restrictions";
+  if (box.Login) limits.push(t("sign_in_suspended"));
+  if (box.Incoming) limits.push(t("incoming_mail_blocked"));
+  if (box.Outgoing) limits.push(t("outgoing_mail_blocked"));
+  if (box.Held) limits.push(t("outgoing_mail_held"));
+  return limits.join(" · ") || t("no_mail_restrictions");
 }
 
 async function mailboxSettings(point) {
   const seq = ++browseID;
-  modal("Mailbox settings", el("p", "", "Checking addresses and quotas…"));
+  modal(t("mailbox_settings"), el("p", "", t("checking_addresses_and_quotas")));
   const account = active.Name;
   const fetchPage = async (Search, Cursor) =>
     (await api("mailboxReview", { ID: point.ID, Paged: true, Search, Cursor }, account)).Mailbox;
@@ -19,27 +19,27 @@ async function mailboxSettings(point) {
   const paged = first.Total > items.length;
   const context = () => el("p", "ftp-context mailbox-private", active.Name + " · " + when(point.Time));
   if (!items.length) {
-    modal("Mailbox settings", context(), el("p", "", "This backup contains no individual email accounts."));
+    modal(t("mailbox_settings"), context(), el("p", "", t("this_backup_contains_no_individual_email")));
     return;
   }
   const query = el("input", "");
   query.type = "search";
   query.maxLength = 254;
-  query.placeholder = "Find an email address";
+  query.placeholder = t("find_an_email_address");
   query.setAttribute("aria-label", query.placeholder);
   const list = div("ftp-list");
   const count = el("span", "muted");
   count.setAttribute("role", "status");
-  const quota = (n) => (n === 0 ? "Unlimited" : n.toLocaleString() + " MiB");
+  const quota = (n) => (n === 0 ? t("unlimited") : t("mib", { n: n.toLocaleString(locale) }));
   let start = 0,
     page = first,
     pending,
     reading = false,
     debounce;
-  const previous = btn("Previous", () => {
+  const previous = btn(t("previous"), () => {
     requestPage(Math.max(0, start - items.length));
   });
-  const next = btn("Next", () => {
+  const next = btn(t("next"), () => {
     requestPage(start + items.length);
   });
   const controls = div("mailbox-pages", previous, next);
@@ -56,7 +56,7 @@ async function mailboxSettings(point) {
         pending = null;
         controls.inert = list.inert = true;
         previous.disabled = next.disabled = true;
-        count.textContent = "Checking…";
+        count.textContent = t("checking");
         const data = await fetchPage(job.search, job.offset);
         if (!open() || pending || job.search !== term()) continue;
         page = data;
@@ -88,17 +88,20 @@ async function mailboxSettings(point) {
         el(
           "small",
           "",
-          (Current ? quota(Current.QuotaMB) + " now" : "Address missing") +
+          (Current ? t("now", { quota: quota(Current.QuotaMB) }) : t("address_missing")) +
             " · " +
-            quota(Saved.QuotaMB) +
-            " saved",
+            t("saved", { quota: quota(Saved.QuotaMB) }),
         ),
-        el("small", "", (Current ? "Now · " : "Saved · ") + mailboxLimits(Current || Saved)),
+        el(
+          "small",
+          "",
+          (Current ? t("now_2") + " · " : t("saved_2") + " · ") + mailboxLimits(Current || Saved),
+        ),
         ...(Current && mailboxLimits(Current) !== mailboxLimits(Saved)
-          ? [el("small", "", "Saved · " + mailboxLimits(Saved))]
+          ? [el("small", "", t("saved_2") + " · " + mailboxLimits(Saved))]
           : []),
-        ...(Restrictions?.Pending ? [el("small", "bad", "Temporary delivery block active")] : []),
-        ...(Issue ? [el("small", "", Issue)] : []),
+        ...(Restrictions?.Pending ? [el("small", "bad", t("temporary_delivery_block_active"))] : []),
+        ...(Issue ? [el("small", "", said(Issue))] : []),
       );
       const row = div("row", details);
       const actions = div("mailbox-actions");
@@ -107,17 +110,17 @@ async function mailboxSettings(point) {
         button.setAttribute("aria-label", label + " · " + Saved.Address);
         actions.append(button);
       };
-      if (Revision) action(Current ? "Review quota" : "Review creation", () => confirm(entry));
+      if (Revision) action(Current ? t("review_quota") : t("review_creation"), () => confirm(entry));
       if (Restrictions)
-        action(Current ? "Review restrictions" : "Review creation", () => confirmRestrictions(entry));
+        action(Current ? t("review_restrictions") : t("review_creation"), () => confirmRestrictions(entry));
       if (actions.childElementCount) row.append(actions);
       rows.append(row);
     }
     const total = paged ? page.Total : matches.length;
     count.textContent = matches.length
-      ? start + 1 + "–" + (start + matches.length) + " of " + total
-      : "0 matches";
-    if (!matches.length) rows.append(el("p", "muted", "No address matches this search."));
+      ? t("of_2", { count: start + 1, count2: start + matches.length, total })
+      : t("0_matches");
+    if (!matches.length) rows.append(el("p", "muted", t("no_address_matches_this_search")));
     controls.hidden = !paged || total <= items.length;
     previous.disabled = start === 0;
     next.disabled = start + matches.length >= total;
@@ -126,14 +129,16 @@ async function mailboxSettings(point) {
   }
   function show() {
     modal(
-      "Mailbox settings",
+      t("mailbox_settings"),
       context(),
       el(
         "p",
         "",
         (isAdmin() || state.MailboxRestrictions
-          ? "Review quotas and restrictions separately."
-          : "Recreate a missing address or restore its quota.") + " Choose Email to recover messages.",
+          ? t("review_quotas_and_restrictions_separately")
+          : t("recreate_a_missing_address_or_restore")) +
+          " " +
+          t("choose_email_to_recover_messages"),
       ),
       div("ftp-search mailbox-search", query, count),
       list,
@@ -144,9 +149,15 @@ async function mailboxSettings(point) {
   function confirmRestrictions({ Saved, Current, Restrictions }) {
     const { After, Revision, Guarded, Pending } = Restrictions;
     const describe = (box) => [
-      box.Login ? "Suspended" : "Allowed",
-      box.Incoming ? "Blocked" : "Allowed",
-      box.Held ? (box.Outgoing ? "Blocked and held" : "Held") : box.Outgoing ? "Blocked" : "Allowed",
+      box.Login ? t("suspended") : t("allowed"),
+      box.Incoming ? t("blocked") : t("allowed"),
+      box.Held
+        ? box.Outgoing
+          ? t("blocked_and_held")
+          : t("held")
+        : box.Outgoing
+          ? t("blocked")
+          : t("allowed"),
       quota(box.QuotaMB),
     ];
     const before = Current ? describe(Current) : ["—", "—", "—", "—"];
@@ -154,16 +165,16 @@ async function mailboxSettings(point) {
     const table = el(
       "table",
       "mailbox-rules",
-      el("caption", "", Current ? "Mailbox access" : "This address is missing"),
+      el("caption", "", Current ? t("mailbox_access") : t("this_address_is_missing")),
       el(
         "thead",
         "",
-        el("tr", "", ...["Setting", "Now", "After restore"].map((label) => el("th", "", label))),
+        el("tr", "", ...[t("setting"), t("now_2"), t("after_restore")].map((label) => el("th", "", label))),
       ),
       el(
         "tbody",
         "",
-        ...["Sign-in", "Incoming", "Outgoing", "Quota"].map((label, i) => {
+        ...[t("sign_in"), t("incoming"), t("outgoing"), t("quota")].map((label, i) => {
           const title = el("th", "", label);
           title.scope = "row";
           return el(
@@ -179,7 +190,7 @@ async function mailboxSettings(point) {
     const ack = el("input", "");
     ack.type = "checkbox";
     const apply = btn(
-      Current ? "Apply restrictions" : "Recreate mailbox",
+      Current ? t("apply_restrictions") : t("recreate_mailbox"),
       () =>
         submit("restoreMailbox", {
           ID: point.ID,
@@ -193,7 +204,7 @@ async function mailboxSettings(point) {
       apply.disabled = !ack.checked;
     };
     modal(
-      Current ? "Restore restrictions?" : "Recreate restricted mailbox?",
+      Current ? t("restore_restrictions") : t("recreate_restricted_mailbox"),
       el("p", "ftp-context mailbox-private", Saved.Address),
       table,
       ...(Guarded
@@ -202,8 +213,8 @@ async function mailboxSettings(point) {
               "p",
               "",
               Pending
-                ? "Delivery is temporarily blocked. TheBackup will remove its block only after verifying the incoming restriction in cPanel."
-                : "TheBackup checks that Exim defers delivery before creating the address. If verification fails after creation, delivery stays blocked for review.",
+                ? t("delivery_is_temporarily_blocked_thebackup_will")
+                : t("thebackup_checks_that_exim_defers_delivery"),
             ),
           ]
         : []),
@@ -211,36 +222,22 @@ async function mailboxSettings(point) {
         "p",
         "",
         Current
-          ? "The current password, quota and restrictions stay in place. Held messages stay queued."
-          : "TheBackup creates an empty mailbox with a random password, then applies the restrictions in cPanel. No welcome email is sent." +
-              (After.Incoming ? "" : " New mail can arrive immediately."),
+          ? t("the_current_password_quota_and_restrictions")
+          : t("thebackup_creates_an_empty_mailbox_with") +
+              (After.Incoming ? "" : " " + t("new_mail_can_arrive_immediately")),
       ),
       ...(Current && (Saved.Outgoing !== After.Outgoing || Saved.Held !== After.Held)
-        ? [
-            el(
-              "p",
-              "",
-              "The current outgoing mail policy takes priority. This change will not release queued mail.",
-            ),
-          ]
+        ? [el("p", "", t("the_current_outgoing_mail_policy_takes"))]
         : []),
-      ...(After.Held && !Current?.Held
-        ? [el("p", "", "Exim holds outgoing mail for remote delivery. Local deliveries are unaffected.")]
-        : []),
-      el(
-        "p",
-        "muted",
-        "Review any incomplete change in cPanel → Email Accounts. Use cPanel to lift restrictions.",
-      ),
+      ...(After.Held && !Current?.Held ? [el("p", "", t("exim_holds_outgoing_mail_for_remote"))] : []),
+      el("p", "muted", t("review_any_incomplete_change_in_cpanel")),
       el(
         "label",
         "restore-option ftp-check",
         ack,
-        Current
-          ? "I approve these access restrictions."
-          : "I approve creating this address with these restrictions.",
+        Current ? t("i_approve_these_access_restrictions") : t("i_approve_creating_this_address_with"),
       ),
-      div("actions ftp-actions", btn("Go back", show), apply),
+      div("actions ftp-actions", btn(t("go_back"), show), apply),
     );
   }
 
@@ -249,7 +246,7 @@ async function mailboxSettings(point) {
     const ack = el("input", "");
     ack.type = "checkbox";
     const save = btn(
-      create ? "Recreate mailbox" : "Restore quota",
+      create ? t("recreate_mailbox") : t("restore_quota"),
       () =>
         submit("restoreMailbox", {
           ID: point.ID,
@@ -264,39 +261,31 @@ async function mailboxSettings(point) {
       save.disabled = !ack.checked;
     };
     modal(
-      create ? "Recreate mailbox?" : "Restore mailbox quota?",
+      create ? t("recreate_mailbox_2") : t("restore_mailbox_quota"),
       el("p", "ftp-context mailbox-private", Saved.Address),
       div(
         "ftp-compare",
         div(
           "ftp-column",
-          el("small", "", "Current"),
-          el("strong", "", create ? "Address missing" : quota(Current.QuotaMB)),
+          el("small", "", t("current")),
+          el("strong", "", create ? t("address_missing") : quota(Current.QuotaMB)),
         ),
-        div("ftp-column", el("small", "", "After restore"), el("strong", "", quota(Saved.QuotaMB))),
+        div("ftp-column", el("small", "", t("after_restore")), el("strong", "", quota(Saved.QuotaMB))),
       ),
       el("p", "", mailboxLimits(Current || Saved)),
       el(
         "p",
         "",
-        create
-          ? "This address can receive new mail immediately. Set a new password in cPanel → Email Accounts. TheBackup sends no welcome email."
-          : "The current password, restrictions and messages stay in place.",
+        create ? t("this_address_can_receive_new_mail") : t("the_current_password_restrictions_and_messages"),
       ),
-      el(
-        "p",
-        "muted",
-        create
-          ? "This creates an empty mailbox. To remove it, use Email Accounts in cPanel."
-          : "You can undo this change in Activity for up to 24 hours if the mailbox settings stay the same.",
-      ),
+      el("p", "muted", create ? t("this_creates_an_empty_mailbox_to") : t("you_can_undo_this_change_in")),
       el(
         "label",
         "restore-option ftp-check",
         ack,
-        create ? "I approve creating this address." : "I approve this quota change.",
+        create ? t("i_approve_creating_this_address") : t("i_approve_this_quota_change"),
       ),
-      div("actions ftp-actions", btn("Go back", show), save),
+      div("actions ftp-actions", btn(t("go_back"), show), save),
     );
   }
   query.oninput = () => {
@@ -308,7 +297,7 @@ async function mailboxSettings(point) {
     clearTimeout(debounce);
     controls.inert = list.inert = true;
     previous.disabled = next.disabled = true;
-    count.textContent = "Searching…";
+    count.textContent = t("searching");
     debounce = setTimeout(() => {
       if (open()) requestPage(0);
     }, 350);
@@ -318,11 +307,11 @@ async function mailboxSettings(point) {
 
 async function prepareRecreated(job) {
   const seq = ++browseID;
-  modal("Recover messages", el("p", "", "Checking this backup for messages…"));
+  modal(t("recover_messages"), el("p", "", t("checking_this_backup_for_messages")));
   const { Mailboxes = [] } = await api("mailboxes", { ID: job.Point });
   if (seq !== browseID || !$("dialog").open) return;
   if (!Mailboxes.includes(job.Target)) {
-    modal("Recover messages", el("p", "", "This backup has no mail folder for this address."));
+    modal(t("recover_messages"), el("p", "", t("this_backup_has_no_mail_folder")));
     return;
   }
   const [user, domain] = job.Target.split("@");
@@ -338,28 +327,26 @@ function mailboxResult(job) {
       " · " +
       (job.RestrictionsApplied
         ? job.MailboxCreated
-          ? "Address, quota and restrictions verified. Manage access in cPanel → Email Accounts."
-          : "Restrictions verified. Existing access limits kept."
+          ? t("address_quota_and_restrictions_verified_manage")
+          : t("restrictions_verified_existing_access_limits_kept")
         : job.MailboxCreated
-          ? "Address and quota verified. Set a new password in cPanel → Email Accounts."
-          : "Quota verified.") +
-      (job.CanUndo ? " Undo until " + when(new Date(Date.parse(job.Finished) + 86400000).toISOString()) : ""),
+          ? t("address_and_quota_verified_set_a")
+          : t("quota_verified")) +
+      (job.CanUndo
+        ? " " + t("undo_until", { date: when(new Date(Date.parse(job.Finished) + 86400000).toISOString()) })
+        : ""),
   );
 }
 
 function undoMailbox(job) {
   modal(
-    "Undo quota change?",
+    t("undo_quota_change_2"),
     el("p", "ftp-context mailbox-private", job.Target + " · " + when(job.Finished)),
-    el(
-      "p",
-      "",
-      "Restore the previous quota. Undo stops if the settings have changed or the mailbox now needs more space.",
-    ),
+    el("p", "", t("restore_the_previous_quota_undo_stops")),
     div(
       "actions ftp-actions",
-      btn("Cancel", () => $("dialog").close()),
-      btn("Undo quota change", () => submit("undoMailbox", { ID: job.ID }), "primary", "history"),
+      btn(t("cancel"), () => $("dialog").close()),
+      btn(t("undo_quota_change"), () => submit("undoMailbox", { ID: job.ID }), "primary", "history"),
     ),
   );
 }

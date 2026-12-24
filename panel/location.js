@@ -1,4 +1,11 @@
-const storageKinds = { local: "This server", sftp: "SFTP", s3: "S3", b2: "Backblaze B2", azure: "Azure", gs: "Google Cloud" };
+const storageKinds = {
+  local: t("this_server"),
+  sftp: "SFTP",
+  s3: "S3",
+  b2: "Backblaze B2",
+  azure: "Azure",
+  gs: "Google Cloud",
+};
 
 function storageKind(type = "") {
   return storageKinds[type.toLowerCase()] || type;
@@ -12,7 +19,8 @@ function field(value = "", type = "text") {
   box.spellcheck = false;
   // These belong to a storage server. Keep password managers from offering to
   // save them as the login for this panel.
-  if (type === "password") for (const mark of ["1pIgnore", "lpignore", "bwignore"]) box.dataset[mark] = "true";
+  if (type === "password")
+    for (const mark of ["1pIgnore", "lpignore", "bwignore"]) box.dataset[mark] = "true";
   return box;
 }
 
@@ -63,29 +71,29 @@ const locationKinds = {
   hetzner: {
     type: "sftp",
     symbol: "box",
-    title: "Hetzner Storage Box",
-    note: "You need its username and password",
+    title: t("hetzner_storage_box"),
+    note: t("you_need_its_username_and_password"),
     name: "storagebox",
   },
   sftp: {
     type: "sftp",
     symbol: "server",
-    title: "Another SFTP server",
-    note: "You need its address and a login",
+    title: t("another_sftp_server"),
+    note: t("you_need_its_address_and_a"),
     name: "server",
   },
   s3: {
     type: "s3",
     symbol: "bucket",
-    title: "S3 storage",
-    note: "Amazon, Cloudflare R2, Backblaze and others",
+    title: t("s3_storage"),
+    note: t("amazon_cloudflare_r2_backblaze_and_others"),
     name: "bucket",
   },
   local: {
     type: "local",
     symbol: "folder",
-    title: "Folder on this server",
-    note: "Lost too if this server is lost",
+    title: t("folder_on_this_server"),
+    note: t("lost_too_if_this_server_is"),
     name: "disk",
   },
 };
@@ -104,8 +112,17 @@ async function addLocation({ copy = false, current } = {}) {
     (p) => p.Available && !used.has(p.Name) && !profiles.some((c) => c.Root === p.Name && used.has(c.Name)),
   );
   const picture = linkPicture(
-    { symbol: "server", title: "This server", note: copy ? account + ", main backup" : "Backups start here" },
-    { symbol: "box", title: copy ? "Second copy" : "Save location", note: "Not chosen yet", ghost: true },
+    {
+      symbol: "server",
+      title: t("this_server"),
+      note: copy ? t("main_backup_2", { account }) : t("backups_start_here"),
+    },
+    {
+      symbol: "box",
+      title: copy ? t("second_copy") : t("save_location"),
+      note: t("not_chosen_yet"),
+      ghost: true,
+    },
   );
   const saved = current ? new URL(current.Address.slice(3)) : null;
   const [savedBucket, ...savedFolder] = saved ? saved.pathname.slice(1).split("/") : [""];
@@ -127,57 +144,59 @@ async function addLocation({ copy = false, current } = {}) {
   box.password.required = box.prefix.required = false;
   const label = (text, input, hint) =>
     el("label", "", text, input, ...(hint ? [el("small", "muted", hint)] : []));
-  const nameField = label("Name", box.name, "How this place appears in TheBackup.");
-  const folderField = label("Folder", box.folder, "Created if it does not exist. Start with / for an absolute path.");
-  const passwordHint = "Used once to add TheBackup’s key. It is not saved.";
+  const nameField = label(t("name"), box.name, t("how_this_place_appears_in_thebackup"));
+  const folderField = label(t("folder"), box.folder, t("created_if_it_does_not_exist"));
+  const passwordHint = t("used_once_to_add_thebackups_key");
   // An input can sit in one form at a time, so build only the open flow.
   const questions = {
     hetzner: () => [
       {
-        title: "What is your storage box username?",
-        fields: [label("Username", box.user, "It looks like u123456. Turn on SSH Support for the box at Hetzner first.")],
+        title: t("what_is_your_storage_box_username"),
+        fields: [label(t("username"), box.user, t("it_looks_like_u123456_turn_on"))],
       },
       {
-        title: "And its password?",
-        fields: [label("Password", box.password, passwordHint)],
+        title: t("and_its_password"),
+        fields: [label(t("password"), box.password, passwordHint)],
         more: [folderField, nameField],
       },
     ],
     sftp: () => [
       {
-        title: "What is the server address?",
-        fields: [div("field-pair", label("Server", box.host), label("Port", box.port))],
+        title: t("what_is_the_server_address"),
+        fields: [div("field-pair", label(t("server"), box.host), label(t("port"), box.port))],
       },
       {
-        title: "How do you sign in?",
+        title: t("how_do_you_sign_in"),
         fields: [
-          label("Username", box.user),
-          label("Password", box.password, passwordHint + " Leave it empty if you add the key yourself."),
+          label(t("username"), box.user),
+          label(t("password"), box.password, t("leave_it_empty_if_you_add", { passwordHint })),
         ],
         more: [folderField, nameField],
       },
     ],
     s3: () => [
       {
-        title: "Which bucket?",
+        title: t("which_bucket"),
         fields: [
-          label("Endpoint", box.endpoint, "For example s3.eu-central-1.amazonaws.com"),
-          div("field-pair even", label("Bucket", box.bucket), label("Region", box.region)),
+          label(t("endpoint"), box.endpoint, t("for_example_s3_eu_central_1")),
+          div("field-pair even", label(t("bucket"), box.bucket), label(t("region"), box.region)),
         ],
       },
       {
-        title: "What are the access keys?",
+        title: t("what_are_the_access_keys"),
         fields: [
-          label("Access key", box.access),
-          label("Secret key", box.secret, "Both keys are stored on this server, readable by root only."),
+          label(t("access_key"), box.access),
+          label(t("secret_key"), box.secret, t("both_keys_are_stored_on_this")),
         ],
-        more: current ? [label("Region", box.region)] : [label("Folder in the bucket (optional)", box.prefix), nameField],
+        more: current
+          ? [label(t("region"), box.region)]
+          : [label(t("folder_in_the_bucket_optional"), box.prefix), nameField],
       },
     ],
     local: () => [
       {
-        title: "Which folder?",
-        fields: [label("Folder", box.path, "Use a separate disk if you can. Created if it does not exist.")],
+        title: t("which_folder"),
+        fields: [label(t("folder"), box.path, t("use_a_separate_disk_if_you"))],
         more: [nameField],
       },
     ],
@@ -193,7 +212,7 @@ async function addLocation({ copy = false, current } = {}) {
     const k = locationKinds[kind];
     picture.to({
       symbol: k.symbol,
-      title: k.type === "local" ? "Same server" : copy ? "Second copy" : "Save location",
+      title: k.type === "local" ? t("same_server") : copy ? t("second_copy") : t("save_location"),
       note: address(),
       same: k.type === "local",
     });
@@ -207,29 +226,40 @@ async function addLocation({ copy = false, current } = {}) {
   function choose() {
     kind = "";
     picture.phase("");
-    picture.to({ symbol: "box", title: copy ? "Second copy" : "Save location", note: "Not chosen yet", ghost: true });
+    picture.to({
+      symbol: "box",
+      title: copy ? t("second_copy") : t("save_location"),
+      note: t("not_chosen_yet"),
+      ghost: true,
+    });
     show(
-      copy ? "Where should the second copy live?" : "Where do you want to save backups?",
+      copy ? t("where_should_the_second_copy_live") : t("where_do_you_want_to_save"),
       div(
         "places",
         ...(copy ? ready : []).map((p) =>
-          place({ symbol: "check", title: p.Name, note: "Already connected · " + storageKind(p.Type) }, () => {
-            const type = p.Type === "sftp" ? "sftp" : p.Type === "local" ? "local" : "s3";
-            picture.to({
-              symbol: locationKinds[type].symbol,
-              title: type === "local" ? "Same server" : "Second copy",
-              note: p.Name,
-              same: type === "local",
-            });
-            connected = p.Name;
-            return connect(p.Type === "local");
-          }),
+          place(
+            { symbol: "check", title: p.Name, note: t("already_connected") + " · " + storageKind(p.Type) },
+            () => {
+              const type = p.Type === "sftp" ? "sftp" : p.Type === "local" ? "local" : "s3";
+              picture.to({
+                symbol: locationKinds[type].symbol,
+                title: type === "local" ? t("same_server") : t("second_copy"),
+                note: p.Name,
+                same: type === "local",
+              });
+              connected = p.Name;
+              return connect(p.Type === "local");
+            },
+          ),
         ),
         ...Object.entries(locationKinds).map(([key, k]) =>
           place(k, () => {
             kind = key;
             step = 0;
-            box.name.value = freeName(k.name, profiles.map((p) => p.Name));
+            box.name.value = freeName(
+              k.name,
+              profiles.map((p) => p.Name),
+            );
             draw();
             ask();
           }),
@@ -242,10 +272,15 @@ async function addLocation({ copy = false, current } = {}) {
       q = list[step],
       last = step === list.length - 1;
     picture.phase("");
-    const more = el("details", "settings-more", el("summary", "", "More options"), div("storage-form", ...(q.more || [])));
+    const more = el(
+      "details",
+      "settings-more",
+      el("summary", "", t("more_options")),
+      div("storage-form", ...(q.more || [])),
+    );
     const form = div("storage-form question", ...q.fields, ...(q.more ? [more] : []));
     const next = btn(
-      last ? "Connect" : "Continue",
+      last ? t("connect") : t("continue"),
       () => {
         for (const input of form.querySelectorAll("input")) {
           if (input.checkValidity()) continue;
@@ -270,7 +305,7 @@ async function addLocation({ copy = false, current } = {}) {
       step--;
       ask();
     };
-    show(q.title, form, div("actions", next, btn(current ? "Cancel" : "Back", back, "link")));
+    show(q.title, form, div("actions", next, btn(current ? t("cancel") : t("back"), back, "link")));
     form.querySelector("input").focus();
   }
   // Show the identity before any password leaves this server.
@@ -278,26 +313,26 @@ async function addLocation({ copy = false, current } = {}) {
     return new Promise((resolve) => {
       picture.phase("");
       show(
-        "Is this your server?",
+        t("is_this_your_server"),
         el(
           "p",
           kind === "hetzner" ? "bad" : "",
           kind === "hetzner"
-            ? "Hetzner does not list this fingerprint for its storage boxes. Check with Hetzner before you continue."
-            : "Compare this fingerprint with the one from your provider.",
+            ? t("hetzner_does_not_list_this_fingerprint")
+            : t("compare_this_fingerprint_with_the_one"),
         ),
         div("location-review", el("code", "", found.Fingerprint)),
         el(
           "details",
           "settings-more",
-          el("summary", "", "Add the key yourself instead of using a password"),
-          el("p", "", "Add this line to .ssh/authorized_keys on the server."),
+          el("summary", "", t("add_the_key_yourself_instead_of")),
+          el("p", "", t("add_this_line_to_ssh_authorized")),
           div("location-review", el("code", "", found.PublicKey)),
         ),
         div(
           "actions",
-          btn("Yes, this is my server", () => resolve(true), "primary"),
-          btn("Back", () => resolve(false), "link"),
+          btn(t("yes_this_is_my_server"), () => resolve(true), "primary"),
+          btn(t("back"), () => resolve(false), "link"),
         ),
       );
     });
@@ -344,7 +379,7 @@ async function addLocation({ copy = false, current } = {}) {
     };
     const checking = () => {
       picture.phase("busy");
-      show("Checking the connection", list);
+      show(t("checking_the_connection"), list);
     };
     const open = () => $("dialog").open && list.isConnected;
     checking();
@@ -353,9 +388,9 @@ async function addLocation({ copy = false, current } = {}) {
         const Location = details();
         if (Location.Type === "sftp") {
           const { LocationCheck: found } = await work(
-            "Finding the server",
+            t("finding_the_server"),
             ({ LocationCheck: c }) =>
-              c.Provider ? "Server found, identity matches " + c.Provider : "Server found",
+              c.Provider ? t("server_found_identity_matches", { provider: c.Provider }) : t("server_found"),
             () => api("probeLocation", { Location }),
           )();
           if (!open()) return;
@@ -366,26 +401,30 @@ async function addLocation({ copy = false, current } = {}) {
           Object.assign(Location, { Password: box.password.value, Fingerprint: found.Fingerprint });
         }
         const [busy, done] = {
-          sftp: ["Signing in and writing a test file", "Signed in, test file written and removed"],
-          s3: ["Opening the bucket", "Bucket opened"],
-          local: ["Checking the folder", "Folder ready"],
+          sftp: [t("signing_in_and_writing_a_test"), t("signed_in_test_file_written_and")],
+          s3: [t("opening_the_bucket"), t("bucket_opened")],
+          local: [t("checking_the_folder"), t("folder_ready")],
         }[Location.Type];
         await work(busy, done, () => api("saveLocation", { Location }))();
         box.password.value = box.secret.value = "";
         connected = Location.Name;
       }
-      if (copy) await work("Creating the encrypted copy", "Encrypted copy created", () => attach(local))();
+      if (copy)
+        await work(t("creating_the_encrypted_copy"), t("encrypted_copy_created"), () => attach(local))();
     } catch (error) {
       if (error.locked || error.privacy) throw error;
       if (!open()) return;
       picture.phase("");
-      $("modalTitle").textContent = connected ? "The copy could not be created" : "Could not connect";
+      $("modalTitle").textContent = connected ? t("the_copy_could_not_be_created") : t("could_not_connect");
       $("body").append(
         div(
           "actions",
           ...(connected
-            ? [btn("Try again", () => connect(local), "primary"), btn("Back", () => addLocation({ copy }), "link")]
-            : [btn("Change details", ask, "primary"), btn("Try again", () => connect(local), "link")]),
+            ? [
+                btn(t("try_again"), () => connect(local), "primary"),
+                btn(t("back"), () => addLocation({ copy }), "link"),
+              ]
+            : [btn(t("change_details"), ask, "primary"), btn(t("try_again"), () => connect(local), "link")]),
         ),
       );
       return;
@@ -393,7 +432,10 @@ async function addLocation({ copy = false, current } = {}) {
     const watching = open();
     await load(active?.Name, tab);
     if (watching && open()) finish(list, local);
-    else notice(current ? "Keys updated." : copy ? "Second copy added." : connected + " is ready to use.");
+    else
+      notice(
+        current ? t("keys_updated") : copy ? t("second_copy_added") : t("is_ready_to_use", { connected }),
+      );
   }
   async function attach(local) {
     const { Storage: fresh } = await api("storage");
@@ -401,36 +443,38 @@ async function addLocation({ copy = false, current } = {}) {
     const labels = fresh.Repositories.filter((r) => r.Account === account).map((r) => r.Label);
     await api(
       "attachStorage",
-      { Destination: connected, Approval: p?.Version, Target: freeName(local ? "second" : "offsite", labels) },
+      {
+        Destination: connected,
+        Approval: p?.Version,
+        Target: freeName(local ? "second" : "offsite", labels),
+      },
       account,
     );
   }
   function finish(list, local) {
     picture.phase("live");
-    const done = btn("Done", () => $("dialog").close(), copy ? "link" : "primary");
+    const done = btn(t("done"), () => $("dialog").close(), copy ? "link" : "primary");
     const copying = copy && state.Points?.length;
     show(
-      current ? "Keys updated" : "Connected",
+      current ? t("keys_updated_2") : t("connected"),
       list,
       el(
         "p",
         "",
         copy
-          ? "Every new backup of " + account + " is also saved here."
+          ? t("every_new_backup_of_is_also", { account })
           : current
-            ? "New backups use these keys."
-            : "You can now choose " + connected + " for any account.",
+            ? t("new_backups_use_these_keys")
+            : t("you_can_now_choose_for_any", { connected }),
       ),
-      ...(local ? [el("p", "warn", "This is on the same server. Keep a copy elsewhere too.")] : []),
-      ...(copy && !active?.Pilot
-        ? [el("p", "", "Update the recovery vault, so it includes the key of this copy.")]
-        : []),
+      ...(local ? [el("p", "warn", t("this_is_on_the_same_server"))] : []),
+      ...(copy && !active?.Pilot ? [el("p", "", t("update_the_recovery_vault_so_it"))] : []),
       div(
         "actions",
-        ...(copying ? [btn("Copy existing backups now", () => submit("sync", {}), "primary")] : []),
+        ...(copying ? [btn(t("copy_existing_backups_now"), () => submit("sync", {}), "primary")] : []),
         ...(!copy && !current && account
           ? [
-              btn("Use it for " + account, () => {
+              btn(t("use_it_for", { account }), () => {
                 copy = true;
                 return connect(local);
               }),
@@ -448,16 +492,16 @@ async function addLocation({ copy = false, current } = {}) {
 
 function removeLocation(p) {
   modal(
-    "Remove " + p.Name + "?",
-    el("p", "", "TheBackup forgets this location. Files already stored there stay in place."),
+    t("remove", { name: p.Name }),
+    el("p", "", t("thebackup_forgets_this_location_files_already")),
     div(
       "actions",
-      btn("Cancel", () => $("dialog").close()),
+      btn(t("cancel"), () => $("dialog").close()),
       btn(
-        "Remove location",
+        t("remove_location"),
         async () => {
           await api("removeLocation", { Destination: p.Name, Approval: p.Version });
-          await refreshStorage("Location removed.");
+          await refreshStorage(t("location_removed"));
         },
         "bad",
       ),
@@ -467,7 +511,7 @@ function removeLocation(p) {
 
 // The first thing an administrator needs from Settings is where the data goes.
 function savedTo(account) {
-  const list = div("saved-list", el("p", "muted", "Reading storage settings…"));
+  const list = div("saved-list", el("p", "muted", t("reading_storage_settings")));
   const advice = el("p", "saved-advice");
   api("storage", {}, account)
     .then(({ Storage }) => {
@@ -480,7 +524,11 @@ function savedTo(account) {
             icon(r.Type === "local" ? "storage" : "vault"),
             div(
               "grow",
-              el("strong", "", (r.Label ? "Copy · " + r.Label : "Main backup") + " · " + storageKind(r.Type)),
+              el(
+                "strong",
+                "",
+                (r.Label ? t("copy") + " · " + r.Label : t("main_backup")) + " · " + storageKind(r.Type),
+              ),
               el("code", "", r.Address),
             ),
           ),
@@ -488,14 +536,19 @@ function savedTo(account) {
       );
       const offsite = stores.some((r) => r.Type !== "local");
       advice.className = "saved-advice " + (offsite ? "ok" : "warn");
-      advice.textContent = offsite
-        ? "A copy is kept away from this server."
-        : "Every backup is on this server. If the server is lost, these backups are lost too. Add a second copy elsewhere.";
+      advice.textContent = offsite ? t("a_copy_is_kept_away_from") : t("every_backup_is_on_this_server");
       actions.replaceChildren(
         ...(active.Held
           ? []
-          : [btn(stores.length > 1 ? "Add another copy" : "Add a second copy", () => addLocation({ copy: true }), offsite ? "" : "primary", "plus")]),
-        btn("Manage storage", () => load(account, "storage"), "", "storage"),
+          : [
+              btn(
+                stores.length > 1 ? t("add_another_copy") : t("add_a_second_copy"),
+                () => addLocation({ copy: true }),
+                offsite ? "" : "primary",
+                "plus",
+              ),
+            ]),
+        btn(t("manage_storage"), () => load(account, "storage"), "", "storage"),
       );
     })
     .catch((error) => {

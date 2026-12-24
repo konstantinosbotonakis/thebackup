@@ -1,17 +1,17 @@
-const noticeTitles = { Agreement: "User agreement", Policy: "Privacy policy" };
+const noticeTitles = { Agreement: t("user_agreement"), Policy: t("privacy_policy") };
 const noticeText = (policy, key, heading = "h3") =>
   div("condition-sample", el(heading, "", noticeTitles[key]), el("p", "condition-text", policy[key]));
-const noticesButton = () => btn("User notices", manageNotices, "", "lock");
+const noticesButton = () => btn(t("user_notices"), manageNotices, "", "lock");
 
 async function manageNotices() {
   const seq = ++browseID;
-  modal("User notices", el("p", "", "Loading notices…"));
+  modal(t("user_notices"), el("p", "", t("loading_notices")));
   const { Privacy } = await api("privacy");
   if (seq !== browseID || !$("dialog").open) return;
   const editor = div("notices-private");
   const fields = {},
     counts = {};
-  const review = btn("Review changes", preview, "primary");
+  const review = btn(t("review_changes"), preview, "primary");
   for (const [key, title] of Object.entries(noticeTitles)) {
     const input = el("textarea", "");
     input.value = Privacy[key];
@@ -37,11 +37,11 @@ async function manageNotices() {
       counts[key].className = bad ? "bad" : "muted";
       counts[key].textContent = bad
         ? size > 6000
-          ? "Shorten this notice to 6,000 bytes."
-          : "Remove control or hidden formatting characters."
+          ? t("shorten_this_notice_to_6_000")
+          : t("remove_control_or_hidden_formatting_characters")
         : size
-          ? size.toLocaleString() + " of 6,000 bytes"
-          : "Off · leave blank to hide this notice";
+          ? t("of_6_000_bytes", { size: size.toLocaleString(locale) })
+          : t("off") + " · " + t("leave_blank_to_hide_this_notice");
       if (bad) valid = false;
       if (value(key) !== Privacy[key]) changed = true;
     }
@@ -49,16 +49,12 @@ async function manageNotices() {
   }
   function show() {
     modal(
-      "User notices",
-      el(
-        "p",
-        "",
-        "All cPanel users and resellers on this server must acknowledge each active notice before using TheBackup. Use plain text. Leave both blank to turn this off.",
-      ),
+      t("user_notices"),
+      el("p", "", t("all_cpanel_users_and_resellers_on")),
       editor,
       div(
         "actions condition-actions",
-        btn("Cancel", () => $("dialog").close()),
+        btn(t("cancel"), () => $("dialog").close()),
         review,
       ),
     );
@@ -67,25 +63,25 @@ async function manageNotices() {
     const Notices = { Agreement: value("Agreement"), Policy: value("Policy"), Revision: Privacy.Revision };
     const items = Object.keys(fields).filter((key) => Notices[key]);
     const save = btn(
-      items.length ? "Save notices" : "Turn off notices",
+      items.length ? t("save_notices") : t("turn_off_notices"),
       async () => {
         await api("savePrivacy", { Notices });
         $("dialog").close();
-        notice("User notices saved. Update the recovery vault.");
+        notice(t("user_notices_saved_update_the_recovery"));
       },
       "primary",
     );
     modal(
-      "Review user notices",
+      t("review_user_notices"),
       el(
         "p",
         "",
         items.length
-          ? "Users must acknowledge these notices again on their next request. Jobs already accepted can finish."
-          : "No acknowledgement will be required for access. Restore conditions still apply.",
+          ? t("users_must_acknowledge_these_notices_again")
+          : t("no_acknowledgement_will_be_required_for"),
       ),
       div("notices-private", ...items.map((key) => noticeText(Notices, key))),
-      div("actions condition-actions", btn("Back", show), save),
+      div("actions condition-actions", btn(t("back"), show), save),
     );
   }
   update();
@@ -98,8 +94,8 @@ async function viewNotices() {
   if (seq !== browseID) return;
   if (!p.AcceptedAt) return requestNotices(p);
   modal(
-    "Privacy and terms",
-    el("p", "", "Acknowledged " + when(p.AcceptedAt)),
+    t("privacy_and_terms"),
+    el("p", "", t("acknowledged", { date: when(p.AcceptedAt) })),
     div(
       "notices-private",
       ...Object.keys(noticeTitles)
@@ -108,34 +104,30 @@ async function viewNotices() {
     ),
     div(
       "actions",
-      btn("Done", () => $("dialog").close()),
+      btn(t("done"), () => $("dialog").close()),
     ),
   );
 }
 
 function requestNotices(p) {
   clearAccount();
-  if (sessionToken) $("security").append(btn("Lock", lockPanel, "", "lock"));
+  if (sessionToken) $("security").append(btn(t("lock"), lockPanel, "", "lock"));
   notice();
-  document.title = "Privacy and terms · TheBackup";
+  document.title = t("privacy_and_terms") + " · TheBackup";
   $("view").inert = false;
   $("nav").inert = false;
   $("view").setAttribute("aria-busy", "false");
-  const title = el("h1", "", "Privacy and terms");
+  const title = el("h1", "", t("privacy_and_terms"));
   title.tabIndex = -1;
   const article = el(
     "article",
     "panel notice-review",
     title,
-    el(
-      "p",
-      "",
-      "Your hosting provider requires acknowledgement before you can access backups on this server.",
-    ),
+    el("p", "", t("your_hosting_provider_requires_acknowledgement_before")),
   );
   const checked = {};
   const accept = btn(
-    "Continue to backups",
+    t("continue_to_backups"),
     async () => {
       await api("acceptPrivacy", {
         Approval: p.Approval,
@@ -161,20 +153,17 @@ function requestNotices(p) {
         "label",
         "condition-check",
         input,
-        key === "Policy" ? "I acknowledge the privacy policy" : "I accept the user agreement",
+        key === "Policy" ? t("i_acknowledge_the_privacy_policy") : t("i_accept_the_user_agreement"),
       ),
     );
   }
   article.append(
     div(
       "actions",
-      btn("Decline", () => {
+      btn(t("decline"), () => {
         $("view").replaceChildren();
-        empty(
-          "Backups are locked",
-          "No acknowledgement was saved. You can review these notices again at any time.",
-        );
-        const again = btn("Review notices", () => load());
+        empty(t("backups_are_locked"), t("no_acknowledgement_was_saved_you_can"));
+        const again = btn(t("review_notices"), () => load());
         $("view").querySelector(".empty").append(again);
         again.focus();
       }),

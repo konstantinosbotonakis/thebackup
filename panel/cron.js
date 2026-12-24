@@ -1,14 +1,19 @@
-const cronCount = (n) => n.toLocaleString() + (n === 1 ? " job" : " jobs");
+const cronCount = (n) =>
+  n === 1 ? t("job", { n: n.toLocaleString(locale) }) : t("jobs", { n: n.toLocaleString(locale) });
 const cronStatus = {
-  present: "Already scheduled",
-  duplicate: "Duplicate in backup",
-  environment: "Different settings",
-  rescheduled: "Runs at another time",
-  missing: "Missing",
+  present: t("already_scheduled"),
+  duplicate: t("duplicate_in_backup"),
+  environment: t("different_settings"),
+  rescheduled: t("runs_at_another_time"),
+  missing: t("missing"),
 };
 
 function cronTableView(label, table) {
-  const block = el("pre", "cron-raw", table.Present ? table.Text || "Empty table" : "No table installed");
+  const block = el(
+    "pre",
+    "cron-raw",
+    table.Present ? table.Text || t("empty_table") : t("no_table_installed"),
+  );
   block.tabIndex = 0;
   block.setAttribute("aria-label", label);
   return div("cron-table", el("strong", "", label), block);
@@ -17,7 +22,7 @@ function cronTableView(label, table) {
 async function cronReview(point) {
   notice();
   const seq = ++browseID;
-  modal("Cron recovery", el("p", "", "Comparing the saved and current schedules…"));
+  modal(t("cron_recovery"), el("p", "", t("comparing_the_saved_and_current_schedules")));
   const { Cron: v } = await api("cronReview", { ID: point.ID });
   if (seq !== browseID || !$("dialog").open) return;
   const jobs = v.Jobs || [],
@@ -26,28 +31,24 @@ async function cronReview(point) {
     div(
       "cron-private",
       el("p", "", active.Name + " · " + when(point.Time)),
-      ...(download ? [btn("Download backup", exportTable, "link", "down")] : []),
+      ...(download ? [btn(t("download_backup"), exportTable, "link", "down")] : []),
     );
   const matches = v.Current.Present && v.Backup.Text === v.Current.Text;
   async function exportTable() {
-    modal("Download cron table", context(), el("p", "", "Checking access to the saved table…"));
+    modal(t("download_cron_table"), context(), el("p", "", t("checking_access_to_the_saved_table")));
     const { Cron } = await api("cronReview", { ID: point.ID });
     if (seq !== browseID || !$("dialog").open) return;
     const file = "thebackup-" + active.Name + "-" + point.ID.slice(0, 12) + "-cron.txt";
     modal(
-      "Download cron table?",
+      t("download_cron_table_2"),
       context(),
-      el(
-        "p",
-        "",
-        "This text file includes saved commands and settings. It may contain credentials. Store it privately.",
-      ),
+      el("p", "", t("this_text_file_includes_saved_commands")),
       el("code", "", file),
       div(
         "actions",
-        btn(matches ? "Close" : "Go back", () => (matches ? $("dialog").close() : show())),
+        btn(matches ? t("close") : t("go_back"), () => (matches ? $("dialog").close() : show())),
         btn(
-          "Download text file",
+          t("download_text_file"),
           () => {
             const link = el("a", "");
             link.href = URL.createObjectURL(
@@ -65,31 +66,27 @@ async function cronReview(point) {
     );
   }
   if (matches) {
-    modal(
-      "Cron tables match",
-      context(true),
-      el("p", "", "This account already has the schedule in the backup."),
-    );
+    modal(t("cron_tables_match"), context(true), el("p", "", t("this_account_already_has_the_schedule")));
     return;
   }
   let revealed = false;
   const list = div("cron-list");
   const count = el("span", "muted");
   count.setAttribute("role", "status");
-  const review = btn("Review selected", () => confirm(false), "primary", "arrow");
-  const reveal = btn("Show commands", () => {
+  const review = btn(t("review_selected"), () => confirm(false), "primary", "arrow");
+  const reveal = btn(t("show_commands"), () => {
     revealed = !revealed;
-    reveal.textContent = revealed ? "Hide commands" : "Show commands";
+    reveal.textContent = revealed ? t("hide_commands") : t("show_commands");
     draw();
   });
-  const missing = btn("Select missing", () => {
+  const missing = btn(t("select_missing"), () => {
     jobs.forEach((j, i) => {
       if (j.Status === "missing") picked.add(i);
     });
     draw();
   });
   const clear = btn(
-    "Clear",
+    t("clear"),
     () => {
       picked.clear();
       draw();
@@ -98,7 +95,7 @@ async function cronReview(point) {
   );
   missing.disabled = !jobs.some((j) => j.Status === "missing");
   function update() {
-    count.textContent = cronCount(picked.size) + " selected";
+    count.textContent = t("selected", { jobs: cronCount(picked.size) });
     review.disabled = !picked.size;
   }
   function draw() {
@@ -122,7 +119,7 @@ async function cronReview(point) {
       );
       checkbox.setAttribute(
         "aria-label",
-        "Job " + (i + 1) + " · " + j.Schedule + " · " + cronStatus[j.Status],
+        t("job_2", { count: i + 1 }) + " · " + j.Schedule + " · " + cronStatus[j.Status],
       );
       const row = div("cron-entry", label);
       if (revealed) {
@@ -138,26 +135,26 @@ async function cronReview(point) {
   }
   function show() {
     modal(
-      "Compare cron jobs",
+      t("compare_cron_jobs"),
       context(true),
       div(
         "cron-summary",
-        div("", el("small", "", "In this backup"), el("strong", "", cronCount(jobs.length))),
-        div("", el("small", "", "On this account"), el("strong", "", cronCount(v.CurrentJobs))),
+        div("", el("small", "", t("in_this_backup")), el("strong", "", cronCount(jobs.length))),
+        div("", el("small", "", t("on_this_account")), el("strong", "", cronCount(v.CurrentJobs))),
       ),
       ...(jobs.length
         ? [
-            el("p", "", "Keep current jobs and add selected ones. Review commands privately."),
+            el("p", "", t("keep_current_jobs_and_add_selected")),
             div("cron-tools", reveal, missing, clear),
             list,
             ...(jobs.some((j) => j.Status === "environment")
-              ? [el("p", "muted", "Jobs marked “Different settings” require a full table restore.")]
+              ? [el("p", "muted", t("jobs_marked_different_settings_require_a"))]
               : []),
           ]
-        : [el("p", "", "The backup contains no scheduled commands.")]),
+        : [el("p", "", t("the_backup_contains_no_scheduled_commands"))]),
       div(
         "actions cron-bottom",
-        btn("Compare full tables", () => confirm(true), "link", "history"),
+        btn(t("compare_full_tables"), () => confirm(true), "link", "history"),
         ...(jobs.length ? [count, review] : []),
       ),
     );
@@ -167,7 +164,10 @@ async function cronReview(point) {
     const selected = replace ? [] : [...picked].sort((a, b) => a - b);
     const rows = div("cron-list");
     if (replace)
-      rows.append(cronTableView("Current table", v.Current), cronTableView("Table after restore", v.Backup));
+      rows.append(
+        cronTableView(t("current_table"), v.Current),
+        cronTableView(t("table_after_restore"), v.Backup),
+      );
     else
       for (const i of selected) {
         const job = jobs[i];
@@ -177,13 +177,13 @@ async function cronReview(point) {
             el("strong", "", job.Schedule),
             el("code", "cron-command", job.Command),
             ...(job.Status === "rescheduled"
-              ? [el("small", "bad", "This command already runs at another time. Both schedules will run.")]
+              ? [el("small", "bad", t("this_command_already_runs_at_another"))]
               : []),
           ),
         );
       }
     const save = btn(
-      replace ? "Replace cron table" : "Add selected jobs",
+      replace ? t("replace_cron_table") : t("add_selected_jobs"),
       () =>
         submit("restoreCron", {
           ID: point.ID,
@@ -200,23 +200,12 @@ async function cronReview(point) {
       save.disabled = !ack.checked;
     };
     modal(
-      replace ? "Replace the cron table?" : "Add " + cronCount(selected.length) + "?",
+      replace ? t("replace_the_cron_table") : t("add", { jobs: cronCount(selected.length) }),
       context(),
-      el(
-        "p",
-        "",
-        replace
-          ? "The current table will be replaced. Jobs absent from the backup will stop running."
-          : "Current jobs stay in place. The selected commands will run on their saved schedules.",
-      ),
+      el("p", "", replace ? t("the_current_table_will_be_replaced") : t("current_jobs_stay_in_place_the")),
       rows,
-      el(
-        "label",
-        "restore-option",
-        ack,
-        "I reviewed these commands and trust them to run as " + active.Name + ".",
-      ),
-      div("actions", btn("Go back", show), save),
+      el("label", "restore-option", ack, t("i_reviewed_these_commands_and_trust", { name: active.Name })),
+      div("actions", btn(t("go_back"), show), save),
     );
   }
   show();
@@ -224,17 +213,13 @@ async function cronReview(point) {
 
 function undoCron(job) {
   modal(
-    "Undo cron restore?",
+    t("undo_cron_restore_2"),
     el("p", "", active.Name + " · " + when(job.Finished)),
-    el(
-      "p",
-      "",
-      "Return to the schedule from before this restore. The undo stops if the table has changed. It cannot reverse work a command has already done.",
-    ),
+    el("p", "", t("return_to_the_schedule_from_before")),
     div(
       "actions",
-      btn("Cancel", () => $("dialog").close()),
-      btn("Undo cron restore", () => submit("undoCron", { ID: job.ID }), "primary", "history"),
+      btn(t("cancel"), () => $("dialog").close()),
+      btn(t("undo_cron_restore"), () => submit("undoCron", { ID: job.ID }), "primary", "history"),
     ),
   );
 }

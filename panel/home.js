@@ -1,15 +1,16 @@
 // Four menu items. Related pages sit together as sections under one item.
-const menu = { history: "Backups", activity: "Activity", storage: "Storage", policy: "Settings" };
+const menu = { history: t("backups"), activity: t("activity"), storage: t("storage"), policy: t("settings") };
 const sections = {
-  activity: { activity: "This account", queue: "Server queue" },
-  storage: { storage: "Save locations", vault: "Recovery vault" },
-  policy: { policy: "This account", plans: "Backup jobs" },
+  activity: { activity: t("this_account"), queue: t("server_queue") },
+  storage: { storage: t("save_locations"), vault: t("recovery_vault") },
+  policy: { policy: t("this_account"), plans: t("backup_jobs") },
 };
 function canOpen(key) {
   if (!active) return setupTabs.includes(key);
   if (adminTabs.includes(key) && !isAdmin()) return false;
   if (active.Pilot) return ["history", "activity", "queue", "policy", "storage"].includes(key);
-  if (active.Held || active.Changed) return ["accounts", "history", "vault", "queue", "storage"].includes(key);
+  if (active.Held || active.Changed)
+    return ["accounts", "history", "vault", "queue", "storage"].includes(key);
   return key !== "accounts" || accounts.length > 1 || isAdmin();
 }
 function renderMenu() {
@@ -25,13 +26,19 @@ function renderMenu() {
   };
   const items = [],
     sub = [];
-  for (const [key, title] of Object.entries(active ? menu : { accounts: "Start", ...menu })) {
+  for (const [key, title] of Object.entries(active ? menu : { accounts: t("start"), ...menu })) {
     const names = sections[key] || { [key]: title };
     const open = Object.keys(names).filter(canOpen);
     if (!open.length) continue;
     const here = open.includes(tab);
     const label =
-      key !== "history" ? title : active?.Held ? "Recovery review" : active?.Changed ? "Account histories" : title;
+      key !== "history"
+        ? title
+        : active?.Held
+          ? t("recovery_review")
+          : active?.Changed
+            ? t("account_histories")
+            : title;
     items.push(link(open[0], label, here));
     if (here && open.length > 1) sub.push(...open.map((name) => link(name, names[name], name === tab)));
   }
@@ -59,56 +66,61 @@ function attachMenu(button, build) {
 }
 function moreMenu(...items) {
   if (!items.length) return [];
-  const button = el("button", "", "More", icon("chevron"));
+  const button = el("button", "", t("more"), icon("chevron"));
   button.type = "button";
   return [button, attachMenu(button, () => items)];
 }
 
-const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-const clockOf = (t) => new Date(t).toLocaleTimeString(undefined, { timeStyle: "short" });
-function daysFrom(t) {
+const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+const clockOf = (time) => new Date(time).toLocaleTimeString(locale, { timeStyle: "short", hourCycle: "h23" });
+function daysFrom(time) {
   const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  return Math.round((midnight(new Date(t)) - midnight(new Date())) / 86400000);
+  return Math.round((midnight(new Date(time)) - midnight(new Date())) / 86400000);
 }
-function ago(t) {
-  const minutes = (Date.parse(t) - Date.now()) / 60000;
-  if (minutes > -1) return "just now";
+function ago(time) {
+  const minutes = (Date.parse(time) - Date.now()) / 60000;
+  if (minutes > -1) return t("just_now");
   if (minutes > -60) return relative.format(Math.round(minutes), "minute");
-  if (daysFrom(t) === 0) return relative.format(Math.round(minutes / 60), "hour");
-  return daysFrom(t) > -14 ? relative.format(daysFrom(t), "day") : dayName(t);
+  if (daysFrom(time) === 0) return relative.format(Math.round(minutes / 60), "hour");
+  return daysFrom(time) > -14 ? relative.format(daysFrom(time), "day") : dayName(time);
 }
-function dayName(t) {
-  const days = daysFrom(t);
-  if (days === 0) return "Today";
-  if (days === -1) return "Yesterday";
-  const year = new Date(t).getFullYear() === new Date().getFullYear() ? undefined : "numeric";
-  return new Date(t).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year });
+function dayName(time) {
+  const days = daysFrom(time);
+  if (days === 0) return t("today");
+  if (days === -1) return t("yesterday");
+  const year = new Date(time).getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return new Date(time).toLocaleDateString(locale, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year,
+  });
 }
-function soon(t) {
-  const days = daysFrom(t);
+function soon(time) {
+  const days = daysFrom(time);
   const day =
     days === 0
-      ? "today"
+      ? t("today_2")
       : days === 1
-        ? "tomorrow"
+        ? t("tomorrow")
         : days < 7
-          ? new Date(t).toLocaleDateString("en-GB", { weekday: "long" })
-          : dayName(t);
-  return day + " at " + clockOf(t);
+          ? new Date(time).toLocaleDateString(locale, { weekday: "long" })
+          : dayName(time);
+  return t("at", { day, time: clockOf(time) });
 }
-const shortTime = (t) =>
-  daysFrom(t) === 0 ? clockOf(t) : daysFrom(t) === -1 ? "yesterday" : dayName(t);
+const shortTime = (time) =>
+  daysFrom(time) === 0 ? clockOf(time) : daysFrom(time) === -1 ? t("yesterday_2") : dayName(time);
 
 // One plain sentence per account, worst news first.
 function accountHealth(a) {
-  if (a.Held) return ["bad", "Recovery on hold"];
-  if (a.Changed) return ["bad", "Username reused"];
-  if (a.Missing) return ["bad", "Account missing"];
-  if (a.Active) return ["busy", "Working now"];
-  if (a.Failed) return ["bad", "The last job needs attention"];
-  if (!a.Latest) return ["none", "No backup yet"];
-  if (!a.Full) return ["warn", "Partial backups only"];
-  return ["ok", "Backed up " + ago(a.Full.Time)];
+  if (a.Held) return ["bad", t("recovery_on_hold")];
+  if (a.Changed) return ["bad", t("username_reused")];
+  if (a.Missing) return ["bad", t("account_missing")];
+  if (a.Active) return ["busy", t("working_now")];
+  if (a.Failed) return ["bad", t("the_last_job_needs_attention")];
+  if (!a.Latest) return ["none", t("no_backup_yet")];
+  if (!a.Full) return ["warn", t("partial_backups_only")];
+  return ["ok", t("backed_up", { time: ago(a.Full.Time) })];
 }
 function accountMenu() {
   const old = $("account").nextElementSibling;
@@ -118,14 +130,14 @@ function accountMenu() {
   if (!active) return;
   const single = accounts.length < 2 && !canOpen("accounts");
   button.replaceChildren(active.Name, ...(single ? [] : [icon("chevron")]));
-  button.setAttribute("aria-label", "Account " + active.Name);
+  button.setAttribute("aria-label", t("account_2", { name: active.Name }));
   button.disabled = single;
   if (single) return;
   const box = attachMenu(button, () => {
     const rows = div("menu-accounts");
     const find = el("input", "");
     find.type = "search";
-    find.placeholder = "Find an account";
+    find.placeholder = t("find_an_account");
     find.setAttribute("aria-label", find.placeholder);
     find.oninput = () => {
       const match = accounts.filter((a) => a.Name.includes(find.value.toLowerCase().trim()));
@@ -145,8 +157,10 @@ function accountMenu() {
           if (a.Name === active.Name) item.setAttribute("aria-current", "true");
           return item;
         }),
-        ...(match.length > 40 ? [el("p", "muted", match.length - 40 + " more. Type to narrow the list.")] : []),
-        ...(!match.length ? [el("p", "muted", "No matching accounts.")] : []),
+        ...(match.length > 40
+          ? [el("p", "muted", t("more_type_to_narrow_the_list", { count: match.length - 40 }))]
+          : []),
+        ...(!match.length ? [el("p", "muted", t("no_matching_accounts"))] : []),
       );
     };
     find.oninput();
@@ -157,11 +171,11 @@ function accountMenu() {
         ? [
             div(
               "menu-foot",
-              btn("All accounts", () => {
+              btn(t("all_accounts"), () => {
                 notice();
                 return load(active.Name, "accounts");
               }),
-              ...(isAdmin() ? [btn("Enrol account", enrol)] : []),
+              ...(isAdmin() ? [btn(t("enrol_account"), enrol)] : []),
             ),
           ]
         : []),
@@ -188,11 +202,13 @@ function safety() {
   const behind = admin ? copies.filter((c) => c.Behind) : [];
   const localMain = active.Destination === "LOCAL";
   const away = !localMain || copies.some((c) => c.Kind !== "local");
-  const next = info.Next ? " Next one " + soon(info.Next) + "." : "";
+  const next = info.Next ? t("next_one", { time: soon(info.Next) }) : "";
+  const say = (...sentences) => sentences.filter(Boolean).join(" ");
   const mayBackUp = !active.HoldApproval && (admin || state.OnDemand);
-  const backUp = (label = "Back up now") => mayBackUp && btn(label, () => confirmTask("backup"));
+  const backUp = (label = t("back_up_now")) =>
+    mayBackUp && btn(label, () => confirmTask("backup"), "backs-up");
   const progress = () =>
-    btn("See progress", () => {
+    btn(t("see_progress"), () => {
       tab = "activity";
       render();
     });
@@ -203,15 +219,14 @@ function safety() {
     main,
     copy: copy || (!copies.length ? "off" : behind.length ? "bad" : "live"),
   });
-  const own = admin ? active.Name : "Your site";
 
   if (backup || copying) {
     const waiting = job.State !== "Running";
     return view(
-      waiting ? "A backup is waiting" : copying ? "Updating the second copy" : "Backing up now",
+      waiting ? t("a_backup_is_waiting") : copying ? t("updating_the_second_copy") : t("backing_up_now"),
       waiting
-        ? "It starts when the job before it finishes."
-        : "Started " + ago(job.Started) + ". You can close this page.",
+        ? t("it_starts_when_the_job_before")
+        : t("started_you_can_close_this_page", { time: ago(job.Started) }),
       progress(),
       !last && !copying ? "busy" : copying || waiting ? "live" : "busy",
       copying && !waiting ? "busy" : undefined,
@@ -219,48 +234,56 @@ function safety() {
   }
   if (failed)
     return view(
-      "The last backup failed",
-      [past.Problem, last ? "You can still go back to " + when(last.Time) + "." : ""].filter(Boolean).join(" "),
-      backUp("Try again"),
+      t("the_last_backup_failed"),
+      say(said(past.Problem), last && t("you_can_still_go_back_to", { date: when(last.Time) })),
+      backUp(t("try_again")),
       "bad",
     );
   if (!last)
     return view(
-      "No backup yet",
-      info.Next ? "The first one runs " + soon(info.Next) + "." : "The first backup will appear here.",
-      backUp("Make the first backup"),
+      t("no_backup_yet"),
+      info.Next ? t("the_first_one_runs", { time: soon(info.Next) }) : t("the_first_backup_will_appear_here"),
+      backUp(t("make_the_first_backup")),
       "off",
     );
-  if (info.Old) return view("Your last backup is old", "It was made " + ago(last.Time) + "." + next, backUp(), "bad");
+  if (info.Old)
+    return view(
+      t("your_last_backup_is_old"),
+      say(t("it_was_made", { time: ago(last.Time) }), next),
+      backUp(),
+      "bad",
+    );
   if (behind.length) {
     const c = behind[0];
     return view(
-      c.Time ? "The second copy is behind" : "The second copy has no backups yet",
-      c.Time
-        ? "Your main backup is fine. The copy was last updated " + ago(c.Time) + "."
-        : "Your main backup is fine. Copy the existing backups to finish the setup.",
-      btn(c.Time ? "Update the copy" : "Copy existing backups", () => confirmTask("sync")),
+      c.Time ? t("the_second_copy_is_behind") : t("the_second_copy_has_no_backups"),
+      c.Time ? t("your_main_backup_is_fine_the", { time: ago(c.Time) }) : t("your_main_backup_is_fine_copy"),
+      btn(c.Time ? t("update_the_copy") : t("copy_existing_backups"), () => confirmTask("sync")),
     );
   }
   if (admin && !away)
     return view(
-      "Backed up, but only on this server",
-      "If the server is lost, these backups are lost too." +
-        (info.Next ? next : " Automatic backups are also off."),
-      btn("Add a second copy", () => addLocation({ copy: true })),
+      t("backed_up_but_only_on_this"),
+      say(t("if_the_server_is_lost_these"), next || t("automatic_backups_are_also_off")),
+      btn(t("add_a_second_copy"), () => addLocation({ copy: true })),
     );
   if (admin && !info.Next)
     return view(
-      "Backed up, but not automatically",
-      "Last backup " + ago(last.Time) + ". Set a schedule so you do not have to remember.",
-      btn("Set a schedule", () => {
+      t("backed_up_but_not_automatically"),
+      t("last_backup_set_a_schedule_so", { time: ago(last.Time) }),
+      btn(t("set_a_schedule"), () => {
         tab = "policy";
         render();
       }),
     );
   return view(
-    own + (admin ? " is safe" : " is backed up"),
-    "Last backup " + ago(last.Time) + (copies.length && !copies.some((c) => c.Behind) ? ", also kept in a second place." : ".") + next,
+    admin ? t("is_safe", { name: active.Name }) : t("your_site_is_backed_up"),
+    say(
+      copies.length && !copies.some((c) => c.Behind)
+        ? t("last_backup_also_kept_in_a", { time: ago(last.Time) })
+        : t("last_backup_2", { time: ago(last.Time) }),
+      next,
+    ),
     backUp(),
   );
 }
@@ -269,7 +292,11 @@ function safetyPicture(now) {
     last = active.Full || active.Latest,
     local = active.Destination === "LOCAL";
   const node = (symbol, title, note, ghost) =>
-    div("link-node" + (ghost ? " ghost" : ""), icon(symbol), div("", el("strong", "", title), el("small", "", note)));
+    div(
+      "link-node" + (ghost ? " ghost" : ""),
+      icon(symbol),
+      div("", el("strong", "", title), el("small", "", note)),
+    );
   const wire = (phase) => {
     const line = div(
       "link-wire",
@@ -279,27 +306,24 @@ function safetyPicture(now) {
     line.dataset.phase = phase;
     return line;
   };
-  const place = (kind) => (kind ? storageKind(kind) + ", " : "");
-  const newest = copies.map((c) => c.Time).filter(Boolean).sort()[0];
+  const place = (kind, time) =>
+    [kind && storageKind(kind), time ? shortTime(time) : t("empty")].filter(Boolean).join(", ");
+  const newest = copies
+    .map((c) => c.Time)
+    .filter(Boolean)
+    .sort()[0];
   const parts = [
-    node("site", active.Name, active.Directory ? "Server folder" : "Live account"),
+    node("site", active.Name, active.Directory ? t("server_folder") : t("live_account")),
     wire(now.main),
-    node(
-      local ? "server" : "box",
-      "Main backup",
-      place(active.Destination) + (last ? shortTime(last.Time) : "empty"),
-      !last,
-    ),
+    node(local ? "server" : "box", t("main_backup"), place(active.Destination, last?.Time), !last),
   ];
   if (copies.length || isAdmin())
     parts.push(
       wire(now.copy),
       node(
         copies[0]?.Kind === "local" ? "folder" : "box",
-        copies.length > 1 ? copies.length + " more copies" : "Second copy",
-        !copies.length
-          ? "Not set up"
-          : (copies.length === 1 ? place(copies[0].Kind) : "") + (newest ? shortTime(newest) : "empty"),
+        copies.length > 1 ? t("more_copies", { count: copies.length }) : t("second_copy"),
+        !copies.length ? t("not_set_up") : place(copies.length === 1 && copies[0].Kind, newest),
         !copies.length,
       ),
     );
@@ -309,10 +333,10 @@ function safetyPicture(now) {
 }
 
 const choiceGroups = {
-  files: { title: "Files", note: "Home folder and websites", symbol: "folder" },
-  email: { title: "Email", note: "Messages and settings", symbol: "mail" },
-  databases: { title: "Databases", note: "Data and users", symbol: "database" },
-  other: { title: "Other", note: "DNS, SSL, cron and FTP", symbol: "dns" },
+  files: { title: t("files"), note: t("home_folder_and_websites"), symbol: "folder" },
+  email: { title: t("email"), note: t("messages_and_settings"), symbol: "mail" },
+  databases: { title: t("databases_2"), note: t("data_and_users"), symbol: "database" },
+  other: { title: t("other"), note: t("dns_ssl_cron_and_ftp"), symbol: "dns" },
 };
 // List what this backup can restore for the current user.
 function restoreChoices(p) {
@@ -322,26 +346,31 @@ function restoreChoices(p) {
     if (allowed) choices.push({ group, title, note, symbol, run });
   };
   const files = canRecoverHome(p, "homedir") && pointFiles(p);
-  add("files", files, "Files", "The home folder and websites", "folder", () =>
+  add("files", files, t("files"), t("the_home_folder_and_websites"), "folder", () =>
     confirmTask("copy", { ID: p.ID, Path: "homedir" }, p),
   );
   if (active.Directory || active.HoldApproval || active.Pilot) return choices;
-  add("email", pointPart(p, "mail") && can("MailRecovery"), "Email", "Messages in each mailbox", "mail", () =>
-    mailboxes(p),
+  add(
+    "email",
+    pointPart(p, "mail") && can("MailRecovery"),
+    t("email"),
+    t("messages_in_each_mailbox"),
+    "mail",
+    () => mailboxes(p),
   );
   add(
     "email",
     p.MailboxIndex && can("MailboxRecovery"),
-    "Mailbox settings",
-    "Addresses, passwords and quotas",
+    t("mailbox_settings"),
+    t("addresses_passwords_and_quotas"),
     "accounts",
     () => mailboxSettings(p),
   );
   add(
     "email",
     p.ForwardIndex && (can("ForwardRecovery") || can("DomainForwardRecovery")),
-    "Forwarders",
-    "Address and domain forwarding",
+    t("forwarders"),
+    t("address_and_domain_forwarding"),
     "forward",
     () => forwardReview(p),
   );
@@ -350,25 +379,44 @@ function restoreChoices(p) {
     ["mysql", "MySQL", "DatabaseRecovery", "MySQLUsers", "MySQLUserIndex"],
     ["postgres", "PostgreSQL", "PostgresRecovery", "PostgresUsers", "PostgresUserIndex"],
   ]) {
-    add("databases", pointPart(p, engine) && can(data), name + " databases", "Tables and data", "database", () =>
-      databases(p, engine),
+    add(
+      "databases",
+      pointPart(p, engine) && can(data),
+      t("databases_3", { name }),
+      t("tables_and_data"),
+      "database",
+      () => databases(p, engine),
     );
-    add("databases", p[index] && can(users), name + " users", "Logins and privileges", "accounts", () =>
-      databaseUsers(p, engine),
+    add(
+      "databases",
+      p[index] && can(users),
+      t("users", { name }),
+      t("logins_and_privileges"),
+      "accounts",
+      () => databaseUsers(p, engine),
     );
   }
-  add("other", pointPart(p, "dns") && can("DNSRecovery"), "DNS", "Zone records", "dns", () => dnsZones(p));
-  add("other", pointPart(p, "ssl") && can("SSLRecovery"), "SSL", "Website certificates", "lock", () => sslReview(p));
-  add("other", pointPart(p, "cron") && can("CronRecovery"), "Cron jobs", "Scheduled commands", "cron", () =>
-    cronReview(p),
+  add("other", pointPart(p, "dns") && can("DNSRecovery"), "DNS", t("zone_records"), "dns", () => dnsZones(p));
+  add("other", pointPart(p, "ssl") && can("SSLRecovery"), "SSL", t("website_certificates"), "lock", () =>
+    sslReview(p),
   );
-  add("other", p.FTPIndex && can("FTPRecovery"), "FTP accounts", "Logins and folders", "ftp", () => ftpReview(p));
+  add(
+    "other",
+    pointPart(p, "cron") && can("CronRecovery"),
+    t("cron_jobs"),
+    t("scheduled_commands"),
+    "cron",
+    () => cronReview(p),
+  );
+  add("other", p.FTPIndex && can("FTPRecovery"), t("ftp_accounts"), t("logins_and_folders"), "ftp", () =>
+    ftpReview(p),
+  );
   return choices;
 }
 function openRestore(p, choices) {
   if (choices.length === 1) return choices[0].run();
   const picture = restorePicture(p);
-  modal("What do you want to restore?", div("places", ...choices.map((c) => place(c, c.run))));
+  modal(t("what_do_you_want_to_restore"), div("places", ...choices.map((c) => place(c, c.run))));
   $("body").prepend(picture.element);
 }
 
@@ -386,21 +434,28 @@ function pointDetails(p) {
           div(
             "parts",
             ...groups.map((g) =>
-              place(choiceGroups[g], () => openRestore(p, choices.filter((c) => c.group === g))),
+              place(choiceGroups[g], () =>
+                openRestore(
+                  p,
+                  choices.filter((c) => c.group === g),
+                ),
+              ),
             ),
           ),
         ]
       : []),
     div(
       "actions",
-      ...(choices.length ? [btn("Restore", () => openRestore(p, choices), "primary", "history")] : []),
+      ...(choices.length ? [btn(t("restore"), () => openRestore(p, choices), "primary", "history")] : []),
       ...(pointFiles(p) && resellerCan("browse")
-        ? [btn("Browse files", () => browse(p, active.Directory ? "" : "homedir"), "", "folder")]
+        ? [btn(t("browse_files"), () => browse(p, active.Directory ? "" : "homedir"), "", "folder")]
         : []),
       ...(admin || (pointFiles(p) && resellerCan("download"))
-        ? [btn("Download", () => archiveDownload(p), "", "down")]
+        ? [btn(t("download"), () => archiveDownload(p), "", "down")]
         : []),
-      ...(admin ? [btn(pinned ? "Change protection" : "Protect or add a note", () => annotate(p), "link")] : []),
+      ...(admin
+        ? [btn(pinned ? t("change_protection") : t("protect_or_add_a_note"), () => annotate(p), "link")]
+        : []),
     ),
     el(
       "p",
@@ -408,8 +463,10 @@ function pointDetails(p) {
       [
         pointLabel(p),
         bytes(p.Bytes),
-        p.Files.toLocaleString("en") + (p.Files === 1 ? " file" : " files"),
-        "Code " + p.ID.slice(0, 12),
+        p.Files === 1
+          ? t("file", { files: p.Files.toLocaleString(locale) })
+          : t("files_2", { files: p.Files.toLocaleString(locale) }),
+        t("code", { id: p.ID.slice(0, 12) }),
       ].join(" · "),
     ),
   );
@@ -428,11 +485,14 @@ function pointRows(list) {
           el(
             "span",
             "muted",
-            [p.Partial || p.PlanID ? pointLabel(p) : "", p.Added ? bytes(p.Added) + " of changes" : "No changes"]
+            [
+              p.Partial || p.PlanID ? pointLabel(p) : "",
+              p.Added ? t("of_changes", { bytes: bytes(p.Added) }) : t("no_changes"),
+            ]
               .filter(Boolean)
               .join(" · "),
           ),
-          ...(state.Notes?.[p.ID]?.Pinned ? [el("span", "point-lock", icon("lock"), "Protected")] : []),
+          ...(state.Notes?.[p.ID]?.Pinned ? [el("span", "point-lock", icon("lock"), t("protected"))] : []),
           icon("chevron"),
         );
         toggle.type = "button";
@@ -451,7 +511,9 @@ function pointRows(list) {
   draw();
   if (allPoints || list.length <= 5) return [rows];
   const more = btn(
-    "Show " + (list.length - 5) + (list.length === 6 ? " older backup" : " older backups"),
+    list.length === 6
+      ? t("show_older_backup", { count: list.length - 5 })
+      : t("show_older_backups", { count: list.length - 5 }),
     () => {
       allPoints = true;
       draw();
@@ -484,21 +546,21 @@ function points() {
   $("view").append(
     div(
       "list-head",
-      el("h2", "", "Go back to"),
+      el("h2", "", t("go_back_to")),
       div(
         "actions",
-        ...(mayBackUp && now.action?.textContent !== "Back up now" && !working()
-          ? [btn("Back up now", () => confirmTask("backup"), "", "plus")]
+        ...(mayBackUp && !now.action?.classList.contains("backs-up") && !working()
+          ? [btn(t("back_up_now"), () => confirmTask("backup"), "", "plus")]
           : []),
         ...moreMenu(
-          btn("Refresh", () => load()),
-          ...(comparable.length > 1 ? [btn("Compare two backups", () => compare(comparable))] : []),
+          btn(t("refresh"), () => load()),
+          ...(comparable.length > 1 ? [btn(t("compare_two_backups"), () => compare(comparable))] : []),
           ...(isAdmin() && (active.HistoryCount || active.Missing) ? [historyAccessButton()] : []),
-          ...(active.PrivacyEnabled ? [btn("Privacy and terms", viewNotices)] : []),
+          ...(active.PrivacyEnabled ? [btn(t("privacy_and_terms"), viewNotices)] : []),
         ),
       ),
     ),
   );
-  if (!list.length) return empty("Nothing to go back to yet", "Each backup appears here as a day you can return to.");
+  if (!list.length) return empty(t("nothing_to_go_back_to_yet"), t("each_backup_appears_here_as_a"));
   $("view").append(...pointRows(list));
 }

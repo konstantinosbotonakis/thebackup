@@ -1,27 +1,28 @@
 <!doctype html>
-<html lang="en">
+<html lang="@lang">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TheBackup · Backups</title>
+<title>TheBackup</title>
 <link rel="icon" href="data:image/svg+xml;base64,@icon">
 <style nonce="@nonce">@style</style>
 </head>
 <body>
 <header><div class="wrap bar">
  <div class="brand"><img src="data:image/svg+xml;base64,@icon" width="30" height="30" alt="">TheBackup</div>
- <nav aria-label="Main" id="nav"></nav>
- <div class="identity"><div id="security"></div><span id="role"></span><button type="button" id="account" hidden></button></div>
+ <nav data-label="main_menu" id="nav"></nav>
+ <div class="identity"><div id="security"></div><span id="role"></span><button type="button" class="link" id="language"></button><button type="button" id="account" hidden></button></div>
 </div></header>
 <main class="wrap">
-<div role="navigation" aria-label="Section" id="subnav"></div>
+<div role="navigation" data-label="section" id="subnav"></div>
 <div role="status" id="notice"></div>
-<section id="view" aria-busy="true"><p>Loading accounts…</p></section>
+<section id="view" aria-busy="true"><p data-text="loading_accounts"></p></section>
 </main>
 <footer class="wrap"><span>TheBackup @version</span></footer>
 <dialog id="dialog" aria-labelledby="modalTitle">
- <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+ <form method="dialog"><button class="close" data-label="close">×</button></form>
  <div id="body"></div>
 </dialog>
-<script nonce="@nonce">@app</script>
+<script nonce="@nonce">const texts = @texts, serviceTexts = @service;
+@app</script>
 </body></html>

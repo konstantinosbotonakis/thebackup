@@ -1,8 +1,13 @@
 function describeDatabaseRule(rule) {
   if (!rule) return "";
   const parts = [];
-  if (rule.Mode !== "all") parts.push(rule.Names.length + (rule.Mode === "only" ? " selected" : " excluded"));
-  if (rule.MaxMiB) parts.push("up to " + rule.MaxMiB.toLocaleString() + " MiB each");
+  if (rule.Mode !== "all")
+    parts.push(
+      rule.Mode === "only"
+        ? t("selected_2", { count: rule.Names.length })
+        : t("excluded", { count: rule.Names.length }),
+    );
+  if (rule.MaxMiB) parts.push(t("up_to_mib_each", { maxMiB: rule.MaxMiB.toLocaleString(locale) }));
   return " (" + parts.join(", ") + ")";
 }
 
@@ -11,35 +16,31 @@ function databaseRules(engine, initial, shared = false) {
   const title = partLabels[engine];
   const mode = el("select", "");
   mode.append(
-    new Option("All databases", "all"),
-    new Option("Only selected", "only"),
-    new Option("All except selected", "except"),
+    new Option(t("all_databases"), "all"),
+    new Option(t("only_selected"), "only"),
+    new Option(t("all_except_selected"), "except"),
   );
   mode.value = initial?.Mode || "all";
   const limit = el("input", "");
   limit.type = "number";
   limit.min = "0";
   limit.max = String(2 ** 40);
-  limit.placeholder = "No limit";
+  limit.placeholder = t("no_limit");
   limit.value = initial?.MaxMiB || "";
   if (shared) {
     const suffix = el("input", "");
     suffix.value = initial?.Names?.join(", ") || "";
     suffix.placeholder = "store, reports";
-    const field = el("label", "path-field", "Database names without account prefixes", suffix);
-    const note = el(
-      "p",
-      "muted",
-      "TheBackup adds each account’s cPanel prefix. Missing required databases stop that account’s backup.",
-    );
+    const field = el("label", "path-field", t("database_names_without_account_prefixes"), suffix);
+    const note = el("p", "muted", t("thebackup_adds_each_accounts_cpanel_prefix"));
     const element = el(
       "fieldset",
       "database-rule",
       el("legend", "", title),
-      el("label", "path-field", "Include", mode),
+      el("label", "path-field", t("include"), mode),
       field,
       note,
-      el("label", "path-field", "Maximum size per database (MiB)", limit),
+      el("label", "path-field", t("maximum_size_per_database_mib"), limit),
     );
     mode.onchange = () => {
       field.hidden = note.hidden = mode.value === "all";
@@ -55,7 +56,7 @@ function databaseRules(engine, initial, shared = false) {
         if (!limit.reportValidity()) return;
         const Names = field.hidden ? [] : splitValues(suffix.value);
         if (!field.hidden) {
-          suffix.setCustomValidity(!Names.length ? "Enter a database name." : "");
+          suffix.setCustomValidity(!Names.length ? t("enter_a_database_name") : "");
           if (!suffix.reportValidity()) return;
         }
         const MaxMiB = Number(limit.value);
@@ -65,8 +66,8 @@ function databaseRules(engine, initial, shared = false) {
   }
   const search = el("input", "");
   search.type = "search";
-  search.placeholder = "Find a database";
-  search.setAttribute("aria-label", "Find a " + title + " database");
+  search.placeholder = t("find_a_database");
+  search.setAttribute("aria-label", t("find_a_database_2", { title }));
   const names = new Set(initial?.Names);
   const list = div("database-choices");
   const chooser = div("database-chooser", search, list);
@@ -74,13 +75,13 @@ function databaseRules(engine, initial, shared = false) {
   status.setAttribute("role", "status");
   status.id = engine + "-selection";
   for (const field of [mode, limit, search]) field.setAttribute("aria-describedby", status.id);
-  const refresh = btn("Refresh list", loadRows, "link");
+  const refresh = btn(t("refresh_list"), loadRows, "link");
   const element = el(
     "fieldset",
     "database-rule",
     el("legend", "", title),
-    el("label", "path-field", "Include", mode),
-    el("label", "path-field", "Maximum size per database (MiB)", limit),
+    el("label", "path-field", t("include"), mode),
+    el("label", "path-field", t("maximum_size_per_database_mib"), limit),
     chooser,
     status,
     refresh,
@@ -97,33 +98,31 @@ function databaseRules(engine, initial, shared = false) {
     refresh.hidden = !filtered() || loading;
     status.className = "muted";
     let problem = "";
-    if (!filtered()) status.textContent = "Includes current and future databases of this type.";
-    else if (loading) status.textContent = problem = "Reading this account’s databases…";
+    if (!filtered()) status.textContent = t("includes_current_and_future_databases_of");
+    else if (loading) status.textContent = problem = t("reading_this_accounts_databases");
     else {
       const cap = Number(limit.value) * 1048576;
       const candidates =
         rows?.filter(({ Name }) => !named || names.has(Name) === (mode.value === "only")) || [];
       const count = candidates.filter(({ Bytes }) => !cap || (Bytes != null && Bytes <= cap)).length;
       if (failure) problem = failure;
-      else if (!rows?.length) problem = "No databases found on this account.";
+      else if (!rows?.length) problem = t("no_databases_found_on_this_account");
       else if (named && !names.size)
         problem =
           mode.value === "only"
-            ? "Select at least one database to include."
-            : "Select at least one database to exclude.";
+            ? t("select_at_least_one_database_to")
+            : t("select_at_least_one_database_to_2");
       else if (named && rows.filter((row) => names.has(row.Name)).length !== names.size)
-        problem = "Uncheck names marked unavailable or refresh the list.";
+        problem = t("uncheck_names_marked_unavailable_or_refresh");
       else if (cap && candidates.some((row) => row.Bytes == null))
-        problem = "A size is unknown. Refresh the list or clear the size limit.";
-      else if (!count) problem = "These rules leave no databases to back up.";
+        problem = t("a_size_is_unknown_refresh_the");
+      else if (!count) problem = t("these_rules_leave_no_databases_to");
       status.className = problem ? "bad" : "scope-label";
       status.textContent =
         problem ||
-        count +
-          " of " +
-          rows.length +
-          " included now. " +
-          (mode.value === "only" ? "New databases stay excluded." : "New databases follow these rules.");
+        t("of_included_now", { count, count2: rows.length }) +
+          " " +
+          (mode.value === "only" ? t("new_databases_stay_excluded") : t("new_databases_follow_these_rules"));
     }
     return problem;
   }
@@ -151,12 +150,12 @@ function databaseRules(engine, initial, shared = false) {
           el(
             "small",
             row ? "" : "bad",
-            !row ? "Unavailable" : row.Bytes == null ? "Size unknown" : bytes(row.Bytes),
+            !row ? t("unavailable_2") : row.Bytes == null ? t("size_unknown") : bytes(row.Bytes),
           ),
         ),
       );
     }
-    if (choices.size && !list.childElementCount) list.append(el("p", "muted", "No matching names."));
+    if (choices.size && !list.childElementCount) list.append(el("p", "muted", t("no_matching_names")));
   }
   async function loadRows() {
     if (loading) return;

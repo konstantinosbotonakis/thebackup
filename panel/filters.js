@@ -4,8 +4,8 @@ function filterNameField(value = "") {
   name.required = true;
   name.maxLength = 80;
   name.value = value;
-  name.placeholder = "e.g. Shops on the premium plan";
-  name.oninput = () => name.setCustomValidity(name.value.trim() ? "" : "Enter a filter name.");
+  name.placeholder = t("e_g_shops_on_the_premium");
+  name.oninput = () => name.setCustomValidity(name.value.trim() ? "" : t("enter_a_filter_name"));
   return name;
 }
 
@@ -22,7 +22,7 @@ function newSharedJob(selected) {
     if (selected) {
       const current = Filters.find((f) => f.ID === selected.ID);
       if (!current || current.Version !== selected.Version)
-        throw new Error("This filter changed. Refresh the list before starting a job.");
+        throw new Error(t("this_filter_changed_refresh_the_list"));
       group.Filter = { Status: "any", Rows: [[savedRule(current)]] };
     }
     editPlan({}, group, Filters, Groups);
@@ -35,28 +35,25 @@ async function filterLibrary(message = "") {
   const seq = ++revision;
   const view = $("view");
   view.replaceChildren();
-  document.title = "Account filters · TheBackup";
+  document.title = t("account_filters") + " · TheBackup";
   head(
-    "Account filters",
-    "Reuse a selection across shared backup jobs.",
-    btn("Back to jobs", render),
-    btn("New filter", () => editFilter(), "primary", "plus"),
+    t("account_filters"),
+    t("reuse_a_selection_across_shared_backup"),
+    btn(t("back_to_jobs"), render),
+    btn(t("new_filter"), () => editFilter(), "primary", "plus"),
   );
-  const body = div("filter-library", el("p", "muted", "Loading saved filters…"));
+  const body = div("filter-library", el("p", "muted", t("loading_saved_filters")));
   view.append(body);
   const { Filters = [] } = await api("accountFilters");
   if (seq !== revision || !body.isConnected) return;
   body.replaceChildren();
   if (!Filters.length) {
-    empty(
-      "No saved filters",
-      "Save a set of rules here or in a shared job. You can check the matching accounts before using it.",
-    );
+    empty(t("no_saved_filters"), t("save_a_set_of_rules_here"));
     return;
   }
   const query = el("input", "");
   query.type = "search";
-  query.placeholder = "Find a filter or linked job";
+  query.placeholder = t("find_a_filter_or_linked_job");
   query.setAttribute("aria-label", query.placeholder);
   const count = el("span", "muted");
   count.setAttribute("role", "status");
@@ -66,9 +63,9 @@ async function filterLibrary(message = "") {
     const matches = Filters.filter((f) =>
       [f.Name, ...(f.UsedBy || [])].some((label) => label.toLowerCase().includes(term)),
     );
-    count.textContent = matches.length + " of " + Filters.length;
+    count.textContent = t("of_3", { count: matches.length, count2: Filters.length });
     list.replaceChildren();
-    if (!matches.length) list.append(div("empty", "No matching filters."));
+    if (!matches.length) list.append(div("empty", t("no_matching_filters")));
     for (const f of matches) {
       const used = f.UsedBy || [];
       const description = div(
@@ -78,7 +75,7 @@ async function filterLibrary(message = "") {
         el(
           "small",
           used.length ? "" : "muted",
-          used.length ? "Used by " + used.join(", ") : "No linked jobs",
+          used.length ? t("used_by", { used: used.join(", ") }) : t("no_linked_jobs"),
         ),
       );
       const action = (label, run, style = "") => {
@@ -92,10 +89,12 @@ async function filterLibrary(message = "") {
           description,
           div(
             "actions",
-            action("Use in job", () => newSharedJob(f)),
-            action("Edit", () => editFilter(f)),
-            action("Duplicate", () => editFilter({ Name: f.Name + " copy", Filter: f.Filter })),
-            ...(!used.length ? [action("Remove", () => removeFilter(f), "link bad")] : []),
+            action(t("use_in_job"), () => newSharedJob(f)),
+            action(t("edit_2"), () => editFilter(f)),
+            action(t("duplicate"), () =>
+              editFilter({ Name: t("copy_4", { name: f.Name }), Filter: f.Filter }),
+            ),
+            ...(!used.length ? [action(t("remove_2"), () => removeFilter(f), "link bad")] : []),
           ),
         ),
       );
@@ -108,21 +107,17 @@ async function filterLibrary(message = "") {
 
 function removeFilter(f) {
   modal(
-    "Remove " + f.Name + "?",
-    el(
-      "p",
-      "filter-private",
-      "This removes the unused filter from the library. It leaves existing backups in place.",
-    ),
+    t("remove", { name: f.Name }),
+    el("p", "filter-private", t("this_removes_the_unused_filter_from")),
     div(
       "actions",
-      btn("Cancel", () => $("dialog").close()),
+      btn(t("cancel"), () => $("dialog").close()),
       btn(
-        "Remove filter",
+        t("remove_filter"),
         async () => {
           await api("removeAccountFilter", { SavedFilter: { ID: f.ID, Version: f.Version } });
           $("dialog").close();
-          await filterLibrary("Account filter removed.");
+          await filterLibrary(t("account_filter_removed"));
         },
         "bad",
       ),
@@ -135,18 +130,18 @@ function impactRows(impact) {
   for (const job of impact.Jobs || []) {
     const item = div(
       "filter-impact",
-      el("h3", "", job.Name + (job.Paused ? " · Paused" : "")),
-      el("p", "", "Matches · " + job.Before + " → " + job.After),
+      el("h3", "", job.Name + (job.Paused ? " · " + t("paused") : "")),
+      el("p", "", t("matches") + " · " + job.Before + " → " + job.After),
     );
     for (const [key, label, style] of [
-      ["Added", "Joining", "ok"],
-      ["Removed", "Leaving", "bad"],
-      ["New", "New repositories on " + job.Enrol, ""],
-      ["Unavailable", "Could not verify", "bad"],
+      [t("added"), t("joining"), "ok"],
+      [t("removed"), t("leaving"), "bad"],
+      [t("new"), t("new_repositories_on", { enrol: job.Enrol }), ""],
+      [t("unavailable_2"), t("could_not_verify_2"), "bad"],
     ]) {
       if (job[key]?.length) item.append(el("p", style, label + " · " + job[key].join(", ")));
     }
-    if (!job.Added?.length && !job.Removed?.length) item.append(el("p", "muted", "No membership changes."));
+    if (!job.Added?.length && !job.Removed?.length) item.append(el("p", "muted", t("no_membership_changes")));
     result.append(item);
   }
   return result;
@@ -158,12 +153,12 @@ function editFilter(initial = {}) {
   ++revision;
   const view = $("view");
   view.replaceChildren();
-  const title = initial.ID ? "Edit account filter" : "New account filter";
+  const title = initial.ID ? t("edit_account_filter") : t("new_account_filter");
   document.title = title + " · TheBackup";
   head(
     title,
-    "Only server administrators can manage saved filters.",
-    btn("Cancel", () => filterLibrary()),
+    t("only_server_administrators_can_manage_saved"),
+    btn(t("cancel"), () => filterLibrary()),
   );
   const name = filterNameField(initial.Name);
   const editor = filterEditor(initial, [], true);
@@ -176,13 +171,13 @@ function editFilter(initial = {}) {
     Filter: editor.read(),
   });
   const review = btn(
-    "Review filter",
+    t("review_filter"),
     async () => {
       if (!name.reportValidity()) return;
       const SavedFilter = current();
       if (!SavedFilter.Filter) return;
       const snapshot = JSON.stringify(SavedFilter);
-      note.textContent = "Checking accounts and linked jobs…";
+      note.textContent = t("checking_accounts_and_linked_jobs");
       let v;
       try {
         v = (await api("previewAccountFilter", { SavedFilter })).FilterImpact;
@@ -191,47 +186,40 @@ function editFilter(initial = {}) {
       }
       if (!name.isConnected) return;
       if (snapshot !== JSON.stringify(current())) {
-        note.textContent = "Your selection changed. Review it again.";
+        note.textContent = t("your_selection_changed_review_it_again");
         return;
       }
       const jobs = v.Jobs?.length || 0;
       const save = btn(
-        "Save filter",
+        t("save_filter"),
         async () => {
           await api("saveAccountFilter", { SavedFilter, Approval: v.Approval });
           $("dialog").close();
-          await filterLibrary("Saved " + SavedFilter.Name + ". Update the recovery vault.");
+          await filterLibrary(t("saved_update_the_recovery_vault", { name: SavedFilter.Name }));
         },
         "primary",
       );
       modal(
-        "Review " + SavedFilter.Name,
+        t("review_4", { name: SavedFilter.Name }),
         el("p", "filter-private", describeGroup(SavedFilter.Filter)),
         ...(jobs
           ? [
               el(
                 "p",
                 "",
-                jobs +
-                  " linked " +
-                  (jobs === 1 ? "job" : "jobs") +
-                  ". " +
+                (jobs === 1 ? t("linked_job", { jobs }) + " " : t("linked_jobs_2", { jobs }) + " ") +
                   (v.RulesChanged
-                    ? "Changing rules invalidates waiting captures and clears the previous match report. Each job keeps its schedule, storage and retention."
-                    : "The membership rules are unchanged. Queued work will continue."),
+                    ? t("changing_rules_invalidates_waiting_captures_and")
+                    : t("the_membership_rules_are_unchanged_queued")),
               ),
               impactRows(v),
             ]
-          : [el("p", "", "No jobs currently use this filter.")]),
-        el(
-          "p",
-          "muted",
-          "The preview includes active accounts that are not enrolled. Only jobs with automatic enrolment can create repositories.",
-        ),
+          : [el("p", "", t("no_jobs_currently_use_this_filter"))]),
+        el("p", "muted", t("the_preview_includes_active_accounts_that")),
         showMembers(v.Selection, true),
         div(
           "actions condition-actions",
-          btn("Back", () => $("dialog").close()),
+          btn(t("back"), () => $("dialog").close()),
           save,
         ),
       );
@@ -240,12 +228,12 @@ function editFilter(initial = {}) {
     "check",
   );
   view.append(
-    el("label", "mail-field filter-name", "Filter name", name),
+    el("label", "mail-field filter-name", t("filter_name"), name),
     editor.element,
     div(
       "actions plan-save",
       note,
-      btn("Cancel", () => filterLibrary()),
+      btn(t("cancel"), () => filterLibrary()),
       review,
     ),
   );
@@ -255,7 +243,7 @@ function editFilter(initial = {}) {
 function saveInlineFilter(Filter, attach) {
   const input = filterNameField();
   const save = btn(
-    "Save and link",
+    t("save_and_link"),
     async () => {
       if (!input.reportValidity()) return;
       const Name = input.value.trim();
@@ -263,22 +251,18 @@ function saveInlineFilter(Filter, attach) {
       const added = Filters.find((f) => f.Name === Name);
       $("dialog").close();
       attach(added, Filters);
-      notice("Saved " + Name + ". Save the job to keep this link.");
+      notice(t("saved_save_the_job_to_keep", { name: Name }));
     },
     "primary",
   );
   modal(
-    "Save this selection",
+    t("save_this_selection"),
     el("p", "filter-private", describeGroup(Filter)),
-    el(
-      "p",
-      "",
-      "The new filter will replace these rules in the job editor. Other jobs can reuse it immediately.",
-    ),
-    el("label", "mail-field", "Filter name", input),
+    el("p", "", t("the_new_filter_will_replace_these")),
+    el("label", "mail-field", t("filter_name"), input),
     div(
       "actions",
-      btn("Cancel", () => $("dialog").close()),
+      btn(t("cancel"), () => $("dialog").close()),
       save,
     ),
   );

@@ -4,34 +4,27 @@ function creationDate(value) {
 }
 function recoveryReview(info) {
   head(
-    "Recovery on hold",
+    t("recovery_on_hold"),
     info.Name + " · " + active.Destination,
-    btn("Refresh checks", () => load()),
+    btn(t("refresh_checks"), () => load()),
     ...(info.HistoryCount || info.IdentityChanged ? [historyAccessButton()] : []),
   );
   $("view").append(
     div(
       "panel summary",
-      metric("Saved jobs", String(info.Plans), "plans"),
-      metric("Schedules", String(info.Schedules), "history"),
-      metric("Protected points", String(info.Protected), "lock"),
+      metric(t("saved_jobs"), String(info.Plans), "plans"),
+      metric(t("schedules"), String(info.Schedules), "history"),
+      metric(t("protected_points_2"), String(info.Protected), "lock"),
     ),
   );
   const content = div(
     "panel settings recovery-review",
-    el("h2", "", info.Directory ? "Check the directory" : "Check the hosting account"),
-    el("p", "", "Scheduled backups, customer access and automatic expiry are suspended."),
+    el("h2", "", info.Directory ? t("check_the_directory") : t("check_the_hosting_account")),
+    el("p", "", t("scheduled_backups_customer_access_and_automatic")),
   );
   if (info.Origin) content.append(...historyOriginLine(info.Origin));
-  if (info.PreviousDomain) content.append(el("p", "", "Saved domain · " + info.PreviousDomain));
-  if (info.Rebuilt)
-    content.append(
-      el(
-        "p",
-        "",
-        "Recovery points were verified in a new local repository. Keep an independent off-site copy.",
-      ),
-    );
+  if (info.PreviousDomain) content.append(el("p", "", t("saved_domain") + " · " + info.PreviousDomain));
+  if (info.Rebuilt) content.append(el("p", "", t("recovery_points_were_verified_in_a")));
   if (info.Directory) {
     content.append(el("code", "", info.PreviousHome));
   } else {
@@ -39,12 +32,13 @@ function recoveryReview(info) {
       el(
         "p",
         "",
-        "Saved account · UID " +
-          info.PreviousUID +
+        t("saved_account") +
+          " · " +
+          t("uid_2", { previousUID: info.PreviousUID }) +
           " · " +
           info.PreviousHome +
-          " · created " +
-          creationDate(info.PreviousCreated),
+          " · " +
+          t("created_2", { date: creationDate(info.PreviousCreated) }),
       ),
     );
     if (info.Ready) {
@@ -52,29 +46,25 @@ function recoveryReview(info) {
         el(
           "p",
           "",
-          "Current account · UID " +
-            info.CurrentUID +
+          t("current_account") +
+            " · " +
+            t("uid_3", { currentUID: info.CurrentUID }) +
             " · " +
             info.CurrentHome +
-            " · created " +
-            creationDate(info.CurrentCreated),
+            " · " +
+            t("created_2", { date: creationDate(info.CurrentCreated) }),
         ),
       );
-      if (info.CurrentOwner) content.append(el("p", "", "Current WHM owner · " + info.CurrentOwner));
-      if (info.Domain) content.append(el("p", "", "Current domain · " + info.Domain));
-      if (info.IdentityChanged)
-        content.append(
-          el(
-            "p",
-            "bad",
-            "The hosting account has changed. Check who owns it before giving this account access to the recovered history.",
-          ),
-        );
+      if (info.CurrentOwner) content.append(el("p", "", t("current_whm_owner") + " · " + info.CurrentOwner));
+      if (info.Domain) content.append(el("p", "", t("current_domain") + " · " + info.Domain));
+      if (info.IdentityChanged) content.append(el("p", "bad", t("the_hosting_account_has_changed_check")));
       content.append(
         el(
           "p",
           "",
-          "Customer access after activation · " + ["Home backups", ...(info.Access || [])].join(", "),
+          t("customer_access_after_activation") +
+            " · " +
+            [t("home_backups"), ...(info.Access || []).map((name) => said(name))].join(", "),
         ),
       );
       content.append(
@@ -82,15 +72,14 @@ function recoveryReview(info) {
           "p",
           "",
           info.ResellerRetained
-            ? "Reseller " +
-                info.ResellerName +
-                " keeps access to " +
-                [
-                  "recovery history and activity",
+            ? t("reseller_keeps_access_to", {
+                resellerName: info.ResellerName,
+                value: [
+                  t("recovery_history_and_activity_2"),
                   ...(info.ResellerRights || []).map((key) => resellerLabels[key]),
-                ].join(", ") +
-                "."
-            : "No reseller access will be granted.",
+                ].join(", "),
+              })
+            : t("no_reseller_access_will_be_granted"),
         ),
       );
     }
@@ -110,22 +99,14 @@ function recoveryReview(info) {
       el(
         "p",
         "bad",
-        info.Directory
-          ? "The directory is missing or its ownership or permissions are unsafe. Check it on the server and refresh."
-          : "The account is unavailable or suspended. Restore or enable it in WHM and refresh the checks.",
+        info.Directory ? t("the_directory_is_missing_or_its") : t("the_account_is_unavailable_or_suspended"),
       ),
     );
   } else {
-    content.append(
-      el(
-        "p",
-        "",
-        "Activation checks the backup repository and rebuilds the recovery list. Only future schedules run. Automatic expiry stays off until you review it separately.",
-      ),
-    );
+    content.append(el("p", "", t("activation_checks_the_backup_repository_and")));
     content.append(
       btn(
-        info.IdentityChanged ? "Review account change" : "Review activation",
+        info.IdentityChanged ? t("review_account_change") : t("review_activation"),
         () => confirmRecovery(info),
         "primary",
       ),
@@ -146,9 +127,9 @@ function confirmRecovery(info) {
     info.LastCreation && (info.LastCreation.Unconfirmed || info.LastCreation.State === "Review");
   const verify = transfer || info.IdentityChanged || info.Origin;
   const activate = btn(
-    info.IdentityChanged ? "Bind account and activate" : "Activate",
+    info.IdentityChanged ? t("bind_account_and_activate") : t("activate"),
     async () => {
-      progress.textContent = "Checking the repository and rebuilding the catalogue…";
+      progress.textContent = t("checking_the_repository_and_rebuilding_the");
       await api(
         "activateRecovery",
         {
@@ -161,7 +142,7 @@ function confirmRecovery(info) {
       );
       $("dialog").close();
       await load(info.Name, "history");
-      notice("Recovery activated. Automatic expiry remains suspended.");
+      notice(t("recovery_activated_automatic_expiry_remains_suspended"));
     },
     "primary",
   );
@@ -170,13 +151,11 @@ function confirmRecovery(info) {
     activate.disabled = name.value !== info.Name || (verify && !checked.checked);
   };
   modal(
-    info.IdentityChanged ? "Bind a changed account?" : "Activate recovered settings?",
+    info.IdentityChanged ? t("bind_a_changed_account") : t("activate_recovered_settings"),
     el(
       "p",
       "",
-      info.Directory
-        ? "Confirm this is the intended directory on this server."
-        : "Only continue if the current owner should have access to this backup history.",
+      info.Directory ? t("confirm_this_is_the_intended_directory") : t("only_continue_if_the_current_owner"),
     ),
     ...historyOriginLine(info.Origin),
     ...(info.IdentityChanged
@@ -186,24 +165,26 @@ function confirmRecovery(info) {
             el(
               "p",
               "",
-              "Saved · " +
+              t("saved_2") +
+                " · " +
                 (info.PreviousDomain || info.Name) +
-                " · UID " +
-                info.PreviousUID +
+                " · " +
+                t("uid_2", { previousUID: info.PreviousUID }) +
                 " · " +
                 creationDate(info.PreviousCreated),
             ),
             el(
               "p",
               "",
-              "Current · " +
+              t("current") +
+                " · " +
                 (info.Domain || info.Name) +
-                " · UID " +
-                info.CurrentUID +
+                " · " +
+                t("uid_3", { currentUID: info.CurrentUID }) +
                 " · " +
                 creationDate(info.CurrentCreated),
             ),
-            el("p", "bad", "Current WHM owner · " + info.CurrentOwner),
+            el("p", "bad", t("current_whm_owner") + " · " + info.CurrentOwner),
           ),
         ]
       : []),
@@ -213,16 +194,14 @@ function confirmRecovery(info) {
             "label",
             "condition-check",
             checked,
-            transfer
-              ? "I checked the cPanel transfer report, account ownership and recovered data."
-              : "I verified that the current account may access the previous backups.",
+            transfer ? t("i_checked_the_cpanel_transfer_report") : t("i_verified_that_the_current_account"),
           ),
         ]
       : []),
-    el("label", "mail-field", "Type " + info.Name + " to confirm", name),
+    el("label", "mail-field", t("type_to_confirm_3", { name: info.Name }), name),
     div(
       "actions",
-      btn("Cancel", () => $("dialog").close()),
+      btn(t("cancel"), () => $("dialog").close()),
       activate,
     ),
     progress,
@@ -240,30 +219,30 @@ function expiryNotice() {
     acknowledge.type = "checkbox";
     const plans = (state.Plans || []).filter((p) => p.Retention.Last);
     const rules = state.Retention.Last
-      ? [{ Name: "Default backup", Retention: state.Retention }, ...plans]
+      ? [{ Name: t("default_backup"), Retention: state.Retention }, ...plans]
       : plans;
     const lines = rules.map(({ Name, Retention: r }) =>
       el(
         "p",
         "",
         Name +
-          " · last " +
-          r.Last +
-          " · daily " +
-          r.Daily +
-          " · weekly " +
-          r.Weekly +
-          " · monthly " +
-          r.Monthly,
+          " · " +
+          t("last", { last: r.Last }) +
+          " · " +
+          t("daily_2", { daily: r.Daily }) +
+          " · " +
+          t("weekly", { weekly: r.Weekly }) +
+          " · " +
+          t("monthly", { monthly: r.Monthly }),
       ),
     );
     const resume = btn(
-      "Resume automatic expiry",
+      t("resume_automatic_expiry"),
       async () => {
         await api("resumeExpiry", { ID: target, AcknowledgeMissingPins: acknowledge.checked }, target);
         $("dialog").close();
         await load(target);
-        notice("The saved retention rules are active.");
+        notice(t("the_saved_retention_rules_are_active"));
       },
       "primary",
     );
@@ -272,35 +251,31 @@ function expiryNotice() {
       resume.disabled = !acknowledge.checked;
     };
     modal(
-      "Review automatic expiry",
+      t("review_automatic_expiry"),
       el(
         "p",
         "",
-        target + " · " + count + (count === 1 ? " protected recovery point" : " protected recovery points"),
+        target +
+          " · " +
+          (count === 1
+            ? t("protected_recovery_point", { count })
+            : t("protected_recovery_points", { count })),
       ),
       ...(unmatched
         ? [
-            el(
-              "p",
-              "bad",
-              "The catalogue could not match " +
-                unmatched +
-                " saved protection records. Verify the affected backups and protect their current copies first.",
-            ),
-            el("label", "restore-option", acknowledge, "I have reviewed the unmatched protections."),
+            el("p", "bad", t("the_catalogue_could_not_match_saved", { unmatched })),
+            el("label", "restore-option", acknowledge, t("i_have_reviewed_the_unmatched_protections")),
           ]
         : []),
       ...lines,
       el(
         "p",
         "",
-        rules.length
-          ? "Check for changes made since the vault backup. The next successful capture can permanently remove unprotected recovery points outside these rules."
-          : "No expiry limits are configured. Removing the hold allows future retention rules to take effect.",
+        rules.length ? t("check_for_changes_made_since_the") : t("no_expiry_limits_are_configured_removing"),
       ),
       div(
         "actions",
-        btn("Keep suspended", () => $("dialog").close()),
+        btn(t("keep_suspended"), () => $("dialog").close()),
         resume,
       ),
     );
@@ -309,27 +284,24 @@ function expiryNotice() {
     "recovery-notice",
     div(
       "grow",
-      el("strong", "", "Automatic expiry suspended"),
-      el("small", "", "Check protection flags and retention after recovery."),
+      el("strong", "", t("automatic_expiry_suspended")),
+      el("small", "", t("check_protection_flags_and_retention_after")),
     ),
-    btn("Review expiry", review),
+    btn(t("review_expiry"), review),
   );
 }
 
 async function vaultView() {
   const seq = revision;
   head(
-    "Recovery vault",
-    "Server-wide protection for account keys, jobs and recovery settings.",
-    btn("Refresh", () => load()),
+    t("recovery_vault"),
+    t("server_wide_protection_for_account_keys"),
+    btn(t("refresh"), () => load()),
   );
   const { Vault: v } = await api("vaultStatus");
   if (seq !== revision || tab !== "vault") return;
   if (!v.Configured) {
-    empty(
-      "No recovery vault linked",
-      "Use the server command line to initialise a separate encrypted repository, then link it with the vault schedule command. Keep a separate copy of the recovery password off site.",
-    );
+    empty(t("no_recovery_vault_linked"), t("use_the_server_command_line_to"));
     return;
   }
   const running = ["Running", "Queued"].includes(v.Status);
@@ -337,7 +309,7 @@ async function vaultView() {
   clock.type = "time";
   clock.value = v.Schedule;
   const run = btn(
-    "Back up now",
+    t("back_up_now"),
     async () => {
       await api("vaultBackup");
       await load();
@@ -345,15 +317,15 @@ async function vaultView() {
     },
     "primary",
   );
-  const save = btn("Save schedule", async () => {
+  const save = btn(t("save_schedule"), async () => {
     if (!clock.reportValidity()) return;
     await api("vaultSchedule", { Schedule: clock.value });
     await load();
-    notice(clock.value ? "Daily vault backup scheduled." : "Automatic vault backups are off.");
+    notice(clock.value ? t("daily_vault_backup_scheduled") : t("automatic_vault_backups_are_off"));
   });
   run.disabled = save.disabled = clock.disabled = running;
   const clear = btn(
-    "Clear",
+    t("clear"),
     () => {
       clock.value = "";
     },
@@ -363,30 +335,22 @@ async function vaultView() {
   $("view").append(
     div(
       "panel summary",
-      metric("Latest run", v.Status, "activity"),
-      metric("Last attempt", when(v.LastAttempt), "history"),
-      metric("Last verified here", when(v.LastSuccess), "lock"),
+      metric(t("latest_run"), said(v.Status), "activity"),
+      metric(t("last_attempt"), when(v.LastAttempt), "history"),
+      metric(t("last_verified_here"), when(v.LastSuccess), "lock"),
     ),
     div(
       "panel settings recovery-review",
-      el("h2", "", "Configuration backup"),
-      el(
-        "p",
-        "",
-        "This saves keys, destinations, schedules, access settings, notes and protection flags. Account data stays in its own repositories.",
-      ),
-      el(
-        "p",
-        "",
-        "Keep the vault password and SSH credentials off site. They are required to recover a replacement host.",
-      ),
+      el("h2", "", t("configuration_backup")),
+      el("p", "", t("this_saves_keys_destinations_schedules_access")),
+      el("p", "", t("keep_the_vault_password_and_ssh")),
       run,
     ),
     div(
       "panel settings recovery-review",
-      el("h2", "", "Daily schedule"),
-      div("actions", el("label", "", "Start time (UTC)", clock), clear),
-      el("p", "", "Clear the time for manual backups only. A missed run can start later the same day."),
+      el("h2", "", t("daily_schedule")),
+      div("actions", el("label", "", t("start_time_utc"), clock), clear),
+      el("p", "", t("clear_the_time_for_manual_backups")),
       save,
     ),
   );

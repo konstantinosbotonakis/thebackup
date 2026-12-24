@@ -6,38 +6,41 @@ function historyOriginLine(origin) {
         el(
           "small",
           "history-origin",
-          "Original account · " +
-            [origin.Domain, "UID " + origin.UID, creationDate(origin.Created)].filter(Boolean).join(" · "),
+          t("original_account") +
+            " · " +
+            [origin.Domain, t("uid", { uid: origin.UID }), creationDate(origin.Created)]
+              .filter(Boolean)
+              .join(" · "),
         ),
       ]
     : [];
 }
 function historyAccessButton() {
-  return btn("Account histories", accountHistories, "", "history");
+  return btn(t("account_histories"), accountHistories, "", "history");
 }
 
 async function accountHistories() {
   if (!isAdmin() || active.Directory) return;
   clearTimeout(timer);
   const account = active.Name;
-  const view = div("history-workspace", el("p", "muted", "Checking the current cPanel account…"));
+  const view = div("history-workspace", el("p", "muted", t("checking_the_current_cpanel_account")));
   view.setAttribute("aria-live", "polite");
   $("view").replaceChildren(view);
-  document.title = "Account histories · TheBackup";
+  document.title = t("account_histories") + " · TheBackup";
   const { Histories: h } = await api("histories", {}, account);
   if (!view.isConnected || active?.Name !== account) return;
   view.replaceChildren();
-  const back = btn("Accounts", () => load(account, "accounts"));
-  const title = el("h1", "", "Account histories");
+  const back = btn(t("accounts"), () => load(account, "accounts"));
+  const title = el("h1", "", t("account_histories"));
   title.tabIndex = -1;
   const top = div(
     "head",
-    div("", title, el("p", "", account + " · Only server administrators can open previous histories.")),
+    div("", title, el("p", "", account + " · " + t("only_server_administrators_can_open_previous"))),
     div(
       "actions",
       back,
       orphanButton(),
-      btn("Refresh", () =>
+      btn(t("refresh"), () =>
         load(account, "history").then(() => {
           if (!active.Changed || active.Held) return accountHistories();
         }),
@@ -53,26 +56,27 @@ async function accountHistories() {
         "strong",
         "",
         h.Missing
-          ? "No current cPanel account"
+          ? t("no_current_cpanel_account")
           : h.Changed
-            ? "This username belongs to a different account"
+            ? t("this_username_belongs_to_a_different")
             : h.Suspended
-              ? "cPanel account suspended"
-              : "Current cPanel account",
+              ? t("cpanel_account_suspended")
+              : t("current_cpanel_account"),
       ),
       h.Live
         ? el(
             "p",
             "",
-            [h.Domain, "Owner " + h.Owner, "UID " + h.Live.UID, "Created " + creationDate(h.Live.Created)]
+            [
+              h.Domain,
+              t("owner_2", { owner: h.Owner }),
+              t("uid", { uid: h.Live.UID }),
+              t("created_3", { date: creationDate(h.Live.Created) }),
+            ]
               .filter(Boolean)
               .join(" · "),
           )
-        : el(
-            "p",
-            "",
-            "Select the history you want to recover. Verify that the account hasn’t moved or been renamed.",
-          ),
+        : el("p", "", t("select_the_history_you_want_to")),
     ),
   );
   if (h.Changed) {
@@ -81,64 +85,60 @@ async function accountHistories() {
         "p",
         "muted",
         h.Entries.some((item) => item.Matches)
-          ? "A previous history matches this cPanel account. Select the matching history to review it before activation."
-          : "Start a separate history for a new customer. Choose an earlier history only if you intend to give this account access to its backups.",
+          ? t("a_previous_history_matches_this_cpanel")
+          : t("start_a_separate_history_for_a"),
       ),
     );
     if (h.Destinations?.length)
-      live.append(btn("Start separate history", () => separateHistory(h), "primary", "plus"));
+      live.append(btn(t("start_separate_history"), () => separateHistory(h), "primary", "plus"));
   }
-  if (h.Busy)
-    live.append(
-      el("p", "bad", "Finish outstanding work or check the last cPanel restore before changing histories."),
-    );
-  if (h.Suspended)
-    live.append(
-      el(
-        "p",
-        "muted",
-        "Enable the account in WHM before starting a separate history or activating a recovery.",
-      ),
-    );
-  view.append(live, el("h2", "subhead", "Saved histories"));
+  if (h.Busy) live.append(el("p", "bad", t("finish_outstanding_work_or_check_the")));
+  if (h.Suspended) live.append(el("p", "muted", t("enable_the_account_in_whm_before")));
+  view.append(live, el("h2", "subhead", t("saved_histories")));
   const rows = div("panel history-rows");
   for (const entry of h.Entries) {
     const label = entry.Current
       ? entry.Held
-        ? "On hold"
+        ? t("on_hold")
         : h.Missing || h.Changed
-          ? "Disconnected"
-          : "Active"
+          ? t("disconnected")
+          : t("active")
       : entry.Matches
-        ? "Matches current account"
-        : "Previous";
+        ? t("matches_current_account")
+        : t("previous");
     const name = entry.Domain || account;
     const details = div(
       "grow",
       el("small", entry.Matches ? "ok" : entry.Current ? "scope-label" : "", label),
       el("strong", "", name),
-      el("small", "", "Created " + creationDate(entry.Created) + " · UID " + entry.UID),
+      el(
+        "small",
+        "",
+        t("created_3", { date: creationDate(entry.Created) }) + " · " + t("uid", { uid: entry.UID }),
+      ),
       ...historyOriginLine(entry.Origin),
       el("code", "history-id", entry.ID.slice(0, 12)),
     );
     const count =
       entry.Count < 0
-        ? "Check storage"
-        : entry.Count.toLocaleString() + (entry.Count === 1 ? " recovery point" : " recovery points");
+        ? t("check_storage")
+        : entry.Count === 1
+          ? t("recovery_point_3", { count: entry.Count.toLocaleString(locale) })
+          : t("recovery_points_3", { count: entry.Count.toLocaleString(locale) });
     const stats = div("history-stats", el("strong", "", count));
-    if (entry.Latest) stats.append(el("small", "", "Last backup · " + when(entry.Latest)));
-    if (entry.Archived) stats.append(el("small", "", "Set aside · " + when(entry.Archived)));
+    if (entry.Latest) stats.append(el("small", "", t("last_backup_3") + " · " + when(entry.Latest)));
+    if (entry.Archived) stats.append(el("small", "", t("set_aside") + " · " + when(entry.Archived)));
     const tools = div(
       "actions",
-      btn("Inspect backups", () => historyPoints(h, entry), "", "folder"),
+      btn(t("inspect_backups"), () => historyPoints(h, entry), "", "folder"),
     );
     if (entry.Orphan) stats.append(orphanSummary(entry.Orphan));
     if (entry.CanExpire || entry.Orphan)
-      tools.append(btn("Retention", () => orphanEditor(h, entry), "", "history"));
-    if (entry.Select) tools.append(btn("Select for recovery", () => selectHistory(h, entry)));
-    if (entry.Current && entry.Held) tools.append(btn("Recovery review", () => load(account, "history")));
+      tools.append(btn(t("retention"), () => orphanEditor(h, entry), "", "history"));
+    if (entry.Select) tools.append(btn(t("select_for_recovery"), () => selectHistory(h, entry)));
+    if (entry.Current && entry.Held) tools.append(btn(t("recovery_review"), () => load(account, "history")));
     if (entry.Current && !entry.Held && !h.Changed && !h.Missing)
-      tools.append(btn("Recovery points", () => load(account, "history")));
+      tools.append(btn(t("recovery_points_2"), () => load(account, "history")));
     rows.append(div("row", details, stats, tools));
   }
   view.append(rows);
@@ -148,8 +148,12 @@ async function accountHistories() {
 function historyContext(h, entry) {
   return div(
     "history-private",
-    el("strong", "", h.Name + " · " + (entry.Domain || "History " + entry.ID.slice(0, 12))),
-    el("p", "muted", "UID " + entry.UID + " · Created " + creationDate(entry.Created)),
+    el("strong", "", h.Name + " · " + (entry.Domain || t("history", { id: entry.ID.slice(0, 12) }))),
+    el(
+      "p",
+      "muted",
+      t("uid", { uid: entry.UID }) + " · " + t("created_3", { date: creationDate(entry.Created) }),
+    ),
     ...historyOriginLine(entry.Origin),
     el("code", "history-id", entry.ID),
   );
@@ -162,23 +166,23 @@ function separateHistory(h) {
   info.setAttribute("role", "status");
   const current = h.Entries[0];
   modal(
-    "Start a separate history?",
+    t("start_a_separate_history"),
     historyContext(h, current),
+    el("p", "", t("the_previous_history_stays_private_the")),
     el(
       "p",
       "",
-      "The previous history stays private. The new account gets an empty repository with a new key. Saved schedules, customer permissions and reseller access stay off.",
+      t("new_account") + " · " + h.Live.Name + " · " + h.Domain + " · " + creationDate(h.Live.Created),
     ),
-    el("p", "", "New account · " + h.Live.Name + " · " + h.Domain + " · " + creationDate(h.Live.Created)),
-    el("label", "mail-field", "Storage for new backups", dest),
+    el("label", "mail-field", t("storage_for_new_backups"), dest),
     info,
     accountConfirmation(
       h.Name,
-      "Start separate history",
+      t("start_separate_history"),
       async () => {
         const p = h.Destinations[dest.selectedIndex];
         dest.disabled = true;
-        info.textContent = "Initialising and verifying storage…";
+        info.textContent = t("initialising_and_verifying_storage");
         await api(
           "separateHistory",
           { ID: current.ID, Approval: p.Approval, Confirmation: h.Name, Destination: p.Name },
@@ -187,42 +191,30 @@ function separateHistory(h) {
         $("dialog").close();
         selected.delete(h.Name);
         await load(h.Name, "history");
-        notice("Separate history created. Review backup schedules and update the recovery vault.");
+        notice(t("separate_history_created_review_backup_schedules"));
       },
-      "I verified that the current account needs a new, empty history.",
+      t("i_verified_that_the_current_account_2"),
     ),
   );
 }
 
 function selectHistory(h, entry) {
   modal(
-    "Select this history for recovery?",
+    t("select_this_history_for_recovery"),
     historyContext(h, entry),
-    el(
-      "p",
-      "",
-      "TheBackup will put this history on hold. Customer access, reseller access, schedules and automatic expiry will stop for " +
-        h.Name +
-        ". Existing backups stay in storage.",
-    ),
-    el(
-      "p",
-      "",
-      h.Missing
-        ? "Next, choose a full backup to recreate the missing account."
-        : "Check the current cPanel identity on the next screen. Activation is a separate step and will grant access to the selected history.",
-    ),
+    el("p", "", t("thebackup_will_put_this_history_on", { name: h.Name })),
+    el("p", "", h.Missing ? t("next_choose_a_full_backup_to") : t("check_the_current_cpanel_identity_on")),
     accountConfirmation(
       h.Name,
-      "Select and hold",
+      t("select_and_hold"),
       async () => {
         await api("selectHistory", { ID: entry.ID, Approval: entry.Select, Confirmation: h.Name }, h.Name);
         $("dialog").close();
         selected.delete(h.Name);
         await load(h.Name, "history");
-        notice("History selected. Customer access remains on hold.");
+        notice(t("history_selected_customer_access_remains_on"));
       },
-      "I checked the saved identity and the effect on current access.",
+      t("i_checked_the_saved_identity_and"),
     ),
   );
 }
@@ -232,16 +224,16 @@ async function historyPoints(h, entry, copy = "") {
   const query = { HistoryID: entry.ID, Approval: h.Revision, Target: copy };
   const current = () => seq === browseID && $("dialog").open && active?.Name === h.Name;
   const source = el("select", "");
-  source.append(new Option("Primary storage", ""));
-  for (const label of entry.Copies || []) source.append(new Option("Secondary · " + label, label));
+  source.append(new Option(t("primary_storage"), ""));
+  for (const label of entry.Copies || []) source.append(new Option(t("secondary_2") + " · " + label, label));
   source.value = copy;
   source.onchange = () => historyPoints(h, entry, source.value).catch(report);
   const list = div(
     "history-points",
-    el("p", "muted", "Checking repository identity and reading recovery points…"),
+    el("p", "muted", t("checking_repository_identity_and_reading_recovery")),
   );
   list.setAttribute("role", "status");
-  modal("Inspect backups", historyContext(h, entry), el("label", "mail-field", "Source", source), list);
+  modal(t("inspect_backups"), historyContext(h, entry), el("label", "mail-field", t("source"), source), list);
   let result;
   try {
     result = await api("historyPoints", query, h.Name);
@@ -253,10 +245,9 @@ async function historyPoints(h, entry, copy = "") {
   }
   if (!current()) return;
   list.replaceChildren();
-  if (!result.HistoryPoints?.length)
-    list.append(el("p", "muted", "No verified recovery points on this source."));
+  if (!result.HistoryPoints?.length) list.append(el("p", "muted", t("no_verified_recovery_points_on_this")));
   for (const p of result.HistoryPoints || []) {
-    const contents = p.Partial ? (p.Parts || []).map((k) => partLabels[k]).join(", ") : "Full account";
+    const contents = p.Partial ? (p.Parts || []).map((k) => partLabels[k]).join(", ") : t("full_account");
     list.append(
       div(
         "row",
@@ -268,8 +259,8 @@ async function historyPoints(h, entry, copy = "") {
         ),
         div(
           "actions",
-          btn("Browse", () => browse(p, ""), "", "folder"),
-          btn("Archive", () => save(p, ""), "", "down"),
+          btn(t("browse"), () => browse(p, ""), "", "folder"),
+          btn(t("archive"), () => save(p, ""), "", "down"),
         ),
       ),
     );
@@ -280,13 +271,13 @@ async function historyPoints(h, entry, copy = "") {
   }
   async function browse(p, path) {
     const turn = ++browseID;
-    modal("Browse historical files", historyContext(h, entry), el("p", "muted", "Reading files…"));
+    modal(t("browse_historical_files"), historyContext(h, entry), el("p", "muted", t("reading_files")));
     const result = await api("historyBrowse", { ...query, ID: p.ID, Path: path }, h.Name);
     if (turn !== browseID || !$("dialog").open || active?.Name !== h.Name) return;
     const folder = div("history-points");
     const search = el("input", "");
     search.type = "search";
-    search.placeholder = "Find a file or folder";
+    search.placeholder = t("find_a_file_or_folder");
     search.setAttribute("aria-label", search.placeholder);
     const saveItem = (item) => {
       if (turn === browseID && active?.Name === h.Name)
@@ -307,19 +298,19 @@ async function historyPoints(h, entry, copy = "") {
             div(
               "grow",
               directory ? btn(n.Name, () => browse(p, item), "link", "folder") : el("strong", "", n.Name),
-              el("small", "", directory ? "Folder" : bytes(n.Size)),
+              el("small", "", directory ? t("folder") : bytes(n.Size)),
             ),
             ...(directory || n.Type === "file"
-              ? [btn(directory ? "Download folder" : "Download", () => saveItem(item), "", "down")]
-              : [el("small", "muted", "Unsupported item")]),
+              ? [btn(directory ? t("download_folder") : t("download"), () => saveItem(item), "", "down")]
+              : [el("small", "muted", t("unsupported_item"))]),
           ),
         );
       }
-      if (!items.length) folder.append(el("p", "", "No matching files."));
+      if (!items.length) folder.append(el("p", "", t("no_matching_files")));
       if (items.length > limit)
         folder.append(
           btn(
-            "Show more",
+            t("show_more"),
             () => {
               limit += 60;
               draw();
@@ -335,13 +326,13 @@ async function historyPoints(h, entry, copy = "") {
     };
     draw();
     modal(
-      "Browse historical files",
+      t("browse_historical_files"),
       historyContext(h, entry),
-      el("p", "muted", when(p.Time) + " · " + (copy || "Primary storage")),
+      el("p", "muted", when(p.Time) + " · " + (copy || t("primary_storage"))),
       div(
         "actions",
-        btn("All recovery points", () => historyPoints(h, entry, copy)),
-        ...(path ? [btn("Up one folder", () => browse(p, path.split("/").slice(0, -1).join("/")))] : []),
+        btn(t("all_recovery_points"), () => historyPoints(h, entry, copy)),
+        ...(path ? [btn(t("up_one_folder"), () => browse(p, path.split("/").slice(0, -1).join("/")))] : []),
       ),
       el("code", "history-path", "/" + path),
       search,

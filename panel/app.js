@@ -64,10 +64,10 @@ function btn(label, run, cls = "", symbol = "") {
   };
   return b;
 }
-const when = (t) =>
-  !t || t.startsWith("0001")
-    ? "Never"
-    : new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const when = (time) =>
+  !time || time.startsWith("0001")
+    ? t("never")
+    : new Date(time).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short", hourCycle: "h23" });
 function bytes(n) {
   let i = 0;
   while (n >= 1024 && i < 5) {
@@ -75,59 +75,57 @@ function bytes(n) {
     i++;
   }
   return (
-    n.toLocaleString(undefined, { maximumFractionDigits: 1 }) +
-    " " +
-    ["B", "KiB", "MiB", "GiB", "TiB", "PiB"][i]
+    n.toLocaleString(locale, { maximumFractionDigits: 1 }) + " " + ["B", "KiB", "MiB", "GiB", "TiB", "PiB"][i]
   );
 }
 const labels = {
-  restoreMissing: "Create missing account",
-  compact: "Reclaim storage",
-  sync: "Sync copies",
-  index: "Refresh catalogue",
-  check: "Integrity check",
-  backup: "On-demand backup",
-  scheduled: "Scheduled backup",
-  clone: "Clone account",
-  copy: "Restore a copy",
-  previewFiles: "Preview file restore",
-  applyFiles: "Restore to original location",
-  undoFiles: "Undo file restore",
-  download: "Prepare download",
-  downloadArchive: "Prepare archive",
-  downloadDatabase: "Download database dump",
-  restoreDatabase: "Restore database copy",
-  restoreDatabaseInPlace: "Replace database",
-  undoDatabase: "Undo database replacement",
-  restoreDBUser: "Restore database user",
-  undoDBUser: "Undo database permissions",
-  prepareMail: "Read mailbox backup",
-  restoreMail: "Recover messages",
-  restoreForwarders: "Restore email forwarders",
-  undoForwarders: "Undo forwarding changes",
-  restoreMailRules: "Restore mail rules",
-  undoMailRules: "Undo mail rule changes",
-  restoreDNS: "Restore DNS records",
-  undoDNS: "Undo DNS restore",
-  restoreCron: "Restore cron jobs",
-  undoCron: "Undo cron restore",
-  restoreSSL: "Install SSL certificate",
-  undoSSL: "Undo SSL restore",
-  restoreMailbox: "Restore mailbox settings",
-  undoMailbox: "Undo quota change",
-  restoreFTP: "Restore FTP account",
-  undoFTP: "Undo FTP settings",
+  restoreMissing: t("create_missing_account"),
+  compact: t("reclaim_storage"),
+  sync: t("sync_copies"),
+  index: t("refresh_catalogue"),
+  check: t("integrity_check"),
+  backup: t("on_demand_backup"),
+  scheduled: t("scheduled_backup"),
+  clone: t("clone_account"),
+  copy: t("restore_a_copy"),
+  previewFiles: t("preview_file_restore"),
+  applyFiles: t("restore_to_original_location"),
+  undoFiles: t("undo_file_restore"),
+  download: t("prepare_download"),
+  downloadArchive: t("prepare_archive"),
+  downloadDatabase: t("download_database_dump"),
+  restoreDatabase: t("restore_database_copy"),
+  restoreDatabaseInPlace: t("replace_database"),
+  undoDatabase: t("undo_database_replacement"),
+  restoreDBUser: t("restore_database_user"),
+  undoDBUser: t("undo_database_permissions"),
+  prepareMail: t("read_mailbox_backup"),
+  restoreMail: t("recover_messages"),
+  restoreForwarders: t("restore_email_forwarders"),
+  undoForwarders: t("undo_forwarding_changes"),
+  restoreMailRules: t("restore_mail_rules"),
+  undoMailRules: t("undo_mail_rule_changes"),
+  restoreDNS: t("restore_dns_records"),
+  undoDNS: t("undo_dns_restore"),
+  restoreCron: t("restore_cron_jobs"),
+  undoCron: t("undo_cron_restore"),
+  restoreSSL: t("install_ssl_certificate"),
+  undoSSL: t("undo_ssl_restore"),
+  restoreMailbox: t("restore_mailbox_settings"),
+  undoMailbox: t("undo_quota_change"),
+  restoreFTP: t("restore_ftp_account"),
+  undoFTP: t("undo_ftp_settings"),
 };
-const jobTitle = (j) => (j.PrepareSwap ? "Prepare database replacement" : j.PlanName || labels[j.Action]);
+const jobTitle = (j) => (j.PrepareSwap ? t("prepare_database_replacement") : j.PlanName || labels[j.Action]);
 const tabs = {
-  accounts: "Accounts",
-  history: "Backups",
-  plans: "Backup jobs",
-  activity: "Activity",
-  queue: "Queue",
-  storage: "Storage",
-  policy: "Settings",
-  vault: "Recovery vault",
+  accounts: t("accounts"),
+  history: t("backups"),
+  plans: t("backup_jobs"),
+  activity: t("activity"),
+  queue: t("queue"),
+  storage: t("storage"),
+  policy: t("settings"),
+  vault: t("recovery_vault"),
 };
 let sessionToken = "",
   sessionTimer;
@@ -157,16 +155,16 @@ async function api(Action, data = {}, Account = active?.Name) {
     const required = await response.json();
     if (required.Security) {
       requestFactor(required.Security);
-      const error = new Error("Verification required.");
+      const error = new Error(t("verification_required"));
       error.locked = true;
       throw error;
     }
     if (required.Privacy) {
-      const error = new Error("Review the current user notices to continue.");
+      const error = new Error(t("review_the_current_user_notices_to"));
       error.privacy = required.Privacy;
       throw error;
     }
-    const error = new Error("Review all restore conditions before continuing.");
+    const error = new Error(t("review_all_restore_conditions_before_continuing"));
     error.review = required;
     throw error;
   }
@@ -175,8 +173,8 @@ async function api(Action, data = {}, Account = active?.Name) {
     const plain = response.headers.get("Content-Type")?.startsWith("text/plain");
     const error = new Error(
       plain
-        ? (await response.text()).trim()
-        : "Request failed (" + response.status + "). Refresh the page to try again.",
+        ? said((await response.text()).trim())
+        : t("request_failed_refresh_the_page_to", { status: response.status }),
     );
     error.status = response.status;
     throw error;
@@ -201,8 +199,8 @@ function clearAccount(err) {
   $("dialog").close();
   for (const id of ["body", "view", "nav", "subnav", "security", "role", "account"]) $(id).replaceChildren();
   $("account").hidden = true;
-  document.title = "Access denied · TheBackup";
-  if (err) err.message = "Account access is no longer available. Refresh to check your permissions.";
+  document.title = t("access_denied") + " · TheBackup";
+  if (err) err.message = t("account_access_is_no_longer_available");
 }
 function report(err) {
   if (err.locked) return;
@@ -212,10 +210,10 @@ function report(err) {
   $("nav").inert = false;
   if ($("dialog").open) $("dialog").close();
   $("view").setAttribute("aria-busy", "false");
-  notice(err.message || "Unable to reach the backup service.", true);
+  notice(err.message || t("unable_to_reach_the_backup_service"), true);
   $("notice").append(
     btn(
-      "Refresh",
+      t("refresh"),
       () => {
         notice();
         return load();
@@ -283,7 +281,7 @@ async function load(name = active?.Name ?? lastView().account, next = tab || las
   if (!active && !setupTabs.includes(tab)) tab = "accounts";
   if (active && adminTabs.includes(tab) && !isAdmin()) tab = "history";
   accountMenu();
-  $("role").textContent = active?.Pilot ? "Pilot" : active?.Role === "Reseller" ? "Reseller" : "";
+  $("role").textContent = active?.Pilot ? t("pilot") : active?.Role === "Reseller" ? t("reseller") : "";
   if (active?.Pilot) $("security").replaceChildren();
   else securityControls(secure);
   render();
@@ -294,7 +292,7 @@ function render() {
   $("view").setAttribute("aria-busy", "false");
   renderMenu();
   document.title =
-    (active?.Held && tab === "history" ? "Recovery review" : tabs[tab] || "Accounts") + " · TheBackup";
+    (active?.Held && tab === "history" ? t("recovery_review") : tabs[tab] || t("accounts")) + " · TheBackup";
   $("view").replaceChildren();
   if (tab === "storage") {
     storageView().catch(report);
@@ -306,17 +304,13 @@ function render() {
       div(
         "panel empty setup",
         icon("accounts"),
-        el("h1", "", "Enrol your first account"),
-        el(
-          "p",
-          "",
-          "Choose a cPanel account or create a shared job to enrol matching accounts on its first run. Each account gets a separate encrypted repository.",
-        ),
+        el("h1", "", t("enrol_your_first_account")),
+        el("p", "", t("choose_a_cpanel_account_or_create")),
         div(
           "actions",
-          btn("Enrol account", enrol, "primary", "plus"),
+          btn(t("enrol_account"), enrol, "primary", "plus"),
           btn(
-            "New shared job",
+            t("new_shared_job"),
             () => {
               tab = "plans";
               render();
@@ -327,7 +321,7 @@ function render() {
           ),
         ),
       ),
-      el("h2", "subhead", "Server settings"),
+      el("h2", "subhead", t("server_settings")),
       div("setup-settings", resellerButton(), noticesButton(), restoreConditionsButton(), hookButton()),
     );
     return;
@@ -376,24 +370,28 @@ function metric(label, value, symbol) {
 }
 function restorePicture(p) {
   return linkPicture(
-    { symbol: "box", title: "Backup", note: when(p.Time) },
-    { symbol: "server", title: active.Name, note: "Live account" },
+    { symbol: "box", title: t("backup"), note: when(p.Time) },
+    { symbol: "server", title: active.Name, note: t("live_account") },
     "arrow",
   );
 }
 // Choose where the files go. The picture says what each choice touches.
 function restoreFiles(data, point, original, separate) {
   const picture = restorePicture(point);
-  const name = data.Path === "homedir" ? "the home folder" : data.Path.replace(/^homedir\//, "");
+  const name = data.Path === "homedir" ? t("the_home_folder") : data.Path.replace(/^homedir\//, "");
   const ways = [
     ...(separate
       ? [
           {
-            title: "A new folder",
-            note: "Existing files stay as they are. Links and special files are skipped.",
+            title: t("a_new_folder"),
+            note: t("existing_files_stay_as_they_are"),
             symbol: "folder",
-            to: { symbol: "folder", title: "New folder", note: "In the home folder of " + active.Name },
-            label: "Restore a copy",
+            to: {
+              symbol: "folder",
+              title: t("new_folder"),
+              note: t("in_the_home_folder_of", { name: active.Name }),
+            },
+            label: t("restore_a_copy"),
             run: () => submit("copy", data),
           },
         ]
@@ -401,13 +399,13 @@ function restoreFiles(data, point, original, separate) {
     ...(original
       ? [
           {
-            title: "Their original place",
+            title: t("their_original_place"),
             note:
-              "You see the differences first. Nothing changes until you approve them in Activity." +
-              (data.Path === "homedir" ? " Mail is restored separately." : ""),
+              t("you_see_the_differences_first_nothing") +
+              (data.Path === "homedir" ? " " + t("mail_is_restored_separately") : ""),
             symbol: "server",
-            to: { symbol: "server", title: active.Name, note: "Live files, after your review" },
-            label: "Compare with current files",
+            to: { symbol: "server", title: active.Name, note: t("live_files_after_your_review") },
+            label: t("compare_with_current_files"),
             run: () => submit("previewFiles", data),
           },
         ]
@@ -426,17 +424,23 @@ function restoreFiles(data, point, original, separate) {
     input.name = "restoreWay";
     input.checked = i === 0;
     input.onchange = () => pick(way);
-    return el("label", "way", input, icon(way.symbol), div("", el("strong", "", way.title), el("small", "", way.note)));
+    return el(
+      "label",
+      "way",
+      input,
+      icon(way.symbol),
+      div("", el("strong", "", way.title), el("small", "", way.note)),
+    );
   });
   pick(chosen);
   modal(
-    "Where should the files go?",
-    el("p", "", "Restoring ", el("strong", "", name)),
+    t("where_should_the_files_go"),
+    el("p", "", t("restoring") + " · ", el("strong", "", name)),
     div("ways", ...options),
     div(
       "actions",
       start,
-      btn("Cancel", () => $("dialog").close(), "link"),
+      btn(t("cancel"), () => $("dialog").close(), "link"),
     ),
   );
   $("body").prepend(picture.element);
@@ -458,30 +462,31 @@ function compare(list) {
   later.onchange = pair;
   const output = div("changes");
   const labels = {
-    "+": "Added",
-    "-": "Removed",
-    M: "Changed",
-    U: "Metadata",
-    T: "Type changed",
-    "?": "Check integrity",
+    "+": t("added"),
+    "-": t("removed"),
+    M: t("changed"),
+    U: t("metadata"),
+    T: t("type_changed"),
+    "?": t("check_integrity"),
   };
   async function run() {
     if (earlier.value === later.value) {
-      output.textContent = "Select two different backups.";
+      output.textContent = t("select_two_different_backups");
       return;
     }
     const [before, after] = [earlier, later]
       .sort((a, b) => b.selectedIndex - a.selectedIndex)
       .map((i) => list[i.selectedIndex]);
-    output.textContent = "Comparing recovery points…";
+    output.textContent = t("comparing_recovery_points");
     const { Changes } = await api("compare", { Before: before.ID, ID: after.ID });
     const changes = Changes || [];
     output.replaceChildren(
       el(
         "p",
         "",
-        changes.length +
-          (changes.length === 1 ? " change" : " changes") +
+        (changes.length === 1
+          ? t("change", { count: changes.length })
+          : t("changes", { count: changes.length })) +
           " · " +
           before.ID.slice(0, 8) +
           " → " +
@@ -501,7 +506,7 @@ function compare(list) {
             "row",
             div("grow", el("strong", "", c.Path), el("small", "", labels[c.Modifier] || c.Modifier)),
             restore
-              ? btn("Recover earlier", () =>
+              ? btn(t("recover_earlier"), () =>
                   confirmTask("copy", { ID: before.ID, Path: "homedir" + c.Path.replace(/\/$/, "") }, before),
                 )
               : "",
@@ -510,7 +515,7 @@ function compare(list) {
       }
       if (cursor < changes.length) {
         const b = btn(
-          "Show more",
+          t("show_more"),
           () => {
             b.remove();
             more();
@@ -523,13 +528,13 @@ function compare(list) {
     more();
   }
   modal(
-    "Compare backups",
-    el("p", "", "See which files changed between two recovery points."),
+    t("compare_backups"),
+    el("p", "", t("see_which_files_changed_between_two")),
     div(
       "actions",
-      el("label", "", "First backup ", earlier),
-      el("label", "", "Second backup ", later),
-      btn("Compare", run, "primary"),
+      el("label", "", t("first_backup") + " ", earlier),
+      el("label", "", t("second_backup") + " ", later),
+      btn(t("compare"), run, "primary"),
     ),
     output,
   );
@@ -540,14 +545,11 @@ const selected = new Set();
 async function enrol() {
   const { Candidates, Destinations, GroupProfiles, ResellerApprovals, Rights } = await api("discover");
   if (!Destinations?.length) {
-    modal(
-      "Enrol account",
-      el("p", "", "Enable a writable destination in Storage before enrolling accounts."),
-    );
+    modal(t("enrol_account"), el("p", "", t("enable_a_writable_destination_in_storage")));
     return;
   }
   if (!Candidates?.length) {
-    modal("Enrol account", el("p", "", "No other active cPanel accounts are available."));
+    modal(t("enrol_account"), el("p", "", t("no_other_active_cpanel_accounts_are")));
     return;
   }
   const who = el("select", ""),
@@ -566,9 +568,9 @@ async function enrol() {
       .filter((key) => Rights?.[key])
       .map((key) => el("li", "", resellerLabels[key]));
     access.append(
-      el("strong", "", "Reseller access for " + who.value),
-      el("ul", "grant-review", el("li", "", "Recovery history and activity"), ...actions),
-      el("p", "muted", "Home copies and downloads may contain private mail, credentials and keys."),
+      el("strong", "", t("reseller_access_for", { value: who.value })),
+      el("ul", "grant-review", el("li", "", t("recovery_history_and_activity")), ...actions),
+      el("p", "muted", t("home_copies_and_downloads_may_contain")),
     );
   };
   who.onchange = () => {
@@ -576,15 +578,15 @@ async function enrol() {
     share.onchange();
     const owner = Candidates[who.selectedIndex].Reseller;
     grant.hidden = !owner || !ResellerApprovals?.[who.value];
-    grant.replaceChildren(share, "Link reseller " + owner + " with the server defaults");
+    grant.replaceChildren(share, t("link_reseller_with_the_server_defaults", { owner }));
   };
   who.onchange();
   const details = el("p", "");
   dest.onchange = () => {
     details.textContent =
       Destinations[dest.selectedIndex].Type === "LOCAL"
-        ? "This destination is on the same server. Keep another copy off site."
-        : "Check the destination before continuing. This creates a repository with a new key.";
+        ? t("this_destination_is_on_the_same")
+        : t("check_the_destination_before_continuing_this");
   };
   dest.onchange();
   async function create() {
@@ -601,85 +603,87 @@ async function enrol() {
     );
     $("dialog").close();
     await load(name, "policy");
-    notice("Enrolled " + name + ". Update the recovery vault before starting backups.");
+    notice(t("enrolled_update_the_recovery_vault_before", { name }));
   }
   modal(
-    "Enrol account",
+    t("enrol_account"),
     div(
       "settings",
-      el("label", "", "Account", who),
-      el("label", "", "Destination", dest),
+      el("label", "", t("account"), who),
+      el("label", "", t("destination"), dest),
       grant,
       access,
       details,
     ),
     div(
       "actions",
-      btn("Cancel", () => $("dialog").close()),
-      btn("Create repository", create, "primary"),
+      btn(t("cancel"), () => $("dialog").close()),
+      btn(t("create_repository"), create, "primary"),
     ),
   );
 }
 function overview() {
   head(
-    "Accounts",
-    accounts.length + (accounts.length === 1 ? " account" : " accounts") + " on this server.",
+    t("accounts"),
+    accounts.length === 1
+      ? t("account_on_this_server", { count: accounts.length })
+      : t("accounts_on_this_server", { count: accounts.length }),
     ...moreMenu(
-      btn("Refresh", () => load()),
+      btn(t("refresh"), () => load()),
       ...(isAdmin()
         ? [
-            ...(accounts.some(reassignable) ? [btn("Reassign histories", () => reassignHistories())] : []),
+            ...(accounts.some(reassignable) ? [btn(t("reassign_histories"), () => reassignHistories())] : []),
             resellerButton(),
             noticesButton(),
             restoreConditionsButton(),
           ]
         : []),
     ),
-    ...(isAdmin() ? [btn("Enrol account", enrol, "primary", "plus")] : []),
+    ...(isAdmin() ? [btn(t("enrol_account"), enrol, "primary", "plus")] : []),
   );
   const rows = div("panel");
   const query = el("input", "");
   query.type = "search";
   query.value = filterName;
-  query.placeholder = "Find an account";
-  query.setAttribute("aria-label", "Find an account");
+  query.placeholder = t("find_an_account");
+  query.setAttribute("aria-label", t("find_an_account"));
   const filter = el("select", "");
-  filter.setAttribute("aria-label", "Filter by status");
+  filter.setAttribute("aria-label", t("filter_by_status"));
   for (const [key, text] of Object.entries({
-    all: "All accounts",
+    all: t("all_accounts"),
     ...(isAdmin()
       ? {
-          disconnected: "Disconnected histories",
-          changed: "Reused usernames",
-          previous: "Multiple histories",
-          missing: "Missing accounts",
-          held: "Recovery on hold",
-          expiry: "Expiry suspended",
+          disconnected: t("disconnected_histories"),
+          changed: t("reused_usernames"),
+          previous: t("multiple_histories"),
+          missing: t("missing_accounts"),
+          held: t("recovery_on_hold"),
+          expiry: t("expiry_suspended"),
         }
       : {}),
-    empty: "No backup",
-    partial: "Partial backups only",
-    stale: "Full backup over 24 hours old",
-    busy: "In progress",
-    failed: "Last operation failed or incomplete",
+    empty: t("no_backup"),
+    partial: t("partial_backups_only"),
+    stale: t("full_backup_over_24_hours_old"),
+    busy: t("in_progress"),
+    failed: t("last_operation_failed_or_incomplete"),
   })) {
     filter.append(new Option(text, key, false, key === filterState));
   }
   const chosen = () =>
     accounts.filter((a) => !a.Held && !a.Missing && !a.Changed && selected.has(a.Name)).map((a) => a.Name);
-  const action = btn("Manage selected", () => batch(chosen()), "primary");
+  const action = btn(t("manage_selected"), () => batch(chosen()), "primary");
   const clear = btn(
-    "Clear",
+    t("clear"),
     () => {
       selected.clear();
       draw();
     },
     "link",
   );
-  const pick = btn("Select all", () => {
+  const pick = btn(t("select_all"), () => {
     const targets = visible().filter((a) => !a.Active && !a.Held && !a.Missing && !a.Changed);
     if (targets.length > 200) {
-      notice("Narrow the list to 200 accounts or fewer.", true);
+      notice(t("narrow_the_list_to_200_accounts"), true);
       return;
     }
     selected.clear();
@@ -688,7 +692,7 @@ function overview() {
   });
   function update() {
     const n = chosen().length;
-    action.textContent = "Manage selected (" + n + ")";
+    action.textContent = t("manage_selected_2", { n });
     action.hidden = clear.hidden = n === 0;
     action.disabled = n > 200;
   }
@@ -715,13 +719,13 @@ function overview() {
   function draw() {
     const list = visible();
     rows.replaceChildren();
-    if (!list.length) rows.append(div("empty", "No matching accounts."));
+    if (!list.length) rows.append(div("empty", t("no_matching_accounts")));
     for (const a of list) {
       const check = el("input", "");
       check.type = "checkbox";
       check.disabled = !!(a.Held || a.Missing || a.Changed);
       check.checked = !a.Held && !a.Missing && !a.Changed && selected.has(a.Name);
-      check.setAttribute("aria-label", "Select " + a.Name);
+      check.setAttribute("aria-label", t("select", { name: a.Name }));
       check.onchange = () => {
         if (check.checked) selected.add(a.Name);
         else selected.delete(a.Name);
@@ -738,12 +742,19 @@ function overview() {
               "small",
               "",
               [
-                a.Directory && "Server folder",
-                a.Held ? "Review required" : a.Count + (a.Count === 1 ? " backup" : " backups"),
-                storageKind(a.Destination) +
-                  (a.Copies?.length ? " and " + a.Copies.length + (a.Copies.length === 1 ? " copy" : " copies") : ""),
-                a.ExpiryHold && "Expiry suspended",
-                a.HistoryCount && a.HistoryCount + 1 + " histories",
+                a.Directory && t("server_folder"),
+                a.Held
+                  ? t("review_required")
+                  : a.Count === 1
+                    ? t("backup_2", { count: a.Count })
+                    : t("backups_2", { count: a.Count }),
+                a.Copies?.length
+                  ? a.Copies.length === 1
+                    ? t("and_copy", { place: storageKind(a.Destination), count: a.Copies.length })
+                    : t("and_copies", { place: storageKind(a.Destination), count: a.Copies.length })
+                  : storageKind(a.Destination) + "",
+                a.ExpiryHold && t("expiry_suspended"),
+                a.HistoryCount && t("histories", { count: a.HistoryCount + 1 }),
               ]
                 .filter(Boolean)
                 .join(" · "),
@@ -755,7 +766,7 @@ function overview() {
             ...((a.HistoryCount || a.Missing) && (!a.Changed || a.Held)
               ? [
                   btn(
-                    "Histories",
+                    t("histories_2"),
                     async () => {
                       await load(a.Name, "history");
                       if (active?.Name === a.Name) return accountHistories();
@@ -766,7 +777,7 @@ function overview() {
                 ]
               : []),
             btn(
-              a.Held || a.Missing || a.Changed ? "Review" : "Open",
+              a.Held || a.Missing || a.Changed ? t("review") : t("open"),
               () => load(a.Name, "history"),
               "",
               "arrow",
@@ -786,26 +797,12 @@ function overview() {
     draw();
   };
   draw();
-  $("view").append(
-    div(
-      "actions filters",
-      query,
-      filter,
-      ...(isAdmin()
-        ? [
-            pick,
-            clear,
-            action,
-          ]
-        : []),
-    ),
-    rows,
-  );
+  $("view").append(div("actions filters", query, filter, ...(isAdmin() ? [pick, clear, action] : [])), rows);
 }
 function healthLine(a) {
   const [mood, text] = accountHealth(a);
   const line = div("health " + mood, el("i", "dot " + mood), el("strong", "", text));
-  line.title = a.Full || a.Latest ? "Last backup " + when((a.Full || a.Latest).Time) : "";
+  line.title = a.Full || a.Latest ? t("last_backup", { date: when((a.Full || a.Latest).Time) }) : "";
   return line;
 }
 function batch(targets) {
@@ -816,40 +813,34 @@ function batch(targets) {
     const failures = res.Batch.filter((item) => !item.Queued);
     const queued = res.Batch.length - failures.length;
     modal(
-      "Batch results",
-      el(
-        "p",
-        "",
-        queued + " of " + targets.length + " queued. Check Activity on each account for the result.",
-      ),
-      ...failures.map((item) => el("p", "", item.Account + " · " + item.Reason)),
-      btn("Done", () => $("dialog").close()),
+      t("batch_results"),
+      el("p", "", t("of_queued_check_activity_on_each", { queued, count: targets.length })),
+      ...failures.map((item) => el("p", "", item.Account + " · " + said(item.Reason))),
+      btn(t("done"), () => $("dialog").close()),
     );
   }
   modal(
-    "Manage " + targets.length + (targets.length === 1 ? " account" : " accounts"),
+    targets.length === 1
+      ? t("manage_account", { count: targets.length })
+      : t("manage_accounts", { count: targets.length }),
     el("p", "", targets.join(", ")),
-    el(
-      "p",
-      "",
-      "The server’s queue limits apply. Busy accounts are skipped. A full integrity check reads all stored data.",
-    ),
+    el("p", "", t("the_servers_queue_limits_apply_busy")),
     div(
       "actions",
-      btn("Cancel", () => $("dialog").close()),
-      btn("Check backups", () => start("batchCheck")),
-      btn("Start backups", () => start("batchBackup"), "primary"),
+      btn(t("cancel"), () => $("dialog").close()),
+      btn(t("check_backups"), () => start("batchCheck")),
+      btn(t("start_backups"), () => start("batchBackup"), "primary"),
     ),
   );
 }
 function jobs() {
   head(
-    "Activity",
-    "What happened with " + active.Name + ", newest first.",
-    btn("Refresh", () => load()),
+    t("activity"),
+    t("what_happened_with_newest_first", { name: active.Name }),
+    btn(t("refresh"), () => load()),
   );
   if (!state.Jobs?.length) {
-    empty("No activity yet", "Jobs and download links will appear here.");
+    empty(t("no_activity_yet"), t("jobs_and_download_links_will_appear"));
     return;
   }
   const rows = div("panel");
@@ -863,8 +854,9 @@ function jobs() {
       ["backup", "scheduled", "check"].includes(j.Action)
     ) {
       const original = state.Plans?.find((p) => p.ID === j.PlanID);
-      if (!j.PlanID) tools.append(btn("Retry", () => confirmTask(j.Action === "check" ? "check" : "backup")));
-      else if (original && !original.Disabled) tools.append(btn("Run job", () => runPlan(original)));
+      if (!j.PlanID)
+        tools.append(btn(t("retry"), () => confirmTask(j.Action === "check" ? "check" : "backup")));
+      else if (original && !original.Disabled) tools.append(btn(t("run_job"), () => runPlan(original)));
     }
     if (
       j.MailboxCreated &&
@@ -873,43 +865,44 @@ function jobs() {
       (isAdmin() || state.MailRecovery) &&
       state.Points?.some((p) => p.ID === j.Point && pointPart(p, "mail"))
     ) {
-      tools.append(btn("Recover messages", () => prepareRecreated(j), "", "mail"));
+      tools.append(btn(t("recover_messages"), () => prepareRecreated(j), "", "mail"));
     }
-    if (j.CanRestoreMail) tools.append(btn("Choose messages", () => mailReview(j), "primary", "mail"));
-    if (j.CanReview) tools.append(btn("Review changes", () => fileReview(j), "primary", "history"));
+    if (j.CanRestoreMail) tools.append(btn(t("choose_messages"), () => mailReview(j), "primary", "mail"));
+    if (j.CanReview) tools.append(btn(t("review_changes"), () => fileReview(j), "primary", "history"));
     if (j.CanSwap)
-      tools.append(btn("Review replacement", () => reviewDatabaseSwitch(j, false), "primary", "database"));
+      tools.append(btn(t("review_replacement"), () => reviewDatabaseSwitch(j, false), "primary", "database"));
     if (j.CanUndo && j.Action === "restoreDatabaseInPlace")
-      tools.append(btn("Review undo", () => reviewDatabaseSwitch(j, true), "", "history"));
+      tools.append(btn(t("review_undo"), () => reviewDatabaseSwitch(j, true), "", "history"));
     else if (j.CanUndo && j.Action === "restoreMailRules")
-      tools.append(btn("Undo mail rules", () => reviewMailRules(j, j.RouteKind, true), "", "history"));
+      tools.append(btn(t("undo_mail_rules"), () => reviewMailRules(j, j.RouteKind, true), "", "history"));
     else if (j.CanUndo && j.Action === "restoreForwarders")
-      tools.append(btn("Undo forwarding", () => forwardReview(j, true), "", "history"));
+      tools.append(btn(t("undo_forwarding"), () => forwardReview(j, true), "", "history"));
     else if (j.CanUndo && j.Action === "restoreMailbox")
-      tools.append(btn("Undo quota change", () => undoMailbox(j), "", "history"));
+      tools.append(btn(t("undo_quota_change"), () => undoMailbox(j), "", "history"));
     else if (j.CanUndo && j.Action === "restoreDBUser")
-      tools.append(btn("Undo grants", () => undoDBUser(j), "", "history"));
+      tools.append(btn(t("undo_grants"), () => undoDBUser(j), "", "history"));
     else if (j.CanUndo && j.Action === "restoreFTP")
-      tools.append(btn("Undo FTP settings", () => undoFTP(j), "", "history"));
+      tools.append(btn(t("undo_ftp_settings"), () => undoFTP(j), "", "history"));
     else if (j.CanUndo && j.Action === "restoreSSL")
-      tools.append(btn("Undo SSL restore", () => undoSSL(j), "", "history"));
+      tools.append(btn(t("undo_ssl_restore"), () => undoSSL(j), "", "history"));
     else if (j.CanUndo && j.Action === "restoreCron")
-      tools.append(btn("Undo cron restore", () => undoCron(j), "", "history"));
+      tools.append(btn(t("undo_cron_restore"), () => undoCron(j), "", "history"));
     else if (j.CanUndo && j.Action === "restoreDNS")
-      tools.append(btn("Undo DNS restore", () => undoDNS(j), "", "history"));
-    else if (j.CanUndo) tools.append(btn("Undo restore", () => confirmUndo(j), "", "history"));
-    if (j.CanCancel && inProgress(j)) tools.append(btn("Cancel", () => confirmTask("cancel", { ID: j.ID })));
+      tools.append(btn(t("undo_dns_restore"), () => undoDNS(j), "", "history"));
+    else if (j.CanUndo) tools.append(btn(t("undo_restore"), () => confirmUndo(j), "", "history"));
+    if (j.CanCancel && inProgress(j))
+      tools.append(btn(t("cancel"), () => confirmTask("cancel", { ID: j.ID })));
     if (
       j.CanFetch &&
       ["download", "downloadArchive", "downloadDatabase"].includes(j.Action) &&
       j.State === "Completed" &&
       Date.now() - Date.parse(j.Finished) < 1800000
     ) {
-      tools.append(btn("Download", () => download(j.ID), "primary", "down"));
+      tools.append(btn(t("download"), () => download(j.ID), "primary", "down"));
     }
     const msg =
       j.Action === "downloadArchive" && (j.Target || j.Result)
-        ? (j.Target ? " · Secondary " + j.Target : "") + (j.Result ? " · " + j.Result : "")
+        ? (j.Target ? " · " + t("secondary", { target: j.Target }) : "") + (j.Result ? " · " + j.Result : "")
         : j.Action === "copy" && j.Result
           ? " · ~/" + j.Result
           : j.Path
@@ -920,7 +913,7 @@ function jobs() {
         "row",
         div(
           "",
-          el("strong", "", j.LockSet ? "Download from protected set" : jobTitle(j)),
+          el("strong", "", j.LockSet ? t("download_from_protected_set") : jobTitle(j)),
           activityTime(j, msg),
           ...jobProgress(j),
           ...(j.Conditions ? [conditionReceipt(j)] : []),
@@ -931,9 +924,12 @@ function jobs() {
                   "small",
                   "",
                   partLabels[j.RouteKind] +
-                    (j.Routes ? " · " + j.Routes + " verified" : "") +
+                    (j.Routes ? " · " + t("verified", { routes: j.Routes }) : "") +
                     (j.CanUndo
-                      ? " · Undo until " + when(new Date(Date.parse(j.Finished) + 86400000).toISOString())
+                      ? " · " +
+                        t("undo_until", {
+                          date: when(new Date(Date.parse(j.Finished) + 86400000).toISOString()),
+                        })
                       : ""),
                 ),
               ]
@@ -947,9 +943,12 @@ function jobs() {
                   "small",
                   "",
                   j.Target +
-                    (j.State === "Completed" ? " · Local HTTPS verified" : "") +
+                    (j.State === "Completed" ? " · " + t("local_https_verified") : "") +
                     (j.CanUndo
-                      ? " · Undo until " + when(new Date(Date.parse(j.Finished) + 86400000).toISOString())
+                      ? " · " +
+                        t("undo_until", {
+                          date: when(new Date(Date.parse(j.Finished) + 86400000).toISOString()),
+                        })
                       : ""),
                 ),
               ]
@@ -959,9 +958,12 @@ function jobs() {
                 el(
                   "small",
                   "",
-                  (j.Overwrite ? "Full table restored" : "Selected jobs added") +
+                  (j.Overwrite ? t("full_table_restored") : t("selected_jobs_added")) +
                     (j.CanUndo
-                      ? " · Undo until " + when(new Date(Date.parse(j.Finished) + 86400000).toISOString())
+                      ? " · " +
+                        t("undo_until", {
+                          date: when(new Date(Date.parse(j.Finished) + 86400000).toISOString()),
+                        })
                       : ""),
                 ),
               ]
@@ -972,9 +974,12 @@ function jobs() {
                   "small",
                   "",
                   j.Target +
-                    (j.DNSChanges ? " · " + dnsCount(j.DNSChanges) + " verified" : "") +
+                    (j.DNSChanges ? " · " + t("verified_2", { records: dnsCount(j.DNSChanges) }) : "") +
                     (j.CanUndo
-                      ? " · Undo until " + when(new Date(Date.parse(j.Finished) + 86400000).toISOString())
+                      ? " · " +
+                        t("undo_until", {
+                          date: when(new Date(Date.parse(j.Finished) + 86400000).toISOString()),
+                        })
                       : ""),
                 ),
               ]
@@ -985,7 +990,7 @@ function jobs() {
             : []),
           ...((j.Action === "prepareMail" || j.Action === "restoreMail") && j.Path ? [mailResult(j)] : []),
           ...(j.Action === "applyFiles" && j.Result && j.CanUndo
-            ? [el("small", "", "Previous files · ~/" + j.Result)]
+            ? [el("small", "", t("previous_files") + " · ~/" + j.Result)]
             : []),
           ...(j.State === "Conflict" && ["applyFiles", "undoFiles"].includes(j.Action)
             ? [
@@ -993,8 +998,8 @@ function jobs() {
                   "small",
                   "bad",
                   j.Action === "undoFiles"
-                    ? "A restored file was edited. Check both versions before retrying."
-                    : "Files changed after the preview. Review the current files and prepare a fresh preview.",
+                    ? t("a_restored_file_was_edited_check")
+                    : t("files_changed_after_the_preview_review"),
                 ),
               ]
             : []),
@@ -1004,11 +1009,11 @@ function jobs() {
           ["Failed", "Partial", "Conflict"].includes(j.State) ? "bad" : j.State === "Completed" ? "ok" : "",
           j.State === "Partial"
             ? ["copy", "applyFiles"].includes(j.Action)
-              ? "Partial · unsupported items skipped"
-              : "Partial"
+              ? t("partial") + " · " + t("unsupported_items_skipped")
+              : t("partial")
             : j.Paused
-              ? "Paused"
-              : j.State,
+              ? t("paused")
+              : said(j.State),
         ),
         tools,
       ),
@@ -1018,39 +1023,35 @@ function jobs() {
 }
 function activityTime(j, msg) {
   const line = el("small", "sentence-case", ago(j.Created) + msg);
-  line.title = when(j.Created) + " · Code " + j.ID.slice(0, 12);
+  line.title = when(j.Created) + " · " + t("code", { id: j.ID.slice(0, 12) });
   return line;
 }
 function confirmUndo(job) {
   modal(
-    "Undo file restore?",
+    t("undo_file_restore_2"),
     el("p", "", active.Name + " · " + when(job.Finished)),
     el("code", "", job.Path),
-    el(
-      "p",
-      "",
-      "The previous files will return to their original locations. Files added by this restore will move into the recovery folder. Undo stops if a file has changed.",
-    ),
+    el("p", "", t("the_previous_files_will_return_to")),
     div(
       "actions",
-      btn("Cancel", () => $("dialog").close()),
-      btn("Undo restore", () => submit("undoFiles", { ID: job.ID }), "primary"),
+      btn(t("cancel"), () => $("dialog").close()),
+      btn(t("undo_restore"), () => submit("undoFiles", { ID: job.ID }), "primary"),
     ),
   );
 }
 async function fileReview(job) {
   const seq = ++browseID;
-  modal("Review changes", el("p", "", "Loading preview…"));
+  modal(t("review_changes"), el("p", "", t("loading_preview")));
   const { Review } = await api("fileReview", { ID: job.ID });
   if (seq !== browseID || !$("dialog").open) return;
   const totals = Review.Totals;
   const items = Review.Items || [];
   const replace = el("input", "");
   replace.type = "checkbox";
-  const choice = el("label", "restore-option", replace, "Replace existing files that differ");
+  const choice = el("label", "restore-option", replace, t("replace_existing_files_that_differ"));
   choice.hidden = !totals.Replace;
   const apply = btn(
-    "Restore missing files",
+    t("restore_missing_files"),
     () => submit("applyFiles", { ID: job.ID, Overwrite: replace.checked }),
     "primary",
   );
@@ -1059,18 +1060,18 @@ async function fileReview(job) {
   const details = div("restore-list");
   const search = el("input", "");
   search.type = "search";
-  search.placeholder = "Filter by file or folder";
+  search.placeholder = t("filter_by_file_or_folder");
   search.setAttribute("aria-label", search.placeholder);
   const filters = el("select", "");
-  filters.setAttribute("aria-label", "Filter changes");
+  filters.setAttribute("aria-label", t("filter_changes"));
   const actions = {
-    replace: "Different",
-    create: "Missing",
-    mkdir: "New folder",
-    same: "Unchanged",
-    skip: "Skipped",
+    replace: t("different"),
+    create: t("missing"),
+    mkdir: t("new_folder"),
+    same: t("unchanged"),
+    skip: t("skipped"),
   };
-  filters.append(new Option("All changes", ""));
+  filters.append(new Option(t("all_changes"), ""));
   for (const [key, name] of Object.entries(actions))
     if (items.some((i) => i.Action === key)) filters.append(new Option(name, key));
   function draw() {
@@ -1086,7 +1087,11 @@ async function fileReview(job) {
       for (; index < end; index++) {
         const item = shown[index];
         const label =
-          item.Action === "replace" ? (replace.checked ? "Replace" : "Keep current") : actions[item.Action];
+          item.Action === "replace"
+            ? replace.checked
+              ? t("replace")
+              : t("keep_current")
+            : actions[item.Action];
         details.append(
           div(
             "row",
@@ -1097,7 +1102,7 @@ async function fileReview(job) {
       }
       if (index < shown.length) {
         const b = btn(
-          "Show more",
+          t("show_more"),
           () => {
             b.remove();
             more();
@@ -1109,21 +1114,20 @@ async function fileReview(job) {
     }
     more();
     if (!shown.length)
-      details.append(el("p", "", items.length ? "No matching paths." : "This folder is empty."));
+      details.append(el("p", "", items.length ? t("no_matching_paths") : t("this_folder_is_empty")));
   }
   function update() {
     const adding = totals.Create + totals.Folders;
     apply.disabled = adding === 0 && !replace.checked;
-    apply.textContent = replace.checked ? "Restore and replace" : "Restore missing files";
+    apply.textContent = replace.checked ? t("restore_and_replace") : t("restore_missing_files");
     summary.textContent =
-      adding +
-      " to add · " +
-      (replace.checked ? totals.Replace : 0) +
-      " to replace · " +
-      (totals.Same + (replace.checked ? 0 : totals.Replace)) +
-      " to keep · " +
-      totals.Skipped +
-      " skipped";
+      t("to_add", { adding }) +
+      " · " +
+      t("to_replace", { replace: replace.checked ? totals.Replace : 0 }) +
+      " · " +
+      t("to_keep", { count: totals.Same + (replace.checked ? 0 : totals.Replace) }) +
+      " · " +
+      t("skipped_2", { skipped: totals.Skipped });
     draw();
   }
   replace.onchange = update;
@@ -1132,21 +1136,17 @@ async function fileReview(job) {
   update();
   const point = state.Points?.find((p) => p.ID === job.Point);
   modal(
-    "Review changes",
+    t("review_changes"),
     el("p", "", active.Name + " · " + when(point?.Time)),
     el("code", "", job.Path),
     summary,
     div("actions restore-filter", search, filters),
     details,
     choice,
-    el(
-      "p",
-      "muted",
-      "Files outside this backup stay in place. Undo is available in Activity for up to 30 days. This preview expires 30 minutes after preparation.",
-    ),
+    el("p", "muted", t("files_outside_this_backup_stay_in")),
     div(
       "actions",
-      btn("Cancel", () => $("dialog").close()),
+      btn(t("cancel"), () => $("dialog").close()),
       apply,
     ),
   );
@@ -1159,9 +1159,7 @@ function databaseResult(job) {
       el(
         "small",
         "",
-        job.CanSwap
-          ? "Verified copy. Pause writes and close connections before review."
-          : "Prepared copy. Check Activity for later changes.",
+        job.CanSwap ? t("verified_copy_pause_writes_and_close") : t("prepared_copy_check_activity_for_later"),
       ),
     );
   } else if (job.State === "Completed") {
@@ -1169,17 +1167,22 @@ function databaseResult(job) {
       el(
         "small",
         "ok",
-        job.Tables.toLocaleString() +
-          (job.Tables === 1 ? " table" : " tables") +
-          " restored. Review the copy in " +
-          (job.Path.startsWith("mysql/") ? "phpMyAdmin." : "PostgreSQL before connecting your application."),
+        job.Tables === 1
+          ? job.Path.startsWith("mysql/")
+            ? t("table_restored_review_the_copy_in", { tables: job.Tables.toLocaleString(locale) })
+            : t("table_restored_review_the_copy_in_2", { tables: job.Tables.toLocaleString(locale) })
+          : job.Path.startsWith("mysql/")
+            ? t("tables_restored_review_the_copy_in", { tables: job.Tables.toLocaleString(locale) })
+            : t("tables_restored_review_the_copy_in_2", { tables: job.Tables.toLocaleString(locale) }),
       ),
     );
   } else if (job.State !== "Running") {
-    result.append(el("small", "bad", "The copy may be incomplete. Inspect it before use."));
+    result.append(el("small", "bad", t("the_copy_may_be_incomplete_inspect")));
   }
   if (job.CleanupUser && job.State !== "Running")
-    result.append(el("small", "bad", "Check the temporary database login " + job.CleanupUser + " in WHM."));
+    result.append(
+      el("small", "bad", t("check_the_temporary_database_login_in", { cleanupUser: job.CleanupUser })),
+    );
   return result;
 }
 function annotate(p) {
@@ -1191,17 +1194,17 @@ function annotate(p) {
   pin.type = "checkbox";
   pin.checked = !!mark.Pinned;
   const period = el("select", "");
-  if (mark.Until) period.append(new Option("Keep until " + when(mark.Until), "keep"));
+  if (mark.Until) period.append(new Option(t("keep_until", { date: when(mark.Until) }), "keep"));
   period.append(
-    new Option("Until I remove protection", "permanent"),
-    new Option("For a number of days", "days"),
+    new Option(t("until_i_remove_protection"), "permanent"),
+    new Option(t("for_a_number_of_days"), "days"),
   );
   const days = queueNumber(30, 1, 36500);
-  const duration = el("label", "", "Days from today", days);
+  const duration = el("label", "", t("days_from_today"), days);
   const help = el("p", "muted", "");
   const details = div(
     "queue-fields protection-period",
-    el("label", "", "Protection period", period),
+    el("label", "", t("protection_period"), period),
     duration,
     help,
   );
@@ -1210,45 +1213,37 @@ function annotate(p) {
     details.hidden = !pin.checked && !mark.Pinned;
     period.parentElement.hidden = !pin.checked;
     help.textContent = !pin.checked
-      ? "The next retention check can expire this recovery point."
+      ? t("the_next_retention_check_can_expire")
       : period.value === "permanent"
-        ? "This point stays protected until you remove protection."
-        : "When protection ends, the job’s retention rules apply at the next check.";
+        ? t("this_point_stays_protected_until_you")
+        : t("when_protection_ends_the_jobs_retention");
   }
   pin.onchange = period.onchange = showProtection;
   showProtection();
   modal(
-    "Recovery point details",
+    t("recovery_point_details"),
     el("p", "", active.Name + " · " + when(p.Time)),
     el("code", "", p.ID),
     el("p", "", pointLabel(p)),
-    ...(p.Partial
-      ? [
-          el(
-            "p",
-            "",
-            "This recovery point cannot recreate a complete account. Browse the saved components to recover individual items.",
-          ),
-        ]
-      : []),
-    el("p", "", bytes(p.Added) + " added to storage"),
+    ...(p.Partial ? [el("p", "", t("this_recovery_point_cannot_recreate_a"))] : []),
+    el("p", "", t("added_to_storage", { bytes: bytes(p.Added) })),
     btn(
-      active.Directory ? "Browse directory" : "Browse account package",
+      active.Directory ? t("browse_directory") : t("browse_account_package"),
       () => browse(p, ""),
       "link",
       "folder",
     ),
     div(
       "settings",
-      el("label", "", "Administrator note", note),
-      el("label", "", pin, "Protect this recovery point from automatic expiry"),
+      el("label", "", t("administrator_note"), note),
+      el("label", "", pin, t("protect_this_recovery_point_from_automatic")),
       details,
     ),
     div(
       "actions",
-      btn("Cancel", () => $("dialog").close()),
+      btn(t("cancel"), () => $("dialog").close()),
       btn(
-        "Save",
+        t("save"),
         async () => {
           if (!duration.hidden && !days.reportValidity()) return;
           const Annotation = { Note: note.value, Pinned: pin.checked };
@@ -1261,7 +1256,7 @@ function annotate(p) {
           });
           $("dialog").close();
           await load();
-          notice("Recovery point updated.");
+          notice(t("recovery_point_updated"));
         },
         "primary",
       ),
@@ -1270,13 +1265,13 @@ function annotate(p) {
 }
 function settings() {
   head(
-    "Settings",
-    "How " + active.Name + " is backed up.",
+    t("settings"),
+    t("how_is_backed_up", { name: active.Name }),
     ...moreMenu(
       ...(active.Pilot
         ? []
         : [
-            ...(!active.Directory ? [btn("Reseller access", () => resellerSettings(active.Name))] : []),
+            ...(!active.Directory ? [btn(t("reseller_access"), () => resellerSettings(active.Name))] : []),
             activityButton(),
             hookButton(),
             restoreConditionsButton(),
@@ -1382,7 +1377,7 @@ function settings() {
       await api("policy", data);
       $("dialog").close();
       await load();
-      notice("Settings saved.");
+      notice(t("settings_saved"));
     }
     const same = Object.entries(Retention).every(([key, n]) => (state.Retention?.[key] || 0) === n);
     return same ? commit() : saveWithRetention(Retention, active.Name, commit);
@@ -1391,129 +1386,68 @@ function settings() {
   const more = (title, note, ...items) =>
     el("details", "settings", el("summary", "", el("strong", "", title), el("small", "", note)), ...items);
   const next = state.Protection?.Next;
-  const nextRun = el("p", "next-run", icon("history"), next ? "Next backup " + soon(next) + "." : "");
+  const nextRun = el("p", "next-run", icon("history"), next ? t("next_backup", { time: soon(next) }) : "");
   const form = div(
     "settings-form",
-    el(
-      "section",
-      "panel settings card",
-      schedule.element,
-      nextRun,
-    ),
-    card("How far back do you want to go?", ...retention.choices()),
-    card("Where are the backups?", ...savedTo(active.Name)),
+    el("section", "panel settings card", schedule.element, nextRun),
+    card(t("how_far_back_do_you_want"), ...retention.choices()),
+    card(t("where_are_the_backups"), ...savedTo(active.Name)),
     card(
-      "Who hears about problems?",
+      t("who_hears_about_problems"),
       el(
         "label",
         "email-line",
-        "Email me if a backup fails",
+        t("email_me_if_a_backup_fails"),
         email,
-        el("small", "muted", "At most one email an hour for each account. Leave it empty for no emails."),
+        el("small", "muted", t("at_most_one_email_an_hour")),
       ),
     ),
-    el("h2", "subhead", "More settings"),
+    el("h2", "subhead", t("more_settings")),
     div(
       "panel more-settings",
       ...(active.Directory || active.Pilot
         ? []
         : [
             more(
-              "What the customer can do",
-              "Restore and download permissions in cPanel",
-              el(
-                "p",
-                "",
-                "These apply to the account and to its applications. Resellers have separate permissions.",
-              ),
-              el("label", "", allowed, "Allow on-demand backups once per hour"),
-              el("label", "", originals, "Allow this account to restore files to their original locations"),
-              el(
-                "p",
-                "",
-                "This allows the account and its applications to replace live files after a preview. Reseller access is set separately.",
-              ),
-              el("label", "", mailboxRecovery, "Allow the account to restore mailbox settings"),
-              el(
-                "p",
-                "",
-                "The account and its applications can recreate missing addresses and restore quotas. This requires Email Accounts access in cPanel. Resellers do not inherit this permission.",
-              ),
-              el("label", "", restrictions, "Allow the account to reapply saved mailbox restrictions"),
-              el(
-                "p",
-                "",
-                "Requires mailbox settings access. The account and its applications can block sign-in or delivery and hold outgoing mail. Existing restrictions stay in place.",
-              ),
-              el("label", "", mailRecovery, "Allow the account to recover email messages"),
-              el(
-                "p",
-                "",
-                "Account users and their applications can copy messages to another mailbox on this account or merge missing messages into the original mailbox.",
-              ),
-              el("label", "", forwardRecovery, "Allow the account to restore address forwarders"),
-              el("label", "", domainForwardRecovery, "Allow the account to restore domain forwarders"),
-              el(
-                "p",
-                "",
-                "Each grant lets the account and its applications redirect future mail to saved destinations, including recipients outside the account. Resellers do not inherit these permissions.",
-              ),
+              t("what_the_customer_can_do"),
+              t("restore_and_download_permissions_in_cpanel"),
+              el("p", "", t("these_apply_to_the_account_and")),
+              el("label", "", allowed, t("allow_on_demand_backups_once_per")),
+              el("label", "", originals, t("allow_this_account_to_restore_files")),
+              el("p", "", t("this_allows_the_account_and_its")),
+              el("label", "", mailboxRecovery, t("allow_the_account_to_restore_mailbox")),
+              el("p", "", t("the_account_and_its_applications_can")),
+              el("label", "", restrictions, t("allow_the_account_to_reapply_saved")),
+              el("p", "", t("requires_mailbox_settings_access_the_account")),
+              el("label", "", mailRecovery, t("allow_the_account_to_recover_email")),
+              el("p", "", t("account_users_and_their_applications_can")),
+              el("label", "", forwardRecovery, t("allow_the_account_to_restore_address")),
+              el("label", "", domainForwardRecovery, t("allow_the_account_to_restore_domain")),
+              el("p", "", t("each_grant_lets_the_account_and")),
               ...mailRuleGrants.items,
-              el(
-                "p",
-                "",
-                "These permissions let the account and its applications change how new mail is delivered, including forwarding to external addresses or discarding messages. Each permission also allows undo.",
-              ),
-              el("label", "", databaseRecovery, "Allow the account to download and restore MySQL backups"),
-              el("label", "", postgresRecovery, "Allow the account to download and restore PostgreSQL backups"),
-              el(
-                "p",
-                "",
-                "Applications running as the account can also read the enabled database dumps. Resellers do not inherit these permissions.",
-              ),
-              el("label", "", mysqlReplace, "Allow MySQL and MariaDB replacement and undo"),
-              el("label", "", postgresReplace, "Allow PostgreSQL replacement and undo"),
-              el(
-                "p",
-                "",
-                "Requires the matching backup permission. The account and its applications can replace live data and keep the previous database as a separate copy.",
-              ),
-              el("label", "", mysqlUsers, "Allow MySQL and MariaDB user recovery"),
-              el("label", "", pgUsers, "Allow PostgreSQL user recovery"),
-              el(
-                "p",
-                "",
-                "This lets the account and its applications download login names and privileges, recreate missing users and change database access. Reseller permissions are separate.",
-              ),
-              el("label", "", dnsRecovery, "Allow the account to restore DNS records"),
-              el(
-                "p",
-                "",
-                "The account and its applications can change website and email routing in its current cPanel zones. Resellers do not inherit this permission.",
-              ),
-              el("label", "", cronRecovery, "Allow the account to restore cron jobs"),
-              el(
-                "p",
-                "",
-                "Anyone running as this account can read backed-up commands and schedule them again. This requires Cron Jobs access in cPanel. Resellers do not inherit this permission.",
-              ),
-              el("label", "", sslRecovery, "Allow the account to restore SSL certificates"),
-              el(
-                "p",
-                "",
-                "This account and its applications can replace website certificates if cPanel allows SSL installation. Resellers do not inherit this permission.",
-              ),
-              el("label", "", ftpRecovery, "Allow the account to restore FTP accounts"),
-              el(
-                "p",
-                "",
-                "This account and its applications can recreate FTP logins and change folder access. cPanel must also allow FTP Accounts. Resellers do not inherit this permission.",
-              ),
+              el("p", "", t("these_permissions_let_the_account_and")),
+              el("label", "", databaseRecovery, t("allow_the_account_to_download_and")),
+              el("label", "", postgresRecovery, t("allow_the_account_to_download_and_2")),
+              el("p", "", t("applications_running_as_the_account_can")),
+              el("label", "", mysqlReplace, t("allow_mysql_and_mariadb_replacement_and")),
+              el("label", "", postgresReplace, t("allow_postgresql_replacement_and_undo")),
+              el("p", "", t("requires_the_matching_backup_permission_the")),
+              el("label", "", mysqlUsers, t("allow_mysql_and_mariadb_user_recovery")),
+              el("label", "", pgUsers, t("allow_postgresql_user_recovery")),
+              el("p", "", t("this_lets_the_account_and_its")),
+              el("label", "", dnsRecovery, t("allow_the_account_to_restore_dns")),
+              el("p", "", t("the_account_and_its_applications_can_2")),
+              el("label", "", cronRecovery, t("allow_the_account_to_restore_cron")),
+              el("p", "", t("anyone_running_as_this_account_can")),
+              el("label", "", sslRecovery, t("allow_the_account_to_restore_ssl")),
+              el("p", "", t("this_account_and_its_applications_can")),
+              el("label", "", ftpRecovery, t("allow_the_account_to_restore_ftp")),
+              el("p", "", t("this_account_and_its_applications_can_2")),
             ),
           ]),
-      more("Backup format", "Incremental suits most accounts", format.element),
-      more("Warnings", "Get told when a backup is late or slow", monitor.element),
-      more("S3 Object Lock", "Stop anyone from deleting backups early", retention.lock),
+      more(t("backup_format"), t("incremental_suits_most_accounts"), format.element),
+      more(t("warnings"), t("get_told_when_a_backup_is"), monitor.element),
+      more(t("s3_object_lock"), t("stop_anyone_from_deleting_backups_early"), retention.lock),
     ),
   );
   const values = () =>
@@ -1525,9 +1459,9 @@ function settings() {
   const before = values();
   const bar = div(
     "settings-save",
-    el("span", "", "You have unsaved changes"),
-    btn("Undo", render, "link"),
-    btn("Save", save, "primary"),
+    el("span", "", t("you_have_unsaved_changes")),
+    btn(t("undo"), render, "link"),
+    btn(t("save"), save, "primary"),
   );
   const check = () => {
     bar.hidden = values() === before;
@@ -1538,25 +1472,27 @@ function settings() {
   $("view").append(
     form,
     bar,
-    el("h2", "subhead", "Maintenance"),
+    el("h2", "subhead", t("maintenance")),
     div(
       "panel more-settings",
       more(
-        "Check and repair",
-        "Last full check " + (state.Checked && !state.Checked.startsWith("0001") ? ago(state.Checked) : "never"),
+        t("check_and_repair"),
+        state.Checked && !state.Checked.startsWith("0001")
+          ? t("last_full_check", { time: ago(state.Checked) })
+          : t("last_full_check_never"),
         div(
           "tasks",
           ...[
-            ["Refresh the list", "Read the stored backups again", () => submit("index", {})],
-            ["Check all data", "Read every block and verify it", () => confirmTask("check")],
-            ["Free up space", "Remove data no backup needs", () => confirmTask("compact")],
+            [t("refresh_the_list"), t("read_the_stored_backups_again"), () => submit("index", {})],
+            [t("check_all_data"), t("read_every_block_and_verify_it"), () => confirmTask("check")],
+            [t("free_up_space"), t("remove_data_no_backup_needs"), () => confirmTask("compact")],
             ...(active.Copies?.length
-              ? [["Update the copies", "Copy anything that is missing", () => confirmTask("sync")]]
+              ? [[t("update_the_copies"), t("copy_anything_that_is_missing"), () => confirmTask("sync")]]
               : []),
           ].map(([title, note, run]) => place({ title, note, symbol: "check" }, run)),
         ),
       ),
-      more("Queue", "Priority and retries when several jobs wait", queuePolicy()),
+      more(t("queue"), t("priority_and_retries_when_several_jobs"), queuePolicy()),
     ),
   );
 }
@@ -1590,48 +1526,36 @@ function confirmTask(action, data = {}, point) {
   }
   const details = {
     backup: [
-      "Back up " + active.Name + "?",
+      t("back_up", { name: active.Name }),
       (active.Directory
-        ? "This saves the configured server directory."
-        : "This queues a full account capture.") +
-        (isAdmin() ? " Format · " + backupFormat(state.Format) : ""),
-      "Start backup",
+        ? t("this_saves_the_configured_server_directory")
+        : t("this_queues_a_full_account_capture")) +
+        (isAdmin() ? " " + t("format", { format: backupFormat(state.Format) }) : ""),
+      t("start_backup"),
     ],
     sync: [
-      "Sync secondary repositories?",
-      "Copy available recovery points to " +
-        active.Copies?.join(", ") +
-        ". This may use significant bandwidth.",
-      "Sync copies",
+      t("sync_secondary_repositories"),
+      t("copy_available_recovery_points_to_this", { copies: active.Copies?.join(", ") }),
+      t("sync_copies"),
     ],
     compact: [
-      "Reclaim unused storage?",
-      "This permanently removes data no longer referenced by any recovery point. It may take several hours.",
-      "Reclaim storage",
+      t("reclaim_unused_storage"),
+      t("this_permanently_removes_data_no_longer"),
+      t("reclaim_storage"),
     ],
-    check: [
-      "Check all stored data?",
-      "This reads the entire repository and may use significant bandwidth.",
-      "Start check",
-    ],
-    cancel: ["Cancel this job?", "An interrupted restore can leave a partial recovery folder.", "Cancel job"],
+    check: [t("check_all_stored_data"), t("this_reads_the_entire_repository_and"), t("start_check")],
+    cancel: [t("cancel_this_job"), t("an_interrupted_restore_can_leave_a"), t("cancel_job")],
     restoreDatabase: [
-      "Restore a database copy?",
-      "TheBackup creates a new database for " +
-        active.Name +
-        ". The current database and its users stay unchanged. The copy counts towards the account’s database limit.",
-      "Create database copy",
+      t("restore_a_database_copy"),
+      t("thebackup_creates_a_new_database_for", { name: active.Name }),
+      t("create_database_copy"),
     ],
     downloadDatabase: [
-      "Prepare database download?",
-      "Database dumps can contain private information. Only you can download this copy from Activity. The link expires after 30 minutes.",
-      "Prepare download",
+      t("prepare_database_download"),
+      t("database_dumps_can_contain_private_information"),
+      t("prepare_download"),
     ],
-    download: [
-      "Prepare download?",
-      "The download will be available in Activity for 30 minutes. Folders are packaged as tar archives.",
-      "Prepare download",
-    ],
+    download: [t("prepare_download_2"), t("the_download_will_be_available_in"), t("prepare_download")],
   }[action];
   const children = [el("p", "", details[1])];
   if (point)
@@ -1642,7 +1566,7 @@ function confirmTask(action, data = {}, point) {
   children.push(
     div(
       "actions",
-      btn("Go back", () => $("dialog").close()),
+      btn(t("go_back"), () => $("dialog").close()),
       btn(details[2], () => submit(action, data), "primary"),
     ),
   );
@@ -1664,52 +1588,49 @@ async function submit(action, data) {
   notice();
   await load(active.Name, action === "restoreMissing" ? "history" : "activity");
 }
-const messageCount = (n) => n.toLocaleString() + (n === 1 ? " message" : " messages");
+const messageCount = (n) =>
+  n === 1 ? t("message", { n: n.toLocaleString(locale) }) : t("messages", { n: n.toLocaleString(locale) });
 function mailResult(job) {
   if (job.Action === "prepareMail") {
     if (job.State !== "Completed") return el("small", "", "");
     return el(
       "small",
       "",
-      messageCount(job.Messages || 0) + (job.CanRestoreMail ? " · Ready for 30 minutes" : ""),
+      messageCount(job.Messages || 0) + (job.CanRestoreMail ? " · " + t("ready_for_30_minutes") : ""),
     );
   }
   const path = job.Target + (job.Result ? " · " + job.Result : "");
   if (job.State === "Conflict")
-    return el(
-      "small",
-      "bad",
-      path + " · The recovery folder has changed. Check its contents before recovering again.",
-    );
+    return el("small", "bad", path + " · " + t("the_recovery_folder_has_changed_check"));
   if (job.State !== "Completed")
     return el(
       "small",
       "",
       path +
         (["Failed", "Cancelled", "Interrupted"].includes(job.State)
-          ? " · Check the mailbox for partial results."
+          ? " · " + t("check_the_mailbox_for_partial_results")
           : ""),
     );
   const summary = job.Reused
     ? job.Merge
-      ? "No missing messages"
-      : "Verified the existing copy"
-    : messageCount(job.Messages) + " recovered";
+      ? t("no_missing_messages")
+      : t("verified_the_existing_copy")
+    : t("recovered", { messages: messageCount(job.Messages) });
   return el("small", "ok", summary + " · " + path);
 }
 async function mailboxes(point) {
   const seq = ++browseID;
-  modal("Email recovery", el("p", "", "Reading mailbox names…"));
+  modal(t("email_recovery"), el("p", "", t("reading_mailbox_names")));
   const { Mailboxes = [] } = await api("mailboxes", { ID: point.ID });
   if (seq !== browseID || !$("dialog").open) return;
   if (!Mailboxes.length) {
-    modal("Email recovery", el("p", "", "No individual mailboxes were found in this recovery point."));
+    modal(t("email_recovery"), el("p", "", t("no_individual_mailboxes_were_found_in")));
     return;
   }
   const select = el("select", "");
   for (const address of Mailboxes) select.append(new Option(address, address));
   const prepare = btn(
-    "Prepare mailbox",
+    t("prepare_mailbox"),
     () => {
       const [user, domain] = select.value.split("@");
       return submit("prepareMail", { ID: point.ID, Path: "homedir/mail/" + domain + "/" + user });
@@ -1718,61 +1639,50 @@ async function mailboxes(point) {
     "mail",
   );
   modal(
-    "Email recovery",
+    t("email_recovery"),
     el("p", "", active.Name + " · " + when(point.Time)),
-    el("label", "mail-field", "Mailbox in this backup", select),
-    el(
-      "p",
-      "",
-      "Prepare the mailbox, then choose a folder and destination in Activity. Nothing changes in the current mailbox during preparation.",
-    ),
+    el("label", "mail-field", t("mailbox_in_this_backup"), select),
+    el("p", "", t("prepare_the_mailbox_then_choose_a")),
     div(
       "actions",
-      btn("Cancel", () => $("dialog").close()),
+      btn(t("cancel"), () => $("dialog").close()),
       prepare,
     ),
   );
 }
 async function mailReview(job) {
   const seq = ++browseID;
-  modal("Recover messages", el("p", "", "Checking available mailboxes…"));
+  modal(t("recover_messages"), el("p", "", t("checking_available_mailboxes")));
   const { Mail } = await api("mailReview", { ID: job.ID });
   if (seq !== browseID || !$("dialog").open) return;
   const [domain, user] = job.Path.slice("homedir/mail/".length).split("/");
   const source = user + "@" + domain;
   if (!Mail.Targets?.length) {
-    modal(
-      "Recover messages",
-      el(
-        "p",
-        "",
-        "There’s no active destination mailbox. Create or enable one in cPanel and reopen this preview.",
-      ),
-    );
+    modal(t("recover_messages"), el("p", "", t("theres_no_active_destination_mailbox_create")));
     return;
   }
   const folders = el("select", ""),
     targets = el("select", "");
-  folders.append(new Option("Whole mailbox · " + messageCount(job.Messages), ""));
+  folders.append(new Option(t("whole_mailbox") + " · " + messageCount(job.Messages), ""));
   for (const f of Mail.Folders)
     folders.append(new Option(f.Name + " · " + messageCount(f.Messages) + " · " + bytes(f.Bytes), f.Name));
-  targets.append(new Option("Choose a mailbox", ""));
+  targets.append(new Option(t("choose_a_mailbox"), ""));
   for (const address of Mail.Targets) targets.append(new Option(address, address, false, address === source));
   let selectedMessage = null;
   const selection = div("message-selection");
-  const find = btn("Find a message", () => openMessages(), "link", "mail");
+  const find = btn(t("find_a_message"), () => openMessages(), "link", "mail");
   const overview = () => {
     modal(
-      "Recover messages",
+      t("recover_messages"),
       el("p", "", source + " · " + when(point?.Time) + " · " + Mail.Format),
-      el("label", "mail-field", "Messages to recover", folders),
+      el("label", "mail-field", t("messages_to_recover"), folders),
       selection,
-      el("label", "mail-field", "Destination mailbox", targets),
+      el("label", "mail-field", t("destination_mailbox"), targets),
       choice,
       info,
       div(
         "actions",
-        btn("Cancel", () => $("dialog").close()),
+        btn(t("cancel"), () => $("dialog").close()),
         confirm,
       ),
     );
@@ -1786,18 +1696,18 @@ async function mailReview(job) {
     const page = div("message-list"),
       search = el("input", "");
     search.type = "search";
-    search.placeholder = "Subject or sender";
+    search.placeholder = t("subject_or_sender");
     search.setAttribute("aria-label", search.placeholder);
     search.maxLength = 64;
     let currentSearch = "",
       loading = false;
-    const run = btn("Search", () => read(0), "primary");
-    const back = btn("Back", () => overview(), "link");
+    const run = btn(t("search"), () => read(0), "primary");
+    const back = btn(t("back"), () => overview(), "link");
     async function read(cursor) {
       if (loading) return;
       loading = true;
       run.disabled = back.disabled = true;
-      page.replaceChildren(el("p", "", "Reading messages…"));
+      page.replaceChildren(el("p", "", t("reading_messages")));
       if (!cursor) currentSearch = search.value;
       try {
         const { Page } = await api("mailMessages", {
@@ -1809,29 +1719,29 @@ async function mailReview(job) {
         if (seq !== browseID || !$("dialog").open) return;
         page.replaceChildren();
         for (const msg of Page.Messages || []) {
-          const title = msg.Subject || "(No subject)";
+          const title = msg.Subject || t("no_subject");
           const date = msg.Received ? when(new Date(msg.Received * 1000).toISOString()) : "";
-          const pick = btn("Select", () => {
+          const pick = btn(t("select_2"), () => {
             selectedMessage = msg;
             overview();
           });
-          pick.setAttribute("aria-label", "Select " + title);
+          pick.setAttribute("aria-label", t("select_3", { title }));
           page.append(
             div(
               "row",
               div(
                 "grow",
                 el("strong", "", title),
-                el("small", "", msg.From || "Unknown sender"),
+                el("small", "", msg.From || t("unknown_sender")),
                 el("small", "", date + " · " + bytes(msg.Bytes)),
               ),
               pick,
             ),
           );
         }
-        if (!Page.Messages?.length) page.append(el("p", "", "No messages match your search."));
-        if (cursor) page.append(btn("Newest", () => read(0), "link"));
-        if (Page.Next) page.append(btn("Older messages", () => read(Page.Next), "link"));
+        if (!Page.Messages?.length) page.append(el("p", "", t("no_messages_match_your_search")));
+        if (cursor) page.append(btn(t("newest"), () => read(0), "link"));
+        if (Page.Next) page.append(btn(t("older_messages"), () => read(Page.Next), "link"));
       } finally {
         loading = false;
         run.disabled = back.disabled = false;
@@ -1844,7 +1754,7 @@ async function mailReview(job) {
       }
     };
     modal(
-      "Find a message",
+      t("find_a_message"),
       el("p", "", source + " · " + folder),
       div("actions restore-filter", search, run),
       page,
@@ -1859,10 +1769,10 @@ async function mailReview(job) {
   };
   const merge = el("input", "");
   merge.type = "checkbox";
-  const choice = el("label", "restore-option", merge, "Merge missing messages into the original folders");
+  const choice = el("label", "restore-option", merge, t("merge_missing_messages_into_the_original"));
   const info = el("p", "");
   const confirm = btn(
-    "Copy to recovery folder",
+    t("copy_to_recovery_folder"),
     () =>
       submit("restoreMail", {
         ID: job.ID,
@@ -1876,10 +1786,10 @@ async function mailReview(job) {
   function update() {
     if (selectedMessage) {
       selection.replaceChildren(
-        el("strong", "", selectedMessage.Subject || "(No subject)"),
-        el("small", "", selectedMessage.From || "Unknown sender"),
+        el("strong", "", selectedMessage.Subject || t("no_subject")),
+        el("small", "", selectedMessage.From || t("unknown_sender")),
         btn(
-          "Clear selection",
+          t("clear_selection"),
           () => {
             selectedMessage = null;
             update();
@@ -1895,14 +1805,14 @@ async function mailReview(job) {
     confirm.disabled = !targets.value;
     confirm.textContent = selectedMessage
       ? merge.checked
-        ? "Merge one message"
-        : "Copy one message"
+        ? t("merge_one_message")
+        : t("copy_one_message")
       : merge.checked
-        ? "Merge missing messages"
-        : "Copy to recovery folder";
+        ? t("merge_missing_messages")
+        : t("copy_to_recovery_folder");
     info.textContent = merge.checked
-      ? "Add missing messages to their original folders. Existing messages and flags stay unchanged."
-      : "Keep the recovered messages in a separate folder. Existing mail stays in place. If the same copy is already there, TheBackup checks it instead of importing it again.";
+      ? t("add_missing_messages_to_their_original")
+      : t("keep_the_recovered_messages_in_a");
   }
   merge.onchange = targets.onchange = update;
   const point = state.Points?.find((p) => p.ID === job.Point);
@@ -1910,9 +1820,9 @@ async function mailReview(job) {
 }
 async function databases(point, Engine) {
   const seq = ++browseID;
-  const title = partLabels[Engine] + " databases";
-  const format = Engine === "postgres" ? "PostgreSQL archive" : "SQL";
-  modal(title, el("p", "", "Reading the recovery point…"));
+  const title = t("databases", { value: partLabels[Engine] });
+  const format = Engine === "postgres" ? t("postgresql_archive") : "SQL";
+  modal(title, el("p", "", t("reading_the_recovery_point")));
   const { Entries } = await api("databases", { ID: point.ID, Engine });
   if (seq !== browseID || !$("dialog").open) return;
   const list = div("database-list");
@@ -1930,12 +1840,12 @@ async function databases(point, Engine) {
         div(
           "actions",
           ...(resellerCan(Engine + "Download")
-            ? [btn("Download", () => confirmTask("downloadDatabase", data, point), "", "down")]
+            ? [btn(t("download"), () => confirmTask("downloadDatabase", data, point), "", "down")]
             : []),
           ...(resellerCan(Engine + "Restore")
             ? [
                 btn(
-                  "Restore a copy",
+                  t("restore_a_copy"),
                   () => confirmTask("restoreDatabase", data, point),
                   "primary",
                   "database",
@@ -1943,26 +1853,26 @@ async function databases(point, Engine) {
               ]
             : []),
           ...(isAdmin() || (Engine === "mysql" ? state.MySQLReplace : state.PostgresReplace)
-            ? [btn("Prepare replacement", () => prepareDatabaseSwitch(point, Engine, name, data))]
+            ? [btn(t("prepare_replacement"), () => prepareDatabaseSwitch(point, Engine, name, data))]
             : []),
         ),
       ),
     );
   }
   if (!Entries?.length)
-    list.append(
-      el("p", "", "No supported " + partLabels[Engine] + " dumps were found in this recovery point."),
-    );
+    list.append(el("p", "", t("no_supported_dumps_were_found_in", { value: partLabels[Engine] })));
   modal(title, el("p", "", active.Name + " · " + when(point.Time) + " · " + point.ID.slice(0, 8)), list);
 }
 async function browse(point, path) {
   const seq = ++browseID;
-  modal("Browse files", el("p", "", "Loading " + path + "…"));
+  modal(t("browse_files"), el("p", "", t("loading", { path })));
   const { Entries } = await api("browse", { ID: point.ID, Path: path });
   if (seq !== browseID || !$("dialog").open) return;
   const trail = div("trail");
   if (isAdmin())
-    trail.append(btn(active.Directory ? "Directory" : "Account package", () => browse(point, ""), "link"));
+    trail.append(
+      btn(active.Directory ? t("directory") : t("account_package"), () => browse(point, ""), "link"),
+    );
   const parts = path ? path.split("/") : [];
   parts.forEach((s, i) => {
     if (i || isAdmin()) trail.append("/");
@@ -1975,8 +1885,8 @@ async function browse(point, path) {
   const search = el("input", "");
   search.id = "search";
   search.type = "search";
-  search.placeholder = "Filter this folder";
-  search.setAttribute("aria-label", "Filter this folder");
+  search.placeholder = t("filter_this_folder");
+  search.setAttribute("aria-label", t("filter_this_folder"));
   const entries = Entries || [];
   function draw() {
     files.replaceChildren();
@@ -1991,8 +1901,8 @@ async function browse(point, path) {
         const tools = div("actions");
         if (dir || n.Type === "file") {
           for (const [action, label] of [
-            ["download", "Download"],
-            ["copy", "Restore"],
+            ["download", t("download")],
+            ["copy", t("restore")],
           ]) {
             if (
               action === "download"
@@ -2009,7 +1919,7 @@ async function browse(point, path) {
             div(
               "grow",
               dir ? btn(n.Name, () => browse(point, p), "link") : el("strong", "", n.Name),
-              el("small", "", n.Type === "file" ? bytes(n.Size) : dir ? "Folder" : n.Type),
+              el("small", "", n.Type === "file" ? bytes(n.Size) : dir ? t("folder") : n.Type),
             ),
             tools,
           ),
@@ -2017,7 +1927,7 @@ async function browse(point, path) {
       }
       if (cursor < matches.length) {
         const b = btn(
-          "Show more",
+          t("show_more"),
           () => {
             b.remove();
             more();
@@ -2029,16 +1939,16 @@ async function browse(point, path) {
     }
     more();
     if (!matches.length)
-      files.append(el("p", "", entries.length ? "No matching files." : "This folder is empty."));
+      files.append(el("p", "", entries.length ? t("no_matching_files") : t("this_folder_is_empty")));
   }
   search.oninput = draw;
   draw();
-  modal("Browse files", el("p", "", when(point.Time) + " · " + active.Name), trail, search, files);
+  modal(t("browse_files"), el("p", "", when(point.Time) + " · " + active.Name), trail, search, files);
 }
 function download(id, extra = {}) {
   const form = el("form", "");
   form.method = "post";
-  form.action = location.pathname;
+  form.action = location.pathname + location.search;
   for (const [name, value] of Object.entries({ id, account: active.Name, session: sessionToken, ...extra })) {
     const input = el("input", "");
     input.type = "hidden";
