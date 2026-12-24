@@ -20,6 +20,8 @@ import (
 
 type peerKey struct{}
 type Overview struct {
+	Held                    bool `json:",omitempty"`
+	ExpiryHold              bool `json:",omitempty"`
 	Copies                  []string
 	Directory               bool
 	Name, Role, Destination string
@@ -28,11 +30,13 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
-	PlanTargets  []PlanTarget `json:",omitempty"`
-	Page         *messagePage `json:",omitempty"`
-	Mailboxes    []string     `json:",omitempty"`
-	Mail         *mailReview  `json:",omitempty"`
-	Review       *fileReview  `json:",omitempty"`
+	Vault        *vaultStatus     `json:",omitempty"`
+	Recovery     *recoverySummary `json:",omitempty"`
+	PlanTargets  []PlanTarget     `json:",omitempty"`
+	Page         *messagePage     `json:",omitempty"`
+	Mailboxes    []string         `json:",omitempty"`
+	Mail         *mailReview      `json:",omitempty"`
+	Review       *fileReview      `json:",omitempty"`
 	Candidates   []Candidate
 	Destinations []Destination
 	Batch        []BatchResult
@@ -45,6 +49,9 @@ type Result struct {
 
 func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, error) {
 	var res Result
+	if q.Action == "vaultStatus" || q.Action == "vaultSchedule" || q.Action == "vaultBackup" {
+		return s.vaultAction(q, uid)
+	}
 	if q.Action == "discover" || q.Action == "enrol" {
 		if uid != 0 {
 			return res, denied
@@ -74,6 +81,8 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 			}
 			item := Overview{Directory: t.repo.Directory != "", Name: t.repo.Name, Role: role, Destination: strings.ToUpper(dest), Count: len(state.Points), Active: state.active(), Failed: len(state.Jobs) > 0 && state.Jobs[0].State == "Failed"}
 			if uid == 0 {
+				item.Held = t.repo.Held != nil
+				item.ExpiryHold = state.ExpiryHold
 				for _, cp := range t.repo.Copies {
 					item.Copies = append(item.Copies, cp.Label)
 				}
@@ -104,6 +113,31 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		return res, denied
 	}
 	res.Account = t.repo.Name
+	if t.repo.Held != nil {
+		if q.Action == "activateRecovery" {
+			if uid != 0 || q.ID != t.repo.Name {
+				return res, denied
+			}
+			flag := "--confirm-resume"
+			if q.Rebind {
+				flag = "--confirm-rebind"
+			}
+			if err := activateAccount(ctx, t.repo.Name, flag, q.Approval); err != nil {
+				return res, err
+			}
+			if err := s.reloadTenant(t.repo.Name); err != nil {
+				return res, err
+			}
+			s.signal()
+			return res, nil
+		}
+		if q.Action != "status" {
+			return res, onHold
+		}
+		info, _ := t.repo.reviewRecovery()
+		res.Recovery = &info
+		return res, nil
+	}
 	switch q.Action {
 	case "mailReview", "mailMessages", "restoreMail", "browse", "compare", "databases", "mailboxes", "fileReview":
 		select {
@@ -206,6 +240,8 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 	state := t.view()
 	if uid != 0 {
 		state.Points = t.visiblePoints(uid, state)
+		state.RecoveredFrom = ""
+		state.ExpiryHold = false
 		state.Plans = nil
 		state.NextSchedule = ""
 		state.Notes = nil
@@ -290,7 +326,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), 403)
 		case invalid, missing:
 			http.Error(w, err.Error(), 400)
-		case busy, rateLimit, exportLimit:
+		case busy, rateLimit, exportLimit, onHold:
 			http.Error(w, err.Error(), 409)
 		default:
 			http.Error(w, "Operation unavailable. Check the service log.", 500)
@@ -303,7 +339,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func serve(ctx context.Context) error {
-	svc := Service{tenants: map[string]*Tenant{}, wake: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
+	svc := Service{vaultWake: make(chan struct{}, 1), tenants: map[string]*Tenant{}, wake: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
 	files, err := filepath.Glob(configDir + "/*.json")
 	if err != nil {
 		return err
@@ -358,12 +394,19 @@ func serve(ctx context.Context) error {
 			}
 			return context.WithValue(ctx, peerKey{}, uid)
 		}}
+	run, stop := context.WithCancel(ctx)
+	defer stop()
 	done := make(chan struct{})
-	go func() { svc.work(ctx); close(done) }()
+	vaultDone := make(chan struct{})
+	go func() { svc.vaultLoop(run); close(vaultDone) }()
+	go func() { svc.work(run); close(done) }()
 	go func() { <-ctx.Done(); server.Close() }()
-	if err = server.Serve(listener); err != nil && err != http.ErrServerClosed {
+	err = server.Serve(listener)
+	stop()
+	<-done
+	<-vaultDone
+	if err != http.ErrServerClosed {
 		return err
 	}
-	<-done
 	return nil
 }

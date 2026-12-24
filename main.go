@@ -33,7 +33,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: thebackup version | panel | ctl | serve | enrol USER REPOSITORY [--reseller] | enrol-directory NAME PATH REPOSITORY | add-copy USER LABEL REPOSITORY | points USER [LABEL] | recover USER SNAPSHOT [LABEL] | restore-missing USER SNAPSHOT --confirm-new-account | vault init|backup|points|recover REPO PASSWORD_FILE [SNAPSHOT]")
+		return errors.New("usage: thebackup version | panel | ctl | serve | enrol USER REPOSITORY [--reseller] | enrol-directory NAME PATH REPOSITORY | add-copy USER LABEL REPOSITORY | points USER [LABEL] | recover USER SNAPSHOT [LABEL] | restore-missing USER SNAPSHOT [LABEL] --confirm-new-account | vault init|backup|points|inspect|recover|import REPO PASSWORD_FILE [SNAPSHOT] [--confirm-empty-host] | vault schedule REPO PASSWORD_FILE HH:MM|off | vault status | recovery status | recovery rebuild NAME LABEL --confirm-new-primary | recovery activate NAME --confirm-resume|--confirm-rebind REVIEW")
 	}
 	switch args[0] {
 	case "version":
@@ -107,6 +107,8 @@ func run(args []string) error {
 			return invalid
 		}
 		return enrol(ctx, args[1], args[2], len(args) == 4)
+	case "recovery":
+		return recoveryCommand(ctx, args[1:])
 	case "vault":
 		return vault(ctx, args[1:])
 	case "points", "recover", "restore-missing":
@@ -121,7 +123,13 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		if (args[0] == "points" && len(args) == 3) || (args[0] == "recover" && len(args) == 4) {
+		if args[0] == "restore-missing" {
+			if a.Directory != "" || len(args) < 4 || len(args) > 5 || args[len(args)-1] != "--confirm-new-account" {
+				return invalid
+			}
+			args = args[:len(args)-1]
+		}
+		if (args[0] == "points" && len(args) == 3) || (args[0] != "points" && len(args) == 4) {
 			label := args[len(args)-1]
 			match := false
 			for _, cp := range a.Copies {
@@ -150,9 +158,6 @@ func run(args []string) error {
 			return json.NewEncoder(os.Stdout).Encode(pts)
 		}
 		if args[0] == "restore-missing" {
-			if a.Directory != "" || len(args) != 4 || args[3] != "--confirm-new-account" {
-				return invalid
-			}
 			return r.restoreMissing(ctx, args[2])
 		}
 		if len(args) != 3 {

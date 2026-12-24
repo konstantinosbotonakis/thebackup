@@ -11,6 +11,8 @@ bundle="$PWD/dist/thebackup-0.1.0-linux-amd64.tar.gz"
 tar -xzf "$bundle" -C "$temp"
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o "$temp/suite" .
 docker build --platform linux/amd64 -t thebackup-test:local - < tests/Dockerfile
+docker run --rm --platform linux/amd64 --network none -v "$temp/suite:/suite:ro" \
+  thebackup-test:local /suite -test.v -test.run '^TestVaultFileIntegrity$'
 for suite in install panels files plans sftp; do
  docker run --rm --platform linux/amd64 --network none \
    -v "$TEST_LINUX_RESTIC:/restic:ro" -v "$temp/suite:/suite:ro" \
@@ -18,6 +20,7 @@ for suite in install panels files plans sftp; do
    -v "$PWD/packaging:/packaging:ro" -v "$PWD/tests:/tests:ro" \
    thebackup-test:local bash "/tests/$suite.sh"
 done
+TEST_LINUX_RESTIC="$TEST_LINUX_RESTIC" TEST_THEBACKUP="$temp/thebackup-0.1.0/thebackup" bash tests/recovery.sh
 for format in maildir mdbox; do
  docker run --rm --platform linux/amd64 --network none \
   --memory=768m --hostname lab.example.test --add-host lab.example.test:127.0.0.1 -e RECEIPT_FORMAT="$format" \

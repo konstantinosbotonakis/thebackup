@@ -33,7 +33,7 @@ func (s *Service) planTargets(q Request, uid uint32) (Result, error) {
 		return res, err
 	}
 	for name, tenant := range tenants {
-		if name == q.Account || (tenant.repo.Directory == "") != (source.repo.Directory == "") {
+		if tenant.repo.Held != nil || name == q.Account || (tenant.repo.Directory == "") != (source.repo.Directory == "") {
 			continue
 		}
 		target := PlanTarget{Name: name}
@@ -77,7 +77,7 @@ func (s *Service) batch(q Request, uid uint32) (Result, error) {
 	}
 	seen := make(map[string]bool, len(q.Targets))
 	for _, name := range q.Targets {
-		if seen[name] || tenants[name] == nil {
+		if seen[name] || tenants[name] == nil || tenants[name].repo.Held != nil {
 			return res, invalid
 		}
 		if template != nil {

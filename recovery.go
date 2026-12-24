@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"strings"
 )
 
 func requireAbsent(name string) error {
@@ -54,38 +53,64 @@ func (r Repository) restoreMissing(ctx context.Context, id string) error {
 }
 
 // A separate password and repository are required to recover account keys
-// after losing the host. This command never imports recovered settings.
-func vault(ctx context.Context, args []string) error {
-	if len(args) < 3 {
-		return invalid
-	}
-	action, repo, key := args[0], args[1], args[2]
+// after losing the host. Import is explicit and always starts on hold.
+func vaultRepository(repo, key string) (Repository, error) {
+	var r Repository
 	if !validRepo(repo) || !filepath.IsAbs(key) {
-		return invalid
+		return r, invalid
 	}
 	real, err := filepath.EvalSymlinks(key)
 	if err != nil {
-		return err
+		return r, err
 	}
-	if strings.HasPrefix(real, configDir+"/") || strings.HasPrefix(repo, configDir+"/") || repo == configDir {
-		return invalid
+	if inside(configDir, real) || inside(configDir, repo) || real == schedulePath {
+		return r, invalid
 	}
 	if err = private(key, false); err != nil {
-		return err
+		return r, err
 	}
 	st, err := os.Stat(key)
 	if err != nil || st.Size() < 32 {
-		return errors.New("recovery password file must contain at least 32 bytes")
+		return r, errors.New("recovery password file must contain at least 32 bytes")
 	}
-	r := Repository{Account: Account{ID: "thebackup-config", Repo: repo}, Restic: resticBin, Work: dataDir, Key: key}
+	return Repository{Account: Account{ID: "thebackup-config", Repo: repo}, Restic: resticBin, Work: dataDir, Key: key}, nil
+}
+
+func vault(ctx context.Context, args []string) error {
+	if len(args) == 1 && args[0] == "status" {
+		return printVaultStatus()
+	}
+	if len(args) < 3 {
+		return invalid
+	}
+	action := args[0]
+	if (action == "init" || action == "backup" || action == "points") && len(args) != 3 {
+		return invalid
+	}
+	r, err := vaultRepository(args[1], args[2])
+	if err != nil {
+		return err
+	}
 	switch action {
+	case "schedule":
+		if len(args) != 4 {
+			return invalid
+		}
+		return scheduleVault(ctx, r, args[3])
 	case "init":
 		return r.run(ctx, dataDir, nil, "init")
 	case "backup":
-		if err = r.store(ctx, configDir, "configuration"); err != nil {
-			return err
+		return r.backupVault(ctx)
+	case "inspect":
+		if len(args) != 4 {
+			return invalid
 		}
-		return r.run(ctx, dataDir, nil, "check", "--read-data")
+		return r.useVault(ctx, args[3], false)
+	case "import":
+		if len(args) != 5 || args[4] != "--confirm-empty-host" {
+			return invalid
+		}
+		return r.useVault(ctx, args[3], true)
 	case "points":
 		pts, err := r.snapshots(ctx)
 		if err != nil {

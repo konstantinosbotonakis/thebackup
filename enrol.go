@@ -33,9 +33,10 @@ func acquire(name string) (*os.File, error) {
 
 // Only root-managed profiles can supply a path or remote address.
 // The browser sends the label. It cannot supply options to SSH or restic.
-func profiles() (map[string]string, error) {
+func profiles() (map[string]string, error) { return profilesAt(configDir) }
+func profilesAt(dir string) (map[string]string, error) {
 	dests := map[string]string{}
-	file := filepath.Join(configDir, "destinations")
+	file := filepath.Join(dir, "destinations")
 	if err := private(file, false); err == nil {
 		f, err := os.Open(file)
 		if err != nil {
@@ -136,7 +137,11 @@ func (s *Service) provision(ctx context.Context, q Request) error {
 	if err = enrol(ctx, q.Account, strings.TrimSuffix(base, "/")+"/"+q.Account, q.Reseller); err != nil {
 		return err
 	}
-	a, err := loadAccount(q.Account)
+	return s.reloadTenant(q.Account)
+}
+
+func (s *Service) reloadTenant(name string) error {
+	a, err := loadAccount(name)
 	if err != nil {
 		return err
 	}
@@ -151,7 +156,7 @@ func (s *Service) provision(ctx context.Context, q Request) error {
 	s.registryMu.Lock()
 	defer s.registryMu.Unlock()
 	updated := maps.Clone(s.tenants)
-	updated[q.Account] = t
+	updated[name] = t
 	s.tenants = updated
 	return nil
 }

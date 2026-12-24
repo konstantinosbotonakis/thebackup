@@ -18,6 +18,9 @@ import (
 )
 
 type Request struct {
+	AcknowledgeMissingPins                      bool
+	Approval                                    string
+	Rebind                                      bool
 	Plan                                        *BackupPlan
 	PlanID                                      string
 	Search, MessageKey                          string
@@ -55,6 +58,8 @@ type Job struct {
 	Created, Finished                      time.Time
 }
 type State struct {
+	RecoveredFrom                 string       `json:",omitempty"`
+	ExpiryHold                    bool         `json:",omitempty"`
 	NextSchedule                  string       `json:",omitempty"`
 	Plans                         []BackupPlan `json:",omitempty"`
 	MailRecovery                  bool
@@ -79,6 +84,7 @@ type Tenant struct {
 	browsing chan struct{}
 }
 type Service struct {
+	vaultWake  chan struct{}
 	registryMu sync.Mutex
 	tenants    map[string]*Tenant
 	wake       chan struct{}
@@ -94,6 +100,9 @@ const lifetime = 30 * time.Minute
 var transient = regexp.MustCompile(`^(capture|export)-[0-9]+$`)
 
 func openTenant(r Repository) (*Tenant, error) {
+	if r.Held != nil {
+		return &Tenant{repo: r}, nil
+	}
 	// Only the daemon owns these random staging paths. Offline recoveries
 	// and completed downloads have separate names and lifetimes.
 	files, err := os.ReadDir(r.Work)
@@ -179,9 +188,31 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	if role == "" {
 		return denied
 	}
+	if t.repo.Held != nil {
+		return onHold
+	}
 	var source Job
 	var plan BackupPlan
 	switch q.Action {
+	case "resumeExpiry":
+		if uid != 0 {
+			return denied
+		}
+		if !s.ExpiryHold || q.ID != t.repo.Name {
+			return invalid
+		}
+		if s.active() {
+			return busy
+		}
+		if !q.AcknowledgeMissingPins {
+			for id, note := range s.Notes {
+				if note.Pinned && !hasPoint(s.Points, id) {
+					return errors.New("unmatched recovery protections require review")
+				}
+			}
+		}
+		s.ExpiryHold = false
+		return t.save(s)
 	case "savePlan", "removePlan":
 		if uid != 0 {
 			return denied
@@ -447,7 +478,7 @@ func (t *Tenant) run(parent context.Context) bool {
 
 func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 	r := t.repo
-	if r.role(j.UID) == "" {
+	if r.Held != nil || r.role(j.UID) == "" {
 		return nil, denied
 	}
 	switch j.Action {
@@ -619,6 +650,9 @@ func (s *Service) work(ctx context.Context) {
 		case <-ticker.C:
 		}
 		for _, t := range s.registry() {
+			if t.repo.Held != nil {
+				continue
+			}
 			if ctx.Err() != nil {
 				return
 			}

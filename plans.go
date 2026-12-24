@@ -270,7 +270,7 @@ func (t *Tenant) visiblePoints(uid uint32, s State) []Point {
 		if !p.files() && !(p.supports("mysql") && t.databaseAccess(uid, s)) {
 			continue
 		}
-		p.PlanID = ""
+		p.PlanID, p.Original, p.Tree = "", "", ""
 		out = append(out, p)
 	}
 	return out

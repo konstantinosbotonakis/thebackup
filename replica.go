@@ -50,6 +50,9 @@ func addCopy(ctx context.Context, name, label, dest string) error {
 	if err != nil {
 		return err
 	}
+	if a.Held != nil {
+		return onHold
+	}
 	cp := Replica{Label: label, Repo: dest, KeyID: token()}
 	a.Copies = append(a.Copies, cp)
 	if err = a.validateCopies(); err != nil {

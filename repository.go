@@ -27,6 +27,7 @@ type Repository struct {
 }
 
 type Point struct {
+	Original, Tree      string   `json:",omitempty"`
 	PlanID, Group       string   `json:",omitempty"`
 	Parts               []string `json:",omitempty"`
 	Partial, Account    bool     `json:",omitempty"`
@@ -52,7 +53,11 @@ func repository(a Account) (Repository, error) {
 	if err := private(r.Work, true); err != nil {
 		return r, err
 	}
-	p := filepath.Join(configDir, a.Name+".env")
+	return r.environment(configDir)
+}
+
+func (r Repository) environment(dir string) (Repository, error) {
+	p := filepath.Join(dir, r.Name+".env")
 	if err := private(p, false); errors.Is(err, os.ErrNotExist) {
 		return r, nil
 	} else if err != nil {
@@ -121,10 +126,10 @@ func (r Repository) snapshots(ctx context.Context) ([]Point, error) {
 		return nil, err
 	}
 	var raw []struct {
-		ID, Hostname string
-		Time         time.Time
-		Tags         []string
-		Summary      struct {
+		ID, Hostname, Original, Tree string
+		Time                         time.Time
+		Tags                         []string
+		Summary                      struct {
 			Files int64 `json:"total_files_processed"`
 			Bytes int64 `json:"total_bytes_processed"`
 			Added int64 `json:"data_added_packed"`
@@ -138,7 +143,13 @@ func (r Repository) snapshots(ctx context.Context) ([]Point, error) {
 		if p.Hostname != r.ID || !digest.MatchString(p.ID) || !slices.Contains(p.Tags, "ready") {
 			return nil, denied
 		}
-		pt := Point{ID: p.ID, Time: p.Time, Files: p.Summary.Files, Bytes: p.Summary.Bytes, Added: p.Summary.Added}
+		if p.Original == "" {
+			p.Original = p.ID
+		}
+		if !digest.MatchString(p.Original) || !digest.MatchString(p.Tree) {
+			return nil, invalid
+		}
+		pt := Point{ID: p.ID, Original: p.Original, Tree: p.Tree, Time: p.Time, Files: p.Summary.Files, Bytes: p.Summary.Bytes, Added: p.Summary.Added}
 		if err := pt.readTags(p.Tags); err != nil {
 			return nil, err
 		}

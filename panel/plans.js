@@ -139,7 +139,7 @@ function retentionEditor(values = {}) {
   return { inputs, read };
 }
 function saveWithRetention(Retention, label, commit) {
-  if (Object.values(Retention).every((n) => n === 0)) return commit();
+  if (state.ExpiryHold || Object.values(Retention).every((n) => n === 0)) return commit();
   modal(
     "Enable automatic expiry?",
     el(

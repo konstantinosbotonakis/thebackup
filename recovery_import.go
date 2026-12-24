@@ -1,0 +1,353 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+var onHold = errors.New("recovered account is on hold")
+var occupied = errors.New("recovery requires an empty configuration directory and no existing state for the imported accounts")
+
+type recoverySummary struct {
+	PreviousCreated, CurrentCreated          string   `json:",omitempty"`
+	Rebuilt                                  bool     `json:",omitempty"`
+	PreviousHome, CurrentHome, Domain        string   `json:",omitempty"`
+	Access                                   []string `json:",omitempty"`
+	Name                                     string
+	Directory                                bool
+	Plans, Schedules, Protected              int
+	ExpiryConfigured                         bool
+	PreviousUID, CurrentUID                  uint32
+	Ready, IdentityChanged, ResellerRetained bool
+	Approval                                 string `json:",omitempty"`
+}
+
+func (a Account) reviewRecovery() (recoverySummary, Account) {
+	report := recoverySummary{Name: a.Name, Directory: a.Directory != "", PreviousUID: a.UID}
+	if a.Held == nil {
+		return report, a
+	}
+	report.Rebuilt = a.Held.Rebuilt
+	p := a.Held.Policy
+	if p.OnDemand {
+		report.Access = append(report.Access, "On-demand backup")
+	}
+	if p.OriginalRestore {
+		report.Access = append(report.Access, "Original file locations")
+	}
+	if p.DatabaseRecovery {
+		report.Access = append(report.Access, "Databases")
+	}
+	if p.MailRecovery {
+		report.Access = append(report.Access, "Mailboxes")
+	}
+	report.Plans = len(p.Plans)
+	report.ExpiryConfigured = p.Retention.Last > 0
+	if p.Schedule != "" {
+		report.Schedules++
+	}
+	for _, plan := range p.Plans {
+		if !plan.Disabled {
+			report.Schedules += len(plan.Times)
+		}
+		if plan.Retention.Last > 0 {
+			report.ExpiryConfigured = true
+		}
+	}
+	for _, note := range p.Notes {
+		if note.Pinned {
+			report.Protected++
+		}
+	}
+	if a.Directory != "" {
+		report.PreviousHome = a.Directory
+		report.CurrentHome = a.Directory
+		if checkDirectory(a.Directory, a.Repo) != nil {
+			return report, a
+		}
+	} else {
+		report.PreviousHome = a.Home
+		report.PreviousCreated = a.Created
+		current, details, err := inspectAccount(a.Name)
+		if err != nil {
+			return report, a
+		}
+		report.CurrentUID = current.UID
+		report.CurrentHome = current.Home
+		report.CurrentCreated = current.Created
+		report.Domain = details.Domain
+		report.IdentityChanged = current != a.Identity
+		a.Identity = current
+		if a.Reseller != nil {
+			who, _, err := identify(details.Owner)
+			if err == nil && *a.Reseller == who && !report.IdentityChanged {
+				report.ResellerRetained = true
+			} else {
+				a.Reseller = nil
+			}
+		}
+	}
+	// This is a public review identifier, not a credential. Bind the approval
+	// to the current identity and exact policy, including any dropped grant.
+	data, _ := json.Marshal(struct {
+		Account Account
+		Review  recoverySummary
+	}{a, report})
+	fingerprint := sha256.Sum256(data)
+	report.Approval = fmt.Sprintf("%x", fingerprint[:12])
+	report.Ready = true
+	return report, a
+}
+
+func (r Repository) useVault(ctx context.Context, id string, install bool) error {
+	if install {
+		daemon, err := acquire("serve.lock")
+		if err != nil {
+			return errors.New("stop the backup service before importing")
+		}
+		defer daemon.Close()
+		config, err := acquire("enrol.lock")
+		if err != nil {
+			return err
+		}
+		defer config.Close()
+		if _, err := os.Lstat(schedulePath); !errors.Is(err, os.ErrNotExist) {
+			return occupied
+		}
+		entries, err := os.ReadDir(configDir)
+		if err != nil || len(entries) != 0 {
+			return occupied
+		}
+	}
+	dir, err := r.restoreTree(ctx, id, "configuration", false)
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(filepath.Dir(dir))
+	m, accounts, err := readVault(dir)
+	if err != nil {
+		return err
+	}
+	var report []recoverySummary
+	for i := range accounts {
+		a := &accounts[i]
+		a.Held = &recoveryHold{Snapshot: id, Policy: m.Policies[a.ID]}
+		summary, _ := a.reviewRecovery()
+		report = append(report, summary)
+	}
+	if install {
+		if err = installVault(dir, accounts); err != nil {
+			return err
+		}
+	}
+	return json.NewEncoder(os.Stdout).Encode(struct {
+		Snapshot string
+		Created  time.Time
+		Imported bool
+		Accounts []recoverySummary
+	}{id, m.Created, install, report})
+}
+
+func copyPrivate(from, to string) error {
+	if err := private(from, false); err != nil {
+		return err
+	}
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	_, writeErr := io.Copy(out, in)
+	return errors.Join(writeErr, out.Sync(), out.Close())
+}
+
+func syncDir(path string) error {
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
+}
+
+// Publish one complete generation with a directory rename. POSIX rejects
+// a nonempty destination even if a file appears during the import.
+func installVault(dir string, accounts []Account) error {
+	parent := filepath.Dir(configDir)
+	stage, err := os.MkdirTemp(parent, ".thebackup-install-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	files := []string{"destinations"}
+	for _, a := range accounts {
+		if a.Held == nil {
+			return invalid
+		}
+		if _, e := os.Lstat(filepath.Join(dataDir, a.ID)); !errors.Is(e, os.ErrNotExist) {
+			return occupied
+		}
+		if err = writeJSON(filepath.Join(stage, a.Name+".json"), a); err != nil {
+			return err
+		}
+		files = append(files, a.ID+".key", a.Name+".env")
+		for _, cp := range a.Copies {
+			files = append(files, cp.KeyID+".key")
+		}
+	}
+	for _, name := range files {
+		src := filepath.Join(dir, name)
+		if _, e := os.Lstat(src); errors.Is(e, os.ErrNotExist) && !strings.HasSuffix(name, ".key") {
+			continue
+		}
+		if err = copyPrivate(src, filepath.Join(stage, name)); err != nil {
+			return err
+		}
+	}
+	if err = syncDir(stage); err != nil {
+		return err
+	}
+	if err = unix.Rename(stage, configDir); err != nil {
+		return fmt.Errorf("cannot install recovered configuration: %w", err)
+	}
+	return syncDir(parent)
+}
+
+func (p savedPolicy) resume(now time.Time, points []Point, snapshot string) State {
+	// Only future schedules are eligible. Never replay a slot that elapsed
+	// during the outage. Expiry requires a separate post-recovery decision.
+	s := State{Calendar: p.Calendar, Schedule: p.Schedule, Retention: p.Retention, Plans: p.Plans, Notes: p.remapNotes(points),
+		OnDemand: p.OnDemand, OriginalRestore: p.OriginalRestore, DatabaseRecovery: p.DatabaseRecovery, MailRecovery: p.MailRecovery,
+		AlertEmail: p.AlertEmail, Points: points, Indexed: now, RecoveredFrom: snapshot, ExpiryHold: true}
+	s.LastScheduled = s.Calendar.slot(now, s.Schedule)
+	s.Plans = slices.Clone(s.Plans)
+	for i := range s.Plans {
+		s.Plans[i].Times = slices.Clone(s.Plans[i].Times)
+		for k := range s.Plans[i].Times {
+			tr := &s.Plans[i].Times[k]
+			tr.Last = tr.Calendar.slot(now, tr.At)
+		}
+	}
+	return s
+}
+
+func activate(ctx context.Context, name, flag, approval string) error {
+	daemon, err := acquire("serve.lock")
+	if err != nil {
+		return errors.New("stop the backup service before activation")
+	}
+	defer daemon.Close()
+	if err = activateAccount(ctx, name, flag, approval); err != nil {
+		return err
+	}
+	fmt.Println("Activated", name, "with automatic expiry suspended.")
+	return nil
+}
+
+func activateAccount(ctx context.Context, name, flag, approval string) error {
+	config, err := acquire("enrol.lock")
+	if err != nil {
+		return err
+	}
+	defer config.Close()
+	a, err := loadAccount(name)
+	if err != nil {
+		return err
+	}
+	if a.Held == nil {
+		return errors.New("account is not on hold")
+	}
+	report, _ := a.reviewRecovery()
+	required := "--confirm-resume"
+	if report.IdentityChanged {
+		required = "--confirm-rebind"
+	}
+	if !report.Ready || approval != report.Approval || flag != required {
+		return errors.New("review the current identity with recovery status before activating")
+	}
+	if err = private(keyPath(a), false); err != nil {
+		return err
+	}
+	r, err := repository(a)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(r.Work, "state.json")
+	// An interruption after the state write leaves the configuration held.
+	// Only the same unstarted recovery may replace that staged state.
+	if err = private(path, false); err == nil {
+		data, e := os.ReadFile(path)
+		var old State
+		if e != nil || json.Unmarshal(data, &old) != nil || old.RecoveredFrom != a.Held.Snapshot || !old.ExpiryHold || len(old.Jobs) != 0 {
+			return occupied
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err = r.run(ctx, r.Work, nil, "check"); err != nil {
+		return err
+	}
+	points, err := r.snapshots(ctx)
+	if err != nil {
+		return err
+	}
+	if len(points) == 0 && (a.Held.Policy.HadPoints || len(a.Held.Policy.Notes) > 0) {
+		return errors.New("no usable recovery points in the primary repository")
+	}
+	after, bound := a.reviewRecovery()
+	if !after.Ready || after.Approval != approval {
+		return errors.New("account identity changed during repository checks")
+	}
+	s := a.Held.Policy.resume(time.Now(), points, a.Held.Snapshot)
+	if err = writeJSON(path, s); err != nil {
+		return err
+	}
+	bound.Held = nil
+	if err = writeJSON(filepath.Join(configDir, name+".json"), bound); err != nil {
+		return err
+	}
+	return nil
+}
+
+func recoveryCommand(ctx context.Context, args []string) error {
+	if len(args) == 4 && args[0] == "rebuild" && args[3] == "--confirm-new-primary" {
+		return rebuild(ctx, args[1], args[2])
+	}
+	if len(args) == 4 && args[0] == "activate" {
+		return activate(ctx, args[1], args[2], args[3])
+	}
+	if len(args) != 1 || args[0] != "status" {
+		return invalid
+	}
+	files, err := filepath.Glob(configDir + "/*.json")
+	if err != nil {
+		return err
+	}
+	report := []recoverySummary{}
+	for _, f := range files {
+		a, err := loadAccount(strings.TrimSuffix(filepath.Base(f), ".json"))
+		if err != nil {
+			return err
+		}
+		if a.Held != nil {
+			entry, _ := a.reviewRecovery()
+			report = append(report, entry)
+		}
+	}
+	return json.NewEncoder(os.Stdout).Encode(report)
+}

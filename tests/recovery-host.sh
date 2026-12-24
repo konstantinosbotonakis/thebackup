@@ -1,0 +1,205 @@
+#!/bin/bash
+# Called in two different containers. Only the isolated repositories and
+# the separately mounted vault key survive the loss of the source host.
+set -euo pipefail
+test -e /.dockerenv
+test ! -e /usr/local/cpanel
+mkdir -p /usr/local/thebackup /usr/local/cpanel/scripts /run/thebackup /var/cpanel/users
+mkdir -m 700 /etc/thebackup /var/lib/thebackup /srv/reports
+cp /thebackup /usr/local/thebackup/thebackup
+cp /restic /usr/local/thebackup/restic
+export PATH=/usr/local/thebackup:$PATH
+umask 077
+vault(){ thebackup vault "$1" /storage/vault /separate/vault.key "${@:2}"; }
+deny(){ if "$@" >/dev/null 2>&1;then echo "unexpected operation accepted";exit 1;fi; }
+ctl(){ printf '%s' "$2" | su -s /bin/sh "$1" -c '/usr/local/thebackup/thebackup ctl'; }
+start_queue(){
+ thebackup serve &
+ pid=$!
+ for i in $(seq 100); do if test -S /run/thebackup/panel.sock && thebackup ctl <<<'{"Action":"list"}' >/dev/null 2>&1;then return;fi;sleep .1;done
+ exit 1
+}
+stop_queue(){ kill "$pid";wait "$pid";unset pid; }
+trap 'if [[ -n ${pid:-} ]];then stop_queue;fi' EXIT
+waitjob(){
+ for n in $(seq 160);do
+  status=$(ctl root '{"Action":"status","Account":"alice"}')
+  current=$(printf %s "$status" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Jobs}[0]{State}')
+  if [[ $current == Completed ]];then return;fi
+  if [[ $current != Queued && $current != Running ]];then echo "unexpected $current";exit 1;fi
+  sleep .25
+ done
+ exit 1
+}
+if [[ $1 = destination ]];then adduser -D filler;fi
+for user in alice partner;do
+ adduser -D "$user"
+ printf 'STARTDATE=123\nOWNER=partner\n' >"/var/cpanel/users/$user"
+done
+cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
+#!/bin/bash
+set -eu
+dest="${!#}/cpmove-alice"
+mkdir -p "$dest/homedir/site"
+echo "synthetic file" >"$dest/homedir/site/index.php"
+echo "temporary" >"$dest/homedir/site/session.log"
+echo run >>/tmp/captures
+SCRIPT
+chmod 755 /usr/local/cpanel/scripts/pkgacct
+if [[ $1 = source ]];then
+ test ! -f /separate/vault.key
+ head -c 36 /dev/urandom | base64 >/separate/vault.key
+ thebackup enrol alice /storage/alice --reseller
+ thebackup enrol-directory reports /srv/reports /storage/reports
+ thebackup add-copy alice remote /storage/secondary
+ echo '{"archive":"/storage"}' >/etc/thebackup/destinations
+ echo 'AWS_DEFAULT_REGION=us-east-1' >/etc/thebackup/alice.env
+ start_queue
+ ctl root '{"Action":"backup","Account":"alice"}' >/dev/null
+ waitjob
+ point=$(printf %s "$status" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
+ ctl root "$(printf '{"Action":"annotate","Account":"alice","ID":"%s","Annotation":{"Pinned":true,"Note":"keep for audit"}}' "$point")" >/dev/null
+ ctl root '{"Action":"policy","Account":"alice","OnDemand":true,"DatabaseRecovery":true,"OriginalRestore":true,"MailRecovery":true,"Retention":{"Last":2},"AlertEmail":"ops@example.invalid"}' >/dev/null
+ ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Website","Scope":{"Parts":["home"],"Exclude":["**/*.log"]},"Times":[{"At":"00:00","Calendar":{"Zone":"Europe/Athens"}}],"Retention":{"Last":2}}}' >/dev/null
+ for n in $(seq 160);do
+  if [[ -e /tmp/captures && $(wc -l </tmp/captures) = 2 ]]; then break;fi
+  sleep .25
+ done
+ waitjob
+ test "$(wc -l </tmp/captures)" = 2
+ vault init
+ deny thebackup vault backup /storage/vault /etc/thebackup/alice.json
+ head -c 36 /dev/urandom | base64 >/root/reused.key
+ ln /root/reused.key /etc/thebackup/hard-link
+ deny thebackup vault backup /storage/vault /root/reused.key
+ rm /etc/thebackup/hard-link
+ vault schedule off
+ deny ctl alice '{"Action":"vaultStatus"}'
+ deny ctl partner '{"Action":"vaultBackup"}'
+ deny ctl root '{"Action":"vaultSchedule","Schedule":"25:02"}'
+ ctl root '{"Action":"vaultSchedule","Schedule":"00:00"}' >/dev/null
+ for n in $(seq 200);do
+  result=$(thebackup vault status)
+  if [[ $result = *Completed* ]];then break;fi
+  if [[ $result = *Failed* ]];then echo "scheduled vault failed";exit 1;fi
+  sleep .25
+ done
+ [[ $result = *Completed* && $result != */storage/* && $result != */separate/* ]]
+ ctl root '{"Action":"vaultSchedule","Schedule":""}' >/dev/null
+ stop_queue
+ start_queue
+ test "$(vault points | perl -MJSON::PP -0777 -ne 'print scalar @{decode_json($_)}')" = 1
+ echo 'PASS: scheduled encrypted vault, private status and no duplicate on restart'
+ test -z "$(find /etc/thebackup -name '.vault-view-*' -print -quit)"
+ echo 'PASS: source captured encrypted repository keys, named schedule, exclusions, permissions and protection'
+ exit
+fi
+test "$1" = destination
+test ! -e /tmp/captures
+test -z "$(ls -A /etc/thebackup)"
+point=$(vault points | perl -MJSON::PP -0777 -ne 'print decode_json($_)->[0]{ID}')
+test "${#point}" = 64
+head -c 36 /dev/urandom | base64 > /root/wrong.key
+deny thebackup vault inspect /storage/vault /root/wrong.key "$point"
+vault inspect "$point" >/tmp/report
+grep -q '"Protected":1' /tmp/report
+grep -q '"Plans":1' /tmp/report
+grep -q '"IdentityChanged":true' /tmp/report
+if grep -E 'keep for audit|ops@example|AWS_|/storage/alice' /tmp/report;then exit 1;fi
+test -z "$(ls -A /etc/thebackup)"
+deny vault import "$point"
+touch /etc/thebackup/existing
+deny vault import "$point" --confirm-empty-host
+test -e /etc/thebackup/existing
+rm /etc/thebackup/existing
+start_queue
+deny vault import "$point" --confirm-empty-host
+stop_queue
+vault import "$point" --confirm-empty-host >/tmp/import
+deny vault import "$point" --confirm-empty-host
+test "$(stat -c '%U:%a' /etc/thebackup)" = root:700
+test "$(stat -c '%U:%a' /etc/thebackup/alice.json)" = root:600
+grep -q us-east-1 /etc/thebackup/alice.env
+test -e /etc/thebackup/destinations
+test ! -e /var/lib/thebackup/vault-schedule.json
+test -z "$(find /var/lib/thebackup -name state.json -print -quit)"
+echo 'PASS: read-only inspection, wrong key and unsafe import rejection, fresh-host installation'
+start_queue
+deny ctl alice '{"Action":"list"}'
+deny ctl partner '{"Action":"list"}'
+deny ctl root '{"Action":"backup","Account":"alice"}'
+deny ctl root '{"Action":"policy","Account":"alice","Schedule":"00:00"}'
+deny ctl root '{"Action":"batchBackup","Targets":["alice"]}'
+ctl root '{"Action":"status","Account":"alice"}' | grep -q '"Recovery":'
+deny thebackup recovery activate alice --confirm-rebind invalid
+test ! -e /tmp/captures
+stop_queue
+first=$(thebackup points alice remote | perl -MJSON::PP -0777 -ne 'print decode_json($_)->[0]{ID}')
+copy=$(thebackup recover alice "$first" remote)
+grep -qx 'synthetic file' "$copy/homedir/site/index.php"
+test ! -e "$copy/homedir/site/session.log"
+directory_approval=$(thebackup recovery status | perl -MJSON::PP -0777 -ne 'for (@{decode_json($_)}){ print $_->{Approval} if $_->{Name} eq "reports" }')
+test "${#directory_approval}" = 24
+thebackup recovery activate reports --confirm-resume "$directory_approval"
+deny thebackup recovery activate reports --confirm-resume "$directory_approval"
+echo 'PASS: CLI activated a trusted directory enrolled before its first backup'
+get_approval(){ thebackup recovery status | perl -MJSON::PP -0777 -ne 'print decode_json($_)->[0]{Approval}'; }
+approval=$(get_approval)
+test "${#approval}" = 24
+deny thebackup recovery activate alice --confirm-resume "$approval"
+sed -i s/123/124/ /var/cpanel/users/alice
+deny thebackup recovery activate alice --confirm-rebind "$approval"
+approval=$(get_approval)
+mv /storage/alice /storage/primary-unavailable
+deny thebackup recovery activate alice --confirm-rebind "$approval"
+deny thebackup recovery rebuild alice bogus --confirm-new-primary
+thebackup recovery rebuild alice remote --confirm-new-primary
+deny thebackup recovery rebuild alice remote --confirm-new-primary
+rebuilt=$(thebackup points alice | perl -MJSON::PP -0777 -ne 'print decode_json($_)->[0]{ID}')
+copy=$(thebackup recover alice "$rebuilt")
+grep -qx 'synthetic file' "$copy/homedir/site/index.php"
+test ! -e "$copy/homedir/site/session.log"
+deny thebackup recovery activate alice --confirm-rebind "$approval"
+approval=$(get_approval)
+test ! -e /storage/alice
+start_queue
+activation=$(printf '{"Action":"activateRecovery","Account":"alice","ID":"alice","Rebind":true,"Approval":"%s"}' "$approval")
+deny ctl alice "$activation"
+deny ctl root '{"Action":"activateRecovery","Account":"alice","ID":"alice","Rebind":true,"Approval":"wrong"}'
+ctl root "$activation" >/dev/null
+deny ctl root "$activation"
+deny ctl partner '{"Action":"list"}'
+status=$(ctl root '{"Action":"status","Account":"alice"}')
+printf %s "$status" | perl -MJSON::PP -0777 -ne '
+ my $s=decode_json($_)->{State};
+ die unless $s->{ExpiryHold} && $s->{Retention}{Last}==2 && $s->{DatabaseRecovery} && $s->{OriginalRestore} && $s->{MailRecovery} && $s->{OnDemand};
+ die unless @{$s->{Points}}==2 && !$s->{Jobs} && $s->{Plans}[0]{Name} eq "Website" && $s->{Plans}[0]{Times}[0]{Last};
+ die unless grep {$_->{Pinned} && $_->{Note} eq "keep for audit"} values %{$s->{Notes}};
+'
+test ! -e /tmp/captures
+ctl alice '{"Action":"list"}' | grep -q '"Count":2'
+for n in 1 2 3;do
+ ctl root '{"Action":"backup","Account":"alice"}' >/dev/null
+ waitjob
+done
+printf %s "$status" | perl -MJSON::PP -0777 -ne 'die unless @{decode_json($_)->{State}{Points}}==5'
+stop_queue
+start_queue
+ctl root '{"Action":"status","Account":"alice"}' | grep -q '"ExpiryHold":true'
+deny ctl alice '{"Action":"resumeExpiry","Account":"alice","ID":"alice"}'
+deny ctl root '{"Action":"resumeExpiry","Account":"alice","ID":"bob"}'
+ctl root '{"Action":"resumeExpiry","Account":"alice","ID":"alice"}' >/dev/null
+deny ctl root '{"Action":"resumeExpiry","Account":"alice","ID":"alice"}'
+ctl root '{"Action":"backup","Account":"alice"}' >/dev/null
+waitjob
+printf %s "$status" | perl -MJSON::PP -0777 -ne '
+ my $s=decode_json($_)->{State};
+ die if $s->{ExpiryHold};
+ die unless @{$s->{Points}}==4;
+ my ($protected)=keys %{$s->{Notes}};
+ die unless grep {$_->{ID} eq $protected && $_->{Account}} @{$s->{Points}};
+'
+test ! -e /storage/alice
+echo 'PASS: the original repository remained offline after a verified rebuild'
+echo 'PASS: expiry stayed paused across backup and restart, then honoured the recovered pin'
+echo 'PASS: held access, mirror restore, changed UID binding, stale review rejection, catalogue, pins, no replay and separate expiry release'

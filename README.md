@@ -66,6 +66,7 @@ Use Go 1.26.12 or newer, Bash, Perl, Node.js for the JavaScript syntax check, an
 go vet ./...
 node --check panel/app.js
 node --check panel/plans.js
+node --check panel/recovery.js
 TEST_RESTIC="$(command -v restic)" go test -race -count=1 -v ./...
 bash packaging/build.sh
 bash packaging/restic.sh
@@ -76,6 +77,8 @@ Set `TEST_PERFORMANCE=1` to include the 64 MiB storage test. Without `TEST_RESTI
 For the isolated Linux tests, run `bash tests/linux.sh`. Set `TEST_RCLONE` to an absolute path to the Linux amd64 rclone 1.76.1 executable to include the authenticated, loopback-only S3 test. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, scoped jobs, account filters, repository recovery and the install scripts. The mail tests run Dovecot locally with synthetic messages and no network listeners. Test doubles stand in for cPanel registration, the cPanel address list, systemd and the account packager.
 
 Run `bash tests/databases.sh` for the database checks. It runs real MySQL 8.0 and MariaDB 10.11 engines without network access. The MariaDB queue test uses a stand-in for the WHM API and a synthetic cPanel package. It covers permission revocation, cancellation, service interruption, temporary login cleanup and cross-account isolation.
+
+The Linux suite also starts two separate containers for a disaster recovery drill. Only the test repositories and a separately mounted vault key survive between hosts. The drill checks a changed account identity, an offline primary, a rebuilt repository, protected snapshots and the expiry hold.
 
 ## Lab setup
 
@@ -111,20 +114,50 @@ Automatic expiry starts disabled. Once enabled, the next successful backup can r
 
 Record each repository location, the SSH access needed to reach it, and the recovery password outside the host. Losing a repository key can make all of its backups unreadable.
 
-The root-only `vault` commands save the contents of `/etc/thebackup` to a separate repository. Use a protected, high-entropy password file outside that directory. Keep an independent copy of the password file. The vault does not include SSH identities, live job history, schedules or local protection flags.
+### Save recovery settings
+
+Use a separate local or SFTP repository for the recovery vault. Keep an independent off-site copy of the high-entropy password file. The local file must contain at least 32 bytes, be private to root and live outside `/etc/thebackup`. Keep SSH keys and host verification records separately. Supply repository locations and password file paths through the shell variables shown below. Never put passwords in the repository URL.
 
 ```sh
 ./thebackup vault init "$VAULT_REPO" "$PASSWORD_FILE"
 ./thebackup vault backup "$VAULT_REPO" "$PASSWORD_FILE"
-./thebackup vault points "$VAULT_REPO" "$PASSWORD_FILE"
-./thebackup vault recover "$VAULT_REPO" "$PASSWORD_FILE" "$CONFIG_POINT"
+./thebackup vault schedule "$VAULT_REPO" "$PASSWORD_FILE" 02:30
+./thebackup vault status
 ```
 
-Initialise once. Repeat the configuration backup after enrolment or key changes. Recovery writes a verified copy to a new private directory. Inspect it before importing any settings. Leave expiry disabled until you have reconstructed the protection rules.
+Initialise once. The daily time is UTC. Use `off` instead of a time to link the vault for manual runs only. WHM administrators can then use **Recovery vault** to change the schedule, run a backup and see the last service-run result. Manual CLI backups are visible through `vault points`. The service checks the repository data before marking a new vault snapshot ready.
 
-Use `./thebackup points labuser` to read the repository without the daemon. Pass a full snapshot ID to `./thebackup recover labuser "$POINT"` to stage and verify an account package. This leaves live account data untouched.
+The vault includes private configuration files, account and secondary keys, access settings, schedules, named jobs, retention, alert recipients, notes and protection flags. It leaves out queued work, restore previews, download links, live job history and the vault schedule itself. Keep regular files and directories under `/etc/thebackup` private to root. The vault refuses symlinks and hard links to its own password file. Refresh it after enrolment, key changes and changes to protection rules. Refresh the account catalogue first when upgrading from a build that did not record original snapshot identifiers.
 
-When the primary is unavailable, `./thebackup points labuser mirror` lists the secondary's own identifiers. Use `./thebackup recover labuser "$POINT" mirror` to verify a copy from that destination.
+### Recover to a clean host
+
+Use a fresh disposable installation for this procedure. Make the vault and credentials available, then list and inspect a specific recovery point as root.
+
+```sh
+./thebackup vault points "$VAULT_REPO" "$PASSWORD_FILE"
+./thebackup vault inspect "$VAULT_REPO" "$PASSWORD_FILE" "$CONFIG_POINT"
+```
+
+Inspection verifies the restored files against their manifest and reports account readiness. To keep a private copy for manual review, use `./thebackup vault recover "$VAULT_REPO" "$PASSWORD_FILE" "$CONFIG_POINT"`. Older snapshots without a manifest support manual recovery only.
+
+Stop the service on the replacement host before importing. Import requires an empty configuration directory, no configured vault schedule and no existing work directory for the imported accounts. It installs the recognised account configuration, keys, environment files and destination profiles as one generation. Review any extra files through manual recovery.
+
+```sh
+./thebackup vault import "$VAULT_REPO" "$PASSWORD_FILE" "$CONFIG_POINT" --confirm-empty-host
+./thebackup recovery status
+```
+
+All imported accounts start on hold. The root CLI can read backup catalogues and stage data before customers get access.
+
+- Use `./thebackup points labuser` to list primary recovery points and `./thebackup recover labuser "$POINT"` to stage a verified package. The live account stays untouched.
+- If the primary is unavailable, use `./thebackup points labuser mirror` and `./thebackup recover labuser "$COPY_POINT" mirror`. Secondary identifiers can differ from primary identifiers.
+- To rebuild a lost primary while the account is still on hold, use `./thebackup recovery rebuild labuser mirror --confirm-new-primary`. Allow room for the entire secondary repository under `/var/lib/thebackup/repositories`. The command copies ready recovery points into a fresh local repository, checks the data and compares the snapshot trees and original identifiers before updating the configuration. The old primary stays untouched. The account stays on hold.
+
+After restoring the hosting accounts and checking ownership, start the service and open **Recovery review** in WHM. Confirm each account individually. A changed identity needs an explicit rebind. Stale reseller grants are dropped. Activation checks the primary, refreshes the catalogue and resumes future schedules. It never replays jobs from the outage.
+
+For offline activation, run `./thebackup recovery status` with the service stopped and review the current identity. Use the returned approval identifier with `./thebackup recovery activate labuser --confirm-resume "$APPROVAL"`. For a verified change of owner identity, use `--confirm-rebind`. Regenerate the review after a rebuild or any identity change.
+
+Automatic expiry stays suspended after activation. In WHM, review each account’s retention and protected recovery points, especially any changes since the vault backup. Match missing protections to current copies before releasing the hold. Link the vault again on the replacement server and capture its updated configuration.
 
 The experimental `restore-missing` command delegates account creation to cPanel's [restricted restore](https://docs.cpanel.net/whm/scripts/the-restorepkg-script/). It refuses an existing account and requires an explicit creation flag. Restricted restore may skip components, including addon domains. Review the cPanel report and verify files, databases, mail, DNS, access and account ownership separately. Do not treat process exit as proof of recovery.
 
@@ -140,7 +173,7 @@ The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and availab
 | Destinations | Local disk, SFTP, local S3 protocol tests and secondary copies | Cloud backend acceptance, destination management, immutable storage and capacity controls |
 | Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, SQL recovery to a new database, administrator package access, offline staging | Real account recovery, in-place component restores, email account settings and rules, database users and grants, DNS, SSL, cron and FTP workflows |
 | Operations | Batch jobs, persistent queue, manual retry, email alerts, notes, protection, retention and integrity checks | Priority, automated retries, hooks, additional notification providers, monitoring, MFA and advanced permissions |
-| Disaster recovery | Separate encrypted configuration recovery and staged account recovery | Full server rebuild, bare-metal jobs, cloning and multi-host recovery drills |
+| Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs, cloning and full server rebuild |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, reseller permissions and panel acceptance |
 
 Release requires the missing workflows, measured performance at hosting scale and acceptance on a disposable licensed host. The project is unaffiliated with cPanel, WebPros and JetApps.

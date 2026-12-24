@@ -40,8 +40,9 @@ type Identity struct {
 }
 
 type Account struct {
-	Copies    []Replica `json:",omitempty"`
-	Directory string    `json:",omitempty"`
+	Held      *recoveryHold `json:",omitempty"`
+	Copies    []Replica     `json:",omitempty"`
+	Directory string        `json:",omitempty"`
 	Identity
 	ID       string
 	Repo     string
@@ -113,7 +114,7 @@ func (a Account) role(uid uint32) string {
 	if uid == 0 {
 		return "Administrator"
 	}
-	if a.Directory != "" {
+	if a.Directory != "" || a.Held != nil {
 		return ""
 	}
 	if uid != a.UID && (a.Reseller == nil || a.Reseller.UID != uid) {
@@ -185,12 +186,14 @@ func writeJSON(path string, value any) error {
 	return dir.Sync()
 }
 
-func loadAccount(name string) (Account, error) {
+func loadAccount(name string) (Account, error) { return readAccount(configDir, name) }
+
+func readAccount(dir, name string) (Account, error) {
 	var a Account
 	if !username.MatchString(name) {
 		return a, invalid
 	}
-	path := filepath.Join(configDir, name+".json")
+	path := filepath.Join(dir, name+".json")
 	if err := private(path, false); err != nil {
 		return a, err
 	}
@@ -209,7 +212,10 @@ func loadAccount(name string) (Account, error) {
 	} else if a.UID == 0 {
 		return a, invalid
 	}
-	if a.Name != name || !digest.MatchString(a.ID) || !validRepo(a.Repo) {
+	if a.Name != name || name == "root" || !digest.MatchString(a.ID) || !validRepo(a.Repo) {
+		return a, invalid
+	}
+	if a.Held != nil && (!digest.MatchString(a.Held.Snapshot) || a.Held.Policy.validate(a) != nil) {
 		return a, invalid
 	}
 	if err = a.validateCopies(); err != nil {

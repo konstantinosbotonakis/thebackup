@@ -719,3 +719,29 @@ dialog select {
 .plan-rows .actions {
   margin: 0;
 }
+.recovery-review {
+  margin-top: 20px;
+}
+.recovery-review code,
+.recovery-review button {
+  display: block;
+  margin-top: 16px;
+}
+.recovery-review .bad {
+  color: var(--bad);
+}
+.recovery-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  margin-top: 22px;
+  border-radius: 10px;
+  background: var(--soft);
+}
+.recovery-notice small {
+  display: block;
+  color: var(--muted);
+}

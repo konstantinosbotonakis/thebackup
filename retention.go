@@ -73,6 +73,9 @@ func (r Repository) retainPlan(ctx context.Context, s State, p BackupPlan) ([]Po
 	if err != nil {
 		return nil, err
 	}
+	if s.ExpiryHold {
+		return pts, nil
+	}
 	group := p.group()
 	var owned []Point
 	for _, pt := range pts {

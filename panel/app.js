@@ -5,6 +5,7 @@ const art = {
   accounts:
     "M3 20v-2a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v2M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M17 4q6 3 0 6M18 14q4 1 3 6",
   plans: "M4 5h16v16H4zM8 3v4M16 3v4M4 10h16M8 15h3M8 18h6",
+  vault: "M4 4h16v16H4zM7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0M12 9v6m-3-3h6",
   activity: "M2 12h5l3-9 4 18 3-9h5",
   policy: "M4 6h8m4 0h4M4 18h4m4 0h8M14 4v4M10 16v4M4 12h3m4 0h9M9 10v4",
   lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3",
@@ -88,6 +89,7 @@ const tabs = {
   plans: "Backup jobs",
   activity: "Activity",
   policy: "Settings",
+  vault: "Recovery vault",
 };
 let accounts = [],
   active,
@@ -134,15 +136,17 @@ async function load(name = active?.Name, next = tab) {
   const list = (await api("list")).Accounts || [];
   if (seq !== revision) return;
   const chosen = list.find((a) => a.Name === name) || list[0];
-  const detail = chosen ? (await api("status", {}, chosen.Name)).State : null;
+  const detail = chosen ? await api("status", {}, chosen.Name) : null;
   if (seq !== revision) return;
   accounts = list;
-  state = detail;
+  state = detail?.State || { Recovery: detail?.Recovery };
+  if (chosen) chosen.Held = !!detail?.Recovery;
   active = chosen;
   $("view").inert = false;
   $("nav").inert = false;
   tab = next || (accounts.length > 1 ? "accounts" : "history");
-  if ((tab === "policy" || tab === "plans") && !isAdmin()) tab = "history";
+  if (active?.Held && tab !== "accounts" && tab !== "vault") tab = "history";
+  if ((tab === "policy" || tab === "plans" || tab === "vault") && !isAdmin()) tab = "history";
   $("account").hidden = !active;
   $("account").replaceChildren(...list.map((a) => new Option(a.Name, a.Name, false, a === chosen)));
   $("role").textContent = active?.Role || "Administrator";
@@ -158,13 +162,14 @@ function render() {
   $("nav").replaceChildren();
   for (const [key, title] of Object.entries(tabs)) {
     if (
+      (active?.Held && key !== "accounts" && key !== "history" && key !== "vault") ||
       (key === "accounts" && accounts.length < 2 && !isAdmin()) ||
-      ((key === "policy" || key === "plans") && !isAdmin()) ||
+      ((key === "policy" || key === "plans" || key === "vault") && !isAdmin()) ||
       !active
     )
       continue;
     const b = btn(
-      title,
+      active?.Held && key === "history" ? "Recovery review" : title,
       () => {
         notice();
         tab = key;
@@ -176,7 +181,8 @@ function render() {
     if (tab === key) b.setAttribute("aria-current", "page");
     $("nav").append(b);
   }
-  document.title = (tabs[tab] || "Accounts") + " · TheBackup";
+  document.title =
+    (active?.Held && tab === "history" ? "Recovery review" : tabs[tab] || "Accounts") + " · TheBackup";
   $("view").replaceChildren();
   if (!active) {
     empty(
@@ -188,6 +194,15 @@ function render() {
       .append(btn("Enrol account", enrol, "primary", "plus"));
     return;
   }
+  if (tab === "vault") {
+    vaultView().catch(report);
+    return;
+  }
+  if (active.Held && tab !== "accounts") {
+    recoveryReview(state.Recovery);
+    return;
+  }
+  if (isAdmin() && state.ExpiryHold && tab !== "accounts") $("view").append(expiryNotice());
   ({ history: points, activity: jobs, accounts: overview, plans: planList, policy: settings })[tab]();
   if (
     (working() && tab !== "policy" && tab !== "plans") ||
@@ -469,6 +484,7 @@ function overview() {
   filter.setAttribute("aria-label", "Filter by status");
   for (const [key, text] of Object.entries({
     all: "All accounts",
+    ...(isAdmin() ? { held: "Recovery on hold", expiry: "Expiry suspended" } : {}),
     empty: "No backup",
     partial: "Partial backups only",
     stale: "Full backup over 24 hours old",
@@ -477,10 +493,10 @@ function overview() {
   })) {
     filter.append(new Option(text, key, false, key === filterState));
   }
-  const chosen = () => accounts.filter((a) => selected.has(a.Name)).map((a) => a.Name);
+  const chosen = () => accounts.filter((a) => !a.Held && selected.has(a.Name)).map((a) => a.Name);
   const action = btn("Manage selected", () => batch(chosen()), "primary");
   const pick = btn("Select visible", () => {
-    const targets = visible().filter((a) => !a.Active);
+    const targets = visible().filter((a) => !a.Active && !a.Held);
     if (targets.length > 200) {
       notice("Narrow the list to 200 accounts or fewer.", true);
       return;
@@ -500,7 +516,9 @@ function overview() {
         a.Name.includes(filterName.toLowerCase().trim()) &&
         {
           all: true,
-          empty: !a.Latest,
+          held: a.Held,
+          expiry: a.ExpiryHold,
+          empty: !a.Latest && !a.Held,
           partial: a.Latest && !a.Full,
           stale: a.Full && Date.now() - Date.parse(a.Full.Time) > 86400000,
           busy: a.Active,
@@ -515,7 +533,8 @@ function overview() {
     for (const a of list) {
       const check = el("input", "");
       check.type = "checkbox";
-      check.checked = selected.has(a.Name);
+      check.disabled = !!a.Held;
+      check.checked = !a.Held && selected.has(a.Name);
       check.setAttribute("aria-label", "Select " + a.Name);
       check.onchange = () => {
         if (check.checked) selected.add(a.Name);
@@ -535,28 +554,32 @@ function overview() {
               (a.Directory ? "Directory · " : "") +
                 a.Destination +
                 " · " +
-                a.Count +
-                (a.Count === 1 ? " recovery point" : " recovery points"),
+                (a.Held
+                  ? "Review required"
+                  : a.Count + (a.Count === 1 ? " recovery point" : " recovery points")) +
+                (a.ExpiryHold ? " · Expiry suspended" : ""),
             ),
           ),
           div(
             "stamp",
             el(
               "strong",
-              a.Failed ? "bad" : "",
-              a.Active
-                ? "In progress"
-                : a.Failed
-                  ? "Last operation failed"
-                  : a.Full
-                    ? "Last full backup"
-                    : a.Latest
-                      ? "Partial backups only"
-                      : "No backup",
+              a.Failed || a.Held ? "bad" : "",
+              a.Held
+                ? "Recovery on hold"
+                : a.Active
+                  ? "In progress"
+                  : a.Failed
+                    ? "Last operation failed"
+                    : a.Full
+                      ? "Last full backup"
+                      : a.Latest
+                        ? "Partial backups only"
+                        : "No backup",
             ),
-            el("small", "", when(a.Full?.Time || a.Latest?.Time)),
+            el("small", "", a.Held ? "Customer access suspended" : when(a.Full?.Time || a.Latest?.Time)),
           ),
-          btn("Open", () => load(a.Name, "history"), "", "arrow"),
+          btn(a.Held ? "Review" : "Open", () => load(a.Name, "history"), "", "arrow"),
         ),
       );
     }

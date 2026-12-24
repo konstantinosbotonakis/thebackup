@@ -162,6 +162,13 @@ func (r Repository) storePlan(ctx context.Context, dir, kind string, p BackupPla
 	if p.ID != "" && summary.Files == 0 {
 		return errors.New("selection produced no files")
 	}
+	// A vault point must pass a full data read before we advertise it
+	// as a recovery source. A failed check leaves it outside the catalogue.
+	if kind == "configuration" {
+		if err = r.run(ctx, r.Work, nil, "check", "--read-data"); err != nil {
+			return err
+		}
+	}
 	return r.run(ctx, r.Work, nil, "tag", "--add", "ready", summary.ID)
 }
 
