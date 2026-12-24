@@ -35,13 +35,36 @@ use strict;
 use JSON::PP;
 die unless -e '/.dockerenv' && -e '/tmp/pg-lab/PG_VERSION' && join(' ',@ARGV) eq '--output=json --input=json uapi_cpanel';
 my $input=decode_json(do { local $/; <STDIN> });
-die unless $input->{'cpanel.user'} eq 'alice' && $input->{'cpanel.module'} eq 'Postgresql';
+die unless $input->{'cpanel.user'} eq 'alice';
 my $fn=$input->{'cpanel.function'};
 my $result;
-if($fn eq 'list_databases'){
- open my $cmd,'-|','/usr/local/bin/su-exec','postgres','/usr/local/bin/psql','-XAt','postgres','-c',q{SELECT json_agg(json_build_object('database',datname,'disk_usage',pg_database_size(datname))) FROM pg_database WHERE pg_get_userbyid(datdba)='alice'} or die;
- $result=decode_json(do {local $/;<$cmd>});
+sub pg_json {
+ my ($q)=@_;
+ open my $cmd,'-|','/usr/local/bin/su-exec','postgres','/usr/local/bin/psql','-XAt','postgres','-c',$q or die;
+ my $output=decode_json(do {local $/;<$cmd>});
  close $cmd or die;
+ return $output;
+}
+sub pg_write {
+ my ($q)=@_;
+ open my $cmd,'|-','/usr/local/bin/su-exec','postgres','/usr/local/bin/psql','-qXAt','-v','ON_ERROR_STOP=1','postgres' or die;
+ print $cmd "$q;\n";close $cmd or die;
+}
+if($input->{'cpanel.module'} eq 'Features'){
+ die unless $fn eq 'has_feature' && $input->{name} eq 'postgres' && !-e '/tmp/pg-feature-off';
+}elsif($input->{'cpanel.module'} ne 'Postgresql'){die}
+elsif($fn eq 'list_databases'){
+ $result=pg_json(q{SELECT json_agg(json_build_object('database',datname,'disk_usage',pg_database_size(datname),'users',
+  ARRAY(SELECT DISTINCT r.rolname FROM aclexplode(datacl) a JOIN pg_roles r ON r.oid=a.grantee WHERE r.rolname IN ('alice_reader','alice_limited'))))
+  FROM pg_database WHERE pg_get_userbyid(datdba)='alice'});
+}elsif($fn eq 'list_users'){
+ $result=pg_json(q{SELECT coalesce(json_agg(rolname),'[]') FROM pg_roles WHERE rolname IN ('alice_reader','alice_limited')});
+}elsif($fn eq 'create_user'){
+ die unless $input->{name} eq 'alice_reader' && $input->{password}=~/^Tb8![a-f0-9]{32}$/;
+ pg_write("CREATE ROLE alice_reader LOGIN PASSWORD '$input->{password}'");
+}elsif($fn eq 'grant_all_privileges'||$fn eq 'revoke_all_privileges'){
+ die unless $input->{user} eq 'alice_reader' && $input->{database} eq 'alice_shop';
+ pg_write($fn eq 'grant_all_privileges' ? 'GRANT ALL ON DATABASE alice_shop TO alice_reader' : 'REVOKE ALL ON DATABASE alice_shop FROM alice_reader');
 }elsif($fn eq 'get_restrictions'){
  $result={prefix=>'alice_',max_database_name_length=>63,max_username_length=>63};
 }elsif($fn eq 'create_database'){
@@ -54,6 +77,10 @@ cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
 #!/bin/bash
 set -euo pipefail
 test "${@: -2:1}" = alice
+if [[ " $* " == *' --skippgsql '* ]];then
+ mkdir -p "${!#}/cpmove-alice"
+ exit
+fi
 [[ " $* " == *' --dbbackup=all '* && " $* " == *' --skipmysql '* ]]
 dest="${!#}/cpmove-alice"
 mkdir -p "$dest"/{psql,mysql,homedir}
@@ -159,6 +186,54 @@ waitjob Failed
 pg postgres -c 'ALTER ROLE alice NOCREATEDB'
 test "$(pg bob_store -c 'SELECT id FROM stock')" = 2
 echo 'PASS: rejected elevated restore role'
+
+pg postgres <<'SQL'
+CREATE ROLE alice_reader LOGIN;
+CREATE ROLE alice_limited LOGIN;
+GRANT ALL ON DATABASE alice_shop TO alice_reader;
+GRANT CONNECT ON DATABASE alice_reports TO alice_limited;
+SQL
+plan=$(ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"PG logins","Scope":{"Parts":["postgresUsers"]}}}' | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Plans}[-1]{ID}')
+captureUsers=$(printf '{"Account":"alice","Action":"backup","PlanID":"%s"}' "$plan")
+ctl root "$captureUsers" >/dev/null
+waitjob Completed
+userpoint=$(printf %s "$status"|perl -MJSON::PP -0777 -ne 'my $pt=decode_json($_)->{State}{Points}[0];die unless $pt->{PostgresUserIndex};print $pt->{ID}')
+userlist=$(printf '{"Action":"databaseUsers","Account":"alice","Engine":"postgres","ID":"%s"}' "$userpoint")
+denied alice "$userlist"
+ctl root '{"Action":"policy","Account":"alice","PostgresRecovery":true,"PostgresUsers":true}' >/dev/null
+denied partner "$userlist"
+denied bob "$userlist"
+touch /tmp/pg-feature-off
+denied alice "$userlist"
+rm /tmp/pg-feature-off
+ctl alice "$userlist"|perl -MJSON::PP -0777 -ne '
+ my $d=decode_json($_)->{DBUsers};
+ die unless $d->{alice_reader}{alice_shop}[0] eq "ALL PRIVILEGES" && $d->{alice_limited}{alice_reports}[0] eq "CONNECT";
+ die if /bob_store|password|hash/;'
+pgrequest(){
+ local stamp
+ stamp=$(ctl alice "$(printf '{"Action":"dbUserReview","Account":"alice","Target":"%s","ID":"%s","Engine":"postgres"}' "$1" "$userpoint")"|perl -MJSON::PP -0777 -ne 'print decode_json($_)->{DBReview}{Revision}')
+ printf '{"Action":"restoreDBUser","Account":"alice","Engine":"postgres","ID":"%s","Target":"%s","DBUser":{"Confirm":true,"Revision":"%s","Targets":{"%s":"%s"}}}' "$userpoint" "$1" "$stamp" "$2" "$3"
+}
+pg postgres -c 'REVOKE ALL ON DATABASE alice_reports FROM alice_limited'
+denied alice "$(pgrequest alice_limited alice_reports alice_reports)"
+test "$(pg postgres -c "SELECT has_database_privilege('alice_limited','alice_reports','CREATE')")" = f
+pg postgres -c 'REVOKE ALL ON DATABASE alice_shop FROM alice_reader; DROP ROLE alice_reader'
+denied alice "$(pgrequest alice_reader alice_shop bob_store)"
+ctl alice "$(pgrequest alice_reader alice_shop alice_shop)" >/dev/null
+waitjob Completed
+[[ $status = *'"DBCreated":true'* ]]
+test "$(pg postgres -c "SELECT has_database_privilege('alice_reader','alice_shop','CREATE')")" = t
+test "$(pg postgres -c "SELECT has_database_privilege('alice_reader','bob_store','CREATE')")" = f
+undo=$(printf %s "$status"|perl -MJSON::PP -0777 -ne 'print encode_json({Action=>"undoDBUser",Account=>"alice",ID=>decode_json($_)->{State}{Jobs}[0]{ID}})')
+ctl alice "$undo" >/dev/null
+waitjob Completed
+test "$(pg postgres -c "SELECT has_database_privilege('alice_reader','alice_shop','CREATE')")" = f
+pg postgres -c 'ALTER ROLE alice_reader CREATEDB'
+ctl root "$captureUsers" >/dev/null
+waitjob Failed
+pg postgres -c 'ALTER ROLE alice_reader NOCREATEDB'
+echo 'PASS: PostgreSQL login creation, verified direct privileges, guarded undo, partial ACL refusal, feature and neighbour isolation'
 
 # Optional larger round trip. Measure queue-to-completion time and
 # compare every recovered row independently of the archive metadata.

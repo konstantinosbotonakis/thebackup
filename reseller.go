@@ -17,7 +17,7 @@ const resellerFile = "reseller-defaults"
 
 var resellerChanged = errors.New("The owner or permissions changed. Review access again.")
 var resellerInvalid = errors.New("Check the permissions and the current account owner.")
-var resellerKeys = []string{"backup", "browse", "copy", "download", "original", "mysqlRestore", "mysqlDownload", "postgresRestore", "postgresDownload", "mail", "mailboxes", "forwarders", "domainForwarders", "dns", "ssl", "ftp", "cron"}
+var resellerKeys = []string{"backup", "browse", "copy", "download", "original", "mysqlRestore", "mysqlDownload", "mysqlUsers", "postgresRestore", "postgresDownload", "postgresUsers", "mail", "mailboxes", "forwarders", "domainForwarders", "dns", "ssl", "ftp", "cron"}
 
 type resellerRules map[string]string
 type resellerPolicy struct {
@@ -213,6 +213,7 @@ func (t *Tenant) invalidateDelegation() {
 			updated = true
 		}
 		state.Jobs[i].State = "Cancelled"
+		state.Jobs[i].DBUser = nil
 		state.Jobs[i].Paused = false
 		state.Jobs[i].Finished = time.Now()
 		state.Jobs[i].Problem = "Reseller permissions changed."

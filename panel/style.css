@@ -525,6 +525,57 @@ dialog select {
     width: 100%;
   }
 }
+.db-user-private {
+  overflow-wrap: anywhere;
+}
+.db-user-choice,
+.db-grant {
+  padding-block: 16px;
+  border-top: 1px solid var(--line);
+}
+.db-user-choice label:first-child {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+}
+.db-user-choice input {
+  flex-shrink: 0;
+}
+.db-user-choice small,
+.db-user-private .grow small {
+  display: block;
+  margin-block: 6px;
+}
+.db-user-choice .mail-field {
+  margin: 12px 0 0;
+}
+.db-user-choice select {
+  width: 100%;
+  min-width: 0;
+}
+.db-grant {
+  margin-top: 16px;
+}
+.db-grant > div {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 14px;
+}
+.db-grant > div:last-child span {
+  font-weight: 600;
+}
+@media (max-width: 480px) {
+  .db-grant > div {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .db-user-private .ftp-list .row {
+    align-items: stretch;
+  }
+}
 .database-result {
   margin-top: 8px;
 }

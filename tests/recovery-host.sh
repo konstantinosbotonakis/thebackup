@@ -66,7 +66,7 @@ if [[ $1 = source ]];then
  waitjob
  point=$(printf %s "$status" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
  ctl root "$(printf '{"Action":"annotate","Account":"alice","ID":"%s","Annotation":{"Pinned":true,"Note":"keep for audit"}}' "$point")" >/dev/null
- ctl root '{"Action":"policy","Account":"alice","OnDemand":true,"Monitor":{"GapMinutes":2880},"Format":"tar.gz","DatabaseRecovery":true,"PostgresRecovery":true,"OriginalRestore":true,"MailRecovery":true,"MailboxRecovery":true,"ForwardRecovery":true,"DomainForwardRecovery":true,"Retention":{"Last":2},"AlertEmail":"ops@example.invalid"}' >/dev/null
+ ctl root '{"Action":"policy","Account":"alice","OnDemand":true,"Monitor":{"GapMinutes":2880},"Format":"tar.gz","DatabaseRecovery":true,"PostgresRecovery":true,"MySQLUsers":true,"PostgresUsers":true,"OriginalRestore":true,"MailRecovery":true,"MailboxRecovery":true,"ForwardRecovery":true,"DomainForwardRecovery":true,"Retention":{"Last":2},"AlertEmail":"ops@example.invalid"}' >/dev/null
  ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Website","Monitor":{"RunMinutes":75,"WaitMinutes":15},"Scope":{"Format":"tar","Parts":["home"],"Exclude":["**/*.log"]},"Times":[{"At":"00:00","Calendar":{"Zone":"Europe/Athens"}}],"Retention":{"Last":2}}}' >/dev/null
  for n in $(seq 160);do
   if [[ -e /tmp/captures && $(wc -l </tmp/captures) = 2 ]]; then break;fi
@@ -84,7 +84,7 @@ if [[ $1 = source ]];then
  storage_mode readonly
  ctl root '{"Action":"saveResellerDefaults","Rules":{"download":"never"}}' >/dev/null
  grant=$(ctl root '{"Action":"resellerPermissions","Account":"alice"}'|perl -MJSON::PP -0777 -ne 'print decode_json($_)->{Reseller}{Approval}')
- ctl root "$(printf '{"Action":"saveReseller","Account":"alice","Target":"partner","Approval":"%s","Rules":{"mysqlRestore":"allow"}}' "$grant")" >/dev/null
+ ctl root "$(printf '{"Action":"saveReseller","Account":"alice","Target":"partner","Approval":"%s","Rules":{"mysqlRestore":"allow","mysqlUsers":"allow"}}' "$grant")" >/dev/null
  ctl root '{"Action":"savePrivacy","Notices":{"Policy":"Provider privacy notice."}}' >/dev/null
  receipt=$(ctl alice '{"Action":"privacy"}'|perl -MJSON::PP -0777 -ne 'print decode_json($_)->{Privacy}{Approval}')
  ctl alice "$(printf '{"Action":"acceptPrivacy","Approval":"%s","AcknowledgePolicy":true}' "$receipt")" >/dev/null
@@ -113,7 +113,7 @@ if [[ $1 = source ]];then
  vault inspect "$latest" | perl -MJSON::PP -0777 -ne '
  my ($a)=grep {$_->{Name} eq "alice"} @{decode_json($_)->{Accounts}};
  my %r=map {$_=>1} @{$a->{ResellerRights}};
- die unless $a->{ResellerRetained} && $a->{ResellerName} eq "partner" && $r{mysqlRestore} && !$r{download};'
+ die unless $a->{ResellerRetained} && $a->{ResellerName} eq "partner" && $r{mysqlRestore} && $r{mysqlUsers} && !$r{download};'
  test "$(vault points | perl -MJSON::PP -0777 -ne 'print scalar @{decode_json($_)}')" = 1
  echo 'PASS: scheduled encrypted vault, private status and no duplicate on restart'
  test -z "$(find /etc/thebackup -name '.vault-view-*' -print -quit)"
@@ -130,7 +130,8 @@ deny thebackup vault inspect /storage/vault /root/wrong.key "$point"
 vault inspect "$point" >/tmp/report
 grep -q '"Protected":1' /tmp/report
 grep -q '"Plans":2' /tmp/report
-grep -q 'PostgreSQL' /tmp/report
+grep -q 'PostgreSQL users' /tmp/report
+grep -q 'MySQL / MariaDB users' /tmp/report
 grep -q 'Mailbox settings' /tmp/report
 grep -q 'Address forwarders' /tmp/report
 grep -q 'Domain forwarders' /tmp/report
@@ -259,7 +260,7 @@ deny ctl root "$activation"
 deny ctl partner '{"Action":"list"}'
 ctl root '{"Action":"resellerPermissions","Account":"alice"}' | perl -MJSON::PP -0777 -ne '
  my $v=decode_json($_)->{Reseller};
- die if $v->{Active} || $v->{GrantedTo} || $v->{Overrides} || $v->{Effective}{mysqlRestore};
+ die if $v->{Active} || $v->{GrantedTo} || $v->{Overrides} || $v->{Effective}{mysqlRestore} || $v->{Effective}{mysqlUsers};
  die unless $v->{Defaults}{download} eq "never" && !$v->{Effective}{download};'
 echo 'PASS: recovered reseller defaults retained, prior identity and exceptions dropped after rebind'
 ctl root '{"Action":"storage"}' |perl -MJSON::PP -0777 -ne '
@@ -300,7 +301,7 @@ echo 'PASS: read-only mirror rebuilt without changing its policy, both repositor
 status=$(ctl root '{"Action":"status","Account":"alice"}')
 printf %s "$status" | perl -MJSON::PP -0777 -ne '
  my $s=decode_json($_)->{State};
- die unless $s->{ExpiryHold} && $s->{Retention}{Last}==2 && $s->{DatabaseRecovery} && $s->{OriginalRestore} && $s->{MailRecovery} && $s->{MailboxRecovery} && $s->{OnDemand};
+ die unless $s->{ExpiryHold} && $s->{Retention}{Last}==2 && $s->{DatabaseRecovery} && $s->{MySQLUsers} && $s->{PostgresUsers} && $s->{OriginalRestore} && $s->{MailRecovery} && $s->{MailboxRecovery} && $s->{OnDemand};
  die unless $s->{ForwardRecovery} && $s->{DomainForwardRecovery};
  die unless $s->{Format} eq "tar.gz" && $s->{Plans}[0]{Scope}{Format} eq "tar" && $s->{Points}[1]{Archive}{Format} eq "tar.gz";
  my $db=$s->{Plans}[1];

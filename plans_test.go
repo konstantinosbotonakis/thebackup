@@ -157,6 +157,10 @@ func TestPartialCaptureRoundTrip(t *testing.T) {
 	// Changing the components of an existing job must not make its old
 	// snapshots eligible for expiry in the newly selected data set.
 	sql := BackupPlan{ID: scoped.ID, Scope: CaptureScope{Parts: []string{"mysql"}}, Retention: Retention{Last: 2}}
+	if _, err := sql.Scope.sources(src); err != databaseUnavailable {
+		t.Fatal("unresolved database selection accepted")
+	}
+	sql.Scope.ownedDumps = map[databaseEngine]*DatabaseFilter{mysqlEngine: {Mode: "all", selected: []string{"shop"}}}
 	for i := 0; i < 3; i++ {
 		must(t, r.storePlan(ctx, src, "account", sql))
 	}

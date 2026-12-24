@@ -89,6 +89,7 @@ function jobProgress(j) {
   if (inProgress(j) && j.Stage === "applySSL") lines.push("Installing and checking local HTTPS");
   if (inProgress(j) && j.Stage === "applyForwarders") lines.push("Checking mail forwarding changes");
   if (inProgress(j) && j.Stage === "applyMailbox") lines.push("Updating and checking the mailbox");
+  if (inProgress(j) && j.Stage === "applyDBUser") lines.push("Verifying database access");
   if (inProgress(j) && j.Stage === "applyFTP") lines.push("Updating and checking FTP access");
   if (j.State === "Retrying" && !j.Paused)
     lines.push(Date.parse(j.RetryAt) > Date.now() ? "Next attempt " + when(j.RetryAt) : "Ready to retry");
@@ -186,6 +187,7 @@ function queueRow({ Job: j, Account: name, Slow }, busy) {
       "applyCron",
       "applySSL",
       "applyFTP",
+      "applyDBUser",
       "applyMailbox",
       "applyForwarders",
       "afterHook",

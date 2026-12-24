@@ -17,6 +17,7 @@ import (
 func TestDatabaseFilterPolicy(t *testing.T) {
 	basic := CaptureScope{Parts: []string{"mysql"}}
 	legacy := struct{ Parts, Include, Exclude []string }{basic.Parts, nil, nil}
+	basic.ownedDumps = map[databaseEngine]*DatabaseFilter{mysqlEngine: {Mode: "all", selected: []string{"alice_live"}}}
 	if reviewDigest(basic) != reviewDigest(legacy) {
 		t.Fatal("unfiltered job changed retention identity")
 	}

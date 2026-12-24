@@ -13,6 +13,8 @@ import (
 )
 
 type CaptureScope struct {
+	// Resolved at execution only. Keep the saved scope and retention key unchanged.
+	ownedDumps  map[databaseEngine]*DatabaseFilter
 	ExcludeJunk bool          `json:",omitempty"`
 	Format      archiveFormat `json:",omitempty"`
 	Parts       []string
@@ -314,6 +316,7 @@ func (t *Tenant) visiblePoints(uid uint32, s State) []Point {
 	}
 	access := map[string]bool{
 		"home": true, "mail": true, "directory": true, "account": true,
+		"mysqlUsers": t.dbUserAccess(uid, s, mysqlEngine), "postgresUsers": t.dbUserAccess(uid, s, postgresEngine),
 		"mailboxes":  t.mailboxAccess(uid, s),
 		"forwarders": t.forwardAccess(uid, s) != (forwardGrants{}),
 		"mysql":      t.databaseAccess(uid, s, mysqlEngine), "postgres": t.databaseAccess(uid, s, postgresEngine),
@@ -327,7 +330,7 @@ func (t *Tenant) visiblePoints(uid uint32, s State) []Point {
 	for _, p := range s.Points {
 		if p.Partial {
 			p.Parts = slices.DeleteFunc(slices.Clone(p.Parts), func(part string) bool {
-				return !access[part] || part == "mailboxes" && !p.MailboxIndex || part == "ftp" && !p.FTPIndex || part == "forwarders" && !p.ForwardIndex
+				return !access[part] || part == "mysqlUsers" && !p.MySQLUserIndex || part == "postgresUsers" && !p.PostgresUserIndex || part == "mailboxes" && !p.MailboxIndex || part == "ftp" && !p.FTPIndex || part == "forwarders" && !p.ForwardIndex
 			})
 			if len(p.Parts) == 0 {
 				continue
@@ -340,6 +343,8 @@ func (t *Tenant) visiblePoints(uid uint32, s State) []Point {
 		p.Archive = nil
 		p.PlanID, p.Original, p.Tree, p.RunID = "", "", "", ""
 		p.SelectedDatabases, p.SkippedDatabases = 0, 0
+		p.MySQLUserIndex = p.MySQLUserIndex && access["mysqlUsers"]
+		p.PostgresUserIndex = p.PostgresUserIndex && access["postgresUsers"]
 		p.MailboxIndex = p.MailboxIndex && access["mailboxes"]
 		p.ForwardIndex = p.ForwardIndex && access["forwarders"]
 		p.FTPIndex = p.FTPIndex && t.ftpAccess(uid, s)

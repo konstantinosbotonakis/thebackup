@@ -141,6 +141,10 @@ kill "$pid";wait "$pid";start_queue
 runjob
 grep -q -- '--skiphomedir' /tmp/pkg-options
 test -f "$copy/mysql/alice_shop.sql"
+test -f "$copy/mysql/alice_analytics.sql"
+test -f "$copy/mysql/alice_logs.sql"
+test ! -e "$copy/mysql/another_customer.sql"
+test ! -e "$copy/mysql.sql"
 test ! -e "$copy/homedir"
 test ! -e "$copy/cp"
 test "$(basename "$copy")" = partial-alice
@@ -172,9 +176,11 @@ ctl root "$(printf '{"Action":"removePlan","Account":"alice","PlanID":"%s"}' "$p
 thebackup points alice | grep -q "$point"
 save '{"Name":"Mail and server settings","Scope":{"Parts":["mail","dns","ssl","cron","ftp","settings","postgres"]}}'
 runjob
-for name in homedir/mail/example dnszones/example.test.db ssl/example.pem cron/alice proftpd/alice cp/alice psql/sample;do test -f "$copy/$name";done
+for name in homedir/mail/example dnszones/example.test.db ssl/example.pem cron/alice proftpd/alice cp/alice psql/alice_orders.tar psql/alice_reports.tar;do test -f "$copy/$name";done
 test ! -e "$copy/homedir/public_html"
 test ! -e "$copy/mysql"
+for name in psql/psql_grants.sql psql/1psql_users.sql psql/sample;do test ! -e "$copy/$name";done
+echo 'PASS: unfiltered database selections include all owned dumps and omit native grants and foreign databases'
 # Simulate a missing Unix/cPanel account only inside this container.
 mv /var/cpanel/users/alice /tmp/alice.metadata
 sed -i 's/^alice:/labremoved:/' /etc/passwd

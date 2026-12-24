@@ -15,6 +15,7 @@ import (
 // These are cpmove paths, never shell arguments supplied by the panel.
 // A missing requested component fails the capture before promotion.
 var componentPaths = map[string][]string{
+	"mysqlUsers": {mysqlIndexName}, "postgresUsers": {postgresIndexName},
 	"mysql":      {"mysql", "mysql.sql", "mysql-timestamps"},
 	"postgres":   {"psql", "pgsql", "psql.sql", "pgsql.sql"},
 	"dns":        {"dnszones"},
@@ -28,7 +29,7 @@ var componentPaths = map[string][]string{
 
 func (s CaptureScope) pkgacctArgs(name, dir string) []string {
 	args := []string{"--incremental"}
-	if s.filteredDB() {
+	if s.includesDumps() {
 		args = append(args, "--dbbackup=all")
 	}
 	if len(s.Parts) > 0 && !s.has("account") {
@@ -93,7 +94,7 @@ func (s CaptureScope) sources(root string) ([]string, error) {
 	}
 	var paths []string
 	for _, part := range s.Parts {
-		if f := s.filter(databaseEngine(part)); f != nil {
+		if f := s.dumpSelection(databaseEngine(part)); f != nil {
 			files, err := f.files(root, databaseEngine(part))
 			if err != nil {
 				return nil, err
@@ -102,6 +103,10 @@ func (s CaptureScope) sources(root string) ([]string, error) {
 			continue
 		}
 		switch part {
+		case "mysql", "postgres":
+			// Database-only jobs must never fall back to a native directory
+			// containing grant scripts or dumps outside the verified inventory.
+			return nil, databaseUnavailable
 		case "home", "directory":
 			prefix := ""
 			if part == "home" {
@@ -224,7 +229,7 @@ func (r Repository) storeChecked(ctx context.Context, dir, kind string, p Backup
 		args = slices.Insert(args, 1, "--tag", p.Scope.dbTag())
 	}
 	if kind == "account" {
-		for _, index := range [][2]string{{"forwarders", forwardIndexName}, {"ftp", ftpIndexName}, {"mailboxes", mailboxIndexName}} {
+		for _, index := range [][2]string{{"mysqlUsers", mysqlIndexName}, {"postgresUsers", postgresIndexName}, {"forwarders", forwardIndexName}, {"ftp", ftpIndexName}, {"mailboxes", mailboxIndexName}} {
 			if p.ID != "" && !p.Scope.has("account") && !p.Scope.has(index[0]) {
 				continue
 			}
@@ -261,7 +266,7 @@ func (r Repository) storeChecked(ctx context.Context, dir, kind string, p Backup
 	if p.ID != "" && summary.Files == 0 {
 		return errors.New("selection produced no files")
 	}
-	if p.Scope.filteredDB() {
+	if p.Scope.includesDumps() {
 		if err = r.verifyDBSelection(ctx, summary.ID, p.Scope); err != nil {
 			return err
 		}
@@ -359,6 +364,8 @@ func (pt *Point) readTags(tags []string) error {
 	}
 	pt.MailboxIndex = slices.Contains(tags, "tb-mailboxes:1") && slices.Contains(tags, "account") && pt.supports("mailboxes")
 	pt.ForwardIndex = slices.Contains(tags, "tb-forwarders:1") && slices.Contains(tags, "account") && pt.supports("forwarders")
+	pt.MySQLUserIndex = slices.Contains(tags, "tb-mysqlUsers:1") && slices.Contains(tags, "account") && pt.supports("mysqlUsers")
+	pt.PostgresUserIndex = slices.Contains(tags, "tb-postgresUsers:1") && slices.Contains(tags, "account") && pt.supports("postgresUsers")
 	pt.FTPIndex = slices.Contains(tags, "tb-ftp:1") && slices.Contains(tags, "account") && pt.supports("ftp")
 	return nil
 }

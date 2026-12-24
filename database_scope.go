@@ -119,6 +119,14 @@ func (s CaptureScope) filter(e databaseEngine) *DatabaseFilter {
 	return nil
 }
 
+func (s CaptureScope) dumpSelection(e databaseEngine) *DatabaseFilter {
+	if filter := s.filter(e); filter != nil {
+		return filter
+	}
+	return s.ownedDumps[e]
+}
+func (s CaptureScope) includesDumps() bool { return s.has("mysql") || s.has("postgres") }
+
 func (s CaptureScope) filteredDB() bool { return s.MySQL != nil || s.Postgres != nil }
 
 func (f *DatabaseFilter) valid(e databaseEngine) bool {
@@ -179,17 +187,22 @@ func (f *DatabaseFilter) resolve(rows []databaseInfo, validateNames bool) error 
 // Always resolve into a fresh scope. A scheduled job and the editor can be
 // looking at the same in-memory policy.
 func (a Account) resolveDatabases(ctx context.Context, s CaptureScope, validateNames bool) (CaptureScope, error) {
-	if !s.filteredDB() {
+	if !s.filteredDB() && (validateNames || !s.includesDumps()) {
 		return s, nil
 	}
 	if !s.valid(a.Directory != "") {
 		return s, invalid
 	}
 	s.MySQL, s.Postgres = s.MySQL.normalized(), s.Postgres.normalized()
+	s.ownedDumps = make(map[databaseEngine]*DatabaseFilter)
 	for _, e := range databaseEngines {
 		f := s.filter(e)
 		if f == nil {
-			continue
+			if validateNames || !s.has(string(e)) {
+				continue
+			}
+			f = &DatabaseFilter{Mode: "all"}
+			s.ownedDumps[e] = f
 		}
 		rows, err := a.databases(ctx, e)
 		if err != nil {
@@ -204,7 +217,7 @@ func (a Account) resolveDatabases(ctx context.Context, s CaptureScope, validateN
 
 func (s CaptureScope) equalSelection(other CaptureScope) bool {
 	for _, e := range databaseEngines {
-		a, b := s.filter(e), other.filter(e)
+		a, b := s.dumpSelection(e), other.dumpSelection(e)
 		if (a == nil) != (b == nil) || a != nil && !slices.Equal(a.selected, b.selected) {
 			return false
 		}
@@ -357,7 +370,7 @@ func (s CaptureScope) dbCounts() (int, int) {
 
 func (r Repository) verifyDBSelection(ctx context.Context, id string, s CaptureScope) error {
 	for _, e := range databaseEngines {
-		f := s.filter(e)
+		f := s.dumpSelection(e)
 		if f == nil {
 			continue
 		}

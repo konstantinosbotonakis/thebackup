@@ -90,6 +90,8 @@ const labels = {
   downloadArchive: "Prepare archive",
   downloadDatabase: "Download database dump",
   restoreDatabase: "Restore database copy",
+  restoreDBUser: "Restore database user",
+  undoDBUser: "Undo database permissions",
   prepareMail: "Read mailbox backup",
   restoreMail: "Recover messages",
   restoreForwarders: "Restore email forwarders",
@@ -423,6 +425,12 @@ function points() {
             : []),
           ...(liveAccount && pointPart(p, "postgres") && (isAdmin() || state.PostgresRecovery)
             ? [btn("PostgreSQL", () => databases(p, "postgres"), "", "database")]
+            : []),
+          ...(liveAccount && p.MySQLUserIndex && (isAdmin() || state.MySQLUsers)
+            ? [btn("MySQL users", () => databaseUsers(p, "mysql"), "", "accounts")]
+            : []),
+          ...(liveAccount && p.PostgresUserIndex && (isAdmin() || state.PostgresUsers)
+            ? [btn("PostgreSQL users", () => databaseUsers(p, "postgres"), "", "accounts")]
             : []),
           ...(liveAccount && pointPart(p, "dns") && (isAdmin() || state.DNSRecovery)
             ? [btn("DNS", () => dnsZones(p), "", "dns")]
@@ -872,6 +880,8 @@ function jobs() {
       tools.append(btn("Undo forwarding", () => forwardReview(j, true), "", "history"));
     else if (j.CanUndo && j.Action === "restoreMailbox")
       tools.append(btn("Undo quota change", () => undoMailbox(j), "", "history"));
+    else if (j.CanUndo && j.Action === "restoreDBUser")
+      tools.append(btn("Undo grants", () => undoDBUser(j), "", "history"));
     else if (j.CanUndo && j.Action === "restoreFTP")
       tools.append(btn("Undo FTP settings", () => undoFTP(j), "", "history"));
     else if (j.CanUndo && j.Action === "restoreSSL")
@@ -909,6 +919,7 @@ function jobs() {
           ...(j.Conditions ? [conditionReceipt(j)] : []),
           ...(j.Forwarded ? [forwardResult(j)] : []),
           ...(["restoreMailbox", "undoMailbox"].includes(j.Action) && j.Target ? [mailboxResult(j)] : []),
+          ...(["restoreDBUser", "undoDBUser"].includes(j.Action) && j.Target ? [dbUserResult(j)] : []),
           ...(["restoreFTP", "undoFTP"].includes(j.Action) && j.Target ? [ftpResult(j)] : []),
           ...(["restoreSSL", "undoSSL"].includes(j.Action) && j.Target
             ? [
@@ -1223,6 +1234,11 @@ function settings() {
   const postgresRecovery = el("input", "");
   postgresRecovery.type = "checkbox";
   postgresRecovery.checked = state.PostgresRecovery;
+  const mysqlUsers = el("input", ""),
+    pgUsers = el("input", "");
+  mysqlUsers.type = pgUsers.type = "checkbox";
+  mysqlUsers.checked = state.MySQLUsers;
+  pgUsers.checked = state.PostgresUsers;
   const dnsRecovery = el("input", "");
   dnsRecovery.type = "checkbox";
   dnsRecovery.checked = state.DNSRecovery;
@@ -1252,6 +1268,8 @@ function settings() {
       OnDemand: allowed.checked,
       DatabaseRecovery: databaseRecovery.checked,
       PostgresRecovery: postgresRecovery.checked,
+      MySQLUsers: mysqlUsers.checked,
+      PostgresUsers: pgUsers.checked,
       DNSRecovery: dnsRecovery.checked,
       CronRecovery: cronRecovery.checked,
       SSLRecovery: sslRecovery.checked,
@@ -1314,6 +1332,13 @@ function settings() {
               "p",
               "",
               "Applications running as the account can also read the enabled database dumps. Resellers do not inherit these permissions.",
+            ),
+            el("label", "", mysqlUsers, "Allow MySQL and MariaDB user recovery"),
+            el("label", "", pgUsers, "Allow PostgreSQL user recovery"),
+            el(
+              "p",
+              "",
+              "This lets the account and its applications download login names and privileges, recreate missing users and change database access. Reseller permissions are separate.",
             ),
             el("label", "", dnsRecovery, "Allow the account to restore DNS records"),
             el(
@@ -1390,7 +1415,7 @@ $("dialog").onclose = () => {
   if (
     !$("dialog").open &&
     $("body").querySelector(
-      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private,.notices-private",
+      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private,.notices-private,.db-user-private",
     )
   )
     $("body").replaceChildren();

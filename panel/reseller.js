@@ -14,8 +14,10 @@ const resellerSections = [
     {
       mysqlRestore: "Restore MySQL or MariaDB copies",
       mysqlDownload: "Download MySQL or MariaDB dumps",
+      mysqlUsers: "Export and restore MySQL or MariaDB users and grants",
       postgresRestore: "Restore PostgreSQL copies",
       postgresDownload: "Download PostgreSQL dumps",
+      postgresUsers: "Export and restore PostgreSQL users and grants",
     },
   ],
   [

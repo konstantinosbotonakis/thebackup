@@ -31,6 +31,9 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	DBUndo            []dbGrantChange   `json:",omitempty"`
+	DBUsers           dbLogins          `json:",omitempty"`
+	DBReview          *dbUserReview     `json:",omitempty"`
 	HoldApproval      string            `json:",omitempty"`
 	AccountPoints     *accountCatalog   `json:",omitempty"`
 	Privacy           *noticeReview     `json:",omitempty"`
@@ -81,7 +84,7 @@ func (t *Tenant) beginRead(ctx context.Context, action string) bool {
 		return true
 	default:
 	}
-	if !slices.Contains([]string{"zones", "dnsReview", "cronReview", "sslSites", "sslReview", "ftpReview", "mailboxReview", "forwardReview", "forwardUndoReview"}, action) || !t.previewWaiting.CompareAndSwap(false, true) {
+	if !slices.Contains([]string{"zones", "dnsReview", "cronReview", "sslSites", "sslReview", "databaseUsers", "dbUserUndoReview", "dbUserReview", "ftpReview", "mailboxReview", "forwardReview", "forwardUndoReview"}, action) || !t.previewWaiting.CompareAndSwap(false, true) {
 		return false
 	}
 	defer t.previewWaiting.Store(false)
@@ -249,7 +252,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		res.HoldApproval = reviewDigest(t.storageRepo().Account)
 	}
 	switch q.Action {
-	case "forwardReview", "restoreForwarders", "forwardUndoReview", "undoForwarders", "mailboxReview", "restoreMailbox", "ftpReview", "restoreFTP", "sslSites", "sslReview", "restoreSSL", "cronReview", "restoreCron", "zones", "dnsReview", "restoreDNS", "mailReview", "mailMessages", "restoreMail", "browse", "compare", "databases", "mailboxes", "fileReview":
+	case "databaseUsers", "dbUserUndoReview", "dbUserReview", "restoreDBUser", "forwardReview", "restoreForwarders", "forwardUndoReview", "undoForwarders", "mailboxReview", "restoreMailbox", "ftpReview", "restoreFTP", "sslSites", "sslReview", "restoreSSL", "cronReview", "restoreCron", "zones", "dnsReview", "restoreDNS", "mailReview", "mailMessages", "restoreMail", "browse", "compare", "databases", "mailboxes", "fileReview":
 		if !t.beginRead(ctx, q.Action) {
 			return res, busy
 		}
@@ -320,6 +323,41 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 			return res, err
 		}
 		if err = t.repo.checkMailboxUser(ctx, q.Target, change.Current == nil); err != nil {
+			return res, err
+		}
+		if err = t.request(q, uid, role, time.Now()); err != nil {
+			return res, err
+		}
+		s.signal()
+	case "dbUserUndoReview":
+		parent, err := t.dbUserUndo(t.view(), q.ID, uid, time.Now())
+		if err != nil || !t.dbUserAllowed(ctx, uid, parent.DBEngine) {
+			return res, denied
+		}
+		parent.Parent = parent.ID
+		res.DBUndo, err = t.reverseGrants(ctx, parent)
+		return res, err
+	case "databaseUsers":
+		users, err := t.dbUsers(ctx, uid, q.Engine, q.ID)
+		if err == nil && q.Target != "" {
+			grants, ok := users[q.Target]
+			if !ok {
+				return res, missing
+			}
+			users = dbLogins{q.Target: grants}
+		}
+		res.DBUsers = users
+		return res, err
+	case "dbUserReview", "restoreDBUser":
+		review, err := t.planDBUser(ctx, uid, q.Engine, q.ID, q.Target)
+		if err != nil {
+			return res, err
+		}
+		if q.Action == "dbUserReview" {
+			res.DBReview = &review
+			return res, nil
+		}
+		if _, err = review.changes(q.DBUser); err != nil {
 			return res, err
 		}
 		if err = t.request(q, uid, role, time.Now()); err != nil {
@@ -535,6 +573,8 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		state.DNSRecovery = t.dnsAccess(uid, state)
 		state.CronRecovery = t.cronAccess(uid, state)
 		state.SSLRecovery = t.sslAccess(uid, state)
+		state.MySQLUsers = t.dbUserAccess(uid, state, mysqlEngine)
+		state.PostgresUsers = t.dbUserAccess(uid, state, postgresEngine)
 		state.FTPRecovery = t.ftpAccess(uid, state)
 		state.MailboxRecovery = t.mailboxAccess(uid, state)
 		grants := t.forwardAccess(uid, state)
@@ -565,6 +605,8 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 			undo = t.forwardUndo
 		case "restoreMailbox":
 			undo = t.mailboxUndo
+		case "restoreDBUser":
+			undo = t.dbUserUndo
 		case "restoreFTP":
 			undo = t.ftpUndo
 		}
@@ -573,6 +615,10 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 			j.CanUndo = err == nil
 		}
 		j.SSL, j.SSLUndoHash = nil, ""
+		j.DBUser = nil
+		if uid != 0 && (j.Action == "restoreDBUser" || j.Action == "undoDBUser") && (j.UID != uid || !t.dbUserAccess(uid, state, j.DBEngine)) {
+			j.Point, j.Target, j.DBEngine, j.DBCreated, j.DBGrants = "", "", "", false, 0
+		}
 		j.FTP, j.FTPUndoHash = nil, ""
 		j.Mailbox = nil
 		if uid != 0 && (j.Action == "restoreMailbox" || j.Action == "undoMailbox") && (!state.MailboxRecovery || j.UID != uid) {
@@ -690,9 +736,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch err {
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
+		case invalid, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
-		case ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
+		case dbUsersChanged, ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)
 		default:
 			http.Error(w, "Operation unavailable. Check the service log.", 500)

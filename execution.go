@@ -84,7 +84,7 @@ func (j Job) retryable(err error) bool {
 // Only fixed descriptions reach the panel. Command output can contain
 // secrets, repository addresses or filenames private to another operator.
 func problem(j Job, err error) string {
-	for _, issue := range []error{accountPackageInvalid, accountPresent, accountChanged, mailFilterFailed, postgresUnavailable, postgresImportFailed, databaseEmpty, databaseUnavailable, databaseChanged, databaseDumpMissing} {
+	for _, issue := range []error{dbUsersUnavailable, accountPackageInvalid, accountPresent, accountChanged, mailFilterFailed, postgresUnavailable, postgresImportFailed, databaseEmpty, databaseUnavailable, databaseChanged, databaseDumpMissing} {
 		if errors.Is(err, issue) {
 			return issue.Error()
 		}
@@ -155,6 +155,7 @@ func problem(j Job, err error) string {
 }
 
 func (j *Job) outcome(now time.Time, ctxErr, err error) {
+	j.DBUser = nil
 	j.Finished = now
 	j.State = "Completed"
 	// WHM keeps newly created accounts on hold. The standalone command
@@ -200,6 +201,13 @@ func (j *Job) outcome(now time.Time, ctxErr, err error) {
 		j.State = "Partial"
 		j.Unconfirmed = true
 		j.Problem = "Check the address, access restrictions and quota in cPanel. The mailbox change could not be verified."
+	case errors.Is(err, dbUsersChanged):
+		j.State = "Conflict"
+		j.Problem = dbUsersChanged.Error()
+	case errors.Is(err, dbUsersPartial), errors.Is(err, dbUsersUnconfirmed):
+		j.State = "Partial"
+		j.Unconfirmed = errors.Is(err, dbUsersUnconfirmed)
+		j.Problem = err.Error()
 	case errors.Is(err, ftpChanged):
 		j.State = "Conflict"
 		j.Problem = "FTP access or directory changed after review. Compare the accounts again."

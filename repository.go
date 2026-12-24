@@ -27,6 +27,7 @@ type Repository struct {
 }
 
 type Point struct {
+	MySQLUserIndex, PostgresUserIndex   bool         `json:",omitempty"`
 	ExcludeJunk                         bool         `json:",omitempty"`
 	Archive                             *archiveInfo `json:",omitempty"`
 	MailboxIndex                        bool         `json:",omitempty"`
@@ -341,10 +342,13 @@ func (r Repository) capture(ctx context.Context, p BackupPlan, runID string, che
 	if err = r.stageForwarders(ctx, dir, p); err != nil {
 		return err
 	}
+	if err = r.stageDBUsers(ctx, dir, p); err != nil {
+		return err
+	}
 	if err = r.stageFTP(ctx, dir, p); err != nil {
 		return err
 	}
-	if p.Scope.filteredDB() {
+	if p.Scope.includesDumps() {
 		after, err := r.resolveDatabases(ctx, p.Scope, false)
 		if err != nil {
 			return err

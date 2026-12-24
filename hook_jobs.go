@@ -147,6 +147,8 @@ func (t *Tenant) hookAccess(j Job) bool {
 	switch j.Action {
 	case "backup":
 		return t.permits(j.UID, "backup", s.OnDemand)
+	case "restoreDBUser", "undoDBUser":
+		return t.dbUserAccess(j.UID, s, j.DBEngine)
 	case "restoreFTP", "undoFTP":
 		return t.ftpAccess(j.UID, s)
 	case "restoreSSL", "undoSSL":

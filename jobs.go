@@ -18,6 +18,8 @@ import (
 )
 
 type Request struct {
+	DBUser                                      *dbUserSelection
+	MySQLUsers, PostgresUsers                   bool
 	Confirmation, Reviewed                      string
 	Notices                                     *providerNotices
 	Agree, AcknowledgePolicy                    bool
@@ -73,6 +75,10 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
+	DBUser                                 *dbUserSelection  `json:",omitempty"`
+	DBEngine                               databaseEngine    `json:",omitempty"`
+	DBCreated                              bool              `json:",omitempty"`
+	DBGrants                               int               `json:",omitempty"`
 	Grant                                  string            `json:",omitempty"`
 	LimitMinutes                           int               `json:",omitempty"`
 	Hooks                                  []hookReport      `json:",omitempty"`
@@ -116,6 +122,7 @@ type Job struct {
 	Created, Finished                      time.Time
 }
 type State struct {
+	MySQLUsers, PostgresUsers              bool
 	Monitor                                backupMonitor `json:",omitzero"`
 	MonitorSince                           time.Time     `json:",omitzero"`
 	Format                                 archiveFormat `json:",omitempty"`
@@ -229,6 +236,7 @@ func openTenant(r Repository) (*Tenant, error) {
 		}
 		interrupted = true
 		j.State = "Interrupted"
+		j.DBUser = nil
 		j.Problem = "Service stopped during the operation. Check the result before starting again."
 		if j.capture() {
 			j.Unconfirmed = true
@@ -249,6 +257,10 @@ func openTenant(r Repository) (*Tenant, error) {
 		if j.Stage == "applyMailbox" {
 			j.Unconfirmed = true
 			j.Problem = "Service stopped during mailbox recovery. Check the email account and quota in cPanel before trying again."
+		}
+		if j.Stage == "applyDBUser" {
+			j.Unconfirmed = true
+			j.Problem = dbUsersUnconfirmed.Error()
 		}
 		if j.Stage == "applyFTP" {
 			j.Unconfirmed = true
@@ -405,7 +417,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 				return invalid
 			}
 		}
-		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.PostgresRecovery || q.OriginalRestore || q.MailRecovery || q.DNSRecovery || q.CronRecovery || q.SSLRecovery || q.FTPRecovery || q.MailboxRecovery || q.ForwardRecovery || q.DomainForwardRecovery) {
+		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.PostgresRecovery || q.MySQLUsers || q.PostgresUsers || q.OriginalRestore || q.MailRecovery || q.DNSRecovery || q.CronRecovery || q.SSLRecovery || q.FTPRecovery || q.MailboxRecovery || q.ForwardRecovery || q.DomainForwardRecovery) {
 			return invalid
 		}
 		if !q.Format.valid() || !q.Retention.valid() || !q.Calendar.valid() || !validRecipient(q.AlertEmail) {
@@ -430,6 +442,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		s.DNSRecovery = q.DNSRecovery
 		s.CronRecovery = q.CronRecovery
 		s.SSLRecovery = q.SSLRecovery
+		s.MySQLUsers, s.PostgresUsers = q.MySQLUsers, q.PostgresUsers
 		s.FTPRecovery = q.FTPRecovery
 		s.MailboxRecovery = q.MailboxRecovery
 		s.ForwardRecovery, s.DomainForwardRecovery = q.ForwardRecovery, q.DomainForwardRecovery
@@ -521,6 +534,20 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	case "undoMailbox":
 		var err error
 		source, err = t.mailboxUndo(s, q.ID, uid, now)
+		if err != nil {
+			return err
+		}
+	case "restoreDBUser":
+		if !t.dbUserAccess(uid, s, q.Engine) {
+			return denied
+		}
+		p, ok := findPoint(s.Points, q.ID)
+		if !ok || !p.hasDBUsers(q.Engine) || !q.Engine.login(t.repo.Name, q.Target) || q.DBUser == nil || !q.DBUser.Confirm || !digest.MatchString(q.DBUser.Revision) {
+			return invalid
+		}
+	case "undoDBUser":
+		var err error
+		source, err = t.dbUserUndo(s, q.ID, uid, now)
 		if err != nil {
 			return err
 		}
@@ -668,6 +695,8 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		switch q.Action {
 		case "undoForwarders":
 			j.Point, j.Forward = "", q.Forward
+		case "undoDBUser":
+			j.Target, j.DBEngine = source.Target, source.DBEngine
 		case "undoDNS", "undoCron", "undoSSL", "undoMailbox", "undoFTP":
 			j.Target = source.Target
 			j.Point = ""
@@ -682,6 +711,8 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		j.Point, j.Forward = q.ID, q.Forward
 	} else if q.Action == "restoreMailbox" {
 		j.Point, j.Target, j.Mailbox = q.ID, q.Target, q.Mailbox
+	} else if q.Action == "restoreDBUser" {
+		j.Point, j.Target, j.DBEngine, j.DBUser = q.ID, q.Target, q.Engine, q.DBUser
 	} else if q.Action == "restoreFTP" {
 		j.Point, j.Target, j.FTP = q.ID, q.Target, q.FTP
 	} else if q.Action == "restoreSSL" {
@@ -743,6 +774,8 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		return nil, t.restoreForwarders(ctx, j)
 	case "restoreMailbox", "undoMailbox":
 		return nil, t.restoreMailbox(ctx, j)
+	case "restoreDBUser", "undoDBUser":
+		return nil, t.restoreDBUser(ctx, j)
 	case "restoreFTP", "undoFTP":
 		return nil, t.restoreFTP(ctx, j)
 	case "restoreSSL", "undoSSL":
@@ -880,6 +913,8 @@ func (t *Tenant) expire(now time.Time) {
 			ttl = forwardUndoLifetime
 		case "mailboxundo":
 			ttl = mailboxUndoLifetime
+		case "dbundo":
+			ttl = dbUndoLifetime
 		case "ftpundo":
 			ttl = ftpUndoLifetime
 		case "sslundo":
