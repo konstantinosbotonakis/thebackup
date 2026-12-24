@@ -24,7 +24,8 @@ type GroupJob struct {
 }
 
 type GroupReport struct {
-	Enrolled          []string `json:",omitempty"`
+	Members           []monitoredMember `json:",omitempty"`
+	Enrolled          []string          `json:",omitempty"`
 	Time              time.Time
 	Matched, Queued   int
 	Unavailable, Busy []string
@@ -342,7 +343,7 @@ func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant,
 		return nil, err
 	}
 	defer lock.Close()
-	report := GroupReport{Time: now, Enrolled: enrolled, Matched: len(preview.Members), Unavailable: preview.Unavailable}
+	report := GroupReport{Members: monitorMembers(g, tenants, preview, now), Time: now, Enrolled: enrolled, Matched: len(preview.Members), Unavailable: preview.Unavailable}
 	var batch []BatchResult
 	defer s.signal()
 	for _, m := range preview.Members {

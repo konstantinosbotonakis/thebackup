@@ -106,6 +106,27 @@ Automatic retries start disabled. Set up to three additional attempts for eligib
 
 Set a run time or full backup age to show warnings in **Queue**. A partial backup cannot clear an overdue full backup warning. These warnings use the local catalogue. If you have changed a repository outside the service, refresh its catalogue in **Settings**.
 
+### Backup monitoring
+
+In WHM, open **Backup monitoring** in the default backup’s **Settings** or in the editor for an individual or shared job. Set each threshold in minutes, hours or days. Zero turns off that alert. The maximum is 366 days.
+
+| Setting | What starts the clock |
+| --- | --- |
+| No backup for | The most recent usable primary recovery point from this job. For a job with no matching point, the clock starts when you enable the rule. |
+| Running for | The start of the current attempt, including its backup hooks, replication and retention. |
+| Waiting for | Entry into the queue, including time paused. For retries, waiting starts when the retry becomes eligible. |
+| Stop attempt after | The start of each backup attempt. The default limit is 12 hours. Set a longer limit explicitly if you want an alert after a day or more. |
+
+A runtime alert must come before the time limit. Crossing an alert threshold leaves the operation running. The time limit can interrupt an attempt. Check **Activity** and the recovery points before starting another run.
+
+**Queue → Backup monitoring** lists monitored jobs, critical alerts and the last 100 cleared alerts. Search by account or job name. Shared jobs use the membership from their latest run and track each member separately. A job that has never run can still become overdue. Paused definitions and accounts on recovery hold are excluded. Changing a rule or removing a job can clear an alert without a new backup.
+
+Monitoring uses the local catalogue. A failed attempt, a different job or a missing archive payload cannot clear a missing-backup alert. A partial selection counts for its own job. A primary recovery point can exist even if a later copy fails. Check secondary storage separately.
+
+**Monitor delivery** starts in WHM-only mode. An administrator can set one server-wide email address for critical alerts. Email contains counts only. **Email on new alerts** reports each new incident once. **Daily email summary** reports open and recently cleared alerts at the selected UTC hour and skips empty messages. A quiet day still consumes its scheduled check. The monitor normally checks every 15 seconds and also reacts to job updates.
+
+An accepted handoff means the local mail service accepted the message. It does not confirm delivery to the mailbox. Failed handoffs retry after five minutes while alerts are pending. A restart during an uncertain handoff leaves the result unconfirmed to avoid sending a duplicate. If history or settings cannot be read, delivery pauses while backups continue. Check the private files `/etc/thebackup/monitor-delivery` and `/var/lib/thebackup/monitor-state` before restarting the service.
+
 ### Automation hooks
 
 A hook runs a local program before or after a matching operation. Only WHM administrators can configure hooks or see their results. The feature starts with no programs and no registrations.
@@ -269,6 +290,7 @@ node --check panel/database-rules.js
 node --check panel/recovery.js
 node --check panel/queue.js
 node --check panel/hooks.js
+node --check panel/monitor.js
 node --check panel/conditions.js
 node --check panel/storage.js
 node --check panel/dns.js
@@ -285,6 +307,8 @@ bash packaging/restic.sh
 Set `TEST_PERFORMANCE=1` to include the 64 MiB storage test and a 16 MiB comparison of archive size, additional packed bytes and verification time. The comparison uses the same mix of repetitive and random data for each format. Without `TEST_RESTIC`, Go skips repository integration tests. The build writes a Linux x86-64 archive under `dist/`. The restic executable is a separate dependency. The second script builds [restic 0.20.0](https://github.com/restic/restic/releases/tag/v0.20.0) with Go 1.27.5 and security updates to the SFTP, networking and crypto dependencies. It writes `dist/restic-linux-amd64`. The installer verifies that build's digest. The upstream release binary has a different digest. Restic and its dependencies retain their own licences.
 
 For the isolated Linux tests, run `bash tests/linux.sh`. Set `TEST_RCLONE` to an absolute path to the Linux amd64 rclone 1.76.1 executable to include the authenticated, loopback-only S3 test. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, scoped jobs, account filters, repository recovery and the install scripts. Test doubles stand in for cPanel registration, UAPI, systemd and the account packager.
+
+The monitoring test holds a synthetic backup in the packager for at least a minute, queues a second job and lets a third become overdue. It captures mail locally, checks the counts and restarts the service before clearing the last alert. With `TEST_PERFORMANCE=1` the Go tests also time 1,000 monitors over 100,000 catalogue entries.
 
 The hook tests run real programs under the dedicated unprivileged user. They cover permissions, program replacement, failures, timeouts, cancellation, retry attempts, shared jobs and downloads after a failed notification. The two-host drill checks that imported hooks stay disabled.
 
@@ -367,7 +391,9 @@ Use a separate local or SFTP repository for the recovery vault. Keep an independ
 
 Initialise once. The daily time is UTC. Use `off` instead of a time to link the vault for manual runs only. WHM administrators can then use **Recovery vault** to change the schedule, run a backup and see the last service-run result. Manual CLI backups are visible through `vault points`. The service checks the repository data before marking a new vault snapshot ready.
 
-The vault includes private configuration files, account and secondary keys, repository identities, destination policies, hook registrations, server-wide restore conditions, access settings, schedules, named jobs, account queue policies, retention, alert recipients, notes and protection flags. It leaves out server worker limits, queued work, restore previews, download links, live job history and the vault schedule itself. Keep regular files and directories under `/etc/thebackup` private to root. The vault refuses symlinks and hard links to its own password file. Refresh it after enrolment, key changes and changes to protection rules. Refresh the account catalogue first when upgrading from a build that did not record original snapshot identifiers.
+The vault includes private configuration files, account and secondary keys, repository identities, destination policies, hook registrations, server-wide restore conditions, monitoring thresholds and delivery settings, access settings, schedules, named jobs, account queue policies, retention, alert recipients, notes and protection flags. It leaves out server worker limits, queued work, restore previews, download links, live job history and the vault schedule itself. Keep regular files and directories under `/etc/thebackup` private to root. The vault refuses symlinks and hard links to its own password file. Refresh it after enrolment, key changes and changes to protection rules. Refresh the account catalogue first when upgrading from a build that did not record original snapshot identifiers.
+
+Monitor email delivery starts disabled on the replacement host. Review the saved address in **Queue → Backup monitoring → Monitor delivery** before enabling it. Monitor history stays on the original server. Shared jobs resume monitoring when enabled again.
 
 Keep approved hook programs and their dependencies separately. The vault restores hook registrations disabled and does not install executables. Recreate the service user, verify each program and check its scope before enabling it on the new host.
 
@@ -414,6 +440,8 @@ The comparison uses WHM/cPanel JetBackup 5.4.3.6 CLI help and the JetBackup 5.4 
 
 The [access guide](https://docs.jetbackup.com/v5.4/adminpanel/gettingStarted.html) describes reseller access scoped to owned accounts and the additional administrative access a panel can delegate. The [restore conditions API](https://docs.jetbackup.com/v5.4/api/RestoreConditions/manageRestoreCondition.html) lets providers define statements that users must accept before restoring. The [hooks API](https://docs.jetbackup.com/v5.4/api/Hooks/manageHook.html) covers scripts before or after backup, restore, download, reindex and cloning operations. JetBackup describes [job](https://docs.jetbackup.com/v5.4/adminpanel/Hooks/backupHook.html) and [account](https://docs.jetbackup.com/v5.4/adminpanel/Hooks/backupAccountHook.html) callbacks. TheBackup uses its own JSON format. These are comparison criteria. TheBackup’s current permissions and remaining gaps are listed below.
 
+JetBackup’s [job API](https://docs.jetbackup.com/v5.4/api/BackupJobs/manageBackupJob.html) specifies day-based thresholds for missing backups and excessive runtime. Its [monitor settings](https://docs.jetbackup.com/v5.4/adminpanel/backupJobs.html) classify these alerts as critical. TheBackup also supports shorter thresholds and queue wait alerts.
+
 The `manageBackupJob` and `manageAccountFilter` help entries describe OR within a filter row and AND between rows. TheBackup stores the rules with each shared job. The `manageBackupJob` and `listBackups` help entries list incremental, archived and compressed structures. TheBackup uses standard tar and gzip archives alongside its own file snapshots. The `manageDestination` help entry covers read-only and disabled modes, disk limits, connection settings and provider object lock. This is an independent implementation. It does not read JetBackup's private storage format.
 
 | Area | Current coverage | Still to verify or implement |
@@ -422,7 +450,7 @@ The `manageBackupJob` and `manageAccountFilter` help entries describe OR within 
 | Shared jobs | Live account filters, grouped alternatives and conditions, tag management, automatic enrolment, per-account scheduling receipts and paused recovery | Licensed quota and suspension behaviour, reusable filter libraries, delegated management and encryption-state filters |
 | Destinations | WHM profiles, connection limits, local disk thresholds, read-only and disabled modes, repository identity checks, online secondary setup, local, SFTP and loopback S3 recovery | Hosted provider acceptance, remote capacity reporting, object lock, cloning, and delegated destination permissions |
 | Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, missing mailbox creation, quota recovery and undo, address and domain forwarders, MySQL, MariaDB and PostgreSQL recovery to new databases, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging | Real account recovery, in-place component restores, restricted mailbox creation, catch-alls and filters, database users and grants, licensed mail, database, DNS, cron, SSL and FTP acceptance |
-| Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, run time and backup age warnings, email alerts, notes, provider-defined restore conditions, per-account hooks, protection, retention and integrity checks | Aggregate shared-job and clone hooks, additional notification providers, per-job monitoring, MFA, advanced permissions and [privacy settings](https://docs.jetbackup.com/v5.4/api/Settings/manageSettingsPrivacy.html) |
+| Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, per-job monitoring, queue wait and backup age warnings, immediate and daily email alerts, notes, provider-defined restore conditions, per-account hooks, protection, retention and integrity checks | Aggregate shared-job and clone hooks, additional notification providers, MFA, advanced permissions and [privacy settings](https://docs.jetbackup.com/v5.4/api/Settings/manageSettingsPrivacy.html) |
 | Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs, cloning and full server rebuild |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, reseller permissions and panel acceptance |
 

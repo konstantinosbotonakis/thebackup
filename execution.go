@@ -44,7 +44,11 @@ func (t *Tenant) claim(parent context.Context, id string, now time.Time) (func()
 	if err := t.save(state); err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(parent, 12*time.Hour)
+	limit := defaultAttemptMinutes
+	if j.capture() && j.LimitMinutes > 0 && j.LimitMinutes <= maxMonitorMinutes {
+		limit = j.LimitMinutes
+	}
+	ctx, cancel := context.WithTimeout(parent, time.Duration(limit)*time.Minute)
 	t.cancel = cancel
 	return func() {
 		defer cancel()
@@ -220,6 +224,9 @@ func (j *Job) outcome(now time.Time, ctxErr, err error) {
 		j.State = "Partial"
 	default:
 		j.Problem = problem(*j, err)
+		if j.capture() && errors.Is(ctxErr, context.DeadlineExceeded) && !j.Unconfirmed {
+			j.Problem = "Backup attempt reached its time limit. Check the recovery points and job settings."
+		}
 		if ctxErr == nil && j.retryable(err) {
 			j.State = "Retrying"
 			j.Finished = time.Time{}

@@ -1824,3 +1824,94 @@ dialog .condition-empty {
     gap: 7px;
   }
 }
+.monitor-editor {
+  margin: 20px 0;
+  padding: 15px 0;
+  border-block: 1px solid var(--line);
+}
+.monitor-editor summary {
+  cursor: pointer;
+  font-size: 17px;
+  font-weight: 650;
+}
+.monitor-editor summary:focus-visible {
+  outline: 3px solid #7990ff;
+  outline-offset: 3px;
+}
+.monitor-fields {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+.monitor-field,
+.monitor-filters,
+.monitor-critical,
+.monitor-mail {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.monitor-field > span {
+  font-weight: 600;
+}
+.monitor-duration {
+  display: grid;
+  grid-template-columns: minmax(75px, 1fr) minmax(112px, 1fr);
+  gap: 8px;
+  max-width: 225px;
+}
+.monitor-duration > * {
+  width: 100%;
+  min-width: 0;
+}
+.monitor-critical,
+.monitor-mail {
+  margin: 20px 0;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+.monitor-mail small,
+.monitor-info small {
+  display: block;
+  margin-top: 4px;
+}
+.monitor-filters {
+  margin: 18px 0;
+}
+.monitor-filters input {
+  flex: 1;
+  min-width: 0;
+}
+.monitor-row {
+  overflow-wrap: anywhere;
+}
+.monitor-info {
+  flex: 0 1 36%;
+}
+.monitor-more,
+.monitor-empty {
+  padding: 20px;
+}
+@media (max-width: 680px) {
+  .monitor-row .grow,
+  .monitor-info,
+  .monitor-mail .grow,
+  .monitor-filters input {
+    flex-basis: 100%;
+  }
+  .monitor-duration {
+    width: 100%;
+    max-width: none;
+  }
+  .monitor-field {
+    gap: 5px;
+  }
+  .monitor-row button,
+  .monitor-mail button {
+    width: 100%;
+  }
+}

@@ -32,6 +32,9 @@ var hookScript string
 //go:embed panel/conditions.js
 var conditionScript string
 
+//go:embed panel/monitor.js
+var monitorScript string
+
 //go:embed panel/queue.js
 var queueScript string
 
@@ -69,7 +72,7 @@ var storageScript string
 var icon []byte
 
 func page(nonce string) string {
-	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{javascript, planScript, recoveryScript, conditionScript, hookScript, queueScript, dnsScript, cronScript, sslScript, ftpScript, mailboxScript, databaseScript, groupsScript, forwardScript, archiveScript, storageScript}, "\n")).Replace(layout)
+	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{javascript, planScript, recoveryScript, conditionScript, hookScript, monitorScript, queueScript, dnsScript, cronScript, sslScript, ftpScript, mailboxScript, databaseScript, groupsScript, forwardScript, archiveScript, storageScript}, "\n")).Replace(layout)
 }
 
 func panel(w http.ResponseWriter, r *http.Request) {

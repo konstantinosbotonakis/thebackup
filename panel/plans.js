@@ -444,6 +444,7 @@ function planList() {
           "",
           state.Schedule ? describeTime({ At: state.Schedule, Calendar: state.Calendar }) : "Manual only",
         ),
+        ...(describeMonitor(state.Monitor) ? [el("small", "muted", describeMonitor(state.Monitor))] : []),
       ),
       div(
         "actions",
@@ -459,6 +460,7 @@ function planList() {
     const details = div("grow", el("strong", "", p.Name), el("small", "", describeScope(p)));
     for (const time of p.Times || []) details.append(el("small", "", describeTime(time)));
     if (!p.Times?.length) details.append(el("small", "", "Manual only"));
+    if (describeMonitor(p.Monitor)) details.append(el("small", "muted", describeMonitor(p.Monitor)));
     if (p.Priority || p.NoRetry)
       details.append(
         el(
@@ -662,6 +664,7 @@ function editPlan(p = {}, group = null) {
   }
   for (const time of p.Times || []) add(time);
   const retention = retentionEditor(p.Retention);
+  const monitor = monitorEditor(p.Monitor);
   const timing = div(
     "panel settings",
     el("h2", "", "Schedules"),
@@ -675,6 +678,7 @@ function editPlan(p = {}, group = null) {
     el("h2", "subhead", "Queue"),
     el("label", "", "Priority", priority),
     el("label", "", noRetry, "Disable automatic retries for this job"),
+    monitor.element,
     el("h2", "subhead", "Retention"),
     el(
       "p",
@@ -732,7 +736,10 @@ function editPlan(p = {}, group = null) {
     }
     const Retention = retention.read();
     if (!Retention) return;
+    const Monitor = monitor.read();
+    if (!Monitor) return;
     const plan = {
+      Monitor,
       ID: p.ID || "",
       Name,
       Scope,

@@ -18,6 +18,8 @@ import (
 )
 
 type Request struct {
+	Delivery                                    *monitorDelivery
+	Monitor                                     backupMonitor
 	Hook                                        *hookDefinition
 	Condition                                   *restoreCondition
 	Acceptance                                  *conditionAcceptance
@@ -65,6 +67,7 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
+	LimitMinutes                           int               `json:",omitempty"`
 	Hooks                                  []hookReport      `json:",omitempty"`
 	Conditions                             *conditionReceipt `json:",omitempty"`
 	Format                                 archiveFormat     `json:",omitempty"`
@@ -106,6 +109,8 @@ type Job struct {
 	Created, Finished                      time.Time
 }
 type State struct {
+	Monitor                                backupMonitor `json:",omitzero"`
+	MonitorSince                           time.Time     `json:",omitzero"`
 	Format                                 archiveFormat `json:",omitempty"`
 	ForwardRecovery, DomainForwardRecovery bool
 	GroupSlots                             map[string]string `json:",omitempty"`
@@ -135,6 +140,7 @@ type State struct {
 	LastRequest, Checked, Indexed          time.Time
 }
 type Tenant struct {
+	monitors       *monitorService
 	hooks          *hookStore
 	conditions     *conditionStore
 	tickets        map[string]conditionTicket
@@ -149,6 +155,7 @@ type Tenant struct {
 	previewWaiting atomic.Bool
 }
 type Service struct {
+	monitors   monitorService
 	hooks      hookStore
 	conditions conditionStore
 	groups     groupStore
@@ -257,6 +264,9 @@ func (t *Tenant) save(s State) error {
 		return err
 	}
 	t.state = s
+	if t.monitors != nil {
+		t.monitors.signal()
+	}
 	return nil
 }
 
@@ -384,6 +394,11 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if s.active() {
 			return busy
 		}
+		if !q.Monitor.valid() {
+			return invalidMonitor
+		}
+		s.MonitorSince = monitorStart(s.Monitor, q.Monitor, s.MonitorSince, now)
+		s.Monitor = q.Monitor
 		s.AlertEmail = q.AlertEmail
 		s.Calendar = q.Calendar
 		s.Retention = q.Retention
@@ -413,6 +428,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	case "cancel", "priority", "pauseJob", "resumeJob", "retryNow":
 		return t.changeJob(s, q, uid, now)
 	case "backup":
+		plan.Monitor = s.Monitor
 		if q.PlanID != "" {
 			if uid != 0 {
 				return denied

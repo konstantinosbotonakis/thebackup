@@ -1124,6 +1124,7 @@ function settings() {
   const schedule = calendarEditor(state.Schedule, state.Calendar);
   const format = formatEditor(state.Format);
   const retention = retentionEditor(state.Retention);
+  const monitor = monitorEditor(state.Monitor);
   const email = el("input", "");
   email.type = "email";
   email.value = state.AlertEmail;
@@ -1168,10 +1169,12 @@ function settings() {
   async function save() {
     const trigger = schedule.read();
     const Retention = retention.read();
-    if (!trigger || !Retention) return;
+    const Monitor = monitor.read();
+    if (!trigger || !Retention || !Monitor) return;
     const { At, Calendar } = trigger;
     if (!email.reportValidity()) return;
     const data = {
+      Monitor,
       Schedule: At,
       Format: format.box.value,
       OnDemand: allowed.checked,
@@ -1265,6 +1268,7 @@ function settings() {
               "This account and its applications can recreate FTP logins and change folder access. cPanel must also allow FTP Accounts. Resellers do not inherit this permission.",
             ),
           ]),
+      monitor.element,
       el("h2", "", "Failure alerts"),
       el("label", "", "Email address", email),
       el(
@@ -1314,7 +1318,7 @@ $("dialog").onclose = () => {
   if (
     !$("dialog").open &&
     $("body").querySelector(
-      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private",
+      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private",
     )
   )
     $("body").replaceChildren();

@@ -234,7 +234,7 @@ async function queueView() {
   const seq = ++revision;
   $("view").setAttribute("aria-busy", "true");
   const {
-    Queue: { Items, Limits, Warnings },
+    Queue: { Items, Limits, Warnings, Critical },
   } = await api("queue");
   if (seq !== revision || tab !== "queue") return;
   const rows = Items || [];
@@ -248,6 +248,7 @@ async function queueView() {
       ? "New starts are paused. Running jobs can finish."
       : "One job at a time per account. Older requests gain priority as they wait.",
     btn("Refresh", () => queueView()),
+    btn("Backup monitoring", monitorScreen, "", "activity"),
     hookButton(),
     btn("Server limits", () => workerSettings(Limits), "primary", "policy"),
   );
@@ -259,6 +260,14 @@ async function queueView() {
       metric("Paused jobs", String(held), "history"),
     ),
   );
+  if (Critical)
+    $("view").append(
+      div(
+        "monitor-critical",
+        el("strong", "bad", Critical + (Critical === 1 ? " job needs attention" : " jobs need attention")),
+        btn("Review alerts", monitorScreen, "link", "arrow"),
+      ),
+    );
   if (Warnings?.length) {
     const warnings = div("panel");
     for (const row of Warnings)

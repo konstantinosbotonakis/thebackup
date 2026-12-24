@@ -18,6 +18,7 @@ import (
 // Allowlist the portable settings. A recovery must never requeue an
 // interrupted operation or inherit a download, preview or temporary login.
 type savedPolicy struct {
+	Monitor                                                   backupMonitor `json:",omitzero"`
 	Format                                                    archiveFormat `json:",omitempty"`
 	ForwardRecovery, DomainForwardRecovery                    bool
 	Tags                                                      []string `json:",omitempty"`
@@ -53,7 +54,7 @@ type vaultManifest struct {
 }
 
 func portable(s State) savedPolicy {
-	p := savedPolicy{Format: s.Format, ForwardRecovery: s.ForwardRecovery, DomainForwardRecovery: s.DomainForwardRecovery, Tags: slices.Clone(s.Tags), QueuePolicy: s.QueuePolicy, HadPoints: len(s.Points) > 0, Calendar: s.Calendar, Schedule: s.Schedule, Retention: s.Retention, Notes: maps.Clone(s.Notes),
+	p := savedPolicy{Monitor: s.Monitor, Format: s.Format, ForwardRecovery: s.ForwardRecovery, DomainForwardRecovery: s.DomainForwardRecovery, Tags: slices.Clone(s.Tags), QueuePolicy: s.QueuePolicy, HadPoints: len(s.Points) > 0, Calendar: s.Calendar, Schedule: s.Schedule, Retention: s.Retention, Notes: maps.Clone(s.Notes),
 		OnDemand: s.OnDemand, OriginalRestore: s.OriginalRestore, DatabaseRecovery: s.DatabaseRecovery, PostgresRecovery: s.PostgresRecovery, MailRecovery: s.MailRecovery, AlertEmail: s.AlertEmail,
 		DNSRecovery: s.DNSRecovery, CronRecovery: s.CronRecovery, SSLRecovery: s.SSLRecovery, FTPRecovery: s.FTPRecovery, MailboxRecovery: s.MailboxRecovery, Plans: slices.Clone(s.Plans)}
 	for _, point := range s.Points {
@@ -65,6 +66,7 @@ func portable(s State) savedPolicy {
 		}
 	}
 	for i := range p.Plans {
+		p.Plans[i].MonitorSince = time.Time{}
 		p.Plans[i].Times = slices.Clone(p.Plans[i].Times)
 		for n := range p.Plans[i].Times {
 			p.Plans[i].Times[n].Last = ""
@@ -74,7 +76,7 @@ func portable(s State) savedPolicy {
 }
 
 func (p savedPolicy) validate(a Account) error {
-	if !p.Format.valid() || len(p.Tags) > 64 || !validLabels(p.Tags) || a.Directory != "" && len(p.Tags) > 0 || !p.QueuePolicy.valid() || !p.Calendar.valid() || !p.Retention.valid() || !validRecipient(p.AlertEmail) {
+	if !p.Monitor.valid() || !p.Format.valid() || len(p.Tags) > 64 || !validLabels(p.Tags) || a.Directory != "" && len(p.Tags) > 0 || !p.QueuePolicy.valid() || !p.Calendar.valid() || !p.Retention.valid() || !validRecipient(p.AlertEmail) {
 		return invalid
 	}
 	if p.Schedule != "" {
@@ -297,6 +299,9 @@ func readVault(dir string) (vaultManifest, []Account, error) {
 	}
 	if count != len(m.Files) || len(accounts) != len(m.Policies) {
 		return m, nil, invalid
+	}
+	if _, err = loadMonitorDelivery(dir); err != nil {
+		return m, nil, errors.New("invalid monitor delivery settings")
 	}
 	if _, err = loadHooks(dir); err != nil {
 		return m, nil, errors.New("invalid automation hooks")

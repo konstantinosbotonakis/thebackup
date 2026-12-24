@@ -412,6 +412,7 @@ async function sharedJobs(container) {
       el("small", "", describeScope(p)),
       el("small", "", p.Times?.map(describeTime).join(" · ") || "Manual only"),
     );
+    if (describeMonitor(p.Monitor)) details.append(el("small", "muted", describeMonitor(p.Monitor)));
     if (g.Enrol) details.append(el("small", "", "Enrol new matches on " + g.Enrol));
     if (p.Disabled) details.append(el("strong", "bad", "Paused"));
     if (r) {

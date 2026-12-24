@@ -227,6 +227,7 @@ func installVault(dir string, accounts []Account) error {
 		for i := range groups {
 			g := &groups[i]
 			g.Plan.Disabled = true
+			g.Plan.MonitorSince = time.Time{}
 			for n := range g.Plan.Times {
 				g.Plan.Times[n].Last = ""
 			}
@@ -236,6 +237,9 @@ func installVault(dir string, accounts []Account) error {
 		if err = writeJSON(filepath.Join(stage, groupsFile), groups); err != nil {
 			return err
 		}
+	}
+	if err = importMonitorDelivery(dir, stage); err != nil {
+		return err
 	}
 	if err = importHooks(dir, stage); err != nil {
 		return err
@@ -277,12 +281,15 @@ func installVault(dir string, accounts []Account) error {
 func (p savedPolicy) resume(now time.Time, points []Point, snapshot string) State {
 	// Only future schedules are eligible. Never replay a slot that elapsed
 	// during the outage. Expiry requires a separate post-recovery decision.
-	s := State{Format: p.Format, ForwardRecovery: p.ForwardRecovery, DomainForwardRecovery: p.DomainForwardRecovery, Tags: slices.Clone(p.Tags), QueuePolicy: p.QueuePolicy, Calendar: p.Calendar, Schedule: p.Schedule, Retention: p.Retention, Plans: p.Plans, Notes: p.remapNotes(points),
+	s := State{Monitor: p.Monitor, MonitorSince: monitorStart(backupMonitor{}, p.Monitor, time.Time{}, now), Format: p.Format, ForwardRecovery: p.ForwardRecovery, DomainForwardRecovery: p.DomainForwardRecovery, Tags: slices.Clone(p.Tags), QueuePolicy: p.QueuePolicy, Calendar: p.Calendar, Schedule: p.Schedule, Retention: p.Retention, Plans: p.Plans, Notes: p.remapNotes(points),
 		OnDemand: p.OnDemand, OriginalRestore: p.OriginalRestore, DatabaseRecovery: p.DatabaseRecovery, PostgresRecovery: p.PostgresRecovery, MailRecovery: p.MailRecovery,
 		DNSRecovery: p.DNSRecovery, CronRecovery: p.CronRecovery, SSLRecovery: p.SSLRecovery, FTPRecovery: p.FTPRecovery, MailboxRecovery: p.MailboxRecovery, AlertEmail: p.AlertEmail, Points: points, Indexed: now, RecoveredFrom: snapshot, ExpiryHold: true}
 	s.LastScheduled = s.Calendar.slot(now, s.Schedule)
 	s.Plans = slices.Clone(s.Plans)
 	for i := range s.Plans {
+		if !s.Plans[i].Disabled {
+			s.Plans[i].MonitorSince = monitorStart(backupMonitor{}, s.Plans[i].Monitor, time.Time{}, now)
+		}
 		s.Plans[i].Times = slices.Clone(s.Plans[i].Times)
 		for k := range s.Plans[i].Times {
 			tr := &s.Plans[i].Times[k]

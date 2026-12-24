@@ -29,18 +29,20 @@ type Trigger struct {
 }
 
 type BackupPlan struct {
-	Priority  Priority `json:",omitempty"`
-	NoRetry   bool     `json:",omitempty"`
-	ID, Name  string
-	Disabled  bool
-	Scope     CaptureScope
-	Times     []Trigger
-	Retention Retention
+	Monitor      backupMonitor `json:",omitzero"`
+	MonitorSince time.Time     `json:",omitzero"`
+	Priority     Priority      `json:",omitempty"`
+	NoRetry      bool          `json:",omitempty"`
+	ID, Name     string
+	Disabled     bool
+	Scope        CaptureScope
+	Times        []Trigger
+	Retention    Retention
 }
 
 func (s State) plan(id string) (BackupPlan, error) {
 	if id == "" {
-		return BackupPlan{Scope: CaptureScope{Format: s.Format}, Retention: s.Retention}, nil
+		return BackupPlan{Scope: CaptureScope{Format: s.Format}, Retention: s.Retention, Monitor: s.Monitor, MonitorSince: s.MonitorSince}, nil
 	}
 	for _, p := range s.Plans {
 		if p.ID == id {
@@ -169,6 +171,17 @@ func (s State) changePlan(q Request, directory bool) (State, error) {
 		return s, invalid
 	}
 	p := *q.Plan
+	if !p.Monitor.valid() {
+		return s, invalidMonitor
+	}
+	var old BackupPlan
+	if i >= 0 && !s.Plans[i].Disabled {
+		old = s.Plans[i]
+	}
+	p.MonitorSince = monitorStart(old.Monitor, p.Monitor, old.MonitorSince, time.Now())
+	if p.Disabled {
+		p.MonitorSince = time.Time{}
+	}
 	p.Name = strings.TrimSpace(p.Name)
 	if p.Name == "" || utf8.RuneCountInString(p.Name) > 80 || strings.IndexFunc(p.Name, unicode.IsControl) >= 0 || !p.Retention.valid() || !p.Priority.valid() {
 		return s, invalid

@@ -149,6 +149,7 @@ func (s *Service) managedTenant(r Repository) (*Tenant, error) {
 	t.groups = &s.groups
 	t.conditions = &s.conditions
 	t.hooks = &s.hooks
+	t.monitors = &s.monitors
 	return t, nil
 }
 

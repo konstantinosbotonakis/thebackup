@@ -65,8 +65,8 @@ if [[ $1 = source ]];then
  waitjob
  point=$(printf %s "$status" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
  ctl root "$(printf '{"Action":"annotate","Account":"alice","ID":"%s","Annotation":{"Pinned":true,"Note":"keep for audit"}}' "$point")" >/dev/null
- ctl root '{"Action":"policy","Account":"alice","OnDemand":true,"Format":"tar.gz","DatabaseRecovery":true,"PostgresRecovery":true,"OriginalRestore":true,"MailRecovery":true,"MailboxRecovery":true,"ForwardRecovery":true,"DomainForwardRecovery":true,"Retention":{"Last":2},"AlertEmail":"ops@example.invalid"}' >/dev/null
- ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Website","Scope":{"Format":"tar","Parts":["home"],"Exclude":["**/*.log"]},"Times":[{"At":"00:00","Calendar":{"Zone":"Europe/Athens"}}],"Retention":{"Last":2}}}' >/dev/null
+ ctl root '{"Action":"policy","Account":"alice","OnDemand":true,"Monitor":{"GapMinutes":2880},"Format":"tar.gz","DatabaseRecovery":true,"PostgresRecovery":true,"OriginalRestore":true,"MailRecovery":true,"MailboxRecovery":true,"ForwardRecovery":true,"DomainForwardRecovery":true,"Retention":{"Last":2},"AlertEmail":"ops@example.invalid"}' >/dev/null
+ ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Website","Monitor":{"RunMinutes":75,"WaitMinutes":15},"Scope":{"Format":"tar","Parts":["home"],"Exclude":["**/*.log"]},"Times":[{"At":"00:00","Calendar":{"Zone":"Europe/Athens"}}],"Retention":{"Last":2}}}' >/dev/null
  for n in $(seq 160);do
   if [[ -e /tmp/captures && $(wc -l </tmp/captures) = 2 ]]; then break;fi
   sleep .25
@@ -77,6 +77,7 @@ if [[ $1 = source ]];then
  ctl root '{"Action":"accountTags","Account":"alice","Tags":["priority"]}' >/dev/null
  ctl root '{"Action":"saveGroup","Group":{"Filter":{"Status":"active","Rows":[[{"Field":"tag","Values":["priority"]}]]},"Plan":{"Name":"Shared web","Scope":{"Parts":["home"]}}}}' >/dev/null
  ctl root '{"Action":"saveCondition","Condition":{"Text":"Verify recovery from the intended host."}}' >/dev/null
+ ctl root '{"Action":"saveMonitorDelivery","Delivery":{"Email":"recovery@example.invalid","Frequency":"daily","HourUTC":8}}' >/dev/null
  source /tests/hook-lab.sh
  add "After backup" record backup after
  storage_mode readonly
@@ -202,6 +203,14 @@ for label in "" remote;do
  ctl root "$(printf '{"Action":"checkStorage","Account":"alice","Target":"%s"}' "$label")" | grep -q '"Pinned":true'
 done
 storage_mode active
+ctl root '{"Action":"monitoring"}' |perl -MJSON::PP -0777 -ne '
+ my $d=decode_json($_)->{Monitoring};
+ die unless $d->{Delivery}{Email} eq "recovery\@example.invalid" && !$d->{Delivery}{Frequency};
+ die unless @{$d->{Rows}}==2 && !$d->{Critical} && !$d->{Last}{Status};
+ die unless grep {$_->{Monitor}{WaitMinutes}==15 && $_->{Monitor}{RunMinutes}==75} @{$d->{Rows}};
+ die unless grep {$_->{Monitor}{GapMinutes}==2880} @{$d->{Rows}};
+'
+echo 'PASS: monitor thresholds recovered with fresh history and email delivery disabled'
 ctl root '{"Action":"hooks"}' | perl -MJSON::PP -0777 -ne '
  my $v=decode_json($_)->{Hooks};
  die unless @{$v->{Items}}==1 && $v->{Items}[0]{Disabled} && $v->{Items}[0]{Name} eq "After backup" && !keys %{$v->{Programs}};'

@@ -58,6 +58,7 @@ func (s State) jobIndex(id string) int {
 func (j *Job) configure(p QueuePolicy, plan BackupPlan) {
 	switch j.Action {
 	case "backup", "scheduled":
+		j.LimitMinutes = plan.Monitor.LimitMinutes
 		j.Priority = p.Backup
 		if plan.Priority != "" {
 			j.Priority = plan.Priority
@@ -237,6 +238,7 @@ type queueItem struct {
 	Slow    bool
 }
 type queueView struct {
+	Critical int
 	Limits   QueueLimits
 	Items    []queueItem
 	Warnings []queueWarning
@@ -334,6 +336,7 @@ func (s *Service) queueAction(q Request, uid uint32) (Result, error) {
 	if uid != 0 {
 		return Result{}, denied
 	}
+	critical := s.monitorView(time.Now()).Critical
 	s.queueMu.Lock()
 	defer s.queueMu.Unlock()
 	if q.Action == "queueLimits" {
@@ -347,7 +350,7 @@ func (s *Service) queueAction(q Request, uid uint32) (Result, error) {
 		s.signal()
 	}
 	tenants, now := s.registry(), time.Now()
-	return Result{Queue: &queueView{Limits: s.limits, Items: queueItems(tenants, now), Warnings: queueWarnings(tenants, now)}}, nil
+	return Result{Queue: &queueView{Critical: critical, Limits: s.limits, Items: queueItems(tenants, now), Warnings: queueWarnings(tenants, now)}}, nil
 }
 
 func (s *Service) work(ctx context.Context) {
