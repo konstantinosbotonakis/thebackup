@@ -222,10 +222,28 @@ function report(err) {
     ),
   );
 }
-async function load(name = active?.Name, next = tab) {
+// Come back to the same page and account after a refresh. This lasts for the
+// browser tab. The service still decides what the user may open.
+const viewKey = "thebackup.view";
+function lastView() {
+  try {
+    const { tab: page, account } = JSON.parse(sessionStorage.getItem(viewKey)) || {};
+    return { tab: Object.hasOwn(tabs, page) ? page : "", account };
+  } catch {
+    return {};
+  }
+}
+function rememberView() {
+  try {
+    sessionStorage.setItem(viewKey, JSON.stringify({ tab, account: active?.Name }));
+  } catch {
+    // Storage can be blocked. The page then opens at its usual start.
+  }
+}
+async function load(name = active?.Name ?? lastView().account, next = tab || lastView().tab) {
   clearTimeout(timer);
   const seq = ++revision;
-  if (name !== active?.Name) {
+  if (active && name !== active.Name) {
     $("view").inert = true;
     $("nav").inert = true;
   }
@@ -273,6 +291,7 @@ $("account").onchange = () => {
 };
 function render() {
   clearTimeout(timer);
+  rememberView();
   $("view").setAttribute("aria-busy", "false");
   $("nav").replaceChildren();
   for (const [key, title] of Object.entries(tabs)) {
