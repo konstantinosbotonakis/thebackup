@@ -36,7 +36,7 @@ func (s *Service) historyCandidate(name string) historyRow {
 	}
 	t.mu.Lock()
 	state := t.state
-	blocked := t.retired || t.managing || t.cancel != nil || len(t.browsing) != 0
+	blocked := t.retired || t.managing || t.orphanID != "" || t.cancel != nil || len(t.browsing) != 0
 	t.mu.Unlock()
 	a := t.storageRepo().Account
 	v, err := historySummary(a, state)

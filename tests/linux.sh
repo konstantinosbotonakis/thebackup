@@ -12,11 +12,14 @@ tar -xzf "$bundle" -C "$temp"
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o "$temp/suite" .
 docker build --platform linux/amd64 -t thebackup-test:local - < tests/Dockerfile
 docker run --rm --platform linux/amd64 --network none -v "$temp/suite:/suite:ro" \
-  thebackup-test:local /suite -test.v -test.run '^TestVaultFileIntegrity$|^TestStoragePolicyFile$|^TestHookVaultImport$'
-for suite in install panels mfa conditions hooks job-hooks linked-jobs monitor activity reseller history-scale history-batch account-recovery account-incremental account-powerloss account-scale files plans archives groups filter-library storage storage-capacity object-lock queue dns cron ssl ftp forwarders mail-rules sftp mail-filter mail-restrictions mail-pages; do
+  thebackup-test:local /suite -test.v -test.run '^TestVaultFileIntegrity$|^TestStoragePolicyFile$|^TestHookVaultImport$|^TestOrphanClaim$'
+for suite in install panels mfa conditions hooks job-hooks linked-jobs monitor activity reseller history-scale history-batch orphan-retention orphan-absent orphan-sftp account-recovery account-incremental account-powerloss account-scale files plans archives groups filter-library storage storage-capacity object-lock queue dns cron ssl ftp forwarders mail-rules sftp mail-filter mail-restrictions mail-pages; do
  extra=()
  mode=()
  case "$suite" in
+  orphan-sftp) suite=history-host;mode=(orphan-sftp);;
+  orphan-absent) suite=history-host;mode=(absent);;
+  orphan-retention) suite=history-host;mode=(orphan);;
   history-batch) suite=hooks;mode=(history-batch);;
   activity) suite=monitor;mode=(activity);;
   job-hooks) suite=hooks;mode=(whole);;

@@ -105,6 +105,7 @@ record(){
 snapshot_hash(){
  (cd /storage;find first mirror -type f -print0|sort -z|xargs -0 sha256sum)|sha256sum
 }
+if [[ $1 = orphan || $1 = absent || $1 = orphan-sftp ]];then source /tests/orphan-retention.sh;exit;fi
 if [[ $1 = source ]];then
  test ! -f /separate/vault.key
  head -c 36 /dev/urandom|base64 >/separate/vault.key

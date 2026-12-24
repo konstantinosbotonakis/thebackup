@@ -36,6 +36,7 @@ async function accountHistories() {
     div(
       "actions",
       back,
+      orphanButton(),
       btn("Refresh", () =>
         load(account, "history").then(() => {
           if (!active.Changed || active.Held) return accountHistories();
@@ -131,6 +132,9 @@ async function accountHistories() {
       "actions",
       btn("Inspect backups", () => historyPoints(h, entry), "", "folder"),
     );
+    if (entry.Orphan) stats.append(orphanSummary(entry.Orphan));
+    if (entry.CanExpire || entry.Orphan)
+      tools.append(btn("Retention", () => orphanEditor(h, entry), "", "history"));
     if (entry.Select) tools.append(btn("Select for recovery", () => selectHistory(h, entry)));
     if (entry.Current && entry.Held) tools.append(btn("Recovery review", () => load(account, "history")));
     if (entry.Current && !entry.Held && !h.Changed && !h.Missing)

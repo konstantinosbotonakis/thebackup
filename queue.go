@@ -363,6 +363,9 @@ func (s *Service) queueAction(q Request, uid uint32) (Result, error) {
 		}
 		s.limits = q.Limits
 		s.signal()
+		if !q.Limits.Paused {
+			s.orphans.signal()
+		}
 	}
 	tenants, now := s.registry(), time.Now()
 	return Result{Queue: &queueView{Critical: critical, Limits: s.limits, Items: queueItems(tenants, now), Warnings: queueWarnings(tenants, now)}}, nil

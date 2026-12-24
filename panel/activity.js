@@ -278,6 +278,7 @@ async function recentJobs() {
     "Choose an account to see its activity and recovery options.",
     btn("Back to queue", queueView),
     activityButton(() => read(0)),
+    orphanButton(),
     btn("Refresh", () => read(0)),
   );
   $("view").append(controls, status, results);

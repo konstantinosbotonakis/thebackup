@@ -378,7 +378,7 @@ function points() {
   const list = state.Points || [],
     last = list[0];
   const actions = [btn("Refresh", () => load())];
-  if (isAdmin() && active.HistoryCount) actions.push(historyAccessButton());
+  if (isAdmin() && (active.HistoryCount || active.Missing)) actions.push(historyAccessButton());
   const liveAccount = !active.Directory && !active.HoldApproval;
   if (active.PrivacyEnabled) actions.push(btn("Privacy and terms", viewNotices, "", "lock"));
   const files = resellerCan("browse") ? list.filter(pointFiles) : [];
@@ -838,7 +838,7 @@ function overview() {
           ),
           div(
             "actions",
-            ...(a.HistoryCount && (!a.Changed || a.Held)
+            ...((a.HistoryCount || a.Missing) && (!a.Changed || a.Held)
               ? [
                   btn(
                     "Histories",

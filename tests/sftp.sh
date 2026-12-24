@@ -16,5 +16,6 @@ Host lab
  StrictHostKeyChecking yes
 CONFIG
 /usr/sbin/sshd -h /tmp/hostkey -o ListenAddress=127.0.0.1 -o PasswordAuthentication=no -o PermitRootLogin=prohibit-password
+if [ "${1:-}" = prepare ];then exit 0;fi
 export TEST_RESTIC=/restic TEST_SFTP=sftp:lab:/tmp/thebackup-
 exec /suite -test.v -test.run '^TestResticRoundTrip$'

@@ -132,6 +132,8 @@ func freezeEnvironment(r Repository) error {
 }
 
 type historyIdentity struct {
+	CanExpire              bool           `json:",omitempty"`
+	Orphan                 *orphanStatus  `json:",omitempty"`
 	Origin                 *historyOrigin `json:",omitempty"`
 	ID, Created            string
 	UID                    uint32
@@ -288,7 +290,7 @@ func (s *Service) switchHistory(ctx context.Context, t *Tenant, q Request) error
 	}
 	defer lock.Close()
 	t.mu.Lock()
-	if t.retired || t.managing || t.cancel != nil || historyBusy(t.state) || len(t.browsing) != 0 {
+	if t.retired || t.managing || t.orphanID != "" || t.cancel != nil || historyBusy(t.state) || len(t.browsing) != 0 {
 		t.mu.Unlock()
 		return busy
 	}

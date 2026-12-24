@@ -119,7 +119,7 @@ func (s *Service) holdMissing(t *Tenant, q Request) error {
 	defer lock.Close()
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.retired || t.managing || t.cancel != nil || t.state.active() || slices.ContainsFunc(t.state.Jobs, func(j Job) bool { return j.afterPending() || j.pinnedRun() || j.CleanupUser != "" }) {
+	if t.retired || t.managing || t.orphanID != "" || t.cancel != nil || t.state.active() || slices.ContainsFunc(t.state.Jobs, func(j Job) bool { return j.afterPending() || j.pinnedRun() || j.CleanupUser != "" }) {
 		return busy
 	}
 	r := t.storageRepo()

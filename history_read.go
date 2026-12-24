@@ -28,7 +28,7 @@ func (s *Service) historyRead(ctx context.Context, t *Tenant, q Request, uid uin
 	current := func() bool {
 		t.mu.Lock()
 		defer t.mu.Unlock()
-		if t.retired || t.managing || s.registry()[q.Account] != t {
+		if t.retired || t.managing || t.orphanID == q.HistoryID || s.registry()[q.Account] != t {
 			return false
 		}
 		v, err := historySummary(t.storageRepo().Account, t.state)
@@ -152,12 +152,22 @@ func (s *Service) historyAction(ctx context.Context, q Request, uid uint32) (Res
 	}
 	switch q.Action {
 	case "histories":
-		v, err := historySummary(t.storageRepo().Account, t.view())
+		a, state := t.storageRepo().Account, t.view()
+		v, err := historySummary(a, state)
 		if err != nil {
 			return res, err
 		}
 		if err = v.destinations(); err != nil {
 			return res, err
+		}
+		if rules, e := s.orphans.snapshot(); e == nil {
+			for i, entry := range v.Entries {
+				src, err := disconnected(a, state, v, entry.ID)
+				v.Entries[i].CanExpire = err == nil && (!v.Missing || a.vacant() == nil && src.account.vacant() == nil)
+				if r, ok := rules[entry.ID]; ok && r.Account == v.Name {
+					v.Entries[i].Orphan = &r.orphanStatus
+				}
+			}
 		}
 		res.Histories = &v
 		return res, nil

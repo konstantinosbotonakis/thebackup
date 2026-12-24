@@ -18,6 +18,7 @@ import (
 )
 
 type Request struct {
+	OrphanDays                                  int             `json:",omitempty"`
 	PreviousMark                                *Annotation     `json:",omitempty"`
 	PinDays                                     int             `json:",omitempty"`
 	Activity                                    *activityPolicy `json:",omitempty"`
@@ -192,6 +193,7 @@ type State struct {
 	LastRequest, Checked, Indexed          time.Time
 }
 type Tenant struct {
+	orphanID                     string
 	resellers                    *resellerStore
 	monitors                     *monitorService
 	hooks                        *hookStore
@@ -208,6 +210,7 @@ type Tenant struct {
 	previewWaiting               atomic.Bool
 }
 type Service struct {
+	orphans    orphanStore
 	activity   activityStore
 	runs       runStore
 	mailPages  mailboxCache

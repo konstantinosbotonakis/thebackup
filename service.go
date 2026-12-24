@@ -33,6 +33,8 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	Orphan            *orphanReview     `json:",omitempty"`
+	OrphanRules       []orphanStatus    `json:",omitempty"`
 	Activity          *activityView     `json:",omitempty"`
 	RecentJobs        *recentPage       `json:",omitempty"`
 	HistoryRows       []historyRow      `json:",omitempty"`
@@ -118,6 +120,8 @@ func (t *Tenant) beginRead(ctx context.Context, action string) bool {
 func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result Result, issue error) {
 	var res Result
 	switch q.Action {
+	case "orphanRules", "previewOrphan", "saveOrphan", "pauseOrphan":
+		return s.orphanAction(ctx, q, uid)
 	case "activityRetention", "previewActivityRetention", "saveActivityRetention":
 		return s.activityAction(ctx, q, uid)
 	case "recentJobs":
@@ -906,9 +910,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, activityInvalid, scheduleInvalid, routeUnavailable, cloneInvalid, dbSwapUnsupported, lockLifecycle, lockWindow, lockRequired, lockReview, lockInvalid, lockUnverified, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
+		case invalid, orphanUnsafe, orphanStorage, activityInvalid, scheduleInvalid, routeUnavailable, cloneInvalid, dbSwapUnsupported, lockLifecycle, lockWindow, lockRequired, lockReview, lockInvalid, lockUnverified, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
-		case markChanged, activityUnavailable, activityChanged, routeChanged, scheduleInUse, cloneChanged, cloneUnavailable, dbSwapBusy, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, filterChanged, filterInUse, dbUsersChanged, ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
+		case orphanChanged, orphanUnavailable, markChanged, activityUnavailable, activityChanged, routeChanged, scheduleInUse, cloneChanged, cloneUnavailable, dbSwapBusy, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, filterChanged, filterInUse, dbUsersChanged, ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)
 		default:
 			http.Error(w, "Operation unavailable. Check the service log.", 500)
@@ -1008,6 +1012,10 @@ func serve(ctx context.Context) error {
 		}
 		svc.tenants[a.Name] = t
 	}
+	if err = svc.orphans.open(orphanFile); err != nil {
+		svc.orphans.unavailable = true
+		log.Print(orphanUnavailable)
+	}
 	if err = svc.loadRuns(runPath); err != nil {
 		return errors.New("invalid or unreadable shared job receipts")
 	}
@@ -1042,6 +1050,8 @@ func serve(ctx context.Context) error {
 	defer stop()
 	done := make(chan struct{})
 	vaultDone := make(chan struct{})
+	orphanDone := make(chan struct{})
+	go func() { svc.orphanLoop(run); close(orphanDone) }()
 	activityDone := make(chan struct{})
 	go func() { svc.activityLoop(run); close(activityDone) }()
 	monitorDone := make(chan struct{})
@@ -1058,6 +1068,7 @@ func serve(ctx context.Context) error {
 	<-groupDone
 	<-monitorDone
 	<-activityDone
+	<-orphanDone
 	if err != http.ErrServerClosed {
 		return err
 	}
