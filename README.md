@@ -16,7 +16,7 @@ An administrator can grant a reseller access when enrolling an account. The serv
 
 ### Backup jobs in WHM
 
-The default job still captures a full account or its enrolled server directory. In **Backup jobs → New job**, give the job a name and choose its contents. Clear **Full account** to select home files, email messages, MySQL or MariaDB, PostgreSQL, DNS zones, SSL files, cron jobs, FTP accounts or account settings. The component choices use cPanel’s package layout. Confirm that your cPanel version produces the expected files before relying on them.
+The default job still captures a full account or its enrolled server directory. In **Backup jobs → New job**, give the job a name and choose its contents. Clear **Full account** to select home files, email messages, email forwarders, MySQL or MariaDB, PostgreSQL, DNS zones, SSL files, cron jobs, FTP accounts or account settings. The component choices use cPanel’s package layout. Confirm that your cPanel version produces the expected files before relying on them.
 
 For a website-only job, select **Home files** and put `public_html` in the inclusion list. Enter `public_html/cache` and `**/*.log` on separate lines in the exclusion list to skip that directory and matching log files. Include paths are literal. Exclusions accept wildcard patterns. Paths are relative to the account home or the selected server directory. Do not start a path with a slash. Home files and email messages are separate component choices. A missing inclusion path or missing requested component fails the job.
 
@@ -83,7 +83,19 @@ For the original mailbox, **Merge missing messages** adds missing copies without
 
 WHM administrators can enable mailbox recovery for the account in **Settings**. This gives applications running as that account access to the same recovery functions. A reseller’s copy permission does not include them. General file replacement skips the `mail` tree to protect live indexes. You can still download or restore an independent file copy.
 
-The current adapter targets Dovecot 2.4 and individual Maildir or mdbox mailboxes in `homedir/mail/domain/localpart`. It uses local storage for a protected mailbox archive for 30 minutes and extracts a temporary working copy during inspection and recovery. Allow space for both. The default system mailbox, account creation, forwarding rules and filters still need separate workflows. An interrupted import can leave partial results in the destination.
+The current adapter targets Dovecot 2.4 and individual Maildir or mdbox mailboxes in `homedir/mail/domain/localpart`. It uses local storage for a protected mailbox archive for 30 minutes and extracts a temporary working copy during inspection and recovery. Allow space for both. The default system mailbox, account creation and email filters are still outside this workflow. An interrupted import can leave partial results in the destination.
+
+### Email forwarders
+
+In WHM, select **Email forwarders** in a custom job to capture address and domain forwarding rules separately from messages. TheBackup reads the account’s domains and [address](https://api.docs.cpanel.net/openapi/cpanel/operation/list_forwarders/) and [domain](https://api.docs.cpanel.net/openapi/cpanel/operation/list_domain_forwarders/) forwarders through cPanel. The job stops if the inventory is incomplete. A full account job can still save the native package when the mail API is unavailable. Only recovery points with a verified inventory offer **Forwarders**.
+
+1. Open **Recovery points → Forwarders**. Search by address or domain and select up to 32 missing destinations. Existing recipients stay in place. If another domain destination is active, review it in cPanel before making changes.
+2. Choose **Review changes**. Check who will receive future mail, especially for domain-wide rules and destinations outside the account. The service blocks known local forwarding loops and skips catch-alls, pipes, system users, discard and bounce instructions.
+3. Choose **Add forwarders** and check **Activity**. Each change is a separate cPanel operation. Avoid editing forwarders elsewhere during recovery. If a change is partial or interrupted, inspect the live routing in cPanel before trying again.
+
+For up to 24 hours, the operator who ran the restore can choose **Activity → Undo forwarding**. Check the recipients before removing the rules. Undo requires the encrypted local record and unchanged routing. It cannot recall messages that have already left the server.
+
+WHM administrators can grant **address forwarders** and **domain forwarders** independently in **Settings**. Both grants also apply to applications running as the account. Self-service requires cPanel’s Forwarder Manager feature. Domain rules also require Email Domain Forwarding. Mailbox recovery alone grants neither permission. Resellers cannot restore forwarders.
 
 ### MySQL and MariaDB recovery
 
@@ -172,6 +184,7 @@ node --check panel/dns.js
 node --check panel/cron.js
 node --check panel/ssl.js
 node --check panel/ftp.js
+node --check panel/forwarders.js
 TEST_RESTIC="$(command -v restic)" go test -race -count=1 -v ./...
 bash packaging/build.sh
 bash packaging/restic.sh
@@ -182,6 +195,8 @@ Set `TEST_PERFORMANCE=1` to include the 64 MiB storage test. Without `TEST_RESTI
 For the isolated Linux tests, run `bash tests/linux.sh`. Set `TEST_RCLONE` to an absolute path to the Linux amd64 rclone 1.76.1 executable to include the authenticated, loopback-only S3 test. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, scoped jobs, account filters, repository recovery and the install scripts. The mail tests run Dovecot locally with synthetic messages and no network listeners. Test doubles stand in for cPanel registration, the cPanel address list, systemd and the account packager.
 
 Run `bash tests/group-scale.sh` to time three membership previews on 1,000 synthetic accounts in an isolated Linux container. It checks all 100 expected names and verifies that the preview wrote no configuration or repositories.
+
+The forwarding test calls Exim in address-testing mode (`-bt`) to verify routing before restore, after restore and after undo. It sends no messages. A simulated cPanel API reads and changes the same private routing tables. Confirm feature identifiers, UAPI responses, domain ownership and Exim routing on a licensed lab host before release.
 
 The DNS test restores a synthetic zone from an encrypted repository. BIND validates the zone files and the test compares their contents after undo. A local adapter simulates cPanel's domain list and DNS functions. Confirm UAPI field formats, multi-record requests and serial handling on a licensed lab host before release.
 
@@ -293,7 +308,7 @@ The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and availab
 | Account backup | Named jobs, selected components, database name and size filters, file rules, multiple schedules, independent retention, encrypted snapshots and directory jobs | Real cPanel package coverage and archive formats |
 | Shared jobs | Live account filters, grouped alternatives and conditions, tag management, automatic enrolment, per-account scheduling receipts and paused recovery | Licensed quota and suspension behaviour, reusable filter libraries, delegated management and encryption-state filters |
 | Destinations | Local disk, SFTP, local S3 protocol tests and secondary copies | Cloud backend acceptance, destination management, immutable storage and capacity controls |
-| Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, MySQL, MariaDB and PostgreSQL recovery to new databases, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging | Real account recovery, in-place component restores, email account settings and rules, database users and grants, licensed database, DNS, cron, SSL and FTP acceptance |
+| Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, address and domain forwarders, MySQL, MariaDB and PostgreSQL recovery to new databases, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging | Real account recovery, in-place component restores, email account settings, catch-alls and filters, database users and grants, licensed mail, database, DNS, cron, SSL and FTP acceptance |
 | Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, run time and backup age warnings, email alerts, notes, protection, retention and integrity checks | Hooks, additional notification providers, per-job monitoring, MFA and advanced permissions |
 | Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs, cloning and full server rebuild |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, reseller permissions and panel acceptance |

@@ -167,7 +167,7 @@ type cronHistory struct {
 
 // Separate the rollback encryption key from the repository credential.
 // Bind ciphertext to this account and restore job to prevent substitution.
-func (r Repository) cronCipher() (cipher.AEAD, error) {
+func (r Repository) undoCipher(purpose string) (cipher.AEAD, error) {
 	master, err := os.ReadFile(r.Key)
 	if err != nil {
 		return nil, err
@@ -176,7 +176,7 @@ func (r Repository) cronCipher() (cipher.AEAD, error) {
 	if !digest.Match(bytes.TrimSpace(master)) {
 		return nil, invalid
 	}
-	key, err := hkdf.Key(sha256.New, master, nil, "TheBackup/cron-undo/v1/"+r.ID, 32)
+	key, err := hkdf.Key(sha256.New, master, nil, "TheBackup/"+purpose+"-undo/v1/"+r.ID, 32)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,7 @@ func (r Repository) cronCipher() (cipher.AEAD, error) {
 }
 
 func (r Repository) saveCronUndo(id string, before, after cronTable) error {
-	gcm, err := r.cronCipher()
+	gcm, err := r.undoCipher("cron")
 	if err != nil {
 		return err
 	}
@@ -203,7 +203,7 @@ func (r Repository) saveCronUndo(id string, before, after cronTable) error {
 
 func (r Repository) loadCronUndo(id string) (cronHistory, error) {
 	var h cronHistory
-	gcm, err := r.cronCipher()
+	gcm, err := r.undoCipher("cron")
 	if err != nil {
 		return h, err
 	}

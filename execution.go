@@ -87,6 +87,10 @@ func problem(j Job, err error) string {
 	}
 	var failure *exec.ExitError
 	switch {
+	case errors.Is(err, forwardRejected), errors.Is(err, forwardUnavailable):
+		return "Check the account’s mail features, domain ownership and forwarding limits in cPanel."
+	case errors.Is(err, forwardLoop):
+		return forwardLoop.Error()
 	case errors.Is(err, ftpRejected), errors.Is(err, ftpUnavailable):
 		return "Check FTP service availability, account limits and permissions in cPanel."
 	case errors.Is(err, sslRejected), errors.Is(err, sslBlocked), errors.Is(err, sslUnavailable):
@@ -144,6 +148,16 @@ func (j *Job) outcome(now time.Time, ctxErr, err error) {
 	case errors.Is(err, groupChanged):
 		j.State = "Cancelled"
 		j.Problem = "Group criteria or account membership changed. No new capture was published."
+	case errors.Is(err, forwardChanged):
+		j.State = "Conflict"
+		j.Problem = "The account or its forwarding rules changed. Review them again."
+	case errors.Is(err, forwardUnverified):
+		j.State = "Partial"
+		j.Unconfirmed = true
+		j.Problem = "Check the live forwarders in cPanel. The last change could not be verified."
+	case errors.Is(err, forwardPartial):
+		j.State = "Partial"
+		j.Problem = "cPanel rejected a later change. Review the remaining forwarders in cPanel."
 	case errors.Is(err, ftpChanged):
 		j.State = "Conflict"
 		j.Problem = "FTP access or directory changed after review. Compare the accounts again."

@@ -30,6 +30,7 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	Forward       *forwardReview    `json:",omitempty"`
 	GroupProfiles map[string]string `json:",omitempty"`
 	Groups        []GroupJob        `json:",omitempty"`
 	GroupPreview  *groupPreview     `json:",omitempty"`
@@ -65,7 +66,7 @@ func (t *Tenant) beginRead(ctx context.Context, action string) bool {
 		return true
 	default:
 	}
-	if !slices.Contains([]string{"zones", "dnsReview", "cronReview", "sslSites", "sslReview", "ftpReview"}, action) || !t.previewWaiting.CompareAndSwap(false, true) {
+	if !slices.Contains([]string{"zones", "dnsReview", "cronReview", "sslSites", "sslReview", "ftpReview", "forwardReview", "forwardUndoReview"}, action) || !t.previewWaiting.CompareAndSwap(false, true) {
 		return false
 	}
 	defer t.previewWaiting.Store(false)
@@ -177,7 +178,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		return res, nil
 	}
 	switch q.Action {
-	case "ftpReview", "restoreFTP", "sslSites", "sslReview", "restoreSSL", "cronReview", "restoreCron", "zones", "dnsReview", "restoreDNS", "mailReview", "mailMessages", "restoreMail", "browse", "compare", "databases", "mailboxes", "fileReview":
+	case "forwardReview", "restoreForwarders", "forwardUndoReview", "undoForwarders", "ftpReview", "restoreFTP", "sslSites", "sslReview", "restoreSSL", "cronReview", "restoreCron", "zones", "dnsReview", "restoreDNS", "mailReview", "mailMessages", "restoreMail", "browse", "compare", "databases", "mailboxes", "fileReview":
 		if !t.beginRead(ctx, q.Action) {
 			return res, busy
 		}
@@ -216,6 +217,22 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 			}
 		}
 		if err := t.request(q, uid, role, time.Now()); err != nil {
+			return res, err
+		}
+		s.signal()
+	case "forwardReview", "restoreForwarders", "forwardUndoReview", "undoForwarders":
+		p, err := t.planForwarders(ctx, uid, q.ID, q.Action == "forwardUndoReview" || q.Action == "undoForwarders")
+		if err != nil {
+			return res, err
+		}
+		if q.Action == "forwardReview" || q.Action == "forwardUndoReview" {
+			res.Forward = &p.review
+			return res, nil
+		}
+		if _, err = p.selectRules(q.Forward); err != nil {
+			return res, err
+		}
+		if err = t.request(q, uid, role, time.Now()); err != nil {
 			return res, err
 		}
 		s.signal()
@@ -421,6 +438,8 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		state.CronRecovery = t.cronAccess(uid, state)
 		state.SSLRecovery = t.sslAccess(uid, state)
 		state.FTPRecovery = t.ftpAccess(uid, state)
+		grants := t.forwardAccess(uid, state)
+		state.ForwardRecovery, state.DomainForwardRecovery = grants.Address, grants.Domain
 		state.MailRecovery = t.mailAccess(uid, state)
 		state.OriginalRestore = t.fileAccess(uid, state)
 	}
@@ -439,6 +458,8 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 			undo = t.cronUndo
 		case "restoreSSL":
 			undo = t.sslUndo
+		case "restoreForwarders":
+			undo = t.forwardUndo
 		case "restoreFTP":
 			undo = t.ftpUndo
 		}
@@ -448,6 +469,10 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		}
 		j.SSL, j.SSLUndoHash = nil, ""
 		j.FTP, j.FTPUndoHash = nil, ""
+		if uid != 0 && (j.Action == "restoreForwarders" || j.Action == "undoForwarders") && (j.UID != uid || !state.ForwardRecovery && !state.DomainForwardRecovery || j.ForwardKinds.Address && !state.ForwardRecovery || j.ForwardKinds.Domain && !state.DomainForwardRecovery) {
+			j.Point, j.Forwarded = "", 0
+		}
+		j.Forward, j.ForwardKinds = nil, forwardGrants{}
 		if uid != 0 && (j.Action == "restoreFTP" || j.Action == "undoFTP") && (!state.FTPRecovery || j.UID != uid) {
 			j.Target, j.Point, j.FTPCreated, j.FTPReset = "", "", false, false
 		}
@@ -531,9 +556,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch err {
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, missing, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
+		case invalid, missing, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
-		case groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
+		case forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)
 		default:
 			http.Error(w, "Operation unavailable. Check the service log.", 500)

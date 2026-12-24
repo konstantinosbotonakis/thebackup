@@ -175,6 +175,7 @@ const partLabels = {
   directory: "Server directory",
   home: "Home files",
   mail: "Email messages",
+  forwarders: "Email forwarders",
   mysql: "MySQL / MariaDB",
   postgres: "PostgreSQL",
   dns: "DNS zones",

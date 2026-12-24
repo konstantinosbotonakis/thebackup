@@ -47,11 +47,14 @@ var databaseScript string
 //go:embed panel/groups.js
 var groupsScript string
 
+//go:embed panel/forwarders.js
+var forwardScript string
+
 //go:embed brand/icon.svg
 var icon []byte
 
 func page(nonce string) string {
-	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{javascript, planScript, recoveryScript, queueScript, dnsScript, cronScript, sslScript, ftpScript, databaseScript, groupsScript}, "\n")).Replace(layout)
+	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{javascript, planScript, recoveryScript, queueScript, dnsScript, cronScript, sslScript, ftpScript, databaseScript, groupsScript, forwardScript}, "\n")).Replace(layout)
 }
 
 func panel(w http.ResponseWriter, r *http.Request) {

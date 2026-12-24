@@ -1395,3 +1395,83 @@ dialog select {
 .group-enrol {
   margin-bottom: 18px;
 }
+.forward-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  margin-top: 18px;
+}
+.forward-search input,
+.forward-search select {
+  min-width: 0;
+  width: 100%;
+}
+.forward-list {
+  max-height: 40dvh;
+  overflow: auto;
+  border-block: 1px solid var(--line);
+  margin: 16px 0;
+}
+.forward-item,
+.forward-confirm {
+  display: flex;
+  align-items: start;
+  gap: 12px;
+  padding: 14px 6px;
+}
+.forward-list > * + * {
+  border-top: 1px solid var(--line);
+}
+.forward-item:has(input:enabled) {
+  cursor: pointer;
+}
+.forward-item:has(input:checked) {
+  background: var(--soft);
+}
+.forward-item input {
+  margin: 3px 0;
+  flex-shrink: 0;
+}
+.forward-path {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.forward-path span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.forward-path svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--muted);
+}
+.forward-impact {
+  color: var(--bad);
+  font-weight: 600;
+}
+.forward-check {
+  margin-top: 12px;
+  align-items: flex-start;
+}
+.forward-check input {
+  margin-top: 3px;
+}
+.forward-actions small {
+  margin-right: auto;
+}
+@media (max-width: 540px) {
+  .forward-search {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .forward-list {
+    max-height: 34dvh;
+  }
+  .forward-actions .primary {
+    width: 100%;
+  }
+}

@@ -64,6 +64,12 @@ func (a Account) reviewRecovery() (recoverySummary, Account) {
 	if p.FTPRecovery {
 		report.Access = append(report.Access, "FTP accounts")
 	}
+	if p.ForwardRecovery {
+		report.Access = append(report.Access, "Address forwarders")
+	}
+	if p.DomainForwardRecovery {
+		report.Access = append(report.Access, "Domain forwarders")
+	}
 	if p.MailRecovery {
 		report.Access = append(report.Access, "Mailboxes")
 	}
@@ -265,7 +271,7 @@ func installVault(dir string, accounts []Account) error {
 func (p savedPolicy) resume(now time.Time, points []Point, snapshot string) State {
 	// Only future schedules are eligible. Never replay a slot that elapsed
 	// during the outage. Expiry requires a separate post-recovery decision.
-	s := State{Tags: slices.Clone(p.Tags), QueuePolicy: p.QueuePolicy, Calendar: p.Calendar, Schedule: p.Schedule, Retention: p.Retention, Plans: p.Plans, Notes: p.remapNotes(points),
+	s := State{ForwardRecovery: p.ForwardRecovery, DomainForwardRecovery: p.DomainForwardRecovery, Tags: slices.Clone(p.Tags), QueuePolicy: p.QueuePolicy, Calendar: p.Calendar, Schedule: p.Schedule, Retention: p.Retention, Plans: p.Plans, Notes: p.remapNotes(points),
 		OnDemand: p.OnDemand, OriginalRestore: p.OriginalRestore, DatabaseRecovery: p.DatabaseRecovery, PostgresRecovery: p.PostgresRecovery, MailRecovery: p.MailRecovery,
 		DNSRecovery: p.DNSRecovery, CronRecovery: p.CronRecovery, SSLRecovery: p.SSLRecovery, FTPRecovery: p.FTPRecovery, AlertEmail: p.AlertEmail, Points: points, Indexed: now, RecoveredFrom: snapshot, ExpiryHold: true}
 	s.LastScheduled = s.Calendar.slot(now, s.Schedule)

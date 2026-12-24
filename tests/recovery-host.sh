@@ -59,7 +59,7 @@ if [[ $1 = source ]];then
  waitjob
  point=$(printf %s "$status" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
  ctl root "$(printf '{"Action":"annotate","Account":"alice","ID":"%s","Annotation":{"Pinned":true,"Note":"keep for audit"}}' "$point")" >/dev/null
- ctl root '{"Action":"policy","Account":"alice","OnDemand":true,"DatabaseRecovery":true,"PostgresRecovery":true,"OriginalRestore":true,"MailRecovery":true,"Retention":{"Last":2},"AlertEmail":"ops@example.invalid"}' >/dev/null
+ ctl root '{"Action":"policy","Account":"alice","OnDemand":true,"DatabaseRecovery":true,"PostgresRecovery":true,"OriginalRestore":true,"MailRecovery":true,"ForwardRecovery":true,"DomainForwardRecovery":true,"Retention":{"Last":2},"AlertEmail":"ops@example.invalid"}' >/dev/null
  ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Website","Scope":{"Parts":["home"],"Exclude":["**/*.log"]},"Times":[{"At":"00:00","Calendar":{"Zone":"Europe/Athens"}}],"Retention":{"Last":2}}}' >/dev/null
  for n in $(seq 160);do
   if [[ -e /tmp/captures && $(wc -l </tmp/captures) = 2 ]]; then break;fi
@@ -108,6 +108,8 @@ vault inspect "$point" >/tmp/report
 grep -q '"Protected":1' /tmp/report
 grep -q '"Plans":2' /tmp/report
 grep -q 'PostgreSQL' /tmp/report
+grep -q 'Address forwarders' /tmp/report
+grep -q 'Domain forwarders' /tmp/report
 grep -q 'MySQL / MariaDB' /tmp/report
 grep -q '"IdentityChanged":true' /tmp/report
 if grep -E 'keep for audit|ops@example|AWS_|/storage/alice|alice_shop|alice_logs' /tmp/report;then exit 1;fi
@@ -178,6 +180,7 @@ status=$(ctl root '{"Action":"status","Account":"alice"}')
 printf %s "$status" | perl -MJSON::PP -0777 -ne '
  my $s=decode_json($_)->{State};
  die unless $s->{ExpiryHold} && $s->{Retention}{Last}==2 && $s->{DatabaseRecovery} && $s->{OriginalRestore} && $s->{MailRecovery} && $s->{OnDemand};
+ die unless $s->{ForwardRecovery} && $s->{DomainForwardRecovery};
  my $db=$s->{Plans}[1];
  die unless $s->{PostgresRecovery} && $db->{Disabled} && $db->{Name} eq "Databases";
  my ($sql,$pg)=@{$db->{Scope}}{qw(MySQL Postgres)};
@@ -192,7 +195,7 @@ ctl root '{"Action":"groupJobs"}' | perl -MJSON::PP -0777 -ne '
 printf %s "$status" | perl -MJSON::PP -0777 -ne 'die unless decode_json($_)->{State}{Tags}[0] eq "priority"'
 deny ctl alice '{"Action":"groupJobs"}'
 echo 'PASS: shared rules and private tags recovered with all group jobs paused'
-echo 'PASS: both database permissions, paused selections, name rules and size limit restored across hosts'
+echo 'PASS: mail routing and database permissions, paused selections, name rules and size limit restored across hosts'
 test ! -e /tmp/captures
 ctl alice '{"Action":"list"}' | grep -q '"Count":2'
 for n in 1 2 3;do

@@ -27,6 +27,7 @@ type Repository struct {
 }
 
 type Point struct {
+	ForwardIndex                        bool     `json:",omitempty"`
 	SelectedDatabases, SkippedDatabases int      `json:",omitempty"`
 	FTPIndex                            bool     `json:",omitempty"`
 	RunID                               string   `json:",omitempty"`
@@ -224,6 +225,9 @@ func (r Repository) capture(ctx context.Context, p BackupPlan, runID string, che
 		}
 	}
 	if err = p.Scope.stageSSL(dir); err != nil {
+		return err
+	}
+	if err = r.stageForwarders(ctx, dir, p); err != nil {
 		return err
 	}
 	if err = r.stageFTP(ctx, dir, p); err != nil {

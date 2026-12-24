@@ -18,6 +18,8 @@ import (
 )
 
 type Request struct {
+	Forward                                     *forwardSelection
+	ForwardRecovery, DomainForwardRecovery      bool
 	Group                                       *GroupJob
 	Tags                                        []string
 	Engine                                      databaseEngine
@@ -57,20 +59,23 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
-	GroupVersion                           string         `json:",omitempty"`
-	FTP                                    *ftpSelection  `json:",omitempty"`
-	FTPUndoHash                            string         `json:",omitempty"`
-	FTPCreated, FTPReset                   bool           `json:",omitempty"`
-	SSL                                    *sslSelection  `json:",omitempty"`
-	SSLUndoHash                            string         `json:",omitempty"`
-	Cron                                   *cronSelection `json:",omitempty"`
-	DNS                                    *dnsSelection  `json:",omitempty"`
-	DNSUndoHash                            string         `json:",omitempty"`
-	DNSChanges                             int            `json:",omitempty"`
-	Priority                               Priority       `json:",omitempty"`
-	Attempt, RetryLimit, DelaySeconds      int            `json:",omitempty"`
-	Paused                                 bool           `json:",omitempty"`
-	Unconfirmed                            bool           `json:",omitempty"`
+	Forward                                *forwardSelection `json:",omitempty"`
+	ForwardKinds                           forwardGrants     `json:",omitzero"`
+	Forwarded                              int               `json:",omitempty"`
+	GroupVersion                           string            `json:",omitempty"`
+	FTP                                    *ftpSelection     `json:",omitempty"`
+	FTPUndoHash                            string            `json:",omitempty"`
+	FTPCreated, FTPReset                   bool              `json:",omitempty"`
+	SSL                                    *sslSelection     `json:",omitempty"`
+	SSLUndoHash                            string            `json:",omitempty"`
+	Cron                                   *cronSelection    `json:",omitempty"`
+	DNS                                    *dnsSelection     `json:",omitempty"`
+	DNSUndoHash                            string            `json:",omitempty"`
+	DNSChanges                             int               `json:",omitempty"`
+	Priority                               Priority          `json:",omitempty"`
+	Attempt, RetryLimit, DelaySeconds      int               `json:",omitempty"`
+	Paused                                 bool              `json:",omitempty"`
+	Unconfirmed                            bool              `json:",omitempty"`
 	Started, RetryAt                       time.Time
 	Stage, Problem                         string      `json:",omitempty"`
 	PlanID, PlanName                       string      `json:",omitempty"`
@@ -90,31 +95,32 @@ type Job struct {
 	Created, Finished                      time.Time
 }
 type State struct {
-	GroupSlots                    map[string]string `json:",omitempty"`
-	Tags                          []string          `json:",omitempty"`
-	FTPRecovery                   bool
-	SSLRecovery                   bool
-	CronRecovery                  bool
-	DNSRecovery                   bool
-	QueuePolicy                   QueuePolicy
-	RecoveredFrom                 string       `json:",omitempty"`
-	ExpiryHold                    bool         `json:",omitempty"`
-	NextSchedule                  string       `json:",omitempty"`
-	Plans                         []BackupPlan `json:",omitempty"`
-	MailRecovery                  bool
-	OriginalRestore               bool
-	DatabaseRecovery              bool
-	PostgresRecovery              bool
-	AlertEmail                    string
-	LastAlert                     time.Time
-	Calendar                      Calendar
-	Retention                     Retention
-	Notes                         map[string]Annotation
-	Points                        []Point
-	Jobs                          []Job
-	Schedule, LastScheduled       string
-	OnDemand                      bool
-	LastRequest, Checked, Indexed time.Time
+	ForwardRecovery, DomainForwardRecovery bool
+	GroupSlots                             map[string]string `json:",omitempty"`
+	Tags                                   []string          `json:",omitempty"`
+	FTPRecovery                            bool
+	SSLRecovery                            bool
+	CronRecovery                           bool
+	DNSRecovery                            bool
+	QueuePolicy                            QueuePolicy
+	RecoveredFrom                          string       `json:",omitempty"`
+	ExpiryHold                             bool         `json:",omitempty"`
+	NextSchedule                           string       `json:",omitempty"`
+	Plans                                  []BackupPlan `json:",omitempty"`
+	MailRecovery                           bool
+	OriginalRestore                        bool
+	DatabaseRecovery                       bool
+	PostgresRecovery                       bool
+	AlertEmail                             string
+	LastAlert                              time.Time
+	Calendar                               Calendar
+	Retention                              Retention
+	Notes                                  map[string]Annotation
+	Points                                 []Point
+	Jobs                                   []Job
+	Schedule, LastScheduled                string
+	OnDemand                               bool
+	LastRequest, Checked, Indexed          time.Time
 }
 type Tenant struct {
 	groups         *groupStore
@@ -192,6 +198,10 @@ func openTenant(r Repository) (*Tenant, error) {
 		if j.Stage == "applySSL" {
 			j.Unconfirmed = true
 			j.Problem = "Service stopped during certificate installation. Check the website over HTTPS before starting another restore."
+		}
+		if j.Stage == "applyForwarders" {
+			j.Unconfirmed = true
+			j.Problem = "Service stopped during a forwarding change. Review the live forwarders before trying again."
 		}
 		if j.Stage == "applyFTP" {
 			j.Unconfirmed = true
@@ -329,7 +339,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 				return invalid
 			}
 		}
-		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.PostgresRecovery || q.OriginalRestore || q.MailRecovery || q.DNSRecovery || q.CronRecovery || q.SSLRecovery || q.FTPRecovery) {
+		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.PostgresRecovery || q.OriginalRestore || q.MailRecovery || q.DNSRecovery || q.CronRecovery || q.SSLRecovery || q.FTPRecovery || q.ForwardRecovery || q.DomainForwardRecovery) {
 			return invalid
 		}
 		if !q.Retention.valid() || !q.Calendar.valid() || !validRecipient(q.AlertEmail) {
@@ -349,6 +359,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		s.CronRecovery = q.CronRecovery
 		s.SSLRecovery = q.SSLRecovery
 		s.FTPRecovery = q.FTPRecovery
+		s.ForwardRecovery, s.DomainForwardRecovery = q.ForwardRecovery, q.DomainForwardRecovery
 		s.MailRecovery = q.MailRecovery
 		s.OriginalRestore = q.OriginalRestore
 		return t.save(s)
@@ -408,6 +419,22 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		}
 		if uid != 0 {
 			return denied
+		}
+	case "restoreForwarders", "undoForwarders":
+		if t.forwardAccess(uid, s) == (forwardGrants{}) {
+			return denied
+		}
+		if q.Forward == nil || !q.Forward.Confirm || !digest.MatchString(q.Forward.Revision) || len(q.Forward.Selected) == 0 || len(q.Forward.Selected) > maxForwardChanges {
+			return invalid
+		}
+		if q.Action == "undoForwarders" {
+			var err error
+			source, err = t.forwardUndo(s, q.ID, uid, now)
+			if err != nil {
+				return err
+			}
+		} else if p, ok := findPoint(s.Points, q.ID); !ok || !p.ForwardIndex || !p.supports("forwarders") {
+			return missing
 		}
 	case "restoreFTP":
 		if !t.ftpAccess(uid, s) {
@@ -534,6 +561,8 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	if source.ID != "" {
 		j.Parent, j.Path, j.Point, j.Totals = source.ID, source.Path, source.Point, source.Totals
 		switch q.Action {
+		case "undoForwarders":
+			j.Point, j.Forward = "", q.Forward
 		case "undoDNS", "undoCron", "undoSSL", "undoFTP":
 			j.Target = source.Target
 			j.Point = ""
@@ -544,6 +573,8 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		case "undoFiles":
 			j.Overwrite, j.Result = source.Overwrite, source.Result
 		}
+	} else if q.Action == "restoreForwarders" {
+		j.Point, j.Forward = q.ID, q.Forward
 	} else if q.Action == "restoreFTP" {
 		j.Point, j.Target, j.FTP = q.ID, q.Target, q.FTP
 	} else if q.Action == "restoreSSL" {
@@ -579,6 +610,8 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		return t.captureJob(ctx, j)
 	case "index":
 		return r.snapshots(ctx)
+	case "restoreForwarders", "undoForwarders":
+		return nil, t.restoreForwarders(ctx, j)
 	case "restoreFTP", "undoFTP":
 		return nil, t.restoreFTP(ctx, j)
 	case "restoreSSL", "undoSSL":
@@ -683,6 +716,8 @@ func (t *Tenant) expire(now time.Time) {
 		}
 		ttl := lifetime
 		switch kind {
+		case "forwardundo":
+			ttl = forwardUndoLifetime
 		case "ftpundo":
 			ttl = ftpUndoLifetime
 		case "sslundo":

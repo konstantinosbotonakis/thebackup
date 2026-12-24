@@ -15,6 +15,7 @@ const art = {
   file: "M6 3h8l4 4v14H6zM14 3v5h4",
   arrow: "M5 12h14m-6-6 6 6-6 6",
   check: "M4 12l5 5L20 6",
+  forward: "M3 6h13v6M3 6v12h7M3 7l6.5 5L16 7M12 17h10m-4-4 4 4-4 4",
   mail: "M3 5h18v14H3zM3 6l9 7 9-7",
   dns: "M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18",
   cron: "M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0M12 7v5l4 2",
@@ -86,6 +87,8 @@ const labels = {
   restoreDatabase: "Restore database copy",
   prepareMail: "Read mailbox backup",
   restoreMail: "Recover messages",
+  restoreForwarders: "Restore email forwarders",
+  undoForwarders: "Undo forwarding changes",
   restoreDNS: "Restore DNS records",
   undoDNS: "Undo DNS restore",
   restoreCron: "Restore cron jobs",
@@ -344,6 +347,11 @@ function points() {
             : []),
           ...(!active.Directory && pointPart(p, "ssl") && (isAdmin() || state.SSLRecovery)
             ? [btn("SSL", () => sslReview(p), "", "lock")]
+            : []),
+          ...(!active.Directory &&
+          p.ForwardIndex &&
+          (isAdmin() || state.ForwardRecovery || state.DomainForwardRecovery)
+            ? [btn("Forwarders", () => forwardReview(p), "", "forward")]
             : []),
           ...(!active.Directory && p.FTPIndex && (isAdmin() || state.FTPRecovery)
             ? [btn("FTP accounts", () => ftpReview(p), "", "ftp")]
@@ -713,7 +721,9 @@ function jobs() {
     }
     if (j.CanRestoreMail) tools.append(btn("Choose messages", () => mailReview(j), "primary", "mail"));
     if (j.CanReview) tools.append(btn("Review changes", () => fileReview(j), "primary", "history"));
-    if (j.CanUndo && j.Action === "restoreFTP")
+    if (j.CanUndo && j.Action === "restoreForwarders")
+      tools.append(btn("Undo forwarding", () => forwardReview(j, true), "", "history"));
+    else if (j.CanUndo && j.Action === "restoreFTP")
       tools.append(btn("Undo FTP settings", () => undoFTP(j), "", "history"));
     else if (j.CanUndo && j.Action === "restoreSSL")
       tools.append(btn("Undo SSL restore", () => undoSSL(j), "", "history"));
@@ -740,6 +750,7 @@ function jobs() {
           el("strong", "", j.PlanName || labels[j.Action]),
           el("small", "", when(j.Created) + " · " + j.ID.slice(0, 12) + msg),
           ...jobProgress(j),
+          ...(j.Forwarded ? [forwardResult(j)] : []),
           ...(["restoreFTP", "undoFTP"].includes(j.Action) && j.Target ? [ftpResult(j)] : []),
           ...(["restoreSSL", "undoSSL"].includes(j.Action) && j.Target
             ? [
@@ -1029,6 +1040,12 @@ function settings() {
   const mailRecovery = el("input", "");
   mailRecovery.type = "checkbox";
   mailRecovery.checked = state.MailRecovery;
+  const forwardRecovery = el("input", "");
+  forwardRecovery.type = "checkbox";
+  forwardRecovery.checked = state.ForwardRecovery;
+  const domainForwardRecovery = el("input", "");
+  domainForwardRecovery.type = "checkbox";
+  domainForwardRecovery.checked = state.DomainForwardRecovery;
   const databaseRecovery = el("input", "");
   databaseRecovery.type = "checkbox";
   databaseRecovery.checked = state.DatabaseRecovery;
@@ -1066,6 +1083,8 @@ function settings() {
       SSLRecovery: sslRecovery.checked,
       FTPRecovery: ftpRecovery.checked,
       MailRecovery: mailRecovery.checked,
+      ForwardRecovery: forwardRecovery.checked,
+      DomainForwardRecovery: domainForwardRecovery.checked,
       OriginalRestore: originals.checked,
       Retention,
       Calendar,
@@ -1099,6 +1118,13 @@ function settings() {
               "p",
               "",
               "Account users and their applications can copy messages to another mailbox on this account or merge missing messages into the original mailbox.",
+            ),
+            el("label", "", forwardRecovery, "Allow the account to restore address forwarders"),
+            el("label", "", domainForwardRecovery, "Allow the account to restore domain forwarders"),
+            el(
+              "p",
+              "",
+              "Each grant lets the account and its applications redirect future mail to saved destinations, including recipients outside the account. Resellers do not inherit these permissions.",
             ),
             el("label", "", databaseRecovery, "Allow the account to download and restore MySQL backups"),
             el("label", "", postgresRecovery, "Allow the account to download and restore PostgreSQL backups"),
@@ -1177,7 +1203,8 @@ function modal(title, ...items) {
 }
 $("dialog").onclose = () => {
   browseID++;
-  if (!$("dialog").open && $("body").querySelector(".cron-private")) $("body").replaceChildren();
+  if (!$("dialog").open && $("body").querySelector(".cron-private,.forward-private"))
+    $("body").replaceChildren();
 };
 function confirmTask(action, data = {}, point) {
   if (
