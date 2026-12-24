@@ -151,6 +151,7 @@ touch /lab/unsafe
 ctl root '{"Action":"backup","Account":"alice"}' >/dev/null
 waitjob Failed
 printf %s "$status"|perl -MJSON::PP -0777 -ne 'my $s=decode_json($_)->{State};die unless @{$s->{Points}}==2 && $s->{Jobs}[0]{Problem}=~/Archive unavailable/'
+ctl root '{"Action":"saveCondition","Condition":{"Text":"Check the account and destination."}}' >/dev/null
 stop
 mv /tmp/primary /tmp/offline
 mirror=$(thebackup points alice mirror | perl -MJSON::PP -0777 -ne 'my $a=decode_json($_);die unless @$a==2;print $a->[1]{ID}')
@@ -160,8 +161,17 @@ cmp "$full" "$mirrored"
 deny thebackup restore-missing alice "$mirror" mirror --confirm-new-account
 mv /var/cpanel/users/alice /lab/alice.metadata
 sed -i 's/^alice:/oldalice:/' /etc/passwd
-deny thebackup restore-missing alice "$mirrorPartial" mirror --confirm-new-account
+review(){
+ if thebackup restore-missing alice "$1" mirror --confirm-new-account >/lab/review 2>/lab/err;then exit 1;fi
+ grep -q 'Check the account and destination.' /lab/review
+ grep -q -- '--accept-conditions' /lab/err
+ perl -MJSON::PP -0777 -ne 'my $a=decode_json($_)->{Approval};die unless length($a)==64;print $a' /lab/review
+}
+accepted=$(review "$mirror")
+partialTerms=$(review "$mirrorPartial")
+deny thebackup restore-missing alice "$mirror" mirror --confirm-new-account --accept-conditions "$partialTerms"
+deny thebackup restore-missing alice "$mirrorPartial" mirror --confirm-new-account --accept-conditions "$partialTerms"
 test ! -e /lab/restore-calls
-thebackup restore-missing alice "$mirror" mirror --confirm-new-account
+thebackup restore-missing alice "$mirror" mirror --confirm-new-account --accept-conditions "$accepted"
 test "$(cat /lab/restore-calls)" = called
 echo 'PASS: byte-identical offline mirror, refused partial and existing accounts, restricted archive handoff'

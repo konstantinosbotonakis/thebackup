@@ -237,7 +237,7 @@ func installVault(dir string, accounts []Account) error {
 			return err
 		}
 	}
-	files := []string{"destinations", storageFile}
+	files := []string{"destinations", storageFile, conditionsFile}
 	for _, a := range accounts {
 		if a.Held == nil {
 			return invalid

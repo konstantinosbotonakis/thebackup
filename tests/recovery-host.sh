@@ -76,6 +76,7 @@ if [[ $1 = source ]];then
  ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Databases","Disabled":true,"Scope":{"Parts":["mysql","postgres"],"MySQL":{"Mode":"only","Names":["alice_shop"],"MaxMiB":1024},"Postgres":{"Mode":"except","Names":["alice_logs"]}}}}' >/dev/null
  ctl root '{"Action":"accountTags","Account":"alice","Tags":["priority"]}' >/dev/null
  ctl root '{"Action":"saveGroup","Group":{"Filter":{"Status":"active","Rows":[[{"Field":"tag","Values":["priority"]}]]},"Plan":{"Name":"Shared web","Scope":{"Parts":["home"]}}}}' >/dev/null
+ ctl root '{"Action":"saveCondition","Condition":{"Text":"Verify recovery from the intended host."}}' >/dev/null
  storage_mode readonly
  vault init
  deny thebackup vault backup /storage/vault /etc/thebackup/alice.json
@@ -135,6 +136,7 @@ deny vault import "$point" --confirm-empty-host
 test "$(stat -c '%U:%a' /etc/thebackup)" = root:700
 test "$(stat -c '%U:%a' /etc/thebackup/alice.json)" = root:600
 grep -q us-east-1 /etc/thebackup/alice.env
+test "$(stat -c '%U:%a' /etc/thebackup/restore-conditions)" = root:600
 test -e /etc/thebackup/destinations
 test "$(stat -c '%U:%a' /etc/thebackup/storage-policies)" = root:600
 test ! -e /var/lib/thebackup/vault-schedule.json
@@ -198,6 +200,11 @@ for label in "" remote;do
  ctl root "$(printf '{"Action":"checkStorage","Account":"alice","Target":"%s"}' "$label")" | grep -q '"Pinned":true'
 done
 storage_mode active
+ctl root '{"Action":"restoreConditions"}' |grep -q 'Verify recovery from the intended host.'
+if ctl alice "$(printf '{"Action":"copy","Account":"alice","ID":"%s","Path":"homedir"}' "$rebuilt")" >/tmp/review 2>/tmp/challenge;then exit 1;fi
+grep -q '^428 ' /tmp/challenge
+grep -q 'Verify recovery from the intended host.' /tmp/review
+echo 'PASS: provider conditions restored from the encrypted vault and enforced immediately after reactivation'
 echo 'PASS: read-only mirror rebuilt without changing its policy, both repository identities verified'
 status=$(ctl root '{"Action":"status","Account":"alice"}')
 printf %s "$status" | perl -MJSON::PP -0777 -ne '

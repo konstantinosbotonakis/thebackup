@@ -140,6 +140,17 @@ func (s *Service) provision(ctx context.Context, q Request) error {
 	return s.reloadTenant(q.Account)
 }
 
+// Startup, enrolment and vault activation must attach the same server policies.
+func (s *Service) managedTenant(r Repository) (*Tenant, error) {
+	t, err := openTenant(r)
+	if err != nil {
+		return nil, err
+	}
+	t.groups = &s.groups
+	t.conditions = &s.conditions
+	return t, nil
+}
+
 func (s *Service) reloadTenant(name string) error {
 	a, err := loadAccount(name)
 	if err != nil {
@@ -149,14 +160,13 @@ func (s *Service) reloadTenant(name string) error {
 	if err != nil {
 		return err
 	}
-	t, err := openTenant(r)
+	t, err := s.managedTenant(r)
 	if err != nil {
 		return err
 	}
 	s.registryMu.Lock()
 	defer s.registryMu.Unlock()
 	updated := maps.Clone(s.tenants)
-	t.groups = &s.groups
 	updated[name] = t
 	s.tenants = updated
 	return nil

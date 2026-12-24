@@ -128,8 +128,26 @@ copy=$(thebackup recover alice "$point")
 test "$(find "$copy" -type f -printf '%P\n')" = mysql/alice_live.sql.gz
 entries=$(ctl alice "$(request databases '')")
 [[ $entries == *alice_live.sql.gz* && $entries != *sandbox* && $entries != *bob_live* ]]
-ctl alice "$(request restoreDatabase alice_live.sql.gz)" >/dev/null
+# Conditions never substitute for the current database permission.
+ctl root '{"Action":"saveCondition","Condition":{"Text":"Restore the selected database as a copy."}}' >/dev/null
+restore=$(request restoreDatabase alice_live.sql.gz)
+if review=$(ctl alice "$restore" 2>/tmp/condition-status);then exit 1;fi
+grep -q '^428 ' /tmp/condition-status
+accepted=$(printf %s "$review" | RESTORE="$restore" perl -MJSON::PP -0777 -ne '
+ my $d=decode_json($_);
+ die unless @{$d->{Items}}==1 && $d->{Items}[0]{Text} eq "Restore the selected database as a copy.";
+ my $q=decode_json($ENV{RESTORE});
+ $q->{Acceptance}={Ticket=>$d->{Ticket},Accepted=>[$d->{Items}[0]{ID}]};
+ print encode_json($q);')
+ctl root '{"Action":"policy","Account":"alice"}' >/dev/null
+denied alice "$accepted"
+no_user
+ctl root '{"Action":"policy","Account":"alice","DatabaseRecovery":true}' >/dev/null
+denied partner "$accepted"
+ctl alice "$accepted" >/dev/null
 waitjob Completed
+denied alice "$accepted"
+echo 'PASS: accepted terms did not bypass database access, actor checks or single-use enforcement'
 newdb=$(value Result)
 [[ $newdb =~ ^alice_tb[a-f0-9]{12}$ ]]
 test "$(mariadb -uroot -N -e "SELECT name FROM $newdb.inventory WHERE id=1")" = modified

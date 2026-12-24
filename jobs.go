@@ -18,6 +18,8 @@ import (
 )
 
 type Request struct {
+	Condition                                   *restoreCondition
+	Acceptance                                  *conditionAcceptance
 	Profile                                     *storagePolicy
 	Format                                      archiveFormat
 	Forward                                     *forwardSelection
@@ -62,6 +64,7 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
+	Conditions                             *conditionReceipt `json:",omitempty"`
 	Format                                 archiveFormat     `json:",omitempty"`
 	Forward                                *forwardSelection `json:",omitempty"`
 	ForwardKinds                           forwardGrants     `json:",omitzero"`
@@ -130,6 +133,8 @@ type State struct {
 	LastRequest, Checked, Indexed          time.Time
 }
 type Tenant struct {
+	conditions     *conditionStore
+	tickets        map[string]conditionTicket
 	storage        atomic.Pointer[Account]
 	managing       bool
 	groups         *groupStore
@@ -141,6 +146,7 @@ type Tenant struct {
 	previewWaiting atomic.Bool
 }
 type Service struct {
+	conditions conditionStore
 	groups     groupStore
 	queueMu    sync.Mutex
 	limits     QueueLimits
@@ -645,6 +651,9 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	if err := s.enqueue(j, q.Enqueue); err != nil {
 		return err
 	}
+	if err := t.acceptConditions(&s.Jobs[0], q, role, now); err != nil {
+		return err
+	}
 	return t.save(s)
 }
 
@@ -652,6 +661,9 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 	r := t.storageRepo()
 	if r.Held != nil || r.role(j.UID) == "" {
 		return nil, denied
+	}
+	if err := t.checkConditions(*j); err != nil {
+		return nil, err
 	}
 	switch j.Action {
 	case "sync":

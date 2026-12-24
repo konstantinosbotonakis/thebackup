@@ -129,6 +129,11 @@ async function api(Action, data = {}, Account = active?.Name) {
     headers: { "Content-Type": "application/json", "X-TheBackup": "1" },
     body: JSON.stringify({ Action, Account, ...data }),
   });
+  if (response.status === 428) {
+    const error = new Error("Review all restore conditions before continuing.");
+    error.review = await response.json();
+    throw error;
+  }
   if (!response.ok) {
     const reason = await response.text();
     const error = new Error(reason.length < 150 ? reason : "Request failed. Refresh the page to try again.");
@@ -249,7 +254,7 @@ function render() {
     );
     $("view")
       .querySelector(".empty")
-      .append(btn("Enrol account", enrol, "primary", "plus"));
+      .append(div("actions", restoreConditionsButton(), btn("Enrol account", enrol, "primary", "plus")));
     return;
   }
   if (tab === "vault") {
@@ -572,7 +577,7 @@ function overview() {
     "Accounts",
     "Accounts you can manage on this server.",
     btn("Refresh", () => load()),
-    ...(isAdmin() ? [btn("Enrol account", enrol, "primary", "plus")] : []),
+    ...(isAdmin() ? [restoreConditionsButton(), btn("Enrol account", enrol, "primary", "plus")] : []),
   );
   const rows = div("panel");
   const query = el("input", "");
@@ -824,6 +829,7 @@ function jobs() {
           el("strong", "", j.PlanName || labels[j.Action]),
           el("small", "", when(j.Created) + " · " + j.ID.slice(0, 12) + msg),
           ...jobProgress(j),
+          ...(j.Conditions ? [conditionReceipt(j)] : []),
           ...(j.Forwarded ? [forwardResult(j)] : []),
           ...(["restoreMailbox", "undoMailbox"].includes(j.Action) && j.Target ? [mailboxResult(j)] : []),
           ...(["restoreFTP", "undoFTP"].includes(j.Action) && j.Target ? [ftpResult(j)] : []),
@@ -1101,7 +1107,7 @@ function annotate(p) {
   );
 }
 function settings() {
-  head("Settings", active.Name + " · backup policy");
+  head("Settings", active.Name + " · backup policy", restoreConditionsButton());
   const schedule = calendarEditor(state.Schedule, state.Calendar);
   const format = formatEditor(state.Format);
   const retention = retentionEditor(state.Retention);
@@ -1292,7 +1298,10 @@ function modal(title, ...items) {
 }
 $("dialog").onclose = () => {
   browseID++;
-  if (!$("dialog").open && $("body").querySelector(".cron-private,.forward-private,.mailbox-private"))
+  if (
+    !$("dialog").open &&
+    $("body").querySelector(".cron-private,.forward-private,.mailbox-private,.conditions-private")
+  )
     $("body").replaceChildren();
 };
 function confirmTask(action, data = {}, point) {
@@ -1397,7 +1406,17 @@ function confirmTask(action, data = {}, point) {
   modal(details[0], ...children);
 }
 async function submit(action, data) {
-  await api(action, { ...data, Enqueue: true });
+  const account = active.Name,
+    seq = browseID;
+  try {
+    await api(action, { ...data, Enqueue: true }, account);
+  } catch (error) {
+    if (!error.review || data.Acceptance) throw error;
+    if (seq !== browseID || !$("dialog").open || active?.Name !== account) return;
+    confirmConditions(account, action, data, error.review);
+    return;
+  }
+  if (active?.Name !== account) return;
   $("dialog").close();
   notice();
   await load(active.Name, "activity");

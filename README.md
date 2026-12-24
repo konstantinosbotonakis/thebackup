@@ -106,6 +106,18 @@ Automatic retries start disabled. Set up to three additional attempts for eligib
 
 Set a run time or full backup age to show warnings in **Queue**. A partial backup cannot clear an overdue full backup warning. These warnings use the local catalogue. If you have changed a repository outside the service, refresh its catalogue in **Settings**.
 
+### Restore conditions
+
+In WHM, open **Settings → Restore conditions** or **Accounts → Restore conditions**. Only server administrators can add, edit, disable or remove conditions. They apply across the server. With no enabled conditions, restores use their usual confirmation.
+
+Add one statement per checkbox. For example, “I checked the destination and the backup date.” The limit is 24 conditions of up to 1,000 characters each. Text displays literally, including any markup. Clear **Require acceptance before restores and undo** to save a disabled draft.
+
+Administrators, resellers and cPanel users must accept every enabled condition for each restore, including separate copies and undo requests. This does not grant any additional access. Previews and downloads keep their existing permissions. Each review lasts ten minutes and applies to one operator, account and request. Closing the review queues nothing.
+
+When the active terms change, waiting restores with different terms stop with **Conflict**. Review the operation again to submit it under the new terms. A running restore continues. **Activity** records the operator’s role, number of conditions accepted and version. Compare the version with **Restore conditions** in WHM. History does not keep the text of old versions.
+
+Clients using `thebackup ctl` receive HTTP 428 and a JSON review on standard output when acceptance is required. After reviewing the text, resubmit the same request with an `Acceptance` object containing the returned `Ticket` and an `Accepted` array of every item ID in display order. A ticket expires on service restart or after use. The service keeps up to 16 pending reviews per operator and account. A process running as the same Linux user can also submit requests. Acceptance records the account’s action, without verifying who was at the keyboard.
+
 ### Restore files to their original locations
 
 Choose **Restore → Prepare preview**, then open **Activity → Review changes**. The preview lists missing files, differences, unchanged paths and skipped items. A preview lasts 30 minutes. By default, the service adds missing files and folders. Select **Replace existing files that differ** to replace reviewed versions too. It leaves files found only in the current account in place.
@@ -239,6 +251,7 @@ node --check panel/groups.js
 node --check panel/database-rules.js
 node --check panel/recovery.js
 node --check panel/queue.js
+node --check panel/conditions.js
 node --check panel/storage.js
 node --check panel/dns.js
 node --check panel/cron.js
@@ -254,6 +267,8 @@ bash packaging/restic.sh
 Set `TEST_PERFORMANCE=1` to include the 64 MiB storage test and a 16 MiB comparison of archive size, additional packed bytes and verification time. The comparison uses the same mix of repetitive and random data for each format. Without `TEST_RESTIC`, Go skips repository integration tests. The build writes a Linux x86-64 archive under `dist/`. The restic executable is a separate dependency. The second script builds [restic 0.20.0](https://github.com/restic/restic/releases/tag/v0.20.0) with Go 1.27.5 and security updates to the SFTP, networking and crypto dependencies. It writes `dist/restic-linux-amd64`. The installer verifies that build's digest. The upstream release binary has a different digest. Restic and its dependencies retain their own licences.
 
 For the isolated Linux tests, run `bash tests/linux.sh`. Set `TEST_RCLONE` to an absolute path to the Linux amd64 rclone 1.76.1 executable to include the authenticated, loopback-only S3 test. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, scoped jobs, account filters, repository recovery and the install scripts. Test doubles stand in for cPanel registration, UAPI, systemd and the account packager.
+
+The conditions test runs local restores as separate Linux users. It checks stale decisions, restarts, reseller isolation, in-place recovery and undo. The two-host recovery drill verifies that a replacement server enforces the recovered conditions as soon as the account is active.
 
 The mail tests run Dovecot locally with synthetic messages and no network listeners. They recreate an address in both Maildir and mdbox, recover messages, check quota changes and undo through Dovecot’s quota plugin, and verify that another account’s mail stays intact. A licensed lab still needs to confirm cPanel’s inventory fields, plan limits, feature grants, Dovecot user mapping and suppression of the welcome email.
 
@@ -332,7 +347,7 @@ Use a separate local or SFTP repository for the recovery vault. Keep an independ
 
 Initialise once. The daily time is UTC. Use `off` instead of a time to link the vault for manual runs only. WHM administrators can then use **Recovery vault** to change the schedule, run a backup and see the last service-run result. Manual CLI backups are visible through `vault points`. The service checks the repository data before marking a new vault snapshot ready.
 
-The vault includes private configuration files, account and secondary keys, repository identities, destination policies, access settings, schedules, named jobs, account queue policies, retention, alert recipients, notes and protection flags. It leaves out server worker limits, queued work, restore previews, download links, live job history and the vault schedule itself. Keep regular files and directories under `/etc/thebackup` private to root. The vault refuses symlinks and hard links to its own password file. Refresh it after enrolment, key changes and changes to protection rules. Refresh the account catalogue first when upgrading from a build that did not record original snapshot identifiers.
+The vault includes private configuration files, account and secondary keys, repository identities, destination policies, server-wide restore conditions, access settings, schedules, named jobs, account queue policies, retention, alert recipients, notes and protection flags. It leaves out server worker limits, queued work, restore previews, download links, live job history and the vault schedule itself. Keep regular files and directories under `/etc/thebackup` private to root. The vault refuses symlinks and hard links to its own password file. Refresh it after enrolment, key changes and changes to protection rules. Refresh the account catalogue first when upgrading from a build that did not record original snapshot identifiers.
 
 ### Recover to a clean host
 
@@ -367,6 +382,8 @@ Automatic expiry stays suspended after activation. In WHM, review each account�
 
 The experimental `restore-missing` command delegates account creation to cPanel's [restricted restore](https://docs.cpanel.net/whm/scripts/the-restorepkg-script/). It refuses an existing account and requires an explicit creation flag. It passes the verified archive to cPanel for an archive job, or the verified package directory for an incremental point. Restricted restore may skip components, including addon domains. Review the cPanel report and verify files, databases, mail, DNS, access and account ownership separately. Do not treat process exit as proof of recovery.
 
+With restore conditions enabled, running `./thebackup restore-missing labuser "$POINT" --confirm-new-account` displays the conditions and exits before staging the account. After reviewing every item, repeat the command with `--accept-conditions "$APPROVAL"` using the displayed `Approval` value. The value is specific to the account, repository, recovery point and terms. Without enabled conditions, the creation flag is sufficient. Staging files for inspection with `recover` and `archive` does not create an account.
+
 The included uninstall script removes the plugin and service. It retains keys, state and repositories.
 
 ## Compatibility and release status
@@ -383,7 +400,7 @@ The `manageBackupJob` and `manageAccountFilter` help entries describe OR within 
 | Shared jobs | Live account filters, grouped alternatives and conditions, tag management, automatic enrolment, per-account scheduling receipts and paused recovery | Licensed quota and suspension behaviour, reusable filter libraries, delegated management and encryption-state filters |
 | Destinations | WHM profiles, connection limits, local disk thresholds, read-only and disabled modes, repository identity checks, online secondary setup, local, SFTP and loopback S3 recovery | Hosted provider acceptance, remote capacity reporting, object lock, cloning, and delegated destination permissions |
 | Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, missing mailbox creation, quota recovery and undo, address and domain forwarders, MySQL, MariaDB and PostgreSQL recovery to new databases, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging | Real account recovery, in-place component restores, restricted mailbox creation, catch-alls and filters, database users and grants, licensed mail, database, DNS, cron, SSL and FTP acceptance |
-| Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, run time and backup age warnings, email alerts, notes, protection, retention and integrity checks | Hooks, additional notification providers, per-job monitoring, MFA, advanced permissions, provider-defined restore conditions and [privacy settings](https://docs.jetbackup.com/v5.4/api/Settings/manageSettingsPrivacy.html) |
+| Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, run time and backup age warnings, email alerts, notes, provider-defined restore conditions, protection, retention and integrity checks | Hooks, additional notification providers, per-job monitoring, MFA, advanced permissions and [privacy settings](https://docs.jetbackup.com/v5.4/api/Settings/manageSettingsPrivacy.html) |
 | Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs, cloning and full server rebuild |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, reseller permissions and panel acceptance |
 

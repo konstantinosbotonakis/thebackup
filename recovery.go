@@ -28,8 +28,14 @@ func requireAbsent(name string) error {
 
 // Offline recovery only. No overwrite, force, reseller or unrestricted flags.
 // A cPanel exit status alone is not evidence that every component was restored.
-func (r Repository) restoreMissing(ctx context.Context, id string) error {
+func (r Repository) restoreMissing(ctx context.Context, id, accepted string) error {
+	if !digest.MatchString(id) {
+		return invalid
+	}
 	if err := requireAbsent(r.Name); err != nil {
+		return err
+	}
+	if err := r.checkOfflineConditions(id, accepted, true); err != nil {
 		return err
 	}
 	dest, err := r.restoreTree(ctx, id, "cpmove-"+r.Name, true)
@@ -38,6 +44,9 @@ func (r Repository) restoreMissing(ctx context.Context, id string) error {
 	}
 	fmt.Println("Verified recovery package:", dest)
 	if err = requireAbsent(r.Name); err != nil {
+		return err
+	}
+	if err = r.checkOfflineConditions(id, accepted, false); err != nil {
 		return err
 	}
 	cmd := exec.CommandContext(ctx, "/usr/local/cpanel/scripts/restorepkg", "--restricted", dest)

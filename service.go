@@ -30,6 +30,7 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	Conditions    *conditionView    `json:",omitempty"`
 	CopyPoints    []Point           `json:",omitempty"`
 	Storage       *storageView      `json:",omitempty"`
 	StorageCheck  *storageCheck     `json:",omitempty"`
@@ -86,6 +87,8 @@ func (t *Tenant) beginRead(ctx context.Context, action string) bool {
 func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, error) {
 	var res Result
 	switch q.Action {
+	case "restoreConditions", "saveCondition", "removeCondition":
+		return s.conditions.manage(q, uid)
 	case "copyPoints", "storage", "saveStorage", "removeStorage", "attachStorage", "checkStorage":
 		return s.storageAction(ctx, q, uid)
 	case "groupProfiles", "groupJobs", "saveGroup", "removeGroup", "previewGroup", "runGroup":
@@ -535,6 +538,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 			j.PlanID, j.PlanName, j.GroupVersion = "", "", ""
 			j.CleanupUser = ""
 			if j.UID != uid {
+				j.Conditions = nil
 				if j.Action == "downloadArchive" && j.Target != "" {
 					j.Point = ""
 				}
@@ -592,12 +596,18 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.dispatch(r.Context(), q, uid)
 	if err != nil {
+		if review, ok := err.(*conditionReview); ok {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusPreconditionRequired)
+			json.NewEncoder(w).Encode(review)
+			return
+		}
 		switch err {
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, missing, storageUnknown, storageFull, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
+		case invalid, invalidCondition, missing, storageUnknown, storageFull, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
-		case storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
+		case conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)
 		default:
 			http.Error(w, "Operation unavailable. Check the service log.", 500)
@@ -615,6 +625,10 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	svc := Service{limits: limits, vaultWake: make(chan struct{}, 1), tenants: map[string]*Tenant{}, wake: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
+	svc.conditions.policy, err = loadConditions(configDir)
+	if err != nil {
+		return errors.New("invalid or unreadable restore conditions")
+	}
 	svc.groups.jobs, err = loadGroups(configDir)
 	if err != nil {
 		return err
@@ -641,11 +655,10 @@ func serve(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		t, err := openTenant(r)
+		t, err := svc.managedTenant(r)
 		if err != nil {
 			return err
 		}
-		t.groups = &svc.groups
 		svc.tenants[a.Name] = t
 	}
 	if st, err := os.Lstat(socket); err == nil {

@@ -1631,3 +1631,110 @@ dialog select {
     justify-content: flex-start;
   }
 }
+.condition-list {
+  border-block: 1px solid var(--line);
+  margin-top: 20px;
+}
+.condition-list > * + * {
+  border-top: 1px solid var(--line);
+}
+.condition-row,
+.condition-check {
+  padding: 16px 3px;
+}
+.condition-row .actions {
+  margin-top: 10px;
+}
+.condition-row .actions button {
+  min-height: 36px;
+  padding: 6px 12px;
+}
+.condition-row .condition-text {
+  margin-top: 5px;
+}
+.condition-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  cursor: pointer;
+}
+.condition-check input {
+  flex: none;
+  margin: 2px 0 0;
+}
+.condition-check:has(:checked) {
+  background: var(--soft);
+}
+.condition-list .condition-check {
+  padding-inline: 12px;
+}
+.condition-text,
+.condition-target {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+.condition-target {
+  display: block;
+  margin-top: 8px;
+  font-size: 14px;
+}
+.condition-editor {
+  display: grid;
+  gap: 8px;
+  margin-top: 20px;
+  font-weight: 600;
+}
+.condition-editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  min-height: 120px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.5;
+  padding: 12px;
+}
+.condition-editor textarea:focus-visible {
+  outline: 3px solid #7990ff;
+  outline-offset: 3px;
+}
+.condition-sample,
+dialog .condition-empty {
+  background: var(--bg);
+  padding: 16px;
+  border-radius: 10px;
+  margin-top: 20px;
+}
+.condition-error:not(:empty) {
+  margin-top: 14px;
+}
+.condition-actions {
+  justify-content: flex-end;
+  position: sticky;
+  bottom: -26px;
+  background: var(--paper);
+  padding-block: 12px;
+}
+.condition-actions span {
+  margin-right: auto;
+}
+@media (max-width: 680px) {
+  .condition-actions {
+    bottom: -17px;
+  }
+  .condition-actions span {
+    flex-basis: 100%;
+  }
+  .condition-actions button {
+    padding-inline: 10px;
+  }
+  .condition-actions .primary svg {
+    display: none;
+  }
+}

@@ -175,6 +175,27 @@ func TestVaultFileIntegrity(t *testing.T) {
 			t.Fatal("unsafe or corrupted vault accepted")
 		}
 	}
+	// A checksum alone cannot make a malformed or duplicate provider rule valid.
+	policy := testConditions(t)
+	store := func(p conditionPolicy) {
+		t.Helper()
+		path := filepath.Join(dir, conditionsFile)
+		must(t, writeJSON(path, p))
+		sum, err := fileDigest(path)
+		must(t, err)
+		m.Files[conditionsFile] = sum
+		must(t, writeJSON(manifest, m))
+	}
+	store(policy)
+	_, _, err = readVault(dir)
+	must(t, err)
+	store(conditionPolicy{})
+	reject()
+	duplicate := testConditions(t)
+	duplicate.Items[1].ID = duplicate.Items[0].ID
+	store(duplicate)
+	reject()
+	store(policy)
 	bad := m
 	bad.Schema = 99
 	must(t, writeJSON(manifest, bad))
