@@ -30,6 +30,9 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	CopyPoints    []Point           `json:",omitempty"`
+	Storage       *storageView      `json:",omitempty"`
+	StorageCheck  *storageCheck     `json:",omitempty"`
 	Forward       *forwardReview    `json:",omitempty"`
 	GroupProfiles map[string]string `json:",omitempty"`
 	Groups        []GroupJob        `json:",omitempty"`
@@ -82,6 +85,8 @@ func (t *Tenant) beginRead(ctx context.Context, action string) bool {
 func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, error) {
 	var res Result
 	switch q.Action {
+	case "copyPoints", "storage", "saveStorage", "removeStorage", "attachStorage", "checkStorage":
+		return s.storageAction(ctx, q, uid)
 	case "groupProfiles", "groupJobs", "saveGroup", "removeGroup", "previewGroup", "runGroup":
 		return s.groupAction(ctx, q, uid)
 	}
@@ -122,7 +127,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 			if uid == 0 {
 				item.Held = t.repo.Held != nil
 				item.ExpiryHold = state.ExpiryHold
-				for _, cp := range t.repo.Copies {
+				for _, cp := range t.storageRepo().Copies {
 					item.Copies = append(item.Copies, cp.Label)
 				}
 			}
@@ -503,6 +508,9 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 			j.PlanID, j.PlanName, j.GroupVersion = "", "", ""
 			j.CleanupUser = ""
 			if j.UID != uid {
+				if j.Action == "downloadArchive" && j.Target != "" {
+					j.Point = ""
+				}
 				j.Format = ""
 			}
 		}
@@ -560,9 +568,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch err {
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, missing, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
+		case invalid, missing, storageUnknown, storageFull, storageProtected, storagePaused, storageMismatch, archiveIncomplete, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
-		case forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
+		case storageChanged, storageInUse, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)
 		default:
 			http.Error(w, "Operation unavailable. Check the service log.", 500)

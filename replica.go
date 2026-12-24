@@ -28,7 +28,24 @@ func (a Account) validateCopies() error {
 		ids[cp.KeyID] = true
 		destinations[cp.Repo] = true
 	}
+	for key, id := range a.RepositoryIDs {
+		if !ids[key] || !digest.MatchString(id) {
+			return invalid
+		}
+	}
 	return nil
+}
+
+func (r Repository) namedCopy(label string) (Repository, error) {
+	if !username.MatchString(label) {
+		return Repository{}, invalid
+	}
+	for _, cp := range r.Copies {
+		if cp.Label == label {
+			return r.secondary(cp), nil
+		}
+	}
+	return Repository{}, missing
 }
 
 func (r Repository) secondary(cp Replica) Repository {
@@ -50,38 +67,61 @@ func addCopy(ctx context.Context, name, label, dest string) error {
 	if err != nil {
 		return err
 	}
+	_, err = initialiseCopy(ctx, a, label, dest)
+	if err == nil {
+		fmt.Println("Secondary added. Refresh your recovery vault, restart the service and run Sync copies.")
+	}
+	return err
+}
+func initialiseCopy(ctx context.Context, a Account, label, dest string) (Account, error) {
 	if a.Held != nil {
-		return onHold
+		return a, onHold
 	}
 	cp := Replica{Label: label, Repo: dest, KeyID: token()}
 	a.Copies = append(a.Copies, cp)
-	if err = a.validateCopies(); err != nil {
-		return err
+	if err := a.validateCopies(); err != nil {
+		return a, err
 	}
 	r, err := repository(a)
 	if err != nil {
-		return err
+		return a, err
+	}
+	if err = r.verifyIdentity(ctx); err != nil {
+		return a, err
 	}
 	dst := r.sourceForCopy(cp)
+	if _, err = dst.storageArgs([]string{"init"}); err != nil {
+		return a, err
+	}
 	if err = createKey(dst.Key); err != nil {
-		return err
+		return a, err
 	}
-	if err = dst.run(ctx, dst.Work, nil, "init", "--copy-chunker-params"); err != nil {
-		return fmt.Errorf("secondary initialisation failed, key retained in %s: %w", dst.Key, err)
+	id, err := dst.initStorage(ctx, true)
+	if err != nil {
+		return a, fmt.Errorf("secondary initialisation failed, key retained in %s: %w", dst.Key, err)
 	}
-	if err = writeJSON(filepath.Join(configDir, name+".json"), a); err != nil {
-		return err
+	if a.RepositoryIDs == nil {
+		a.RepositoryIDs = map[string]string{}
 	}
-	fmt.Println("Secondary added. Refresh your recovery vault, restart the service and run Sync copies.")
-	return nil
+	a.RepositoryIDs[cp.KeyID] = id
+	return a, writeJSON(filepath.Join(configDir, a.Name+".json"), a)
 }
 
 func (r Repository) replicate(ctx context.Context) error {
 	var failures []error
+	if len(r.Copies) > 0 {
+		if err := r.verifyIdentity(ctx); err != nil {
+			return errors.Join(incompleteCopy, err)
+		}
+	}
 	for _, cp := range r.Copies {
 		dst := r.sourceForCopy(cp)
 		if err := private(dst.Key, false); err != nil {
 			failures = append(failures, fmt.Errorf("%w: %s key unavailable", incompleteCopy, cp.Label))
+			continue
+		}
+		if err := dst.checkWrite(ctx, "copy"); err != nil {
+			failures = append(failures, errors.Join(incompleteCopy, err))
 			continue
 		}
 		if err := dst.run(ctx, dst.Work, nil, "copy", "--host", r.ID, "--tag", "ready"); err != nil {

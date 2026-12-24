@@ -140,9 +140,13 @@ func rebuild(ctx context.Context, name, label string) error {
 	}()
 	r.Repo = dest
 	r.Env = append(r.Env, "RESTIC_FROM_REPOSITORY="+src.Repo, "RESTIC_FROM_PASSWORD_FILE="+src.Key)
-	if err = r.run(ctx, r.Work, nil, "init", "--copy-chunker-params"); err != nil {
+	newID, err := r.initStorage(ctx, true)
+	if err != nil {
 		return err
 	}
+	// Check the newly created target against its own identity without
+	// altering the held account's original binding until verification.
+	r.RepositoryIDs = map[string]string{a.ID: newID}
 	if err = r.run(ctx, r.Work, nil, "copy", "--host", a.ID, "--tag", "ready"); err != nil {
 		return err
 	}
@@ -163,6 +167,10 @@ func rebuild(ctx context.Context, name, label string) error {
 	// ambiguous. Keep the verified data in that case.
 	incomplete = false
 	a.Repo = dest
+	if a.RepositoryIDs == nil {
+		a.RepositoryIDs = map[string]string{}
+	}
+	a.RepositoryIDs[a.ID] = newID
 	a.Held.Rebuilt = true
 	if err = writeJSON(filepath.Join(configDir, name+".json"), a); err != nil {
 		return err

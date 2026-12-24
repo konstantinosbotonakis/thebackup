@@ -69,6 +69,27 @@ Each account runs through its own queue. Check **Activity** for the result. A jo
 
 After a vault import, shared jobs start paused. Review the current members, destination and retention before resuming each job. A due schedule can start immediately after you resume it.
 
+### Storage in WHM
+
+Only a WHM administrator can manage destinations. The server administrator supplies the locations in `/etc/thebackup/destinations` and keeps credentials on the server. The built-in **local** location uses `/var/lib/thebackup/repositories`. A local copy shares the server’s failure risk, so keep an independent copy off site.
+
+1. Open **Storage → New destination**. Choose a server location and a name such as `daily`. The first enrolment creates a separate `thebackup-daily` folder below that location. An unused profile can be removed without deleting stored data.
+2. Select an account and choose **Add secondary copy**. Pick a destination and give the copy a label. The service creates a new repository and key without restarting. Back up the updated recovery vault and keep its key separately.
+3. Choose **Sync copies**. Check **Activity** for the result, then **Storage → Check storage** for the identity and recovery point count. A successful connection only confirms that the repository opens and its metadata can be read. Use **Settings → Check all data** to read every block in the primary.
+4. To recover when the primary is unavailable, choose **Recovery points** beside the secondary. Select a point, choose the archive format and collect the download in **Activity** within 30 minutes. Only the requesting administrator can fetch it. For accounts on a disaster recovery hold, use the offline commands below.
+
+**Check storage** uses restic’s raw-data statistic for bytes referenced by snapshots. Provider billing may also include indexes, unused packs and retained object versions. For newly created repositories the service records the repository ID and rejects an unexpected ID even if the password works. Older repositories without a recorded ID are labelled accordingly.
+
+| Access | Effect on operations through TheBackup |
+| --- | --- |
+| Active | Allows new backups, inspection, recovery, replication and configured expiry. |
+| Read-only | Allows inspection and recovery without writing repository locks. Blocks new captures, normal replication, expiry and compaction. An offline rebuild can read a held account’s secondary into a fresh primary. |
+| Disabled | Stops repository access and removes the destination from enrolment choices. Files already prepared for download retain their usual expiry. |
+
+Location settings also apply to destinations below them. Change a policy between jobs. Local disk limits use the whole volume’s occupied percentage. The service checks usage before initialisation, capture and copies. A threshold of zero disables this check. A running transfer can still cross the threshold. Connection limits apply per restic operation, separately from WHM’s queue worker limits.
+
+TheBackup’s access rules do not enforce immutability at the provider. Keep repository maintenance separate from unlocked reads. If an endpoint changes on the server, review its settings and existing repositories before resuming enrolment. Existing accounts keep their stored repository addresses. The configuration vault uses its own destination and schedule.
+
 ### Managing the queue
 
 WHM administrators can open **Queue** to see work across accounts. Select an account name to check its activity. For a waiting job, you can change priority, pause, resume or cancel it. A customer or reseller can cancel their own request in **Activity** and have one request waiting per account.
@@ -199,6 +220,7 @@ node --check panel/groups.js
 node --check panel/database-rules.js
 node --check panel/recovery.js
 node --check panel/queue.js
+node --check panel/storage.js
 node --check panel/dns.js
 node --check panel/cron.js
 node --check panel/ssl.js
@@ -235,6 +257,8 @@ Run `bash tests/postgres-run.sh` for PostgreSQL 16. The test uses local peer aut
 
 Set `TEST_PERFORMANCE=1` when running the PostgreSQL test to add a million-row table. The test measures two captures separated by a one-row edit, restores the second capture and compares the entire table with an ordered binary export. Times include queue polling. The synthetic rows compress well, so use a representative workload to estimate production capacity.
 
+The storage test checks profile access, local capacity limits, on-demand secondary creation and recovery through SFTP and optional loopback S3. It replaces a synthetic repository with a different one that accepts the same password and checks that the original identity is enforced. It also recovers a downloadable archive from a read-only secondary while the primary is offline.
+
 The Linux suite also starts two separate containers for a disaster recovery drill. Only the test repositories and a separately mounted vault key survive between hosts. The drill checks a changed account identity, an offline primary, a rebuilt repository, protected snapshots and the expiry hold.
 
 ## Lab setup
@@ -255,7 +279,7 @@ For S3-compatible storage, configure an HTTPS repository prefix and set the appr
 
 For an administrator-only directory, use `./thebackup enrol-directory reports /srv/reports sftp:backup-lab:/backups/reports`. Use a trusted tree with a root-owned path. The source must be separate from the repository. The capture stays on one filesystem. Administrators can browse and download the content or run `./thebackup recover reports "$POINT"` to recover it privately.
 
-To add another destination, run `./thebackup add-copy labuser mirror sftp:second-lab:/backups/labuser`. Update the recovery vault and restart the service. In Settings, choose **Sync copies**. Each new backup copies available recovery points before expiry runs. If a copy fails, the primary keeps its history. Each secondary uses its own key. Primary expiry never removes secondary data, so monitor storage separately.
+For command-line setup of a secondary, run `./thebackup add-copy labuser mirror sftp:second-lab:/backups/labuser`. Update the recovery vault and restart the service. In Settings, choose **Sync copies**. Each new backup copies available recovery points before expiry runs. If a copy fails, the primary keeps its history. Each secondary uses its own key. Primary expiry never removes secondary data, so monitor storage separately.
 
 An absolute local directory works for testing. Enrolment creates a new key and initialises a repository. It does not import an existing backup set. Add `--reseller` only if you intend to give the current reseller access. Restarting interrupts active work, so enrol accounts before scheduling jobs.
 
@@ -284,7 +308,7 @@ Use a separate local or SFTP repository for the recovery vault. Keep an independ
 
 Initialise once. The daily time is UTC. Use `off` instead of a time to link the vault for manual runs only. WHM administrators can then use **Recovery vault** to change the schedule, run a backup and see the last service-run result. Manual CLI backups are visible through `vault points`. The service checks the repository data before marking a new vault snapshot ready.
 
-The vault includes private configuration files, account and secondary keys, access settings, schedules, named jobs, account queue policies, retention, alert recipients, notes and protection flags. It leaves out server worker limits, queued work, restore previews, download links, live job history and the vault schedule itself. Keep regular files and directories under `/etc/thebackup` private to root. The vault refuses symlinks and hard links to its own password file. Refresh it after enrolment, key changes and changes to protection rules. Refresh the account catalogue first when upgrading from a build that did not record original snapshot identifiers.
+The vault includes private configuration files, account and secondary keys, repository identities, destination policies, access settings, schedules, named jobs, account queue policies, retention, alert recipients, notes and protection flags. It leaves out server worker limits, queued work, restore previews, download links, live job history and the vault schedule itself. Keep regular files and directories under `/etc/thebackup` private to root. The vault refuses symlinks and hard links to its own password file. Refresh it after enrolment, key changes and changes to protection rules. Refresh the account catalogue first when upgrading from a build that did not record original snapshot identifiers.
 
 ### Recover to a clean host
 
@@ -323,13 +347,13 @@ The included uninstall script removes the plugin and service. It retains keys, s
 
 ## Compatibility and release status
 
-The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and available integration types. The `manageBackupJob` and `manageAccountFilter` help entries describe OR within a filter row and AND between rows. TheBackup stores the rules with each shared job. The `manageBackupJob` and `listBackups` help entries list incremental, archived and compressed structures. TheBackup uses standard tar and gzip archives alongside its own file snapshots. This is an independent implementation. It does not read JetBackup's private storage format.
+The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and available integration types. The `manageBackupJob` and `manageAccountFilter` help entries describe OR within a filter row and AND between rows. TheBackup stores the rules with each shared job. The `manageBackupJob` and `listBackups` help entries list incremental, archived and compressed structures. TheBackup uses standard tar and gzip archives alongside its own file snapshots. The `manageDestination` help entry covers read-only and disabled modes, disk limits, connection settings and provider object lock. This is an independent implementation. It does not read JetBackup's private storage format.
 
 | Area | Current coverage | Still to verify or implement |
 | --- | --- | --- |
 | Account backup | Named jobs, selected components, database name and size filters, file rules, multiple schedules, independent retention, encrypted snapshots, directory jobs, tar and gzip archives | Licensed cpmove package and restore compatibility |
 | Shared jobs | Live account filters, grouped alternatives and conditions, tag management, automatic enrolment, per-account scheduling receipts and paused recovery | Licensed quota and suspension behaviour, reusable filter libraries, delegated management and encryption-state filters |
-| Destinations | Local disk, SFTP, local S3 protocol tests and secondary copies | Cloud backend acceptance, destination management, immutable storage and capacity controls |
+| Destinations | WHM profiles, connection limits, local disk thresholds, read-only and disabled modes, repository identity checks, online secondary setup, local, SFTP and loopback S3 recovery | Hosted provider acceptance, remote capacity reporting, object lock, cloning, and delegated destination permissions |
 | Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, address and domain forwarders, MySQL, MariaDB and PostgreSQL recovery to new databases, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging | Real account recovery, in-place component restores, email account settings, catch-alls and filters, database users and grants, licensed mail, database, DNS, cron, SSL and FTP acceptance |
 | Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, run time and backup age warnings, email alerts, notes, protection, retention and integrity checks | Hooks, additional notification providers, per-job monitoring, MFA and advanced permissions |
 | Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs, cloning and full server rebuild |

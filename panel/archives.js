@@ -17,7 +17,7 @@ function formatEditor(value) {
   return { box, element: div("archive-format", el("label", "", "Backup format", box), description) };
 }
 
-function archiveDownload(point) {
+function archiveDownload(point, copy = "") {
   const admin = isAdmin();
   const whole = active.Directory
     ? "Server directory"
@@ -33,7 +33,7 @@ function archiveDownload(point) {
   const details = div("archive-details");
   const prepare = btn(
     "Prepare download",
-    () => submit("downloadArchive", { ID: point.ID, Path: scope.value, Format: format.value }),
+    () => submit("downloadArchive", { ID: point.ID, Path: scope.value, Format: format.value, Target: copy }),
     "primary",
     "down",
   );
@@ -82,7 +82,11 @@ function archiveDownload(point) {
   show();
   modal(
     admin ? "Download archive" : "Download home files",
-    el("p", "", active.Name + " · " + when(point.Time)),
+    el(
+      "p",
+      "",
+      [active.Name, copy ? "Secondary · " + copy : "", when(point.Time)].filter(Boolean).join(" · "),
+    ),
     div(
       "archive-options",
       ...(scope.options.length > 1 ? [el("label", "", "Contents", scope)] : []),

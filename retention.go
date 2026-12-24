@@ -130,6 +130,9 @@ func (r Repository) retainRun(ctx context.Context, s State, p BackupPlan, runID 
 	}
 	// Only pass full identifiers to forget. Never let a partial or empty list
 	// select other backups by policy. Compaction is a separate operation.
+	if err = r.checkWrite(ctx, "forget"); err != nil {
+		return pts, err
+	}
 	if err = r.run(ctx, r.Work, nil, "check"); err != nil {
 		return pts, err
 	}

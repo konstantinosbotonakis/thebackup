@@ -20,7 +20,7 @@ func (t *Tenant) claim(parent context.Context, id string, now time.Time) (func()
 	defer t.mu.Unlock()
 	state := t.state
 	i := state.jobIndex(id)
-	if parent.Err() != nil || t.repo.Held != nil || t.cancel != nil || i < 0 || !state.Jobs[i].ready(now) {
+	if parent.Err() != nil || t.repo.Held != nil || t.managing || t.cancel != nil || i < 0 || !state.Jobs[i].ready(now) {
 		return nil, nil
 	}
 	state.Jobs = slices.Clone(state.Jobs)
@@ -105,6 +105,16 @@ func problem(j Job, err error) string {
 		return "Check the current DNS zone and account permissions before trying again."
 	case errors.Is(err, missingAttribute):
 		return missingAttribute.Error()
+	case errors.Is(err, storageFull):
+		return storageFull.Error()
+	case errors.Is(err, storageProtected):
+		return storageProtected.Error()
+	case errors.Is(err, storagePaused):
+		return storagePaused.Error()
+	case errors.Is(err, storageMismatch):
+		return storageMismatch.Error()
+	case errors.Is(err, storageUnknown):
+		return storageUnknown.Error()
 	case errors.Is(err, archiveUnsafe), errors.Is(err, archiveIncomplete):
 		return "Archive unavailable. Check for unsafe links or unsupported files and verify repository integrity."
 	case errors.Is(err, denied):
@@ -259,7 +269,7 @@ func published(pts []Point, j Job) bool {
 }
 
 func (t *Tenant) captureJob(ctx context.Context, j *Job) ([]Point, error) {
-	r, s := t.repo, t.view()
+	r, s := t.storageRepo(), t.view()
 	var plan BackupPlan
 	var err error
 	if j.GroupVersion != "" {
@@ -289,6 +299,9 @@ func (t *Tenant) captureJob(ctx context.Context, j *Job) ([]Point, error) {
 		}
 	}
 	if j.Stage == "capture" {
+		if err = r.checkWrite(ctx, "backup"); err != nil {
+			return nil, err
+		}
 		var need int64
 		if r.Directory == "" {
 			group := plan.group()

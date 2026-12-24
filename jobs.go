@@ -18,6 +18,7 @@ import (
 )
 
 type Request struct {
+	Profile                                     *storagePolicy
 	Format                                      archiveFormat
 	Forward                                     *forwardSelection
 	ForwardRecovery, DomainForwardRecovery      bool
@@ -126,6 +127,8 @@ type State struct {
 	LastRequest, Checked, Indexed          time.Time
 }
 type Tenant struct {
+	storage        atomic.Pointer[Account]
+	managing       bool
 	groups         *groupStore
 	repo           Repository
 	mu             sync.Mutex
@@ -266,6 +269,9 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	s := t.state
+	if t.managing && q.Action != "scheduled" {
+		return busy
+	}
 	if role == "" {
 		return denied
 	}
@@ -421,7 +427,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 			return err
 		}
 	case "check", "index", "compact", "sync":
-		if q.Action == "sync" && len(t.repo.Copies) == 0 {
+		if q.Action == "sync" && len(t.storageRepo().Copies) == 0 {
 			return invalid
 		}
 		if uid != 0 {
@@ -560,6 +566,18 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if !t.allowsExport(uid, s, q.Action, q.Path) {
 			return denied
 		}
+		if q.Action == "downloadArchive" && q.Target != "" {
+			if uid != 0 {
+				return denied
+			}
+			if !digest.MatchString(q.ID) {
+				return invalid
+			}
+			if _, err := t.storageRepo().namedCopy(q.Target); err != nil {
+				return err
+			}
+			break
+		}
 		pt, ok := findPoint(s.Points, q.ID)
 		if !ok || q.Action == "downloadArchive" && q.Path == "homedir" && !pt.files() || (q.Action == "restoreDatabase" || q.Action == "downloadDatabase") && !pt.supports(string(dumpEngine(q.Path))) {
 			return invalid
@@ -594,7 +612,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	} else if q.Action == "restoreDNS" {
 		j.Point, j.Target, j.Overwrite, j.DNS = q.ID, q.Target, q.Overwrite, q.DNS
 	} else if q.Action == "downloadArchive" {
-		j.Point, j.Path, j.Format = q.ID, q.Path, q.Format
+		j.Point, j.Path, j.Format, j.Target = q.ID, q.Path, q.Format, q.Target
 	} else if q.Action == "copy" || q.Action == "download" || q.Action == "restoreDatabase" || q.Action == "downloadDatabase" || q.Action == "previewFiles" || q.Action == "prepareMail" {
 		j.Path = q.Path
 		j.Point = q.ID
@@ -607,7 +625,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 }
 
 func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
-	r := t.repo
+	r := t.storageRepo()
 	if r.Held != nil || r.role(j.UID) == "" {
 		return nil, denied
 	}
@@ -615,6 +633,9 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 	case "sync":
 		return nil, r.replicate(ctx)
 	case "compact":
+		if err := r.checkWrite(ctx, "prune"); err != nil {
+			return nil, err
+		}
 		return nil, r.run(ctx, r.Work, nil, "prune")
 	case "check":
 		return nil, r.run(ctx, r.Work, nil, "check", "--read-data")
@@ -637,6 +658,22 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 	case "applyFiles", "undoFiles":
 		return nil, t.commitFiles(ctx, *j)
 	case "copy", "download", "downloadArchive", "restoreDatabase", "downloadDatabase", "previewFiles", "prepareMail":
+		// A secondary archive never falls back to the primary. Resolve
+		// the label again at execution and read this copy's catalogue.
+		if j.Action == "downloadArchive" && j.Target != "" {
+			if j.UID != 0 {
+				return nil, denied
+			}
+			var err error
+			r, err = r.namedCopy(j.Target)
+			if err != nil {
+				return nil, err
+			}
+			if private(r.Key, false) != nil {
+				return nil, storageUnknown
+			}
+
+		}
 		pts, err := r.snapshots(ctx)
 		if err != nil {
 			return nil, err
@@ -717,7 +754,7 @@ func (t *Tenant) download(id string, uid uint32, now time.Time) (*os.File, strin
 	}
 	state := t.view()
 	for _, j := range state.Jobs {
-		if j.ID == id && (j.Action == "download" || j.Action == "downloadArchive" && t.allowsExport(uid, state, j.Action, j.Path) || j.Action == "downloadDatabase" && t.databaseAccess(uid, state, dumpEngine(j.Path))) && j.State == "Completed" && uid == j.UID && now.Before(j.Finished.Add(lifetime)) {
+		if j.ID == id && (j.Action == "download" || j.Action == "downloadArchive" && (j.Target == "" || uid == 0) && t.allowsExport(uid, state, j.Action, j.Path) || j.Action == "downloadDatabase" && t.databaseAccess(uid, state, dumpEngine(j.Path))) && j.State == "Completed" && uid == j.UID && now.Before(j.Finished.Add(lifetime)) {
 			f, err := os.Open(filepath.Join(t.repo.Work, "download-"+id))
 			return f, j.Result, err
 		}
@@ -798,12 +835,17 @@ func initialise(ctx context.Context, a Account) error {
 	if err != nil {
 		return err
 	}
+	if _, err = r.storageArgs([]string{"init"}); err != nil {
+		return err
+	}
 	if err = createKey(r.Key); err != nil {
 		return err
 	}
-	if err = r.run(ctx, r.Work, nil, "init"); err != nil {
+	id, err := r.initStorage(ctx, false)
+	if err != nil {
 		return fmt.Errorf("repository initialisation failed, key retained in %s: %w", r.Key, err)
 	}
+	a.RepositoryIDs = map[string]string{a.ID: id}
 	if err = writeJSON(p, a); err != nil {
 		return err
 	}

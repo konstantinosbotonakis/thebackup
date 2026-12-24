@@ -13,6 +13,11 @@ umask 077
 vault(){ thebackup vault "$1" /storage/vault /separate/vault.key "${@:2}"; }
 deny(){ if "$@" >/dev/null 2>&1;then echo "unexpected operation accepted";exit 1;fi; }
 ctl(){ printf '%s' "$2" | su -s /bin/sh "$1" -c '/usr/local/thebackup/thebackup ctl'; }
+storage_mode(){
+ local revision
+ revision=$(ctl root '{"Action":"storage"}'|perl -MJSON::PP -0777 -ne 'my ($p)=grep {$_->{Name} eq "archive"} @{decode_json($_)->{Storage}{Profiles}};print $p->{Version}')
+ ctl root "$(printf '{"Action":"saveStorage","Approval":"%s","Profile":{"Name":"archive","Mode":"%s","Connections":3,"DiskLimit":98}}' "$revision" "$1")" >/dev/null
+}
 start_queue(){
  thebackup serve &
  pid=$!
@@ -71,6 +76,7 @@ if [[ $1 = source ]];then
  ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Databases","Disabled":true,"Scope":{"Parts":["mysql","postgres"],"MySQL":{"Mode":"only","Names":["alice_shop"],"MaxMiB":1024},"Postgres":{"Mode":"except","Names":["alice_logs"]}}}}' >/dev/null
  ctl root '{"Action":"accountTags","Account":"alice","Tags":["priority"]}' >/dev/null
  ctl root '{"Action":"saveGroup","Group":{"Filter":{"Status":"active","Rows":[[{"Field":"tag","Values":["priority"]}]]},"Plan":{"Name":"Shared web","Scope":{"Parts":["home"]}}}}' >/dev/null
+ storage_mode readonly
  vault init
  deny thebackup vault backup /storage/vault /etc/thebackup/alice.json
  head -c 36 /dev/urandom | base64 >/root/reused.key
@@ -129,6 +135,7 @@ test "$(stat -c '%U:%a' /etc/thebackup)" = root:700
 test "$(stat -c '%U:%a' /etc/thebackup/alice.json)" = root:600
 grep -q us-east-1 /etc/thebackup/alice.env
 test -e /etc/thebackup/destinations
+test "$(stat -c '%U:%a' /etc/thebackup/storage-policies)" = root:600
 test ! -e /var/lib/thebackup/vault-schedule.json
 test -z "$(find /var/lib/thebackup -name state.json -print -quit)"
 echo 'PASS: read-only inspection, wrong key and unsafe import rejection, fresh-host installation'
@@ -182,6 +189,15 @@ deny ctl root '{"Action":"activateRecovery","Account":"alice","ID":"alice","Rebi
 ctl root "$activation" >/dev/null
 deny ctl root "$activation"
 deny ctl partner '{"Action":"list"}'
+ctl root '{"Action":"storage"}' |perl -MJSON::PP -0777 -ne '
+ my $d=decode_json($_)->{Storage};
+ my ($p)=grep {$_->{Name} eq "archive"} @{$d->{Profiles}};
+ die unless $p->{Mode} eq "readonly" && !$p->{Available} && $p->{DiskLimit}==98 && $p->{Connections}==3;'
+for label in "" remote;do
+ ctl root "$(printf '{"Action":"checkStorage","Account":"alice","Target":"%s"}' "$label")" | grep -q '"Pinned":true'
+done
+storage_mode active
+echo 'PASS: read-only mirror rebuilt without changing its policy, both repository identities verified'
 status=$(ctl root '{"Action":"status","Account":"alice"}')
 printf %s "$status" | perl -MJSON::PP -0777 -ne '
  my $s=decode_json($_)->{State};

@@ -86,13 +86,8 @@ func (s *Service) enrolMember(ctx context.Context, g GroupJob, who Identity) (*T
 	if err != nil || current.Version != g.Version || current.Plan.Disabled {
 		return nil, groupChanged
 	}
-	if g.Enrol == "local" {
-		if err = os.MkdirAll(path, 0700); err != nil {
-			return nil, err
-		}
-		if err = private(path, true); err != nil {
-			return nil, err
-		}
+	if err = prepareStorage(path); err != nil {
+		return nil, err
 	}
 	// A new namespace even for a reused name. Normal enrolment and former
 	// accounts' keys, repositories and reseller access are never inherited.

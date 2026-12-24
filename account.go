@@ -41,9 +41,10 @@ type Identity struct {
 }
 
 type Account struct {
-	Held      *recoveryHold `json:",omitempty"`
-	Copies    []Replica     `json:",omitempty"`
-	Directory string        `json:",omitempty"`
+	RepositoryIDs map[string]string `json:",omitempty"`
+	Held          *recoveryHold     `json:",omitempty"`
+	Copies        []Replica         `json:",omitempty"`
+	Directory     string            `json:",omitempty"`
 	Identity
 	ID       string
 	Repo     string

@@ -5,6 +5,7 @@ const art = {
   accounts:
     "M3 20v-2a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v2M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M17 4q6 3 0 6M18 14q4 1 3 6",
   plans: "M4 5h16v16H4zM8 3v4M16 3v4M4 10h16M8 15h3M8 18h6",
+  storage: "M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0v7a9 3 0 0 0 18 0V5M3 12v7a9 3 0 0 0 18 0v-7",
   vault: "M4 4h16v16H4zM7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0M12 9v6m-3-3h6",
   activity: "M2 12h5l3-9 4 18 3-9h5",
   queue: "M4 5h16M4 11h10M4 17h7M17 14l5 4-5 4z",
@@ -105,6 +106,7 @@ const tabs = {
   plans: "Backup jobs",
   activity: "Activity",
   queue: "Queue",
+  storage: "Storage",
   policy: "Settings",
   vault: "Recovery vault",
 };
@@ -118,7 +120,7 @@ let accounts = [],
 const isAdmin = () => active?.Role === "Administrator";
 const inProgress = (j) => ["Running", "Queued", "Retrying"].includes(j.State);
 const working = () => state?.Jobs?.find((j) => j.State === "Running") || state?.Jobs?.find(inProgress);
-const adminTabs = ["policy", "plans", "vault", "queue"];
+const adminTabs = ["policy", "plans", "vault", "queue", "storage"];
 async function api(Action, data = {}, Account = active?.Name) {
   const response = await fetch(location.pathname, {
     method: "POST",
@@ -197,8 +199,8 @@ async function load(name = active?.Name, next = tab) {
   $("view").inert = false;
   $("nav").inert = false;
   tab = next || (accounts.length > 1 ? "accounts" : "history");
-  if (active?.Held && !["accounts", "vault", "queue"].includes(tab)) tab = "history";
-  if (adminTabs.includes(tab) && !isAdmin()) tab = "history";
+  if (active?.Held && !["accounts", "vault", "queue", "storage"].includes(tab)) tab = "history";
+  if (adminTabs.includes(tab) && !isAdmin() && !(tab === "storage" && !active)) tab = "history";
   $("account").hidden = !active;
   $("account").replaceChildren(...list.map((a) => new Option(a.Name, a.Name, false, a === chosen)));
   $("role").textContent = active?.Role || "Administrator";
@@ -206,20 +208,17 @@ async function load(name = active?.Name, next = tab) {
 }
 $("account").onchange = () => {
   notice();
-  load($("account").value, "history").catch(report);
+  load($("account").value, tab === "storage" ? "storage" : "history").catch(report);
 };
 function render() {
   clearTimeout(timer);
   $("view").setAttribute("aria-busy", "false");
   $("nav").replaceChildren();
   for (const [key, title] of Object.entries(tabs)) {
-    if (
-      (active?.Held && !["accounts", "history", "vault", "queue"].includes(key)) ||
-      (key === "accounts" && accounts.length < 2 && !isAdmin()) ||
-      (adminTabs.includes(key) && !isAdmin()) ||
-      !active
-    )
-      continue;
+    if (!active && key !== "storage") continue;
+    if (active && adminTabs.includes(key) && !isAdmin()) continue;
+    if (active?.Held && !["accounts", "history", "vault", "queue", "storage"].includes(key)) continue;
+    if (key === "accounts" && accounts.length < 2 && !isAdmin()) continue;
     const b = btn(
       active?.Held && key === "history" ? "Recovery review" : title,
       () => {
@@ -237,6 +236,10 @@ function render() {
   document.title =
     (active?.Held && tab === "history" ? "Recovery review" : tabs[tab] || "Accounts") + " · TheBackup";
   $("view").replaceChildren();
+  if (tab === "storage") {
+    storageView().catch(report);
+    return;
+  }
   if (!active) {
     empty(
       "Enrol your first account",
@@ -504,7 +507,14 @@ let filterName = "",
   filterState = "all";
 const selected = new Set();
 async function enrol() {
-  const { Candidates, Destinations } = await api("discover");
+  const { Candidates, Destinations, GroupProfiles } = await api("discover");
+  if (!Destinations?.length) {
+    modal(
+      "Enrol account",
+      el("p", "", "Enable a writable destination in Storage before enrolling accounts."),
+    );
+    return;
+  }
   if (!Candidates?.length) {
     modal("Enrol account", el("p", "", "No other active cPanel accounts are available."));
     return;
@@ -533,7 +543,11 @@ async function enrol() {
   dest.onchange();
   async function create() {
     const name = who.value;
-    await api("enrol", { Destination: dest.value, Reseller: share.checked }, name);
+    await api(
+      "enrol",
+      { Destination: dest.value, Reseller: share.checked, Approval: GroupProfiles?.[dest.value] },
+      name,
+    );
     $("dialog").close();
     await load(name, "policy");
     notice("Enrolled " + name + ". Update the recovery vault before starting backups.");
@@ -779,8 +793,8 @@ function jobs() {
       tools.append(btn("Download", () => download(j.ID), "primary", "down"));
     }
     const msg =
-      j.Action === "downloadArchive" && j.Result
-        ? " · " + j.Result
+      j.Action === "downloadArchive" && (j.Target || j.Result)
+        ? (j.Target ? " · Secondary " + j.Target : "") + (j.Result ? " · " + j.Result : "")
         : j.Action === "copy" && j.Result
           ? " · ~/" + j.Result
           : j.Path
@@ -1232,6 +1246,7 @@ function settings() {
       el("p", "", "Catalogue refreshed · " + when(state.Indexed)),
       div(
         "actions",
+        btn("Manage storage", () => load(active.Name, "storage"), "", "storage"),
         btn("Refresh catalogue", () => submit("index", {})),
         btn("Check all data", () => confirmTask("check")),
         btn("Reclaim storage", () => confirmTask("compact")),

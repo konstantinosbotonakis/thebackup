@@ -1,0 +1,363 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+)
+
+type storageBindingView struct {
+	Account, Label, Type, Destination string
+	Pinned                            bool
+	Held                              bool
+}
+
+type storageView struct {
+	Profiles     []storageProfile
+	Repositories []storageBindingView
+}
+type storageCheck struct {
+	Pinned     bool
+	Points     int
+	Latest     time.Time
+	Referenced int64
+}
+
+// A tenant's identity and original configuration never change in place.
+// Publish only a fully initialised set of new copies to concurrent readers.
+func (t *Tenant) storageRepo() Repository {
+	r := t.repo
+	if a := t.storage.Load(); a != nil {
+		r.Copies = a.Copies
+		r.RepositoryIDs = a.RepositoryIDs
+	}
+	return r
+}
+
+func (r Repository) expectedID() string {
+	return r.RepositoryIDs[strings.TrimSuffix(filepath.Base(r.Key), ".key")]
+}
+func (r Repository) verifyIdentity(ctx context.Context) error {
+	var out bounded
+	if err := r.run(ctx, r.Work, &out, "cat", "config", "--no-lock", "--no-cache"); err != nil {
+		return err
+	}
+	var info struct{ ID string }
+	if json.Unmarshal(out.Bytes(), &info) != nil || !digest.MatchString(info.ID) {
+		return storageUnknown
+	}
+	if expected := r.expectedID(); expected != "" && expected != info.ID {
+		return storageMismatch
+	}
+	return nil
+}
+func (r Repository) checkWrite(ctx context.Context, command string) error {
+	if _, err := r.storageArgs([]string{command}); err != nil {
+		return err
+	}
+	if r.expectedID() == "" {
+		return nil
+	}
+	return r.verifyIdentity(ctx)
+}
+
+func (r Repository) initStorage(ctx context.Context, copyParams bool) (string, error) {
+	var out bounded
+	args := []string{"init", "--json"}
+	if copyParams {
+		args = append(args, "--copy-chunker-params")
+	}
+	if err := r.run(ctx, r.Work, &out, args...); err != nil {
+		return "", err
+	}
+	var info struct{ ID string }
+	if json.Unmarshal(out.Bytes(), &info) != nil || !digest.MatchString(info.ID) {
+		return "", storageUnknown
+	}
+	return info.ID, nil
+}
+func (r Repository) inspectStorage(ctx context.Context) (storageCheck, error) {
+	var result storageCheck
+	if err := r.verifyIdentity(ctx); err != nil {
+		return result, err
+	}
+	pts, err := r.readPoints(ctx, true)
+	if err != nil {
+		return result, err
+	}
+	for _, pt := range pts {
+		if pt.Archive != nil && pt.Archive.Snapshot == "" {
+			return result, archiveIncomplete
+		}
+	}
+	var out bounded
+	if err = r.run(ctx, r.Work, &out, "stats", "--mode", "raw-data", "--json", "--no-lock", "--no-cache"); err != nil {
+		return result, err
+	}
+	var stats struct {
+		Size *int64 `json:"total_size"`
+	}
+	if json.Unmarshal(out.Bytes(), &stats) != nil || stats.Size == nil || *stats.Size < 0 {
+		return result, storageUnknown
+	}
+	result = storageCheck{Pinned: r.expectedID() != "", Points: len(pts), Referenced: *stats.Size}
+	if len(pts) > 0 {
+		result.Latest = pts[0].Time
+	}
+	return result, nil
+}
+
+func (s *Service) storageView(book storageBook) storageView {
+	var v storageView
+	for _, g := range s.groups.snapshot() {
+		if p, ok := book.profiles[g.Enrol]; ok {
+			p.Groups++
+			book.profiles[g.Enrol] = p
+		}
+	}
+	add := func(r Repository, label string) {
+		row := storageBindingView{Account: r.Name, Label: label, Type: backend(r.Repo), Pinned: r.expectedID() != "", Held: r.Held != nil}
+		longest := 0
+		for name, p := range book.profiles {
+			if p.base != "" && inside(p.base, r.Repo) {
+				p.Accounts++
+				book.profiles[name] = p
+				if len(p.base) > longest {
+					row.Destination = name
+					longest = len(p.base)
+				}
+			}
+		}
+		v.Repositories = append(v.Repositories, row)
+	}
+	tenants := s.registry()
+	for _, name := range slices.Sorted(maps.Keys(tenants)) {
+		r := tenants[name].storageRepo()
+		add(r, "")
+		for _, cp := range r.Copies {
+			add(r.secondary(cp), cp.Label)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(book.profiles)) {
+		p := book.profiles[name]
+		if p.Type == "local" && !p.Changed {
+			if usage, err := volumeUsage(p.base); err == nil {
+				p.Usage = &usage
+			}
+		}
+		v.Profiles = append(v.Profiles, p)
+	}
+	return v
+}
+
+func (s *Service) editStorage(book storageBook, q Request) error {
+	if q.Profile == nil {
+		return invalid
+	}
+	p := *q.Profile
+	current, exists := book.profiles[p.Name]
+	if q.Action == "removeStorage" {
+		if !exists || current.Root == "" {
+			return invalid
+		}
+		if current.Changed || q.Approval != current.Version {
+			return storageChanged
+		}
+		for _, entry := range s.storageView(book).Profiles {
+			if entry.Name == p.Name && (entry.Groups != 0 || entry.Accounts != 0) {
+				return storageInUse
+			}
+		}
+		delete(book.rules, p.Name)
+	} else {
+		var base string
+		if exists {
+			if current.Changed || q.Approval != current.Version || p.Root != current.Root {
+				return storageChanged
+			}
+			base = current.base
+		} else {
+			parent, ok := book.profiles[p.Root]
+			if !ok || parent.Root != "" || !book.available(parent) || q.Approval != parent.Version {
+				return storageChanged
+			}
+			base = storageChild(parent.base, p.Name)
+		}
+		if !validRepo(base) || !p.valid(backend(base)) {
+			return invalid
+		}
+		for name, other := range book.profiles {
+			if name != p.Name && other.base == base {
+				return invalid
+			}
+		}
+		// Workers read policy at each repository operation. Do not
+		// split a running backup, replica or retention across modes.
+		for _, t := range s.registry() {
+			r := t.storageRepo()
+			uses := inside(base, r.Repo) || slices.ContainsFunc(r.Copies, func(cp Replica) bool { return inside(base, cp.Repo) })
+			if uses && slices.ContainsFunc(t.view().Jobs, func(j Job) bool { return j.State == "Running" }) {
+				return busy
+			}
+		}
+		book.rules[p.Name] = storageRule{p, backend(base), storageBinding(base)}
+	}
+	return writeJSON(filepath.Join(configDir, storageFile), book.rules)
+}
+
+// No arbitrary paths, hosts or backend options come from the panel.
+func prepareStorage(base string) error {
+	if !filepath.IsAbs(base) {
+		return nil
+	}
+	if !inside(filepath.Join(dataDir, "repositories"), base) {
+		for _, reserved := range []string{configDir, dataDir, "/proc", "/sys", "/dev", "/run"} {
+			if inside(reserved, base) || inside(base, reserved) {
+				return invalid
+			}
+		}
+	}
+	for p := base; p != "/"; p = filepath.Dir(p) {
+		st, err := os.Lstat(p)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil || !st.IsDir() || st.Mode().Perm()&0022 != 0 || st.Sys().(*syscall.Stat_t).Uid != 0 {
+			return storageUnknown
+		}
+	}
+	if err := os.MkdirAll(base, 0700); err != nil {
+		return storageUnknown
+	}
+	return nil
+}
+
+func (s *Service) attachStorage(ctx context.Context, t *Tenant, book storageBook, q Request) error {
+	p, ok := book.profiles[q.Destination]
+	if !ok || p.Version != q.Approval || !book.available(p) {
+		return storageChanged
+	}
+	if !username.MatchString(q.Target) {
+		return invalid
+	}
+	a, err := loadAccount(q.Account)
+	if err != nil || a.Held != nil || a.ID != t.repo.ID || a.Identity != t.repo.Identity {
+		return denied
+	}
+	if a.Directory == "" {
+		who, _, err := identify(a.Name)
+		if err != nil || who != a.Identity {
+			return denied
+		}
+	} else if checkDirectory(a.Directory, a.Repo) != nil {
+		return denied
+	}
+	if inside(p.base, a.Repo) {
+		return storageInUse
+	}
+	for _, cp := range a.Copies {
+		if cp.Label == q.Target || inside(p.base, cp.Repo) {
+			return storageInUse
+		}
+	}
+	dest := p.base + "/" + a.Name + "-" + token()
+	if a.Directory != "" && validDirectory(a.Directory, dest) != nil {
+		return invalid
+	}
+	if err = prepareStorage(p.base); err != nil {
+		return err
+	}
+	next, err := initialiseCopy(ctx, a, q.Target, dest)
+	if err != nil {
+		return err
+	}
+	t.storage.Store(&next)
+	return nil
+}
+
+func (s *Service) storageAction(ctx context.Context, q Request, uid uint32) (Result, error) {
+	var result Result
+	if uid != 0 {
+		return result, denied
+	}
+	write := q.Action == "saveStorage" || q.Action == "removeStorage" || q.Action == "attachStorage"
+	if write {
+		lock, err := acquire("enrol.lock")
+		if err != nil {
+			return result, err
+		}
+		defer lock.Close()
+	}
+	book, err := storageAt(configDir)
+	if err != nil {
+		return result, storageUnknown
+	}
+	switch q.Action {
+	case "storage":
+		view := s.storageView(book)
+		result.Storage = &view
+		return result, nil
+	case "saveStorage", "removeStorage":
+		s.queueMu.Lock()
+		defer s.queueMu.Unlock()
+		return result, s.editStorage(book, q)
+	case "checkStorage", "attachStorage", "copyPoints":
+		t := s.registry()[q.Account]
+		if t == nil || t.repo.Held != nil {
+			return result, denied
+		}
+		t.mu.Lock()
+		if t.managing || t.cancel != nil || q.Action == "attachStorage" && t.state.active() {
+			t.mu.Unlock()
+			return result, busy
+		}
+		t.managing = true
+		t.mu.Unlock()
+		defer func() { t.mu.Lock(); t.managing = false; t.mu.Unlock(); s.signal() }()
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		if q.Action == "attachStorage" {
+			return result, s.attachStorage(ctx, t, book, q)
+		}
+		r := t.storageRepo()
+		if q.Target != "" || q.Action == "copyPoints" {
+			r, err = r.namedCopy(q.Target)
+			if err != nil {
+				return result, err
+			}
+		}
+		if err := private(r.Key, false); err != nil {
+			return result, storageUnknown
+		}
+		select {
+		case s.reads <- struct{}{}:
+			defer func() { <-s.reads }()
+		default:
+			return result, busy
+		}
+		if q.Action == "copyPoints" {
+			if err = r.verifyIdentity(ctx); err != nil {
+				return result, err
+			}
+			result.CopyPoints, err = r.readPoints(ctx, true)
+			return result, err
+		}
+		report, err := r.inspectStorage(ctx)
+		if err != nil {
+			if errors.Is(err, storageMismatch) || errors.Is(err, storagePaused) || errors.Is(err, archiveIncomplete) {
+				return result, err
+			}
+			return result, storageUnknown
+		}
+		result.StorageCheck = &report
+		return result, nil
+	}
+	return result, invalid
+}

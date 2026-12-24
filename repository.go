@@ -100,6 +100,10 @@ func (r Repository) runInput(ctx context.Context, dir string, in io.Reader, out 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	args, policyErr := r.storageArgs(args)
+	if policyErr != nil {
+		return policyErr
+	}
 	// Restic needs a chance to release its own repository lock on an
 	// interrupt. Keep the process-group kill as a bounded fallback.
 	run, force := context.WithCancel(context.WithoutCancel(ctx))
@@ -173,8 +177,20 @@ func (b *bounded) Write(p []byte) (int, error) {
 }
 
 func (r Repository) snapshots(ctx context.Context) ([]Point, error) {
+	if r.expectedID() != "" {
+		if err := r.verifyIdentity(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return r.readPoints(ctx, false)
+}
+func (r Repository) readPoints(ctx context.Context, unlocked bool) ([]Point, error) {
 	var buf bounded
-	if err := r.run(ctx, r.Work, &buf, "snapshots", "--json", "--host", r.ID, "--tag", "ready"); err != nil {
+	args := []string{"snapshots", "--json", "--host", r.ID, "--tag", "ready"}
+	if unlocked {
+		args = append(args, "--no-lock", "--no-cache")
+	}
+	if err := r.run(ctx, r.Work, &buf, args...); err != nil {
 		return nil, err
 	}
 	var raw []struct {

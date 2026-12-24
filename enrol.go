@@ -34,7 +34,7 @@ func acquire(name string) (*os.File, error) {
 // Only root-managed profiles can supply a path or remote address.
 // The browser sends the label. It cannot supply options to SSH or restic.
 func profiles() (map[string]string, error) { return profilesAt(configDir) }
-func profilesAt(dir string) (map[string]string, error) {
+func storageRoots(dir string) (map[string]string, error) {
 	dests := map[string]string{}
 	file := filepath.Join(dir, "destinations")
 	if err := private(file, false); err == nil {
@@ -75,7 +75,9 @@ func (s *Service) discover() (Result, error) {
 	if err != nil {
 		return res, err
 	}
+	res.GroupProfiles = make(map[string]string, len(dests))
 	for label, addr := range dests {
+		res.GroupProfiles[label] = reviewDigest([]string{label, addr})
 		kind, _, _ := strings.Cut(addr, ":")
 		if filepath.IsAbs(addr) {
 			kind = "local"
@@ -124,13 +126,11 @@ func (s *Service) provision(ctx context.Context, q Request) error {
 	if !ok {
 		return invalid
 	}
-	if q.Destination == "local" {
-		if err = os.MkdirAll(base, 0700); err != nil {
-			return err
-		}
-		if err = private(base, true); err != nil {
-			return err
-		}
+	if q.Approval != "" && q.Approval != reviewDigest([]string{q.Destination, base}) {
+		return storageChanged
+	}
+	if err = prepareStorage(base); err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
