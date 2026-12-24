@@ -28,10 +28,7 @@ func (p savedPolicy) remapNotes(points []Point) map[string]Annotation {
 			continue
 		}
 		for _, current := range matches {
-			if prev, ok := notes[current]; ok {
-				note.Pinned = note.Pinned || prev.Pinned
-			}
-			notes[current] = note
+			notes[current] = note.mergeProtection(notes[current])
 		}
 	}
 	return notes

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"time"
@@ -33,6 +34,63 @@ func (p Retention) validLock(days int) bool {
 type Annotation struct {
 	Pinned bool
 	Note   string
+	Until  time.Time `json:",omitzero"`
+}
+
+var markChanged = errors.New("This recovery point’s protection changed. Refresh its details before saving.")
+
+func (a Annotation) valid() bool {
+	return len(a.Note) <= 400 && (a.Until.IsZero() || a.Pinned)
+}
+
+func (a Annotation) at(now time.Time) Annotation {
+	if !a.Until.IsZero() && !now.Before(a.Until) {
+		a.Until = time.Time{}
+		a.Pinned = false
+	}
+	return a
+}
+
+// Retain the longer protection when two IDs resolve to the same original.
+func (a Annotation) mergeProtection(b Annotation) Annotation {
+	if b.Pinned && (!a.Pinned || !a.Until.IsZero() && (b.Until.IsZero() || b.Until.After(a.Until))) {
+		a.Pinned, a.Until = true, b.Until
+	}
+	return a
+}
+
+// The server owns the clock. A note-only edit may keep the existing
+// deadline, but a client cannot supply an arbitrary expiry timestamp.
+func (a Annotation) update(q Request, now time.Time) (Annotation, error) {
+	current := a.at(now)
+	if old := q.PreviousMark; old != nil {
+		if old.Note != current.Note || old.Pinned != current.Pinned || !old.Until.Equal(current.Until) {
+			return a, markChanged
+		}
+	} else if !current.Until.IsZero() {
+		return a, markChanged
+	}
+	next := q.Annotation
+	if !next.valid() || q.PinDays < 0 || q.PinDays > 36500 || q.PinDays > 0 && !next.Pinned {
+		return a, invalid
+	}
+	if !next.Until.IsZero() {
+		if q.PinDays != 0 || !next.Until.Equal(current.Until) {
+			return a, invalid
+		}
+		next.Until = current.Until
+	} else if q.PinDays > 0 {
+		next.Until = now.UTC().AddDate(0, 0, q.PinDays)
+	}
+	return next, nil
+}
+
+func (s State) effectiveNotes(now time.Time) map[string]Annotation {
+	notes := maps.Clone(s.Notes)
+	for id, note := range notes {
+		notes[id] = note.at(now)
+	}
+	return notes
 }
 
 func (p Retention) expired(points []Point, notes map[string]Annotation) []string {
@@ -78,8 +136,10 @@ func (p Retention) expired(points []Point, notes map[string]Annotation) []string
 // A queued restore and an unexpired preview both depend on their source.
 // Add temporary protection without changing the administrator's pins.
 func (s State) retentionNotes(now time.Time) map[string]Annotation {
-	notes := make(map[string]Annotation, len(s.Notes))
-	maps.Copy(notes, s.Notes)
+	notes := s.effectiveNotes(now)
+	if notes == nil {
+		notes = make(map[string]Annotation)
+	}
 	for _, j := range s.Jobs {
 		preview := j.State == "Completed" && (j.Action == "previewFiles" || j.Action == "prepareMail") && now.Before(j.Finished.Add(lifetime))
 		if j.Point != "" && (j.active() || preview) {

@@ -171,7 +171,12 @@ func (s *Service) groupAction(ctx context.Context, q Request, uid uint32) (Resul
 	}
 	if q.Action == "groupJobs" {
 		book := s.groups.book()
-		res.Groups = book.Jobs
+		res.Groups = slices.Clone(book.Jobs)
+		for i, g := range res.Groups {
+			if g.Report != nil && g.Report.Time.IsZero() {
+				res.Groups[i].Report = nil
+			}
+		}
 		res.Filters = book.entries()
 		return res, nil
 	}

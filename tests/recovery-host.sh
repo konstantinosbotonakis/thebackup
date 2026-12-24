@@ -70,7 +70,9 @@ if [[ $1 = source ]];then
  ctl root '{"Action":"backup","Account":"alice"}' >/dev/null
  waitjob
  point=$(printf %s "$status" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
- ctl root "$(printf '{"Action":"annotate","Account":"alice","ID":"%s","Annotation":{"Pinned":true,"Note":"keep for audit"}}' "$point")" >/dev/null
+ ctl root "$(printf '{"Action":"annotate","Account":"alice","ID":"%s","PinDays":45,"Annotation":{"Pinned":true,"Note":"keep for audit"}}' "$point")" >/dev/null
+ activity=$(ctl root '{"Action":"previewActivityRetention","Activity":{"LogDays":30,"AlertDays":60,"QueueHours":12}}'|perl -MJSON::PP -0777 -ne 'my $a=decode_json($_)->{Activity};print encode_json({Action=>"saveActivityRetention",Activity=>$a->{Policy},Approval=>$a->{Approval}})')
+ ctl root "$activity" >/dev/null
  ctl root '{"Action":"policy","Account":"alice","OnDemand":true,"Monitor":{"GapMinutes":2880},"Format":"tar.gz","DatabaseRecovery":true,"PostgresRecovery":true,"MySQLReplace":true,"PostgresReplace":true,"MySQLUsers":true,"PostgresUsers":true,"OriginalRestore":true,"MailRecovery":true,"MailboxRecovery":true,"MailboxRestrictions":true,"ForwardRecovery":true,"DomainForwardRecovery":true,"MailRules":{"Defaults":true,"Global":true,"Mailbox":true},"Retention":{"Last":2},"AlertEmail":"ops@example.invalid"}' >/dev/null
  ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Website","Monitor":{"RunMinutes":75,"WaitMinutes":15},"Scope":{"Format":"tar","Parts":["home"],"Exclude":["**/*.log"]},"Times":[{"At":"00:00","Calendar":{"Zone":"Europe/Athens"}}],"Retention":{"Last":2}}}' >/dev/null
  for n in $(seq 160);do
@@ -296,6 +298,10 @@ ctl root '{"Action":"monitoring"}' |perl -MJSON::PP -0777 -ne '
  die unless grep {$_->{Monitor}{GapMinutes}==2880} @{$d->{Rows}};
 '
 echo 'PASS: monitor thresholds recovered with fresh history and email delivery disabled'
+ctl root '{"Action":"activityRetention"}' |perl -MJSON::PP -0777 -ne '
+ my $p=decode_json($_)->{Activity}{Policy};
+ die unless $p->{Paused} && $p->{LogDays}==30 && $p->{AlertDays}==60 && $p->{QueueHours}==12'
+echo 'PASS: activity and alert retention restored paused on the replacement host'
 ctl root '{"Action":"hooks"}' | perl -MJSON::PP -0777 -ne '
  my $v=decode_json($_)->{Hooks};
  die unless @{$v->{Items}}==1 && $v->{Items}[0]{Disabled} && $v->{Items}[0]{Name} eq "After backup" && !keys %{$v->{Programs}};'
@@ -327,7 +333,7 @@ printf %s "$status" | perl -MJSON::PP -0777 -ne '
  die unless $sql->{Mode} eq "only" && $sql->{Names}[0] eq "alice_shop" && $sql->{MaxMiB}==1024;
  die unless $pg->{Mode} eq "except" && $pg->{Names}[0] eq "alice_logs";
  die unless @{$s->{Points}}==2 && !$s->{Jobs} && $s->{Plans}[0]{Name} eq "Website" && $s->{Plans}[0]{Times}[0]{Last};
- die unless grep {$_->{Pinned} && $_->{Note} eq "keep for audit"} values %{$s->{Notes}};
+ die unless grep {$_->{Pinned} && $_->{Until} && $_->{Note} eq "keep for audit"} values %{$s->{Notes}};
 '
 ctl root '{"Action":"groupJobs"}' | perl -MJSON::PP -0777 -ne '
  my $book=decode_json($_);my $g=$book->{Groups}[0];my $f=$book->{Filters}[0];

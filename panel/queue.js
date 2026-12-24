@@ -272,6 +272,7 @@ async function queueView() {
     Queue: { Items, Limits, Warnings, Critical },
   } = await api("queue");
   if (seq !== revision || tab !== "queue") return;
+  document.title = "Queue · TheBackup";
   const rows = Items || [];
   const busy = new Set(rows.filter((r) => r.Job.State === "Running").map((r) => r.Account));
   const held = rows.filter((r) => r.Job.Paused).length;
@@ -283,6 +284,7 @@ async function queueView() {
       ? "New starts are paused. Running jobs can finish."
       : "One job at a time per account. Older requests gain priority as they wait.",
     btn("Refresh", () => queueView()),
+    btn("Recent jobs", recentJobs, "", "history"),
     btn("Backup monitoring", monitorScreen, "", "activity"),
     hookButton(),
     btn("Server limits", () => workerSettings(Limits), "primary", "policy"),
@@ -317,7 +319,7 @@ async function queueView() {
     $("view").append(el("h2", "subhead", "Full backups overdue"), warnings);
   }
   $("view").append(el("h2", "subhead", "Current jobs"));
-  if (!rows.length) empty("Queue is empty", "Finished operations appear in each account’s Activity.");
+  if (!rows.length) empty("Queue is empty", "Open Recent jobs to see finished operations across accounts.");
   else $("view").append(div("panel", ...rows.map((r) => queueRow(r, busy))));
   function refresh() {
     if (tab !== "queue" || seq !== revision) return;

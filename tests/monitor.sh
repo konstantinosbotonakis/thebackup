@@ -60,6 +60,7 @@ settle(){
 }
 start
 # Browser fixture ready
+if [[ "${1:-}" = activity ]];then source /tests/activity.sh;exit;fi
 mail='{"Action":"saveMonitorDelivery","Delivery":{"Email":"audit@example.invalid","Frequency":"immediate"}}'
 for u in alice partner;do
  deny ctl "$u" '{"Action":"monitoring"}'

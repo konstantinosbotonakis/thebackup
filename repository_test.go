@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func must(t *testing.T, err error) {
@@ -178,7 +179,13 @@ func TestResticRoundTrip(t *testing.T) {
 	if len(pts) != 3 || !hasPoint(pts, old) {
 		t.Fatal("protected recovery point expired")
 	}
-	policy.Notes = nil
+	policy.Notes[old] = Annotation{Pinned: true, Until: time.Now().Add(time.Hour)}
+	pts, err = r.retain(ctx, policy)
+	must(t, err)
+	if !hasPoint(pts, old) {
+		t.Fatal("timed protection ignored")
+	}
+	policy.Notes[old] = Annotation{Pinned: true, Until: time.Now().Add(-time.Hour)}
 	pts, err = r.retain(ctx, policy)
 	must(t, err)
 	if len(pts) != 2 || hasPoint(pts, old) {

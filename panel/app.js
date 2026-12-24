@@ -1272,6 +1272,33 @@ function annotate(p) {
   const pin = el("input", "");
   pin.type = "checkbox";
   pin.checked = !!mark.Pinned;
+  const period = el("select", "");
+  if (mark.Until) period.append(new Option("Keep until " + when(mark.Until), "keep"));
+  period.append(
+    new Option("Until I remove protection", "permanent"),
+    new Option("For a number of days", "days"),
+  );
+  const days = queueNumber(30, 1, 36500);
+  const duration = el("label", "", "Days from today", days);
+  const help = el("p", "muted", "");
+  const details = div(
+    "queue-fields protection-period",
+    el("label", "", "Protection period", period),
+    duration,
+    help,
+  );
+  function showProtection() {
+    duration.hidden = !pin.checked || period.value !== "days";
+    details.hidden = !pin.checked && !mark.Pinned;
+    period.parentElement.hidden = !pin.checked;
+    help.textContent = !pin.checked
+      ? "The next retention check can expire this recovery point."
+      : period.value === "permanent"
+        ? "This point stays protected until you remove protection."
+        : "When protection ends, the job’s retention rules apply at the next check.";
+  }
+  pin.onchange = period.onchange = showProtection;
+  showProtection();
   modal(
     "Recovery point details",
     el("p", "", active.Name + " · " + when(p.Time)),
@@ -1297,6 +1324,7 @@ function annotate(p) {
       "settings",
       el("label", "", "Administrator note", note),
       el("label", "", pin, "Protect this recovery point from automatic expiry"),
+      details,
     ),
     div(
       "actions",
@@ -1304,7 +1332,15 @@ function annotate(p) {
       btn(
         "Save",
         async () => {
-          await api("annotate", { ID: p.ID, Annotation: { Note: note.value, Pinned: pin.checked } });
+          if (!duration.hidden && !days.reportValidity()) return;
+          const Annotation = { Note: note.value, Pinned: pin.checked };
+          if (pin.checked && period.value === "keep") Annotation.Until = mark.Until;
+          await api("annotate", {
+            ID: p.ID,
+            Annotation,
+            PreviousMark: mark,
+            PinDays: duration.hidden ? 0 : days.valueAsNumber,
+          });
           $("dialog").close();
           await load();
           notice("Recovery point updated.");
@@ -1321,6 +1357,7 @@ function settings() {
     ...(!active.Directory
       ? [btn("Reseller access", () => resellerSettings(active.Name), "", "accounts")]
       : []),
+    activityButton(),
     hookButton(),
     restoreConditionsButton(),
   );
@@ -1571,7 +1608,7 @@ $("dialog").onclose = () => {
   if (
     !$("dialog").open &&
     $("body").querySelector(
-      ".history-private,.cron-private,.forward-private,.routing-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private,.notices-private,.db-user-private,.db-switch-private,.clone-private,.factor-private,.filter-private,.lock-private",
+      ".history-private,.cron-private,.forward-private,.routing-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private,.notices-private,.activity-private,.db-user-private,.db-switch-private,.clone-private,.factor-private,.filter-private,.lock-private",
     )
   )
     $("body").replaceChildren();

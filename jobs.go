@@ -18,6 +18,9 @@ import (
 )
 
 type Request struct {
+	PreviousMark                                *Annotation     `json:",omitempty"`
+	PinDays                                     int             `json:",omitempty"`
+	Activity                                    *activityPolicy `json:",omitempty"`
 	Choices                                     []historyChoice `json:",omitempty"`
 	lease                                       *factorSession
 	HistoryID                                   string          `json:",omitempty"`
@@ -205,6 +208,7 @@ type Tenant struct {
 	previewWaiting               atomic.Bool
 }
 type Service struct {
+	activity   activityStore
 	runs       runStore
 	mailPages  mailboxCache
 	factors    *mfaStore
@@ -409,7 +413,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		}
 		if !q.AcknowledgeMissingPins {
 			for id, note := range s.Notes {
-				if note.Pinned && !hasPoint(s.Points, id) {
+				if note.at(now).Pinned && !hasPoint(s.Points, id) {
 					return errors.New("unmatched recovery protections require review")
 				}
 			}
@@ -444,17 +448,21 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if s.active() {
 			return busy
 		}
-		if !hasPoint(s.Points, q.ID) || len(q.Annotation.Note) > 400 {
+		if !hasPoint(s.Points, q.ID) {
 			return invalid
+		}
+		next, err := s.Notes[q.ID].update(q, now)
+		if err != nil {
+			return err
 		}
 		s.Notes = maps.Clone(s.Notes)
 		if s.Notes == nil {
 			s.Notes = make(map[string]Annotation)
 		}
-		if q.Annotation == (Annotation{}) {
+		if next == (Annotation{}) {
 			delete(s.Notes, q.ID)
 		} else {
-			s.Notes[q.ID] = q.Annotation
+			s.Notes[q.ID] = next
 		}
 		return t.save(s)
 	case "policy":

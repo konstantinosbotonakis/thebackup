@@ -105,7 +105,7 @@ func (p savedPolicy) validate(a Account) error {
 		}
 	}
 	for id, note := range p.Notes {
-		if !digest.MatchString(id) || len(note.Note) > 400 {
+		if !digest.MatchString(id) || !note.valid() {
 			return invalid
 		}
 	}
@@ -319,6 +319,9 @@ func readVault(dir string) (vaultManifest, []Account, error) {
 	}
 	if _, err = loadResellerPolicy(dir); err != nil {
 		return m, nil, errors.New("invalid reseller permissions")
+	}
+	if _, err = loadActivity(dir); err != nil {
+		return m, nil, activityInvalid
 	}
 	if _, err = loadMonitorDelivery(dir); err != nil {
 		return m, nil, errors.New("invalid monitor delivery settings")

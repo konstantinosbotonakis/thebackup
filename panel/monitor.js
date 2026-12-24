@@ -322,6 +322,7 @@ async function monitorScreen() {
     "Backup monitoring",
     "Critical alerts appear here for each monitored backup job.",
     btn("Back to queue", queueView),
+    activityButton(monitorScreen),
     btn("Refresh", monitorScreen),
   );
   $("view").append(totals, delivery, stamp, div("monitor-filters", query, status, count), output);

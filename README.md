@@ -54,6 +54,12 @@ Use **Add schedule** for each run time. A job without a schedule runs manually. 
 
 Each job has its own retention settings. A selection change starts a separate retention history. Removing a job leaves its recovery points in the repository. The account’s default expiry rules do not delete recovery points from named jobs. Review older histories when planning storage capacity.
 
+### Protect a recovery point
+
+In WHM, open **Recovery points → Details** and select **Protect this recovery point from automatic expiry**. Choose **Until I remove protection** or **For a number of days**. A timed protection lasts 1 to 36,500 days from the moment the server saves it. WHM displays the deadline in your browser’s time zone. Use **Keep until** when editing a note without restarting the clock.
+
+Once protection ends, the next retention check applies the job’s usual rules. The deadline itself never deletes a backup. This setting protects against TheBackup’s automatic rotation. S3 Object Lock provides a separate storage guarantee and keeps its own deadline. A recovery vault preserves each protection deadline, including when rebuilding from a secondary copy.
+
 ### Backup formats and downloads
 
 Choose **Backup format** in WHM **Settings** for the default job, or in the editor for an individual or shared job. Existing jobs keep their incremental format.
@@ -229,6 +235,24 @@ Use **Settings → Queue policy** for the selected account. Choose a default pri
 Automatic retries start disabled. Set up to three additional attempts for eligible backup and secondary copy failures. The first delay defaults to 60 seconds and doubles after each failed attempt. **Retry now** skips the remaining delay. A failed secondary copy retries from the existing primary backup. Restores, retention and integrity checks never retry automatically. If the service stops during a backup, refresh the catalogue and check secondary copies before starting another run.
 
 Set a run time or full backup age to show warnings in **Queue**. A partial backup cannot clear an overdue full backup warning. These warnings use the local catalogue. If you have changed a repository outside the service, refresh its catalogue in **Settings**.
+
+### Recent jobs and history retention
+
+WHM server administrators can open **Queue → Recent jobs** to search finished operations by username, job name or ID. Choose **Needs attention** to find failures, interrupted operations, clone handoffs awaiting review and hook issues. Select the account to open its activity. The initial window shows the last 48 hours.
+
+Open **History retention** from **Recent jobs**, **Backup monitoring** or **Settings**. Each setting applies across the server.
+
+| Setting | What it controls |
+| --- | --- |
+| Activity history | Days after an account operation or shared run finishes. Old last-run summaries expire too. |
+| Cleared alerts | Days after the alert closes. Open incidents and the delivery state used to prevent duplicate email stay in place. |
+| Recent jobs | Hours to show in the queue history. Zero shows all retained activity. Changing the window leaves the underlying records alone. |
+
+Age-based cleanup starts off. Set either day count to zero to disable that rule. The existing limits of 100 jobs per account, 100 finished shared runs and 100 cleared alerts still apply. The service keeps pending linked schedules separately from that limit.
+
+Choose **Preview changes**. Check the counts before choosing **Save and apply**. An administrator must review a new preview if another edit or a change to the eligible records invalidates it. Removing history is permanent. The service checks again at startup and hourly. **Pause automatic cleanup** keeps the configured periods for later.
+
+Age-based cleanup skips held accounts, pending operations, unresolved outcomes and records needed for file undo. It retains membership information for active monitors. It does not change recovery points, repository contents, system logs or copies of data in older vaults. Refresh the recovery vault after saving. A replacement host imports enabled cleanup rules paused for review. If the private settings file `/etc/thebackup/activity-retention` is unreadable, cleanup stops and the backup queue stays available.
 
 ### Backup monitoring
 
@@ -567,6 +591,7 @@ node --check panel/reassignment.js
 node --check panel/account-recovery.js
 node --check panel/recovery.js
 node --check panel/queue.js
+node --check panel/activity.js
 node --check panel/hooks.js
 node --check panel/monitor.js
 node --check panel/conditions.js
@@ -589,6 +614,8 @@ Set `TEST_PERFORMANCE=1` to include the 64 MiB storage test and a 16 MiB compari
 For the isolated Linux tests, run `bash tests/linux.sh`. Set `TEST_RCLONE` to an absolute path to the Linux amd64 rclone 1.76.1 executable to include the authenticated, loopback-only S3 test. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, scoped jobs, account filters, repository recovery and the install scripts. Test doubles stand in for cPanel registration, UAPI, systemd and the account packager.
 
 The two-step verification test runs the service, CGI and CLI with separate Linux identities. It checks enrolment, login-code replay, concurrent recovery-code use, restart, sign-out, privileged reset, protected downloads, CLI exceptions and fresh setup after vault import.
+
+The activity test backdates synthetic records in an isolated container. It checks preview counts, stale approvals, paused and automatic cleanup, role isolation, retained monitor membership and file recovery. It also compares the encrypted repository before and after cleanup. The replacement-host drill checks that history cleanup stays paused and a timed protection survives a rebuild. With `TEST_PERFORMANCE=1` the Go suite measures the recent-jobs list and cleanup preview for 100,000 activity records across 1,000 accounts.
 
 The monitoring test holds a synthetic backup in the packager for at least a minute, queues a second job and lets a third become overdue. It captures mail locally, checks the counts and restarts the service before clearing the last alert. With `TEST_PERFORMANCE=1` the Go tests also time 1,000 monitors over 100,000 catalogue entries.
 
@@ -810,6 +837,8 @@ JetBackup's [MFA configuration](https://docs.jetbackup.com/v5.4/adminpanel/setti
 
 JetBackup’s [WHM wizard](https://docs.jetbackup.com/v5.4/adminpanel/immutableBackups.html) recommends a 20% buffer. Its [job API](https://docs.jetbackup.com/v5.4/api/BackupJobs/manageBackupJob.html) specifies at least 50%. TheBackup uses the wizard’s 20% rule for calendar retention and explicit day counts for manual protection. The [S3 guide](https://docs.jetbackup.com/v5.4/adminpanel/Destinations/S3.html) describes renewing locks halfway through their lifetime. TheBackup verifies the requested deadline on each protected run and extends any shorter locks.
 
+The [WHM settings guide](https://docs.jetbackup.com/v5.4/adminpanel/settings.html) lists 30 days for logs and 60 for alerts. The [General API](https://docs.jetbackup.com/v5.4/api/Settings/ManageSettingsGeneral.html) describes zero as disabled and shows 30 and 60 in its example. TheBackup requires an administrator to enable age-based cleanup. The [queue guide](https://docs.jetbackup.com/v5.4/adminpanel/queue.html) describes 12 or 48 hours depending on debug mode. TheBackup makes that window independently configurable. The [manual lock API](https://docs.jetbackup.com/v5.4/api/Backups/manageBackupLock.html) distinguishes a fixed period from indefinite protection.
+
 The [JetBackup privacy settings](https://docs.jetbackup.com/v5.4/api/Settings/manageSettingsPrivacy.html) also describe optional encryption selection and a termination-based erasure period. TheBackup keeps repository encryption on. User notices do not trigger account deletion or change retention.
 
 JetBackup’s [job API](https://docs.jetbackup.com/v5.4/api/BackupJobs/manageBackupJob.html) specifies day-based thresholds for missing backups and excessive runtime. Its [monitor settings](https://docs.jetbackup.com/v5.4/adminpanel/backupJobs.html) classify these alerts as critical. TheBackup also supports shorter thresholds and queue wait alerts.
@@ -827,9 +856,9 @@ The `manageBackupJob` and `manageAccountFilter` help entries describe OR within 
 | Mail rules | Default addresses, global and per-mailbox filter selection, separate grants, order checks, Exim lab tests and guarded undo | Licensed feature keys, delivery behaviour and global deletion selector, additional filter types and disabled rules |
 | Databases | MySQL, MariaDB and PostgreSQL copies, reviewed replacement and undo with the previous data retained | Licensed cPanel database mappings and grants, remote servers and additional schema layouts |
 | Database users | Separate MySQL, MariaDB and PostgreSQL inventories, login creation, selected grants, restored copies, JSON export and guarded undo | Licensed UAPI behaviour, credential portability, nonstandard role and object permissions |
-| Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, per-job monitoring, queue wait and backup age warnings, immediate and daily email alerts, notes, provider-defined restore conditions, per-account and whole-job hooks, shared run history, protection, retention and integrity checks | Additional notification providers and advanced permissions |
+| Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, per-job monitoring, queue wait and backup age warnings, immediate and daily email alerts, notes, provider-defined restore conditions, per-account and whole-job hooks, shared run history, recent jobs, timed and indefinite protection, retention and integrity checks | Additional notification providers and advanced permissions |
 | Two-step verification | Authenticator setup, server policy, one-use recovery codes, protected CLI and downloads, revocation and replacement-host enrolment | Licensed WHM and cPanel session behaviour, interaction with native panel MFA |
-| Privacy | Provider agreements and privacy policies, per-user acknowledgements, fresh approval after changes or server replacement | Termination and orphan retention policies, dated log and alert expiry, user-managed encryption options |
+| Privacy | Provider agreements and privacy policies, per-user acknowledgements, fresh approval after changes or server replacement, age-based activity and cleared alert cleanup | Termination and orphan retention policies, user-managed encryption options |
 | Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs and full server rebuild |
 | Reseller access | Explicit owner links, 25 permissions, server defaults, locked denials, account overrides and revocation | Delegated administration, licensed WHM access controls and session tests |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, panel acceptance |

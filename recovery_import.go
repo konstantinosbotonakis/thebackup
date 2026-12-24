@@ -126,8 +126,9 @@ func (a Account) reviewRecoveryAt(dir string) (recoverySummary, Account) {
 			report.ExpiryConfigured = true
 		}
 	}
+	now := time.Now()
 	for _, note := range p.Notes {
-		if note.Pinned {
+		if note.at(now).Pinned {
 			report.Protected++
 		}
 	}
@@ -296,6 +297,9 @@ func installVault(dir string, accounts []Account) error {
 		if err = book.write(stage); err != nil {
 			return err
 		}
+	}
+	if err = importActivity(dir, stage); err != nil {
+		return err
 	}
 	if err = importMonitorDelivery(dir, stage); err != nil {
 		return err

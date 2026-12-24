@@ -33,6 +33,8 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	Activity          *activityView     `json:",omitempty"`
+	RecentJobs        *recentPage       `json:",omitempty"`
 	HistoryRows       []historyRow      `json:",omitempty"`
 	GroupRuns         []groupRun        `json:",omitempty"`
 	Histories         *historyView      `json:",omitempty"`
@@ -116,6 +118,10 @@ func (t *Tenant) beginRead(ctx context.Context, action string) bool {
 func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result Result, issue error) {
 	var res Result
 	switch q.Action {
+	case "activityRetention", "previewActivityRetention", "saveActivityRetention":
+		return s.activityAction(ctx, q, uid)
+	case "recentJobs":
+		return s.recentJobs(q, uid, time.Now())
 	case "historyCandidates", "historyDates", "holdHistories", "activateHistories":
 		return s.historyBatch(ctx, q, uid)
 	case "histories", "separateHistory", "selectHistory", "historyPoints", "historyBrowse":
@@ -628,6 +634,9 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		s.signal()
 	}
 	state := t.view()
+	if uid == 0 {
+		state.Notes = state.effectiveNotes(time.Now())
+	}
 	if role == "Reseller" {
 		res.Rights = t.resellers.snapshot().rights(t.storageRepo().Account, state.OnDemand)
 		state.OnDemand = res.Rights["backup"]
@@ -897,9 +906,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, scheduleInvalid, routeUnavailable, cloneInvalid, dbSwapUnsupported, lockLifecycle, lockWindow, lockRequired, lockReview, lockInvalid, lockUnverified, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
+		case invalid, activityInvalid, scheduleInvalid, routeUnavailable, cloneInvalid, dbSwapUnsupported, lockLifecycle, lockWindow, lockRequired, lockReview, lockInvalid, lockUnverified, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
-		case routeChanged, scheduleInUse, cloneChanged, cloneUnavailable, dbSwapBusy, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, filterChanged, filterInUse, dbUsersChanged, ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
+		case markChanged, activityUnavailable, activityChanged, routeChanged, scheduleInUse, cloneChanged, cloneUnavailable, dbSwapBusy, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, filterChanged, filterInUse, dbUsersChanged, ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)
 		default:
 			http.Error(w, "Operation unavailable. Check the service log.", 500)
@@ -938,6 +947,12 @@ func serve(ctx context.Context) error {
 		return errors.New("invalid or unreadable privacy notices")
 	}
 	svc.notices.current.Store(&notices)
+	svc.activity.policy, err = loadActivity(configDir)
+	if err != nil {
+		svc.activity.unavailable = true
+		svc.activity.policy = activityPolicy{QueueHours: 48}
+		log.Print(activityUnavailable)
+	}
 	defaults, err := loadResellerPolicy(configDir)
 	if err != nil {
 		return errors.New("invalid reseller defaults")
@@ -1027,6 +1042,8 @@ func serve(ctx context.Context) error {
 	defer stop()
 	done := make(chan struct{})
 	vaultDone := make(chan struct{})
+	activityDone := make(chan struct{})
+	go func() { svc.activityLoop(run); close(activityDone) }()
 	monitorDone := make(chan struct{})
 	go func() { svc.monitorLoop(run); close(monitorDone) }()
 	groupDone := make(chan struct{})
@@ -1040,6 +1057,7 @@ func serve(ctx context.Context) error {
 	<-vaultDone
 	<-groupDone
 	<-monitorDone
+	<-activityDone
 	if err != http.ErrServerClosed {
 		return err
 	}

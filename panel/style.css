@@ -2639,3 +2639,45 @@ dialog .condition-empty {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.protection-period p {
+  grid-column: 1 / -1;
+}
+.cleanup-counts {
+  border-block: 1px solid var(--line);
+  padding: 6px 0;
+  margin: 12px 0;
+}
+.cleanup-counts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 6px 0;
+  gap: 12px;
+}
+.cleanup-counts strong {
+  font-variant-numeric: tabular-nums;
+}
+.recent-status {
+  margin-bottom: 12px;
+}
+@media (max-width: 650px) {
+  .recent-rows .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px 12px;
+  }
+  .recent-rows .grow {
+    grid-column: 1 / -1;
+  }
+  .recent-rows .link {
+    justify-self: start;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    text-align: left;
+    max-width: 100%;
+  }
+  .recent-rows .queue-state {
+    min-width: 0;
+    text-align: right;
+  }
+}
