@@ -238,6 +238,7 @@
   "backups_are_encrypted": "These backups are now encrypted.",
   "backups_are_locked": "Backups are locked",
   "backups_due_for_removal": "Backups due for removal ({count})",
+  "backups_of": "Backups of {name}",
   "backups_open_alerts_active_operations_and": "Backups, open alerts, active operations and pending schedules stay in place.",
   "backups_open_without_a_key": "These backups now open without a key.",
   "backups_queued": "{count} backups queued.",

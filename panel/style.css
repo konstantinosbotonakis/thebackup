@@ -3350,6 +3350,23 @@ button > svg:last-child:not(:first-child) {
   max-width: 78ch;
   text-wrap: pretty;
 }
+.safety-say .safety-who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 9px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.safety-who svg {
+  width: 20px;
+  height: 20px;
+}
+.safety-who strong {
+  color: #fff;
+}
+.list-head h2 + p {
+  margin: 2px 0 0;
+}
 .safety-say button {
   flex: none;
   color: #1c2350;

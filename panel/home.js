@@ -416,7 +416,12 @@ function restoreChoices(p) {
 function openRestore(p, choices) {
   if (choices.length === 1) return choices[0].run();
   const picture = restorePicture(p);
-  modal("history", t("what_do_you_want_to_restore"), div("places", ...choices.map((c) => place(c, c.run))));
+  modal(
+    "history",
+    t("what_do_you_want_to_restore"),
+    el("p", "modal-note", active.Name + " · " + when(p.Time)),
+    div("places", ...choices.map((c) => place(c, c.run))),
+  );
   $("body").prepend(picture.element);
 }
 
@@ -461,6 +466,7 @@ function pointDetails(p) {
       "p",
       "muted point-facts",
       [
+        active.Name,
         pointLabel(p),
         bytes(p.Bytes),
         p.Files === 1
@@ -531,7 +537,12 @@ function points() {
       "safety",
       div(
         "safety-say",
-        div("", el("h1", "", now.title), el("p", "", now.text)),
+        div(
+          "",
+          el("p", "safety-who", icon("site"), el("strong", "", active.Name), active.Domain || ""),
+          el("h1", "", now.title),
+          el("p", "", now.text),
+        ),
         ...(now.action ? [now.action] : []),
       ),
       safetyPicture(now),
@@ -546,7 +557,7 @@ function points() {
   $("view").append(
     div(
       "list-head",
-      el("h2", "", t("go_back_to")),
+      div("", el("h2", "", t("backups_of", { name: active.Name })), el("p", "muted", t("go_back_to"))),
       div(
         "actions",
         ...(mayBackUp && !now.action?.classList.contains("backs-up") && !working()

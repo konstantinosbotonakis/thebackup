@@ -30,6 +30,7 @@ type Overview struct {
 	Copies                  []string
 	Directory               bool
 	Name, Role, Destination string
+	Domain                  string `json:",omitempty"`
 	Count                   int
 	Latest, Full            *Point
 	Active, Failed          bool
@@ -196,7 +197,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 			if strings.HasPrefix(t.repo.Repo, "/") || !remote {
 				dest = "local"
 			}
-			item := Overview{Pilot: s.pilot != nil, Directory: t.repo.Directory != "", Name: t.repo.Name, Role: role, Destination: strings.ToUpper(dest), Count: len(state.Points), Active: state.active(), Failed: state.lastFailed()}
+			item := Overview{Pilot: s.pilot != nil, Directory: t.repo.Directory != "", Name: t.repo.Name, Domain: r.Domain, Role: role, Destination: strings.ToUpper(dest), Count: len(state.Points), Active: state.active(), Failed: state.lastFailed()}
 			if uid == 0 {
 				item.Held = t.repo.Held != nil
 				item.Missing = t.repo.missingAccount()
