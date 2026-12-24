@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -148,6 +149,48 @@ func (r Repository) decodeMailboxes(data []byte) ([]mailboxSettings, error) {
 		previous = box.Address
 	}
 	return index.Entries, nil
+}
+
+// Only immutable saved settings are reusable. Every page still checks the
+// caller, storage policy, cPanel inventory and directory ownership. Approval
+// and execution always reopen the encrypted backup.
+type mailboxCache struct {
+	mu    sync.Mutex
+	pages map[string][]mailboxSettings
+}
+
+func (cache *mailboxCache) inventory(ctx context.Context, r Repository, uid uint32, q Request) ([]mailboxSettings, error) {
+	if cache == nil || q.Action != "mailboxReview" || !q.Paged || q.Target != "" {
+		return r.savedMailboxes(ctx, q.ID)
+	}
+	key := reviewDigest([]any{r.ID, r.Identity, r.Repo, r.expectedID(), q.ID, uid, q.grant})
+	cache.mu.Lock()
+	saved := cache.pages[key]
+	cache.mu.Unlock()
+	if saved != nil {
+		if _, err := r.storageArgs([]string{"dump"}); err != nil {
+			return nil, err
+		}
+		return saved, nil
+	}
+	entries, err := r.savedMailboxes(ctx, q.ID)
+	if err != nil || len(entries) <= mailboxPageSize {
+		return entries, err
+	}
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if cache.pages == nil {
+		cache.pages = make(map[string][]mailboxSettings)
+	}
+	if len(cache.pages) < 8 && cache.pages[key] == nil {
+		cache.pages[key] = entries
+		time.AfterFunc(45*time.Second, func() {
+			cache.mu.Lock()
+			delete(cache.pages, key)
+			cache.mu.Unlock()
+		})
+	}
+	return entries, nil
 }
 
 func (r Repository) savedMailboxes(ctx context.Context, id string) ([]mailboxSettings, error) {

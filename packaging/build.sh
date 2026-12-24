@@ -20,6 +20,6 @@ otp=$(go list -m -f '{{.Dir}}' github.com/pquerna/otp)
 cp "$otp/LICENSE" "$pkg/LICENSE-otp"
 cp "$otp/NOTICE" "$pkg/NOTICE-otp"
 cp "$(go list -m -f '{{.Dir}}' github.com/boombuler/barcode)/LICENSE" "$pkg/LICENSE-barcode"
-cp LICENSE packaging/{install.sh,uninstall.sh,panel.pl,thebackup.conf,thebackup.service} brand/thebackup.png "$pkg/"
+cp LICENSE packaging/{exim-incoming.conf,install.sh,uninstall.sh,panel.pl,thebackup.conf,thebackup.service} brand/thebackup.png "$pkg/"
 (cd "$pkg" && shasum -a 256 ./* >SHA256SUMS)
 tar -czf "dist/thebackup-$version-linux-amd64.tar.gz" -C "$work" "thebackup-$version"

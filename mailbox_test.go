@@ -74,7 +74,7 @@ func TestMailboxApproval(t *testing.T) {
 	point := token()
 	preview := func() mailboxComparison { return r.compareMailbox(live, 87, point, saved) }
 	c := preview()
-	approve := &mailboxSelection{c.Revision, true}
+	approve := &mailboxSelection{Revision: c.Revision, Confirm: true}
 	must(t, c.approve(approve))
 	if c.approve(nil) != denied || r.compareMailbox(live, 88, point, saved).approve(approve) != mailboxChanged || r.compareMailbox(live, 87, token(), saved).approve(approve) != mailboxChanged {
 		t.Fatal("unbound selection")
@@ -109,7 +109,7 @@ func TestMailboxApproval(t *testing.T) {
 	current.used = 32 << 20
 	live.users[name] = current
 	c = preview()
-	must(t, c.approve(&mailboxSelection{c.Revision, true}))
+	must(t, c.approve(&mailboxSelection{Revision: c.Revision, Confirm: true}))
 	if c.approve(approve) != mailboxChanged {
 		t.Fatal("approval changed from creation to quota update")
 	}
@@ -157,6 +157,33 @@ func TestMailboxPermissions(t *testing.T) {
 	}
 }
 
+func TestMailboxPage(t *testing.T) {
+	entries := make([]mailboxSettings, 123)
+	for i := range entries {
+		entries[i].Address = fmt.Sprintf("sales%03d@example.test", i)
+	}
+	for _, tc := range []struct {
+		q           string
+		start       uint32
+		size, total int
+		first       string
+	}{
+		{"", 0, 50, 123, "sales000"}, {"", 50, 50, 123, "sales050"}, {"", 100, 23, 123, "sales100"},
+		{"  SALES0 ", 50, 50, 100, "sales050"}, {"sales12", 0, 3, 3, "sales120"}, {"none", 0, 0, 0, ""},
+	} {
+		page, total, err := mailboxPage(entries, tc.q, tc.start)
+		must(t, err)
+		if total != tc.total || len(page) != tc.size || len(page) > 0 && !strings.HasPrefix(page[0].Address, tc.first) {
+			t.Fatal(tc, total, len(page))
+		}
+	}
+	for _, cursor := range []uint32{23, 123, ^uint32(0)} {
+		if _, _, err := mailboxPage(entries, "sales12", cursor); err != invalid {
+			t.Fatal("out of range", cursor)
+		}
+	}
+}
+
 func TestMailboxScale(t *testing.T) {
 	if os.Getenv("TEST_PERFORMANCE") != "1" {
 		t.Skip("set TEST_PERFORMANCE=1")
@@ -165,6 +192,7 @@ func TestMailboxScale(t *testing.T) {
 	entries := make([]mailboxSettings, maxMailboxCount)
 	for i := range entries {
 		entries[i].Address = fmt.Sprintf("box%05d@example.test", i)
+		entries[i].Login = true
 	}
 	data, err := json.Marshal(mailboxIndex{1, r.Name, r.ID, entries})
 	must(t, err)
@@ -175,4 +203,27 @@ func TestMailboxScale(t *testing.T) {
 		t.Fatal("inventory limit")
 	}
 	t.Logf("decoded and checked %d mailbox settings (%d bytes) in %v", len(list), len(data), time.Since(start))
+	live := mailboxState{map[string]bool{"example.test": true}, map[string]mailboxLive{}, maxMailboxQuota}
+	id := token()
+	start = time.Now()
+	page, total, err := mailboxPage(list, "", 0)
+	must(t, err)
+	if total != maxMailboxCount || len(page) != mailboxPageSize {
+		t.Fatal("incomplete page")
+	}
+	review := mailboxReview{Total: total}
+	for _, saved := range page {
+		c := r.compareMailbox(live, 0, id, saved)
+		r.planRestrictions(&c, live, 0, id)
+		if c.Revision != "" || c.Restrictions == nil || !c.Restrictions.After.Login || !digest.MatchString(c.Restrictions.Revision) {
+			t.Fatal("unsafe restriction review")
+		}
+		review.Accounts = append(review.Accounts, c)
+	}
+	output, err := json.Marshal(review)
+	must(t, err)
+	if len(output) > 32<<10 || len(review.Accounts) != mailboxPageSize {
+		t.Fatal("unbounded review")
+	}
+	t.Logf("reviewed and encoded first %d of %d restricted mailboxes (%d bytes) in %v", len(page), len(list), len(output), time.Since(start))
 }

@@ -25,6 +25,7 @@ const resellerSections = [
     {
       mail: "Read and recover email messages",
       mailboxes: "Recreate mailboxes and restore quotas",
+      mailRestrictions: "Reapply saved mailbox restrictions",
       forwarders: "Restore address forwarders",
       domainForwarders: "Restore domain forwarders",
     },
@@ -125,6 +126,8 @@ async function resellerSettings(account) {
     if (rules.browse !== "Allow")
       for (const key of ["copy", "download", "original"])
         if (rules[key] === "Allow") rules[key] = "Needs browsing";
+    if (rules.mailboxes !== "Allow" && rules.mailRestrictions === "Allow")
+      rules.mailRestrictions = "Needs mailbox settings";
     return rules;
   }
   function update() {

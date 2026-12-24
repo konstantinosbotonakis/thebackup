@@ -89,6 +89,9 @@ func (a Account) reviewRecoveryAt(dir string) (recoverySummary, Account) {
 	if p.MailboxRecovery {
 		report.Access = append(report.Access, "Mailbox settings")
 	}
+	if p.MailboxRestrictions {
+		report.Access = append(report.Access, "Mailbox restrictions")
+	}
 	if p.MailRecovery {
 		report.Access = append(report.Access, "Mailboxes")
 	}
@@ -333,7 +336,7 @@ func (p savedPolicy) resume(now time.Time, points []Point, snapshot string) Stat
 	// during the outage. Expiry requires a separate post-recovery decision.
 	s := State{Monitor: p.Monitor, MonitorSince: monitorStart(backupMonitor{}, p.Monitor, time.Time{}, now), Format: p.Format, ForwardRecovery: p.ForwardRecovery, DomainForwardRecovery: p.DomainForwardRecovery, Tags: slices.Clone(p.Tags), QueuePolicy: p.QueuePolicy, Calendar: p.Calendar, Schedule: p.Schedule, Retention: p.Retention, Plans: p.Plans, Notes: p.remapNotes(points),
 		OnDemand: p.OnDemand, OriginalRestore: p.OriginalRestore, DatabaseRecovery: p.DatabaseRecovery, PostgresRecovery: p.PostgresRecovery, MailRecovery: p.MailRecovery,
-		DNSRecovery: p.DNSRecovery, CronRecovery: p.CronRecovery, SSLRecovery: p.SSLRecovery, FTPRecovery: p.FTPRecovery, MySQLUsers: p.MySQLUsers, PostgresUsers: p.PostgresUsers, MailboxRecovery: p.MailboxRecovery, AlertEmail: p.AlertEmail, Points: points, Indexed: now, RecoveredFrom: snapshot, ExpiryHold: true}
+		DNSRecovery: p.DNSRecovery, CronRecovery: p.CronRecovery, SSLRecovery: p.SSLRecovery, FTPRecovery: p.FTPRecovery, MySQLUsers: p.MySQLUsers, PostgresUsers: p.PostgresUsers, MailboxRecovery: p.MailboxRecovery, MailboxRestrictions: p.MailboxRestrictions, AlertEmail: p.AlertEmail, Points: points, Indexed: now, RecoveredFrom: snapshot, ExpiryHold: true}
 	s.LastScheduled = s.Calendar.slot(now, s.Schedule)
 	s.Plans = slices.Clone(s.Plans)
 	for i := range s.Plans {

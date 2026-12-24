@@ -43,6 +43,7 @@ type Request struct {
 	Mailbox                                     *mailboxSelection
 	FTP                                         *ftpSelection
 	FTPRecovery, MailboxRecovery                bool
+	MailboxRestrictions                         bool
 	SSL                                         *sslSelection
 	SSLRecovery                                 bool
 	Cron                                        *cronSelection
@@ -58,6 +59,7 @@ type Request struct {
 	Rebind                                      bool
 	Plan                                        *BackupPlan
 	PlanID                                      string
+	Paged                                       bool
 	Search, MessageKey                          string
 	Cursor                                      uint32
 	Merge                                       bool
@@ -92,6 +94,7 @@ type Job struct {
 	Forwarded                              int               `json:",omitempty"`
 	GroupVersion                           string            `json:",omitempty"`
 	Mailbox                                *mailboxSelection `json:",omitempty"`
+	RestrictionsApplied                    bool              `json:",omitempty"`
 	MailboxCreated                         bool              `json:",omitempty"`
 	FTP                                    *ftpSelection     `json:",omitempty"`
 	FTPUndoHash                            string            `json:",omitempty"`
@@ -133,6 +136,7 @@ type State struct {
 	GroupSlots                             map[string]string `json:",omitempty"`
 	Tags                                   []string          `json:",omitempty"`
 	FTPRecovery, MailboxRecovery           bool
+	MailboxRestrictions                    bool
 	SSLRecovery                            bool
 	CronRecovery                           bool
 	DNSRecovery                            bool
@@ -173,6 +177,7 @@ type Tenant struct {
 	previewWaiting    atomic.Bool
 }
 type Service struct {
+	mailPages  mailboxCache
 	factors    *mfaStore
 	notices    noticeStore
 	resellers  resellerStore
@@ -260,7 +265,7 @@ func openTenant(r Repository) (*Tenant, error) {
 		}
 		if j.Stage == "applyMailbox" {
 			j.Unconfirmed = true
-			j.Problem = "Service stopped during mailbox recovery. Check the email account and quota in cPanel before trying again."
+			j.Problem = "Service stopped during mailbox recovery. Check the address, quota, restrictions and any pending delivery block before trying again."
 		}
 		if j.Stage == "applyDBUser" {
 			j.Unconfirmed = true
@@ -421,6 +426,9 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 				return invalid
 			}
 		}
+		if q.MailboxRestrictions && !q.MailboxRecovery {
+			return invalid
+		}
 		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.PostgresRecovery || q.MySQLUsers || q.PostgresUsers || q.OriginalRestore || q.MailRecovery || q.DNSRecovery || q.CronRecovery || q.SSLRecovery || q.FTPRecovery || q.MailboxRecovery || q.ForwardRecovery || q.DomainForwardRecovery) {
 			return invalid
 		}
@@ -448,7 +456,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		s.SSLRecovery = q.SSLRecovery
 		s.MySQLUsers, s.PostgresUsers = q.MySQLUsers, q.PostgresUsers
 		s.FTPRecovery = q.FTPRecovery
-		s.MailboxRecovery = q.MailboxRecovery
+		s.MailboxRecovery, s.MailboxRestrictions = q.MailboxRecovery, q.MailboxRestrictions
 		s.ForwardRecovery, s.DomainForwardRecovery = q.ForwardRecovery, q.DomainForwardRecovery
 		s.MailRecovery = q.MailRecovery
 		s.OriginalRestore = q.OriginalRestore
@@ -528,7 +536,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 			return missing
 		}
 	case "restoreMailbox":
-		if !t.mailboxAccess(uid, s) {
+		if !t.mailboxAccess(uid, s) || q.Mailbox != nil && q.Mailbox.Restrictions && !t.restrictionAccess(uid, s) {
 			return denied
 		}
 		p, ok := findPoint(s.Points, q.ID)

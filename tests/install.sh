@@ -37,6 +37,9 @@ cd thebackup-0.1.0
 if ./install.sh /bin/false; then exit 1;fi
 test ! -e /usr/local/thebackup
 ./install.sh /restic
+test -s exim-incoming.conf
+cmp exim-incoming.conf /packaging/exim-incoming.conf
+test ! -e /var/lib/thebackup-incoming
 test -x "$cpanel/base/frontend/jupiter/thebackup/index.live.pl"
 test -x "$cpanel/whostmgr/docroot/cgi/addon_thebackup.cgi"
 test "$(/usr/local/thebackup/thebackup version)" = 0.1.0

@@ -97,6 +97,8 @@ func problem(j Job, err error) string {
 		return "Check the account’s mail features, domain ownership and forwarding limits in cPanel."
 	case errors.Is(err, forwardLoop):
 		return forwardLoop.Error()
+	case errors.Is(err, guardUnavailable):
+		return guardUnavailable.Error()
 	case errors.Is(err, mailboxUnavailable), errors.Is(err, mailboxRejected):
 		return "Check the mailbox, Dovecot service and account limits in cPanel."
 	case errors.Is(err, ftpRejected), errors.Is(err, ftpUnavailable):
@@ -200,7 +202,7 @@ func (j *Job) outcome(now time.Time, ctxErr, err error) {
 	case errors.Is(err, mailboxUnverified):
 		j.State = "Partial"
 		j.Unconfirmed = true
-		j.Problem = "Check the address, access restrictions and quota in cPanel. The mailbox change could not be verified."
+		j.Problem = "Check the address, quota and restrictions in cPanel. A delivery block may still be active. Review the mailbox again."
 	case errors.Is(err, dbUsersChanged):
 		j.State = "Conflict"
 		j.Problem = dbUsersChanged.Error()

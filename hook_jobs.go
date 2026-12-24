@@ -158,6 +158,9 @@ func (t *Tenant) hookAccess(j Job) bool {
 	case "restoreCron", "undoCron":
 		return t.cronAccess(j.UID, s)
 	case "restoreMailbox", "undoMailbox":
+		if j.Mailbox != nil && j.Mailbox.Restrictions {
+			return t.restrictionAccess(j.UID, s)
+		}
 		return t.mailboxAccess(j.UID, s)
 	case "restoreForwarders", "undoForwarders":
 		return t.forwardAccess(j.UID, s) != (forwardGrants{})

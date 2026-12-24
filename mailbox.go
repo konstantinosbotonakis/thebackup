@@ -15,19 +15,48 @@ import (
 const mailboxUndoLifetime = 24 * time.Hour
 
 type mailboxSelection struct {
-	Revision string
-	Confirm  bool
+	Revision     string
+	Confirm      bool
+	Restrictions bool `json:",omitempty"`
 }
 
 type mailboxComparison struct {
 	Saved           mailboxSettings
 	Current         *mailboxSettings
 	Revision, Issue string
+	Restrictions    *restrictionPlan `json:",omitempty"`
 	pathID          string
 }
 
 type mailboxReview struct {
 	Accounts []mailboxComparison
+	Total    int
+}
+
+// Filter the immutable, sorted inventory before touching per-address files.
+// Keep the original complete response for non-paged automation requests.
+const mailboxPageSize = 50
+
+func mailboxPage(entries []mailboxSettings, query string, cursor uint32) ([]mailboxSettings, int, error) {
+	query = strings.ToLower(strings.TrimSpace(query))
+	if len(query) > 254 || cursor > uint32(len(entries)) {
+		return nil, 0, invalid
+	}
+	page := make([]mailboxSettings, 0, min(mailboxPageSize, len(entries)))
+	total := 0
+	for _, saved := range entries {
+		if !strings.Contains(saved.Address, query) {
+			continue
+		}
+		if total >= int(cursor) && len(page) < mailboxPageSize {
+			page = append(page, saved)
+		}
+		total++
+	}
+	if cursor != 0 && len(page) == 0 {
+		return nil, 0, invalid
+	}
+	return page, total, nil
 }
 
 type mailboxHistory struct {
@@ -80,11 +109,17 @@ func (r Repository) compareMailbox(live mailboxState, uid uint32, point string, 
 	if exists {
 		c.Current = &current.mailboxSettings
 	}
-	switch {
-	case !mailboxName(saved.Address) || !live.domains[routingDomain(saved.Address)]:
+	if !mailboxName(saved.Address) || !live.domains[routingDomain(saved.Address)] {
 		c.Issue = "Domain no longer on this account"
-	case !exists && saved.restricted():
-		c.Issue = "Review the saved restrictions in cPanel before recreating this address"
+		return c
+	}
+	var err error
+	c.pathID, err = r.ownedDirectory(mailboxDir(saved.Address), !exists)
+	if err != nil {
+		c.Issue = "Check the mailbox directory in cPanel"
+		return c
+	}
+	switch {
 	case exists && saved.QuotaMB == current.QuotaMB:
 		c.Issue = "Quota already matches"
 	case live.maximum != maxMailboxQuota && (saved.QuotaMB == 0 || saved.QuotaMB > live.maximum):
@@ -93,13 +128,20 @@ func (r Repository) compareMailbox(live mailboxState, uid uint32, point string, 
 		c.Issue = "Saved quota is below current usage"
 	}
 	if c.Issue != "" {
+		if !exists {
+			c.pathID = ""
+		}
 		return c
 	}
-	var err error
-	c.pathID, err = r.ownedDirectory(mailboxDir(saved.Address), !exists)
-	if err != nil {
-		c.Issue = "Check the mailbox directory in cPanel"
-		return c
+	if !exists {
+		if saved.restricted() {
+			c.Issue = "Recreating this address requires permission to restore its restrictions"
+			return c
+		}
+		if pending, err := r.incomingGuard(saved).pending(); err != nil || pending {
+			c.Issue = "Ask the administrator to check the pending delivery block"
+			return c
+		}
 	}
 	c.Revision = reviewDigest([]any{r.ID, r.Identity, uid, point, saved, c.Current, c.pathID, live.maximum})
 	return c
@@ -140,7 +182,8 @@ func (a Account) checkMailboxUser(ctx context.Context, address string, missing b
 	return nil
 }
 
-func (t *Tenant) planMailbox(ctx context.Context, uid uint32, id, target string) (mailboxReview, mailboxComparison, error) {
+func (t *Tenant) planMailbox(ctx context.Context, uid uint32, q Request, cache *mailboxCache) (mailboxReview, mailboxComparison, error) {
+	id, target := q.ID, q.Target
 	var review mailboxReview
 	var chosen mailboxComparison
 	state := t.view()
@@ -148,23 +191,43 @@ func (t *Tenant) planMailbox(ctx context.Context, uid uint32, id, target string)
 	if !ok || !p.MailboxIndex || !p.supports("mailboxes") || !t.mailboxAccess(uid, state) {
 		return review, chosen, denied
 	}
-	entries, err := t.repo.savedMailboxes(ctx, id)
+	if q.Paged && (q.Action != "mailboxReview" || target != "" || cache == nil) {
+		return review, chosen, invalid
+	}
+	entries, err := cache.inventory(ctx, t.repo, uid, q)
 	if err != nil {
 		return review, chosen, err
+	}
+	if q.Paged {
+		entries, review.Total, err = mailboxPage(entries, q.Search, q.Cursor)
+		if err != nil {
+			return review, chosen, err
+		}
 	}
 	live, err := t.liveMailboxes(ctx, uid)
 	if err != nil {
 		return review, chosen, err
 	}
+	state = t.view()
+	if _, ok := findPoint(state.Points, id); !ok || !t.mailboxAccess(uid, state) {
+		return review, chosen, denied
+	}
+	restrictions := t.restrictionAccess(uid, state)
 	for _, saved := range entries {
 		if target != "" && saved.Address != target {
 			continue
 		}
 		c := t.repo.compareMailbox(live, uid, id, saved)
+		if restrictions {
+			t.repo.planRestrictions(&c, live, uid, id)
+		}
 		review.Accounts = append(review.Accounts, c)
 		if saved.Address == target {
 			chosen = c
 		}
+	}
+	if !q.Paged {
+		review.Total = len(review.Accounts)
 	}
 	if target != "" && chosen.Saved.Address == "" {
 		return review, chosen, missing
@@ -175,6 +238,12 @@ func (t *Tenant) planMailbox(ctx context.Context, uid uint32, id, target string)
 func (c mailboxComparison) approve(p *mailboxSelection) error {
 	if p == nil || !p.Confirm || !digest.MatchString(p.Revision) {
 		return denied
+	}
+	if p.Restrictions {
+		if c.Restrictions == nil || p.Revision != c.Restrictions.Revision {
+			return mailboxChanged
+		}
+		return nil
 	}
 	if c.Issue != "" || c.Revision != p.Revision {
 		return mailboxChanged
@@ -188,7 +257,7 @@ func (t *Tenant) mailboxUndo(s State, id string, uid uint32, now time.Time) (Job
 		return Job{}, denied
 	}
 	j := s.Jobs[i]
-	if !t.ownsJob(uid, j) || j.Action != "restoreMailbox" || j.MailboxCreated || j.State != "Completed" || !now.Before(j.Finished.Add(mailboxUndoLifetime)) {
+	if !t.ownsJob(uid, j) || j.Action != "restoreMailbox" || j.MailboxCreated || j.RestrictionsApplied || j.State != "Completed" || !now.Before(j.Finished.Add(mailboxUndoLifetime)) {
 		return Job{}, missing
 	}
 	if _, err := os.Stat(filepath.Join(t.repo.Work, "mailboxundo-"+id)); err != nil {
@@ -225,7 +294,7 @@ func (t *Tenant) restoreMailbox(ctx context.Context, j *Job) error {
 	if undo {
 		c, err = t.previousMailbox(ctx, *j)
 	} else {
-		_, c, err = t.planMailbox(ctx, j.UID, j.Point, j.Target)
+		_, c, err = t.planMailbox(ctx, j.UID, Request{ID: j.Point, Target: j.Target}, nil)
 		if err == nil {
 			err = c.approve(j.Mailbox)
 		}
@@ -244,6 +313,14 @@ func (t *Tenant) restoreMailbox(ctx context.Context, j *Job) error {
 	key := j.Point
 	if undo {
 		key = j.Parent
+	}
+	if !undo && j.Mailbox.Restrictions {
+		fresh := t.repo.compareMailbox(live, j.UID, key, c.Saved)
+		t.repo.planRestrictions(&fresh, live, j.UID, key)
+		if err = fresh.approve(j.Mailbox); err != nil {
+			return err
+		}
+		return t.applyRestrictions(ctx, j, fresh)
 	}
 	if t.repo.compareMailbox(live, j.UID, key, c.Saved).Revision != c.Revision {
 		return mailboxChanged
@@ -264,9 +341,7 @@ func (t *Tenant) restoreMailbox(ctx context.Context, j *Job) error {
 	want := c.Saved
 	if create {
 		fn = "add_pop"
-		args["send_welcome_email"] = "0"
-		args["skip_update_db"] = "0"
-		args["password"] = "Tb8!" + token()[:36]
+		prepareNewMailbox(args)
 	} else {
 		// A quota restore never resets the login, removes a restriction or
 		// releases messages held in the outbound queue.

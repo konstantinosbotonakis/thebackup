@@ -317,7 +317,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		}
 		s.signal()
 	case "mailboxReview", "restoreMailbox":
-		review, change, err := t.planMailbox(ctx, uid, q.ID, q.Target)
+		review, change, err := t.planMailbox(ctx, uid, q, &s.mailPages)
 		if err != nil {
 			return res, err
 		}
@@ -583,6 +583,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		state.PostgresUsers = t.dbUserAccess(uid, state, postgresEngine)
 		state.FTPRecovery = t.ftpAccess(uid, state)
 		state.MailboxRecovery = t.mailboxAccess(uid, state)
+		state.MailboxRestrictions = t.restrictionAccess(uid, state)
 		grants := t.forwardAccess(uid, state)
 		state.ForwardRecovery, state.DomainForwardRecovery = grants.Address, grants.Domain
 		state.MailRecovery = t.mailAccess(uid, state)
@@ -626,9 +627,10 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 			j.Point, j.Target, j.DBEngine, j.DBCreated, j.DBGrants = "", "", "", false, 0
 		}
 		j.FTP, j.FTPUndoHash = nil, ""
+		restricted := j.Mailbox != nil && j.Mailbox.Restrictions
 		j.Mailbox = nil
-		if uid != 0 && (j.Action == "restoreMailbox" || j.Action == "undoMailbox") && (!state.MailboxRecovery || j.UID != uid) {
-			j.Target, j.Point, j.MailboxCreated = "", "", false
+		if uid != 0 && (j.Action == "restoreMailbox" || j.Action == "undoMailbox") && (!state.MailboxRecovery || !t.ownsJob(uid, *j) || restricted && !state.MailboxRestrictions) {
+			j.Target, j.Point, j.MailboxCreated, j.RestrictionsApplied = "", "", false, false
 		}
 		if uid != 0 && (j.Action == "restoreForwarders" || j.Action == "undoForwarders") && (j.UID != uid || !state.ForwardRecovery && !state.DomainForwardRecovery || j.ForwardKinds.Address && !state.ForwardRecovery || j.ForwardKinds.Domain && !state.DomainForwardRecovery) {
 			j.Point, j.Forwarded = "", 0

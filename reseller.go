@@ -17,7 +17,7 @@ const resellerFile = "reseller-defaults"
 
 var resellerChanged = errors.New("The owner or permissions changed. Review access again.")
 var resellerInvalid = errors.New("Check the permissions and the current account owner.")
-var resellerKeys = []string{"backup", "browse", "copy", "download", "original", "mysqlRestore", "mysqlDownload", "mysqlUsers", "postgresRestore", "postgresDownload", "postgresUsers", "mail", "mailboxes", "forwarders", "domainForwarders", "dns", "ssl", "ftp", "cron"}
+var resellerKeys = []string{"backup", "browse", "copy", "download", "original", "mysqlRestore", "mysqlDownload", "mysqlUsers", "postgresRestore", "postgresDownload", "postgresUsers", "mail", "mailboxes", "mailRestrictions", "forwarders", "domainForwarders", "dns", "ssl", "ftp", "cron"}
 
 type resellerRules map[string]string
 type resellerPolicy struct {
@@ -87,6 +87,9 @@ func (p resellerPolicy) enrollmentApproval(account, owner Identity) string {
 
 func (p resellerPolicy) allows(overrides resellerRules, key string, onDemand bool) bool {
 	if !slices.Contains(resellerKeys, key) {
+		return false
+	}
+	if key == "mailRestrictions" && !p.allows(overrides, "mailboxes", onDemand) {
 		return false
 	}
 	if (key == "copy" || key == "download" || key == "original") && !p.allows(overrides, "browse", onDemand) {

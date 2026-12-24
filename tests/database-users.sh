@@ -4,12 +4,21 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 temp=$(mktemp -d)
-cleanup(){
- if [[ -n ${server:-} ]];then docker stop -t 10 "$server" >/dev/null;fi
- if [[ -n ${socket:-} ]];then docker volume rm "$socket" >/dev/null;fi
- rm -rf -- "$temp"
+server=
+socket=
+remove_engine(){
+ # Wait for the container to detach the socket before removing the volume.
+ if [[ -n $server ]];then
+  docker stop -t 10 "$server" >/dev/null
+  docker container rm --volumes "$server" >/dev/null
+  server=
+ fi
+ if [[ -n $socket ]];then
+  docker volume rm "$socket" >/dev/null
+  socket=
+ fi
 }
-trap cleanup EXIT
+trap 'rm -rf -- "$temp"; remove_engine' EXIT
 export GOOS=linux CGO_ENABLED=0
 client=mariadb:10.11
 GOARCH=$(docker image inspect "$client" --format '{{.Architecture}}')
@@ -20,7 +29,7 @@ GOTOOLCHAIN=go1.27.5 GOWORK=off go build -modfile=packaging/restic.mod -mod=read
 for image in mariadb:10.11 mysql:8.0;do
  arch=$(docker image inspect "$image" --format '{{.Architecture}}')
  socket=$(docker volume create)
- server=$(docker run --network none --rm --platform "linux/$arch" -d --entrypoint /bin/bash -v "$socket:/run/mysqld" "$image" -ec '
+ server=$(docker run --network none --platform "linux/$arch" -d --entrypoint /bin/bash -v "$socket:/run/mysqld" "$image" -ec '
   test ! -e /tmp/grants
   mkdir /tmp/grants
   chown mysql:mysql /tmp/grants /run/mysqld
@@ -35,8 +44,5 @@ for image in mariadb:10.11 mysql:8.0;do
  docker run --rm --platform "linux/$GOARCH" --network none -e TEST_PERFORMANCE="${TEST_PERFORMANCE:-0}" --entrypoint /bin/bash \
     -v "$socket:/run/mysqld" -v "$temp/thebackup:/thebackup:ro" -v "$temp/restic:/restic:ro" -v "$PWD/tests:/tests:ro" \
     "$client" /tests/db-users-lab.sh
- docker stop -t 10 "$server" >/dev/null
- unset server
- docker volume rm "$socket" >/dev/null
- unset socket
+ remove_engine
 done

@@ -1245,6 +1245,14 @@ function settings() {
   const mailboxRecovery = el("input", "");
   mailboxRecovery.type = "checkbox";
   mailboxRecovery.checked = state.MailboxRecovery;
+  const restrictions = el("input", "");
+  restrictions.type = "checkbox";
+  restrictions.checked = state.MailboxRestrictions;
+  mailboxRecovery.onchange = () => {
+    restrictions.disabled = !mailboxRecovery.checked;
+    if (restrictions.disabled) restrictions.checked = false;
+  };
+  mailboxRecovery.onchange();
   const mailRecovery = el("input", "");
   mailRecovery.type = "checkbox";
   mailRecovery.checked = state.MailRecovery;
@@ -1301,6 +1309,7 @@ function settings() {
       SSLRecovery: sslRecovery.checked,
       FTPRecovery: ftpRecovery.checked,
       MailboxRecovery: mailboxRecovery.checked,
+      MailboxRestrictions: restrictions.checked,
       MailRecovery: mailRecovery.checked,
       ForwardRecovery: forwardRecovery.checked,
       DomainForwardRecovery: domainForwardRecovery.checked,
@@ -1338,6 +1347,12 @@ function settings() {
               "p",
               "",
               "The account and its applications can recreate missing addresses and restore quotas. This requires Email Accounts access in cPanel. Resellers do not inherit this permission.",
+            ),
+            el("label", "", restrictions, "Allow the account to reapply saved mailbox restrictions"),
+            el(
+              "p",
+              "",
+              "Requires mailbox settings access. The account and its applications can block sign-in or delivery and hold outgoing mail. Existing restrictions stay in place.",
             ),
             el("label", "", mailRecovery, "Allow the account to recover email messages"),
             el(

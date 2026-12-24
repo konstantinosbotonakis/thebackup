@@ -1406,6 +1406,52 @@ dialog select {
   padding: 14px 4px;
   gap: 12px;
 }
+.mailbox-pages {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.mailbox-search {
+  flex-wrap: wrap;
+}
+.mailbox-search input {
+  flex-basis: min(185px, 100%);
+}
+.mailbox-actions {
+  display: grid;
+  gap: 6px;
+  min-width: min(154px, 100%);
+}
+.mailbox-rules {
+  margin: 20px 0 16px;
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 14px;
+}
+.mailbox-rules caption {
+  text-align: left;
+  margin-bottom: 8px;
+  font-weight: 650;
+}
+.mailbox-rules :is(td, th) {
+  padding: 9px 5px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.mailbox-rules .changed {
+  background: var(--soft);
+  font-weight: 650;
+}
+@media (max-width: 520px) {
+  .mailbox-actions {
+    width: 100%;
+    grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+  }
+  .mailbox-rules {
+    font-size: 13px;
+  }
+}
 .ftp-list code,
 .ftp-column code {
   display: block;
