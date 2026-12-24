@@ -37,7 +37,9 @@ sub members {
 if ($p->{'cpanel.module'} eq 'Features'){
  die unless $fn eq 'has_feature' && $name eq 'mysql' && !-e '/lab/disabled';
 }elsif($p->{'cpanel.module'} ne 'Mysql'){die}
-elsif ($fn eq 'get_restrictions'){
+elsif ($fn eq 'get_server_information'){
+ $data={is_remote=>-e '/lab/remote'?1:0,host=>'localhost'};
+}elsif ($fn eq 'get_restrictions'){
  $data={prefix=>"alice_",max_username_length=>32,max_database_name_length=>64};
 }elsif ($fn eq 'list_databases'){
  my ($dbs)=members();

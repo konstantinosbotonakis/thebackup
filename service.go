@@ -31,6 +31,7 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	Swap              *swapReview       `json:",omitempty"`
 	Filters           []libraryEntry    `json:",omitempty"`
 	FilterImpact      *filterImpact     `json:",omitempty"`
 	SecurityEnabled   bool              `json:",omitempty"`
@@ -90,7 +91,7 @@ func (t *Tenant) beginRead(ctx context.Context, action string) bool {
 		return true
 	default:
 	}
-	if !slices.Contains([]string{"zones", "dnsReview", "cronReview", "sslSites", "sslReview", "databaseUsers", "dbUserUndoReview", "dbUserReview", "ftpReview", "mailboxReview", "forwardReview", "forwardUndoReview"}, action) || !t.previewWaiting.CompareAndSwap(false, true) {
+	if !slices.Contains([]string{"zones", "dnsReview", "cronReview", "sslSites", "sslReview", "databaseSwapReview", "databaseUndoReview", "databaseUsers", "dbUserUndoReview", "dbUserReview", "ftpReview", "mailboxReview", "forwardReview", "forwardUndoReview"}, action) || !t.previewWaiting.CompareAndSwap(false, true) {
 		return false
 	}
 	defer t.previewWaiting.Store(false)
@@ -274,7 +275,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		res.HoldApproval = reviewDigest(t.storageRepo().Account)
 	}
 	switch q.Action {
-	case "databaseUsers", "dbUserUndoReview", "dbUserReview", "restoreDBUser", "forwardReview", "restoreForwarders", "forwardUndoReview", "undoForwarders", "mailboxReview", "restoreMailbox", "ftpReview", "restoreFTP", "sslSites", "sslReview", "restoreSSL", "cronReview", "restoreCron", "zones", "dnsReview", "restoreDNS", "mailReview", "mailMessages", "restoreMail", "browse", "compare", "databases", "mailboxes", "fileReview":
+	case "databaseSwapReview", "databaseUndoReview", "databaseUsers", "dbUserUndoReview", "dbUserReview", "restoreDBUser", "forwardReview", "restoreForwarders", "forwardUndoReview", "undoForwarders", "mailboxReview", "restoreMailbox", "ftpReview", "restoreFTP", "sslSites", "sslReview", "restoreSSL", "cronReview", "restoreCron", "zones", "dnsReview", "restoreDNS", "mailReview", "mailMessages", "restoreMail", "browse", "compare", "databases", "mailboxes", "fileReview":
 		if !t.beginRead(ctx, q.Action) {
 			return res, busy
 		}
@@ -290,6 +291,13 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		defer cancel()
 	}
 	switch q.Action {
+	case "databaseSwapReview", "databaseUndoReview":
+		v, _, err := t.reviewSwitch(ctx, uid, q.ID, q.Action == "databaseUndoReview")
+		if err != nil {
+			return res, err
+		}
+		res.Swap = &v
+		return res, nil
 	case "databaseInventory":
 		if uid != 0 || t.repo.Directory != "" {
 			return res, denied
@@ -591,6 +599,8 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		state.NextSchedule = ""
 		state.Notes = nil
 		state.AlertEmail = ""
+		state.MySQLReplace = t.swapAccess(uid, state, mysqlEngine)
+		state.PostgresReplace = t.swapAccess(uid, state, postgresEngine)
 		state.DatabaseRecovery = t.databaseAccess(uid, state, mysqlEngine)
 		state.PostgresRecovery = t.databaseAccess(uid, state, postgresEngine)
 		state.DNSRecovery = t.dnsAccess(uid, state)
@@ -639,6 +649,17 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 			j.CanUndo = err == nil
 		}
 		j.SSL, j.SSLUndoHash = nil, ""
+		if j.Action == "restoreDatabase" && j.PrepareSwap || j.Action == "restoreDatabaseInPlace" {
+			_, err := t.swapSource(state, j.ID, uid, j.Action == "restoreDatabaseInPlace", time.Now())
+			if err == nil && !slices.ContainsFunc(state.Jobs, func(other Job) bool { return other.active() && other.Parent == j.ID }) {
+				j.CanSwap = j.Action == "restoreDatabase"
+				j.CanUndo = j.Action == "restoreDatabaseInPlace"
+			}
+		}
+		j.DBStamp = ""
+		if uid != 0 && (j.PrepareSwap || j.Action == "restoreDatabaseInPlace" || j.Action == "undoDatabase") && (!t.ownsJob(uid, *j) || !t.swapAccess(uid, state, dumpEngine(j.Path))) {
+			j.Point, j.Path, j.Target, j.Result, j.DBEngine, j.Tables, j.PrepareSwap = "", "", "", "", "", 0, false
+		}
 		j.DBUser = nil
 		if uid != 0 && (j.Action == "restoreDBUser" || j.Action == "undoDBUser") && (j.UID != uid || !t.dbUserAccess(uid, state, j.DBEngine)) {
 			j.Point, j.Target, j.DBEngine, j.DBCreated, j.DBGrants = "", "", "", false, 0
@@ -803,9 +824,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, lockLifecycle, lockWindow, lockRequired, lockReview, lockInvalid, lockUnverified, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
+		case invalid, dbSwapUnsupported, lockLifecycle, lockWindow, lockRequired, lockReview, lockInvalid, lockUnverified, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
-		case filterChanged, filterInUse, dbUsersChanged, ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
+		case dbSwapBusy, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, filterChanged, filterInUse, dbUsersChanged, ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)
 		default:
 			http.Error(w, "Operation unavailable. Check the service log.", 500)

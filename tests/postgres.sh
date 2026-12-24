@@ -129,6 +129,7 @@ test "$(cd "$copy" && find . -type f)" = ./psql/alice_shop.tar
 pg_restore --list "$copy/psql/alice_shop.tar" >/tmp/toc
 grep -q 'TABLE DATA public stock' /tmp/toc
 echo 'PASS: PostgreSQL inventory, filtered tar archive and exact absence of grant, user and sibling data'
+if [[ ${TEST_DATABASE_SWITCH:-0} = 1 ]];then source /tests/database-switch.sh postgres;exit;fi
 list=$(printf '{"Action":"databases","Account":"alice","ID":"%s","Engine":"postgres"}' "$point")
 restore=$(printf '{"Action":"restoreDatabase","Account":"alice","ID":"%s","Path":"psql/alice_shop.tar"}' "$point")
 download=$(printf '{"Action":"downloadDatabase","Account":"alice","ID":"%s","Path":"psql/alice_shop.tar"}' "$point")

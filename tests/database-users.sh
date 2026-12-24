@@ -41,7 +41,7 @@ for image in mariadb:10.11 mysql:8.0;do
    exec mysqld --user=mysql --datadir=/tmp/grants --skip-networking --socket=/run/mysqld/mysqld.sock
   fi')
  echo "Testing account-scoped grants on $image"
- docker run --rm --platform "linux/$GOARCH" --network none -e TEST_PERFORMANCE="${TEST_PERFORMANCE:-0}" --entrypoint /bin/bash \
+ docker run --rm --platform "linux/$GOARCH" --network none -e TEST_DATABASE_SWITCH="${TEST_DATABASE_SWITCH:-0}" -e TEST_PERFORMANCE="${TEST_PERFORMANCE:-0}" --entrypoint /bin/bash \
     -v "$socket:/run/mysqld" -v "$temp/thebackup:/thebackup:ro" -v "$temp/restic:/restic:ro" -v "$PWD/tests:/tests:ro" \
     "$client" /tests/db-users-lab.sh
  remove_engine

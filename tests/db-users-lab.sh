@@ -1,6 +1,8 @@
 #!/bin/bash
 set -Eeuo pipefail
-test -e /.dockerenv && test ! -e /usr/local/cpanel && test ! -e /lab
+test -e /.dockerenv
+test ! -e /usr/local/cpanel
+test ! -e /lab
 mkdir -p /usr/local/thebackup /usr/local/cpanel/{bin,scripts} /run/thebackup /var/cpanel/users
 mkdir -m 700 /etc/thebackup /var/lib/thebackup /lab
 touch /lab/isolated
@@ -91,6 +93,7 @@ policy false
 ctl root '{"Action":"backup","Account":"alice"}' >/dev/null
 job Completed
 point=$(printf %s "$status"|field State.Points.0.ID)
+if [[ ${TEST_DATABASE_SWITCH:-0} = 1 ]];then source /tests/database-switch.sh mysql;exit;fi
 ctl root "$(list)"|grep -q alice_reader
 deny ctl alice "$(list)"
 deny ctl partner "$(list)"

@@ -13,9 +13,11 @@ const resellerSections = [
     "Databases",
     {
       mysqlRestore: "Restore MySQL or MariaDB copies",
+      mysqlReplace: "Replace MySQL or MariaDB databases and undo",
       mysqlDownload: "Download MySQL or MariaDB dumps",
       mysqlUsers: "Export and restore MySQL or MariaDB users and grants",
       postgresRestore: "Restore PostgreSQL copies",
+      postgresReplace: "Replace PostgreSQL databases and undo",
       postgresDownload: "Download PostgreSQL dumps",
       postgresUsers: "Export and restore PostgreSQL users and grants",
     },
@@ -126,6 +128,9 @@ async function resellerSettings(account) {
     if (rules.browse !== "Allow")
       for (const key of ["copy", "download", "original"])
         if (rules[key] === "Allow") rules[key] = "Needs browsing";
+    for (const engine of ["mysql", "postgres"])
+      if (rules[engine + "Restore"] !== "Allow" && rules[engine + "Replace"] === "Allow")
+        rules[engine + "Replace"] = "Needs copy restore";
     if (rules.mailboxes !== "Allow" && rules.mailRestrictions === "Allow")
       rules.mailRestrictions = "Needs mailbox settings";
     return rules;

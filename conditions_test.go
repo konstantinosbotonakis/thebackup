@@ -66,7 +66,7 @@ func TestConditionsEditor(t *testing.T) {
 func TestConditionsCoverRestores(t *testing.T) {
 	tenant := &Tenant{conditions: &conditionStore{policy: testConditions(t)}}
 	now := time.Now()
-	for _, action := range []string{"copy", "applyFiles", "undoFiles", "restoreDatabase", "restoreMail", "restoreForwarders", "undoForwarders", "restoreMailbox", "undoMailbox", "restoreDNS", "undoDNS", "restoreCron", "undoCron", "restoreSSL", "undoSSL", "restoreFTP", "undoFTP"} {
+	for _, action := range []string{"copy", "applyFiles", "undoFiles", "restoreDatabase", "restoreDatabaseInPlace", "undoDatabase", "restoreMail", "restoreForwarders", "undoForwarders", "restoreMailbox", "undoMailbox", "restoreDNS", "undoDNS", "restoreCron", "undoCron", "restoreSSL", "undoSSL", "restoreFTP", "undoFTP"} {
 		j := Job{Action: action}
 		q := Request{Action: action, Account: "alice", ID: token(), Enqueue: true}
 		var review *conditionReview

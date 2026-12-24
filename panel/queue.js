@@ -89,6 +89,7 @@ function jobProgress(j) {
   if (inProgress(j) && j.Stage === "applySSL") lines.push("Installing and checking local HTTPS");
   if (inProgress(j) && j.Stage === "applyForwarders") lines.push("Checking mail forwarding changes");
   if (inProgress(j) && j.Stage === "applyMailbox") lines.push("Updating and checking the mailbox");
+  if (inProgress(j) && j.Stage === "applyDatabase") lines.push("Switching and verifying both databases");
   if (inProgress(j) && j.Stage === "applyDBUser") lines.push("Verifying database access");
   if (inProgress(j) && j.Stage === "applyFTP") lines.push("Updating and checking FTP access");
   if (j.State === "Retrying" && !j.Paused)
@@ -157,7 +158,7 @@ async function queueChange(action, data, name) {
 }
 
 function queueRow({ Job: j, Account: name, Slow }, busy) {
-  const title = j.PlanName || labels[j.Action];
+  const title = jobTitle(j);
   const change = (action, extra = {}) => queueChange(action, { ID: j.ID, ...extra }, name);
   const running = j.State === "Running";
   const actions = div("actions");
@@ -188,6 +189,7 @@ function queueRow({ Job: j, Account: name, Slow }, busy) {
       "applySSL",
       "applyFTP",
       "applyDBUser",
+      "applyDatabase",
       "applyMailbox",
       "applyForwarders",
       "afterHook",

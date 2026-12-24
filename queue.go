@@ -38,7 +38,7 @@ func (j Job) capture() bool { return j.Action == "backup" || j.Action == "schedu
 func (j Job) pending() bool { return j.State == "Queued" || j.State == "Retrying" }
 func (j Job) active() bool  { return j.pending() || j.State == "Running" }
 func (j Job) committing() bool {
-	return j.Stage == "applyDBUser" || j.Stage == "applyAccount" || j.Stage == "applyDNS" || j.Stage == "applyCron" || j.Stage == "applySSL" || j.Stage == "applyFTP" || j.Stage == "applyMailbox" || j.Stage == "applyForwarders"
+	return j.Stage == "applyDatabase" || j.Stage == "applyDBUser" || j.Stage == "applyAccount" || j.Stage == "applyDNS" || j.Stage == "applyCron" || j.Stage == "applySSL" || j.Stage == "applyFTP" || j.Stage == "applyMailbox" || j.Stage == "applyForwarders"
 }
 func (j Job) ready(now time.Time) bool { return j.pending() && !j.Paused && !j.RetryAt.After(now) }
 func (s State) active() bool           { return slices.ContainsFunc(s.Jobs, Job.active) }
@@ -290,6 +290,7 @@ func queueItems(tenants map[string]*Tenant, now time.Time) []queueItem {
 			}
 			j.UID = 0
 			j.Grant = ""
+			j.DBStamp = ""
 			j.LockSet = ""
 			j.DNS = nil
 			j.Cron = nil

@@ -18,6 +18,7 @@ import (
 )
 
 type Request struct {
+	MySQLReplace, PostgresReplace, PrepareSwap  bool
 	LockDays                                    int          `json:",omitempty"`
 	LockSet                                     string       `json:",omitempty"`
 	SavedFilter                                 *savedFilter `json:",omitempty"`
@@ -82,6 +83,8 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
+	PrepareSwap, CanSwap                   bool              `json:",omitempty"`
+	DBStamp                                string            `json:",omitempty"`
 	LockSet                                string            `json:",omitempty"`
 	DBUser                                 *dbUserSelection  `json:",omitempty"`
 	DBEngine                               databaseEngine    `json:",omitempty"`
@@ -131,7 +134,8 @@ type Job struct {
 	Created, Finished                      time.Time
 }
 type State struct {
-	LockDays                               int `json:",omitempty"`
+	MySQLReplace, PostgresReplace          bool `json:",omitempty"`
+	LockDays                               int  `json:",omitempty"`
 	MySQLUsers, PostgresUsers              bool
 	Monitor                                backupMonitor `json:",omitzero"`
 	MonitorSince                           time.Time     `json:",omitzero"`
@@ -270,6 +274,10 @@ func openTenant(r Repository) (*Tenant, error) {
 		if j.Stage == "applyMailbox" {
 			j.Unconfirmed = true
 			j.Problem = "Service stopped during mailbox recovery. Check the address, quota, restrictions and any pending delivery block before trying again."
+		}
+		if j.Stage == "applyDatabase" {
+			j.Unconfirmed = true
+			j.Problem = dbSwapUnknown.Error()
 		}
 		if j.Stage == "applyDBUser" {
 			j.Unconfirmed = true
@@ -430,6 +438,9 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 				return invalid
 			}
 		}
+		if q.MySQLReplace && !q.DatabaseRecovery || q.PostgresReplace && !q.PostgresRecovery {
+			return invalid
+		}
 		if q.MailboxRestrictions && !q.MailboxRecovery {
 			return invalid
 		}
@@ -457,6 +468,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		s.LockDays = q.LockDays
 		s.Schedule = q.Schedule
 		s.OnDemand = q.OnDemand
+		s.MySQLReplace, s.PostgresReplace = q.MySQLReplace, q.PostgresReplace
 		s.DatabaseRecovery = q.DatabaseRecovery
 		s.PostgresRecovery = q.PostgresRecovery
 		s.DNSRecovery = q.DNSRecovery
@@ -565,6 +577,15 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if !ok || !p.hasDBUsers(q.Engine) || !q.Engine.login(t.repo.Name, q.Target) || q.DBUser == nil || !q.DBUser.Confirm || !digest.MatchString(q.DBUser.Revision) {
 			return invalid
 		}
+	case "restoreDatabaseInPlace", "undoDatabase":
+		var err error
+		source, err = t.swapSource(s, q.ID, uid, q.Action == "undoDatabase", now)
+		if err != nil {
+			return err
+		}
+		if q.Confirmation != source.swapPair().Live || !digest.MatchString(q.Approval) || !q.Overwrite {
+			return denied
+		}
 	case "undoDBUser":
 		var err error
 		source, err = t.dbUserUndo(s, q.ID, uid, now)
@@ -652,6 +673,9 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 			return invalid
 		}
 	case "copy", "download", "downloadArchive", "restoreDatabase", "downloadDatabase", "previewFiles", "prepareMail":
+		if q.PrepareSwap && (q.Action != "restoreDatabase" || !t.swapAccess(uid, s, dumpEngine(q.Path))) {
+			return denied
+		}
 		if q.Action == "downloadArchive" && (q.Format == "" || !q.Format.valid()) {
 			return invalid
 		}
@@ -726,6 +750,9 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		switch q.Action {
 		case "undoForwarders":
 			j.Point, j.Forward = "", q.Forward
+		case "restoreDatabaseInPlace", "undoDatabase":
+			p := source.swapPair()
+			j.Target, j.Result, j.DBEngine, j.DBStamp = p.Live, p.Copy, p.Engine, q.Approval
 		case "undoDBUser":
 			j.Target, j.DBEngine = source.Target, source.DBEngine
 		case "undoDNS", "undoCron", "undoSSL", "undoMailbox", "undoFTP":
@@ -756,6 +783,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		j.Point, j.Path, j.Format, j.Target = q.ID, q.Path, q.Format, q.Target
 		j.LockSet = q.LockSet
 	} else if q.Action == "copy" || q.Action == "download" || q.Action == "restoreDatabase" || q.Action == "downloadDatabase" || q.Action == "previewFiles" || q.Action == "prepareMail" {
+		j.PrepareSwap = q.PrepareSwap
 		j.Path = q.Path
 		j.Point = q.ID
 	}
@@ -809,6 +837,8 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		return nil, t.restoreForwarders(ctx, j)
 	case "restoreMailbox", "undoMailbox":
 		return nil, t.restoreMailbox(ctx, j)
+	case "restoreDatabaseInPlace", "undoDatabase":
+		return nil, t.switchDatabase(ctx, j)
 	case "restoreDBUser", "undoDBUser":
 		return nil, t.restoreDBUser(ctx, j)
 	case "restoreFTP", "undoFTP":
@@ -885,10 +915,7 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 				return nil, missing
 			}
 			if j.Action == "restoreDatabase" {
-				if dumpEngine(j.Path) == postgresEngine {
-					return nil, t.recoverPostgres(ctx, j, tmp)
-				}
-				return nil, t.recoverDatabase(ctx, j, tmp)
+				return nil, t.restoreSQLCopy(ctx, j, tmp)
 			}
 		}
 		if j.Action == "copy" || j.Action == "previewFiles" {

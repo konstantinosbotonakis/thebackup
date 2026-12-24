@@ -21,7 +21,7 @@ Select the customer and open **Settings → Reseller access**. Check the current
 Every linked reseller can see recovery history and activity for that account. The built-in rules allow home browsing, comparison, separate copies and home downloads. On-demand backup follows the customer setting unless you override it. The reseller and customer share an hourly limit. Other recovery actions start disabled.
 
 - Home copies, downloads and in-place recovery require browsing. **Home backups may contain private messages, credentials and keys.** Turning off email recovery does not remove these files from a home copy.
-- For each database engine, you can allow a restore to a new database without allowing a dump download, or allow downloads alone. A separate permission controls database users and grants.
+- For each database engine, you can allow a restore to a new database without allowing a dump download, or allow downloads alone. Replacing a live database and undoing that change require both copy and replacement permissions for that engine. Database users and grants have a separate permission.
 - Check the separate controls for messages, mailbox settings, mailbox restrictions, both types of forwarder, DNS, SSL, FTP and cron. Reapplying restrictions also requires permission to restore mailbox settings. A customer’s self-service permissions do not grant these rights to a reseller.
 
 Choose **Revoke access** to unlink the reseller. The service checks both identities and current ownership. A transfer does not give the new owner access. A grant change invalidates that reseller’s pending work, reviews, undo requests and download links for the account. Changing server defaults does this across linked accounts. A restore already applying changes may finish. Revocation cannot recall files already sent or copied. Update the recovery vault after changing permissions.
@@ -378,13 +378,30 @@ The recovery worker reads PostgreSQL tar archives, including gzip-compressed arc
 
 The server needs local `psql` and `pg_restore` tools, a free database slot and a restricted PostgreSQL login matching the account. The login must work without a password prompt through the local PostgreSQL socket on port 5432. Recovery stops if it cannot confirm ownership or detects elevated role privileges. An archive with no user tables fails verification. A failed operation may leave a new database for inspection. TheBackup never drops it automatically.
 
+### Replace a live database or undo a replacement
+
+**Use a maintenance window in a disposable lab.** TheBackup checks for open connections but cannot stop applications, scheduled jobs or other operators from writing. Pause all writers, close database connections and keep them paused through verification. If you only need to inspect a backup, use **Restore a copy**.
+
+1. In WHM **Settings**, allow backup access and replacement for the chosen engine. Replacement starts disabled for customers and resellers. A customer grant also applies to software running as that account. Administrators can perform the recovery without enabling customer access.
+2. Open **Recovery points**, choose the database engine and select **Prepare replacement** beside the original database. TheBackup restores into a new database with a generated name and checks both databases. Allow space for both copies and time to read them in full.
+3. In **Activity**, choose **Review replacement**. Check the original and restored names, table counts, export sizes and tables present on only one side. The original name always comes from the backup. You cannot enter a different target.
+4. Confirm the pause and type the live database name. Select **Replace database**. The service checks ownership, permissions and both exports again when the job runs. The previous data moves to the generated database. Applications keep using the original name.
+5. Check the result in **Activity** and verify the data before resuming writes. If the job is interrupted or unconfirmed, keep writes paused and inspect both databases. The service will not retry an uncertain switch.
+
+Only the operator who prepared the copy can apply it. After a successful replacement, the same operator can choose **Review undo**. Each action is available for up to 24 hours while its source job remains in Activity. Undo requires both databases and permissions to match the verified result. A new write can prevent automatic undo. Both databases remain on the account even after the review expires.
+
+The service compares streamed SQL exports and database metadata. It refuses to exchange empty databases or sets above 4,096 tables per database. A change during the short interval between the checks and the switch can leave a result that needs manual verification.
+
+- **MySQL and MariaDB** require a local server, a trusted administrative socket login and a native dump client. The service exchanges InnoDB tables in one rename statement. It checks for MySQL 8 or later or MariaDB 10.6.2 or later, case-sensitive names and ordinary tables. Views, routines, events, triggers, foreign keys and table or column grants prevent replacement. Database privileges stay with each name. The import itself uses the restricted login described above.
+- **PostgreSQL** requires local peer access, a `pg_dump` client with `--restrict-key` support, matching database settings and the hosting account as owner. A maintenance connection to `postgres` exchanges database names and reapplies supported database grants in a single transaction. The service refuses unsupported privileges and ownership. Only the account login reads or imports the database contents.
+
 ### Database users and grants
 
 WHM administrators can enable user recovery separately for each database engine in **Settings**. This gives applications running as the account the same ability to read usernames and change access. A reseller needs a separate grant. The hosting account must also have the corresponding database feature enabled for self-service.
 
 1. In **Recovery points**, choose **MySQL users** or **PostgreSQL users**. These buttons require a saved user inventory and permission to read it. Search by login or database name.
 2. Select **JSON** for one login or **Download all as JSON** for the full inventory. The export contains names and database privileges. It excludes passwords, password hashes and table data. Keep it private.
-3. Choose **Review** next to a login. Select the databases that need access. You can also choose a copy that you recovered from the same point while the verified restore remains in Activity. An administrator can review copies created by other operators.
+3. Choose **Review** next to a login. Select the databases that need access. You can also choose an ordinary copy from the same point while the verified restore remains in Activity. Copies prepared for replacement are excluded. An administrator can review copies created by other operators.
 4. MySQL and MariaDB keep the current privileges and add any missing saved privileges. Select **Replace current privileges** only if you intend to remove permissions absent from the backup. Check the current and proposed access before confirming.
 5. For a missing login, you can create the user without assigning any databases. Set a new password in cPanel before connecting an application. TheBackup discards the generated password. Existing logins keep their current passwords.
 
@@ -458,6 +475,9 @@ node --check panel/archives.js
 node --check panel/plans.js
 node --check panel/groups.js
 node --check panel/database-rules.js
+node --check panel/database-switch.js
+node --check panel/database-users.js
+node --check panel/reseller.js
 node --check panel/recovery.js
 node --check panel/queue.js
 node --check panel/hooks.js
@@ -518,7 +538,9 @@ Run `bash tests/database-users.sh` with the MariaDB 10.11 and MySQL 8.0 images a
 
 Run `bash tests/postgres-run.sh` for PostgreSQL 16. It also checks database-user creation, limited privileges, grant verification and undo. The test uses local peer authentication, real tar dumps and a simulated cPanel API. It checks that filtered recovery points omit other databases, grants and user files, that revoking permission blocks downloads and that a restore preserves both the source and a neighbouring account’s data.
 
-Set `TEST_PERFORMANCE=1` when running the PostgreSQL test to add a million-row table. The test measures two captures separated by a one-row edit, restores the second capture and compares the entire table with an ordered binary export. Times include queue polling. The synthetic rows compress well, so use a representative workload to estimate production capacity.
+Run the replacement tests separately with `TEST_DATABASE_SWITCH=1 bash tests/database-users.sh` and `TEST_DATABASE_SWITCH=1 bash tests/postgres-run.sh`. They check changed data, active connections, grants, revocation, undo after restart and service loss after a committed switch. Add `TEST_PERFORMANCE=1` to time the review, switch and verification with 100,001 live rows.
+
+Set `TEST_PERFORMANCE=1` when running the standard PostgreSQL test to add a million-row table. The test measures two captures separated by a one-row edit, restores the second capture and compares the entire table with an ordered binary export. Times include queue polling. The synthetic rows compress well, so use a representative workload to estimate production capacity.
 
 Set `TEST_VERSITYGW` to the absolute path of a Linux amd64 [Versity Gateway](https://github.com/versity/versitygw) binary to include the Object Lock drill in `bash tests/linux.sh`. The tested build uses v1.12.0. The isolated test gateway enforces version retention on loopback. The test hides current indexes, replaces a configuration, verifies recovery from the earlier versions and checks a protected secondary with an independent key. No hosted account is used.
 
@@ -662,13 +684,14 @@ The `manageBackupJob` and `manageAccountFilter` help entries describe OR within 
 | Account backup | Named jobs, selected components, database name and size filters, file rules, mail folder exclusions, multiple schedules, independent retention, encrypted snapshots, directory jobs, tar and gzip archives | Licensed cpmove package and restore compatibility |
 | Shared jobs | Saved and inline filters, per-job change previews, job duplication, tags, automatic enrolment, schedule tracking and paused recovery | Licensed quota and suspension behaviour, delegated management and encryption-state filters |
 | Destinations | WHM profiles, connection limits, local and SFTP capacity checks, S3 object measurements and budgets, Compliance Object Lock, recovery from protected versions, read-only and disabled modes, repository identity checks, secondary setup and recovery | Hosted provider and lifecycle acceptance, provider-specific quotas, additional destination types, cloning and delegated permissions |
-| Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, guarded mailbox creation, restriction recovery, quota recovery and undo, address and domain forwarders, MySQL, MariaDB and PostgreSQL recovery to new databases, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging and queued creation of missing accounts from primary or secondary storage | Licensed account recovery, multiple historical identities per username, in-place component restores, catch-alls and filters, licensed mail, database, DNS, cron, SSL and FTP acceptance |
+| Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, guarded mailbox creation, restriction recovery, quota recovery and undo, address and domain forwarders, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging and queued creation of missing accounts from primary or secondary storage | Licensed account recovery, multiple historical identities per username, in-place component restores, catch-alls and filters, licensed mail, database, DNS, cron, SSL and FTP acceptance |
+| Databases | MySQL, MariaDB and PostgreSQL copies, reviewed replacement and undo with the previous data retained | Licensed cPanel database mappings and grants, remote servers and additional schema layouts |
 | Database users | Separate MySQL, MariaDB and PostgreSQL inventories, login creation, selected grants, restored copies, JSON export and guarded undo | Licensed UAPI behaviour, credential portability, nonstandard role and object permissions |
 | Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, per-job monitoring, queue wait and backup age warnings, immediate and daily email alerts, notes, provider-defined restore conditions, per-account hooks, protection, retention and integrity checks | Aggregate shared-job and clone hooks, additional notification providers and advanced permissions |
 | Two-step verification | Authenticator setup, server policy, one-use recovery codes, protected CLI and downloads, revocation and replacement-host enrolment | Licensed WHM and cPanel session behaviour, interaction with native panel MFA |
 | Privacy | Provider agreements and privacy policies, per-user acknowledgements, fresh approval after changes or server replacement | Termination and orphan retention policies, dated log and alert expiry, user-managed encryption options |
 | Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs, cloning and full server rebuild |
-| Reseller access | Explicit owner links, 20 permissions, server defaults, locked denials, account overrides and revocation | Delegated administration, licensed WHM access controls and session tests |
+| Reseller access | Explicit owner links, 22 permissions, server defaults, locked denials, account overrides and revocation | Delegated administration, licensed WHM access controls and session tests |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, panel acceptance |
 
 Release requires the missing workflows, measured performance at hosting scale and acceptance on a disposable licensed host. The project is unaffiliated with cPanel, WebPros and JetApps.

@@ -147,6 +147,8 @@ func (t *Tenant) hookAccess(j Job) bool {
 	switch j.Action {
 	case "backup":
 		return t.permits(j.UID, "backup", s.OnDemand)
+	case "restoreDatabaseInPlace", "undoDatabase":
+		return t.swapAccess(j.UID, s, j.DBEngine)
 	case "restoreDBUser", "undoDBUser":
 		return t.dbUserAccess(j.UID, s, j.DBEngine)
 	case "restoreFTP", "undoFTP":
@@ -169,7 +171,7 @@ func (t *Tenant) hookAccess(j Job) bool {
 	case "applyFiles", "undoFiles":
 		return t.fileAccess(j.UID, s)
 	case "copy", "restoreDatabase", "downloadDatabase", "download", "downloadArchive":
-		return t.allowsExport(j.UID, s, j.Action, j.Path)
+		return (!j.PrepareSwap || t.swapAccess(j.UID, s, dumpEngine(j.Path))) && t.allowsExport(j.UID, s, j.Action, j.Path)
 	}
 	return false
 }

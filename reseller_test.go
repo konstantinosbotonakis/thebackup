@@ -29,6 +29,9 @@ func TestResellerRules(t *testing.T) {
 			{"allow", "", true}, {"allow", "deny", false}, {"deny", "", false}, {"deny", "allow", true}, {"never", "", false}, {"never", "allow", false},
 		} {
 			policy := resellerPolicy{Defaults: resellerRules{key: tc.global}}
+			if key == "mysqlReplace" || key == "postgresReplace" {
+				policy.Defaults[strings.TrimSuffix(key, "Replace")+"Restore"] = "allow"
+			}
 			if key == "mailRestrictions" {
 				policy.Defaults["mailboxes"] = "allow"
 			}

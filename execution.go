@@ -84,7 +84,7 @@ func (j Job) retryable(err error) bool {
 // Only fixed descriptions reach the panel. Command output can contain
 // secrets, repository addresses or filenames private to another operator.
 func problem(j Job, err error) string {
-	for _, issue := range []error{lockLifecycle, lockRequired, lockUnverified, lockInvalid, dbUsersUnavailable, accountPackageInvalid, accountPresent, accountChanged, mailFilterFailed, postgresUnavailable, postgresImportFailed, databaseEmpty, databaseUnavailable, databaseChanged, databaseDumpMissing} {
+	for _, issue := range []error{dbSwapUnsupported, dbSwapBusy, dbSwapDenied, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, lockLifecycle, lockRequired, lockUnverified, lockInvalid, dbUsersUnavailable, accountPackageInvalid, accountPresent, accountChanged, mailFilterFailed, postgresUnavailable, postgresImportFailed, databaseEmpty, databaseUnavailable, databaseChanged, databaseDumpMissing} {
 		if errors.Is(err, issue) {
 			return issue.Error()
 		}
@@ -221,6 +221,13 @@ func (j *Job) outcome(now time.Time, ctxErr, err error) {
 		j.State = "Partial"
 		j.Unconfirmed = true
 		j.Problem = "Check the address, quota and restrictions in cPanel. A delivery block may still be active. Review the mailbox again."
+	case errors.Is(err, dbSwapConflict), errors.Is(err, dbSwapCopyChanged), errors.Is(err, dbUndoChanged):
+		j.State = "Conflict"
+		j.Problem = problem(*j, err)
+	case errors.Is(err, dbSwapUnknown):
+		j.State = "Partial"
+		j.Unconfirmed = true
+		j.Problem = dbSwapUnknown.Error()
 	case errors.Is(err, dbUsersChanged):
 		j.State = "Conflict"
 		j.Problem = dbUsersChanged.Error()

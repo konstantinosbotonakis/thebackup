@@ -603,6 +603,9 @@ code {
   .row .actions button {
     flex: 1;
   }
+  .row:has(> .stamp) > .actions button {
+    flex: 1 1 max-content;
+  }
   dialog {
     padding: 17px;
   }
@@ -677,6 +680,38 @@ dialog select {
     display: grid;
     width: 100%;
   }
+}
+.db-switch-private {
+  overflow-wrap: anywhere;
+}
+.db-switch-private .actions button {
+  flex: 1 1 max-content;
+}
+.db-switch-private details {
+  margin-top: 8px;
+}
+.db-switch-private summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--blue);
+}
+.db-switch-private ul {
+  max-height: 22dvh;
+  overflow: auto;
+  padding-left: 20px;
+}
+.db-switch-confirm {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+.db-switch-confirm input {
+  flex-shrink: 0;
+}
+.db-switch-private.creation-confirm .primary {
+  background: var(--bad);
+  border-color: var(--bad);
 }
 .db-user-private {
   overflow-wrap: anywhere;

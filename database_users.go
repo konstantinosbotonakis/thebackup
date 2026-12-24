@@ -87,7 +87,7 @@ func (t *Tenant) planDBUser(ctx context.Context, uid uint32, e databaseEngine, i
 	// A different destination is offered only for a verified copy of this
 	// point's database, created by this operator or reviewed by root.
 	for _, j := range t.view().Jobs {
-		if j.Action != "restoreDatabase" || j.Point != id || j.State != "Completed" || j.Tables < 1 || !live.Databases[j.Result] || uid != 0 && !t.ownsJob(uid, j) {
+		if j.PrepareSwap || j.Action != "restoreDatabase" || j.Point != id || j.State != "Completed" || j.Tables < 1 || !live.Databases[j.Result] || uid != 0 && !t.ownsJob(uid, j) {
 			continue
 		}
 		db := e.dumpName(j.Path)

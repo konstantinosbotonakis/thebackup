@@ -90,6 +90,8 @@ const labels = {
   downloadArchive: "Prepare archive",
   downloadDatabase: "Download database dump",
   restoreDatabase: "Restore database copy",
+  restoreDatabaseInPlace: "Replace database",
+  undoDatabase: "Undo database replacement",
   restoreDBUser: "Restore database user",
   undoDBUser: "Undo database permissions",
   prepareMail: "Read mailbox backup",
@@ -107,6 +109,7 @@ const labels = {
   restoreFTP: "Restore FTP account",
   undoFTP: "Undo FTP settings",
 };
+const jobTitle = (j) => (j.PrepareSwap ? "Prepare database replacement" : j.PlanName || labels[j.Action]);
 const tabs = {
   accounts: "Accounts",
   history: "Recovery points",
@@ -902,7 +905,11 @@ function jobs() {
     }
     if (j.CanRestoreMail) tools.append(btn("Choose messages", () => mailReview(j), "primary", "mail"));
     if (j.CanReview) tools.append(btn("Review changes", () => fileReview(j), "primary", "history"));
-    if (j.CanUndo && j.Action === "restoreForwarders")
+    if (j.CanSwap)
+      tools.append(btn("Review replacement", () => reviewDatabaseSwitch(j, false), "primary", "database"));
+    if (j.CanUndo && j.Action === "restoreDatabaseInPlace")
+      tools.append(btn("Review undo", () => reviewDatabaseSwitch(j, true), "", "history"));
+    else if (j.CanUndo && j.Action === "restoreForwarders")
       tools.append(btn("Undo forwarding", () => forwardReview(j, true), "", "history"));
     else if (j.CanUndo && j.Action === "restoreMailbox")
       tools.append(btn("Undo quota change", () => undoMailbox(j), "", "history"));
@@ -939,7 +946,7 @@ function jobs() {
         "row",
         div(
           "",
-          el("strong", "", j.LockSet ? "Download from protected set" : j.PlanName || labels[j.Action]),
+          el("strong", "", j.LockSet ? "Download from protected set" : jobTitle(j)),
           el("small", "", when(j.Created) + " · " + j.ID.slice(0, 12) + msg),
           ...jobProgress(j),
           ...(j.Conditions ? [conditionReceipt(j)] : []),
@@ -986,6 +993,9 @@ function jobs() {
               ]
             : []),
           ...(j.Action === "restoreDatabase" && j.Result ? [databaseResult(j)] : []),
+          ...((j.Action === "restoreDatabaseInPlace" || j.Action === "undoDatabase") && j.Result
+            ? [switchResult(j)]
+            : []),
           ...((j.Action === "prepareMail" || j.Action === "restoreMail") && j.Path ? [mailResult(j)] : []),
           ...(j.Action === "applyFiles" && j.Result && j.CanUndo
             ? [el("small", "", "Previous files · ~/" + j.Result)]
@@ -1152,7 +1162,17 @@ async function fileReview(job) {
 function databaseResult(job) {
   const result = div("database-result");
   result.append(el("code", "", job.Result));
-  if (job.State === "Completed") {
+  if (job.State === "Completed" && job.PrepareSwap) {
+    result.append(
+      el(
+        "small",
+        "",
+        job.CanSwap
+          ? "Verified copy. Pause writes and close connections before review."
+          : "Prepared copy. Check Activity for later changes.",
+      ),
+    );
+  } else if (job.State === "Completed") {
     result.append(
       el(
         "small",
@@ -1268,6 +1288,8 @@ function settings() {
   const postgresRecovery = el("input", "");
   postgresRecovery.type = "checkbox";
   postgresRecovery.checked = state.PostgresRecovery;
+  const mysqlReplace = replacementPermission(databaseRecovery, state.MySQLReplace);
+  const postgresReplace = replacementPermission(postgresRecovery, state.PostgresReplace);
   const mysqlUsers = el("input", ""),
     pgUsers = el("input", "");
   mysqlUsers.type = pgUsers.type = "checkbox";
@@ -1303,6 +1325,8 @@ function settings() {
       OnDemand: allowed.checked,
       DatabaseRecovery: databaseRecovery.checked,
       PostgresRecovery: postgresRecovery.checked,
+      MySQLReplace: mysqlReplace.checked,
+      PostgresReplace: postgresReplace.checked,
       MySQLUsers: mysqlUsers.checked,
       PostgresUsers: pgUsers.checked,
       DNSRecovery: dnsRecovery.checked,
@@ -1374,6 +1398,13 @@ function settings() {
               "p",
               "",
               "Applications running as the account can also read the enabled database dumps. Resellers do not inherit these permissions.",
+            ),
+            el("label", "", mysqlReplace, "Allow MySQL and MariaDB replacement and undo"),
+            el("label", "", postgresReplace, "Allow PostgreSQL replacement and undo"),
+            el(
+              "p",
+              "",
+              "Requires the matching backup permission. The account and its applications can replace live data and keep the previous database as a separate copy.",
             ),
             el("label", "", mysqlUsers, "Allow MySQL and MariaDB user recovery"),
             el("label", "", pgUsers, "Allow PostgreSQL user recovery"),
@@ -1458,7 +1489,7 @@ $("dialog").onclose = () => {
   if (
     !$("dialog").open &&
     $("body").querySelector(
-      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private,.notices-private,.db-user-private,.factor-private,.filter-private,.lock-private",
+      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private,.notices-private,.db-user-private,.db-switch-private,.factor-private,.filter-private,.lock-private",
     )
   )
     $("body").replaceChildren();
@@ -1863,6 +1894,9 @@ async function databases(point, Engine) {
                   "database",
                 ),
               ]
+            : []),
+          ...(isAdmin() || (Engine === "mysql" ? state.MySQLReplace : state.PostgresReplace)
+            ? [btn("Prepare replacement", () => prepareDatabaseSwitch(point, Engine, name, data))]
             : []),
         ),
       ),
