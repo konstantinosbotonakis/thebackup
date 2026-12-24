@@ -18,6 +18,7 @@ import (
 // Allowlist the portable settings. A recovery must never requeue an
 // interrupted operation or inherit a download, preview or temporary login.
 type savedPolicy struct {
+	QueuePolicy                                               QueuePolicy
 	HadPoints                                                 bool
 	Origins                                                   map[string]string `json:",omitempty"`
 	Plans                                                     []BackupPlan
@@ -46,7 +47,7 @@ type vaultManifest struct {
 }
 
 func portable(s State) savedPolicy {
-	p := savedPolicy{HadPoints: len(s.Points) > 0, Calendar: s.Calendar, Schedule: s.Schedule, Retention: s.Retention, Notes: maps.Clone(s.Notes),
+	p := savedPolicy{QueuePolicy: s.QueuePolicy, HadPoints: len(s.Points) > 0, Calendar: s.Calendar, Schedule: s.Schedule, Retention: s.Retention, Notes: maps.Clone(s.Notes),
 		OnDemand: s.OnDemand, OriginalRestore: s.OriginalRestore, DatabaseRecovery: s.DatabaseRecovery, MailRecovery: s.MailRecovery, AlertEmail: s.AlertEmail,
 		Plans: slices.Clone(s.Plans)}
 	for _, point := range s.Points {
@@ -67,7 +68,7 @@ func portable(s State) savedPolicy {
 }
 
 func (p savedPolicy) validate(a Account) error {
-	if !p.Calendar.valid() || !p.Retention.valid() || !validRecipient(p.AlertEmail) {
+	if !p.QueuePolicy.valid() || !p.Calendar.valid() || !p.Retention.valid() || !validRecipient(p.AlertEmail) {
 		return invalid
 	}
 	if p.Schedule != "" {

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"time"
 )
 
@@ -64,6 +65,20 @@ func (p Retention) expired(points []Point, notes map[string]Annotation) []string
 	return ids
 }
 
+// A queued restore and an unexpired preview both depend on their source.
+// Add temporary protection without changing the administrator's pins.
+func (s State) retentionNotes(now time.Time) map[string]Annotation {
+	notes := make(map[string]Annotation, len(s.Notes))
+	maps.Copy(notes, s.Notes)
+	for _, j := range s.Jobs {
+		preview := j.State == "Completed" && (j.Action == "previewFiles" || j.Action == "prepareMail") && now.Before(j.Finished.Add(lifetime))
+		if j.Point != "" && (j.active() || preview) {
+			notes[j.Point] = Annotation{Pinned: true}
+		}
+	}
+	return notes
+}
+
 func (r Repository) retain(ctx context.Context, s State) ([]Point, error) {
 	return r.retainPlan(ctx, s, BackupPlan{Retention: s.Retention})
 }
@@ -83,7 +98,7 @@ func (r Repository) retainPlan(ctx context.Context, s State, p BackupPlan) ([]Po
 			owned = append(owned, pt)
 		}
 	}
-	ids := p.Retention.expired(owned, s.Notes)
+	ids := p.Retention.expired(owned, s.retentionNotes(time.Now()))
 	if len(ids) == 0 {
 		return pts, nil
 	}

@@ -30,6 +30,7 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	Queue        *queueView       `json:",omitempty"`
 	Vault        *vaultStatus     `json:",omitempty"`
 	Recovery     *recoverySummary `json:",omitempty"`
 	PlanTargets  []PlanTarget     `json:",omitempty"`
@@ -49,6 +50,9 @@ type Result struct {
 
 func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, error) {
 	var res Result
+	if q.Action == "queue" || q.Action == "queueLimits" {
+		return s.queueAction(q, uid)
+	}
 	if q.Action == "vaultStatus" || q.Action == "vaultSchedule" || q.Action == "vaultBackup" {
 		return s.vaultAction(q, uid)
 	}
@@ -79,7 +83,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 			if strings.HasPrefix(t.repo.Repo, "/") || !remote {
 				dest = "local"
 			}
-			item := Overview{Directory: t.repo.Directory != "", Name: t.repo.Name, Role: role, Destination: strings.ToUpper(dest), Count: len(state.Points), Active: state.active(), Failed: len(state.Jobs) > 0 && state.Jobs[0].State == "Failed"}
+			item := Overview{Directory: t.repo.Directory != "", Name: t.repo.Name, Role: role, Destination: strings.ToUpper(dest), Count: len(state.Points), Active: state.active(), Failed: state.lastFailed()}
 			if uid == 0 {
 				item.Held = t.repo.Held != nil
 				item.ExpiryHold = state.ExpiryHold
@@ -243,6 +247,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		state.RecoveredFrom = ""
 		state.ExpiryHold = false
 		state.Plans = nil
+		state.QueuePolicy = QueuePolicy{}
 		state.NextSchedule = ""
 		state.Notes = nil
 		state.AlertEmail = ""
@@ -339,7 +344,11 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func serve(ctx context.Context) error {
-	svc := Service{vaultWake: make(chan struct{}, 1), tenants: map[string]*Tenant{}, wake: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
+	limits, err := loadLimits()
+	if err != nil {
+		return err
+	}
+	svc := Service{limits: limits, vaultWake: make(chan struct{}, 1), tenants: map[string]*Tenant{}, wake: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
 	files, err := filepath.Glob(configDir + "/*.json")
 	if err != nil {
 		return err

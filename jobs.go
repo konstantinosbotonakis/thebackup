@@ -11,13 +11,16 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-
 	"strings"
 	"sync"
 	"time"
 )
 
 type Request struct {
+	Enqueue                                     bool
+	Priority                                    Priority
+	QueuePolicy                                 QueuePolicy
+	Limits                                      QueueLimits
 	AcknowledgeMissingPins                      bool
 	Approval                                    string
 	Rebind                                      bool
@@ -41,6 +44,12 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
+	Priority                               Priority `json:",omitempty"`
+	Attempt, RetryLimit, DelaySeconds      int      `json:",omitempty"`
+	Paused                                 bool     `json:",omitempty"`
+	Unconfirmed                            bool     `json:",omitempty"`
+	Started, RetryAt                       time.Time
+	Stage, Problem                         string      `json:",omitempty"`
 	PlanID, PlanName                       string      `json:",omitempty"`
 	MessageKey                             string      `json:",omitempty"`
 	Merge                                  bool        `json:",omitempty"`
@@ -58,6 +67,7 @@ type Job struct {
 	Created, Finished                      time.Time
 }
 type State struct {
+	QueuePolicy                   QueuePolicy
 	RecoveredFrom                 string       `json:",omitempty"`
 	ExpiryHold                    bool         `json:",omitempty"`
 	NextSchedule                  string       `json:",omitempty"`
@@ -84,6 +94,8 @@ type Tenant struct {
 	browsing chan struct{}
 }
 type Service struct {
+	queueMu    sync.Mutex
+	limits     QueueLimits
 	vaultWake  chan struct{}
 	registryMu sync.Mutex
 	tenants    map[string]*Tenant
@@ -91,7 +103,7 @@ type Service struct {
 	reads      chan struct{}
 }
 
-var exportLimit = errors.New("three downloads or previews are ready, apply a preview or wait for an export to expire")
+var exportLimit = errors.New("three downloads or previews are queued or ready. Cancel a waiting job or let an export expire")
 var busy = errors.New("another operation is in progress")
 var rateLimit = errors.New("on-demand backups are limited to one per hour")
 
@@ -127,15 +139,27 @@ func openTenant(r Repository) (*Tenant, error) {
 	if err = json.Unmarshal(data, &t.state); err != nil {
 		return nil, err
 	}
-	if len(t.state.Jobs) > 0 && t.state.Jobs[0].State == "Running" {
-		j := &t.state.Jobs[0]
+	interrupted := false
+	for i := range t.state.Jobs {
+		j := &t.state.Jobs[i]
+		if j.State != "Running" {
+			continue
+		}
+		interrupted = true
 		j.State = "Interrupted"
+		j.Problem = "Service stopped during the operation. Check the result before starting again."
+		if j.capture() {
+			j.Unconfirmed = true
+			j.Problem = "Service stopped during backup. Refresh the catalogue and check secondary copies before starting again."
+		}
 		if j.Action == "restoreDatabase" && j.CleanupUser != "" {
 			if err := r.revoke(context.Background(), j, ""); err != nil {
 				log.Printf("interrupted job %s needs database login cleanup", j.ID)
 			}
 		}
 		j.Finished = time.Now()
+	}
+	if interrupted {
 		if err := t.save(t.state); err != nil {
 			return nil, err
 		}
@@ -149,10 +173,6 @@ func (t *Tenant) save(s State) error {
 	}
 	t.state = s
 	return nil
-}
-
-func (s State) active() bool {
-	return len(s.Jobs) > 0 && (s.Jobs[0].State == "Queued" || s.Jobs[0].State == "Running")
 }
 
 func (t *Tenant) view() State {
@@ -273,21 +293,17 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		s.MailRecovery = q.MailRecovery
 		s.OriginalRestore = q.OriginalRestore
 		return t.save(s)
-	case "cancel":
-		if !s.active() || q.ID != s.Jobs[0].ID {
-			return missing
-		}
-		if uid != 0 && s.Jobs[0].UID != uid {
+	case "queuePolicy":
+		if uid != 0 {
 			return denied
 		}
-		if t.cancel != nil {
-			t.cancel()
-			return nil
+		if !q.QueuePolicy.valid() {
+			return invalid
 		}
-		s.Jobs = slices.Clone(s.Jobs)
-		s.Jobs[0].State = "Cancelled"
-		s.Jobs[0].Finished = now
+		s.QueuePolicy = q.QueuePolicy
 		return t.save(s)
+	case "cancel", "priority", "pauseJob", "resumeJob", "retryNow":
+		return t.changeJob(s, q, uid, now)
 	case "backup":
 		if q.PlanID != "" {
 			if uid != 0 {
@@ -315,7 +331,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if uid != 0 {
 			return denied
 		}
-		if s.active() {
+		if s.active() && !q.Enqueue {
 			return busy
 		}
 		id, due := s.due(now)
@@ -362,6 +378,13 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if q.Action == "download" || q.Action == "downloadDatabase" || q.Action == "previewFiles" || q.Action == "prepareMail" {
 			count := 0
 			for _, j := range s.Jobs {
+				if j.active() {
+					switch j.Action {
+					case "download", "downloadDatabase", "previewFiles", "prepareMail":
+						count++
+					}
+					continue
+				}
 				if j.State != "Completed" || now.Sub(j.Finished) >= lifetime {
 					continue
 				}
@@ -391,9 +414,6 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	default:
 		return invalid
 	}
-	if s.active() {
-		return busy
-	}
 	j := Job{ID: token(), Action: q.Action, Created: now, State: "Queued", UID: uid, PlanID: plan.ID, PlanName: plan.Name}
 	if source.ID != "" {
 		j.Parent, j.Path, j.Point, j.Totals = source.ID, source.Path, source.Point, source.Totals
@@ -409,71 +429,11 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		j.Path = q.Path
 		j.Point = q.ID
 	}
-	s.Jobs = append([]Job{j}, s.Jobs[:min(99, len(s.Jobs))]...)
+	j.configure(s.QueuePolicy, plan)
+	if err := s.enqueue(j, q.Enqueue); err != nil {
+		return err
+	}
 	return t.save(s)
-}
-
-func (t *Tenant) run(parent context.Context) bool {
-	t.mu.Lock()
-	s := t.state
-	if len(s.Jobs) == 0 || s.Jobs[0].State != "Queued" {
-		t.mu.Unlock()
-		return false
-	}
-	s.Jobs = slices.Clone(s.Jobs)
-	s.Jobs[0].State = "Running"
-	if err := t.save(s); err != nil {
-		t.mu.Unlock()
-		log.Printf("cannot start job: %v", err)
-		return false
-	}
-	ctx, cancel := context.WithTimeout(parent, 12*time.Hour)
-	t.cancel = cancel
-	t.mu.Unlock()
-	defer cancel()
-	j := s.Jobs[0]
-	points, err := t.execute(ctx, &j)
-	j.State = "Completed"
-	j.Finished = time.Now()
-	if err != nil {
-		j.State = "Failed"
-		if errors.Is(err, changed) || errors.Is(err, mailConflict) {
-			j.State = "Conflict"
-		}
-		if errors.Is(err, omitted) || errors.Is(err, incompleteCopy) {
-			j.State = "Partial"
-		}
-		if j.CleanupUser == "" && errors.Is(ctx.Err(), context.Canceled) {
-			j.State = "Cancelled"
-		}
-		log.Printf("job %s %s: %v", j.ID, j.Action, err)
-	}
-	t.mu.Lock()
-	t.cancel = nil
-	s = t.state
-	s.Jobs = slices.Clone(s.Jobs)
-	s.Jobs[0] = j
-	if points != nil {
-		s.Points = points
-		s.Indexed = j.Finished
-	}
-	if err == nil && j.Action == "check" {
-		s.Checked = j.Finished
-	}
-	alert := s.AlertEmail != "" && (j.State == "Failed" || j.State == "Partial") && j.Finished.Sub(s.LastAlert) >= time.Hour
-	if alert {
-		s.LastAlert = j.Finished
-	}
-	saveErr := t.save(s)
-	t.mu.Unlock()
-	if saveErr != nil {
-		log.Printf("cannot finish job: %v", saveErr)
-	} else if alert {
-		if err := notifyFailure(parent, s.AlertEmail, t.repo.Name, j); err != nil {
-			log.Printf("job %s alert delivery failed: %v", j.ID, err)
-		}
-	}
-	return true
 }
 
 func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
@@ -489,35 +449,7 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 	case "check":
 		return nil, r.run(ctx, r.Work, nil, "check", "--read-data")
 	case "backup", "scheduled":
-		state := t.view()
-		plan, err := state.plan(j.PlanID)
-		if err != nil {
-			return nil, err
-		}
-		if plan.Disabled || plan.ID != "" && !plan.Scope.valid(r.Directory != "") {
-			return nil, invalid
-		}
-		var need int64
-		if r.Directory == "" {
-			group := plan.group()
-			for _, pt := range state.Points {
-				if pt.Group == group {
-					need = pt.Bytes
-					break
-				}
-			}
-		}
-		if err := checkSpace(r.Work, need); err != nil {
-			return nil, err
-		}
-		if err := r.capture(ctx, plan); err != nil {
-			return nil, err
-		}
-		if err := r.replicate(ctx); err != nil {
-			pts, lookup := r.snapshots(ctx)
-			return pts, errors.Join(err, lookup)
-		}
-		return r.retainPlan(ctx, state, plan)
+		return t.captureJob(ctx, j)
 	case "index":
 		return r.snapshots(ctx)
 	case "restoreMail":
@@ -619,64 +551,13 @@ func (t *Tenant) expire(now time.Time) {
 			continue
 		}
 		state := t.view()
-		if state.active() && (state.Jobs[0].Parent == id || state.Jobs[0].ID == id) {
+		if slices.ContainsFunc(state.Jobs, func(j Job) bool { return j.active() && (j.Parent == id || j.ID == id) }) {
 			continue
 		}
 		info, err := f.Info()
 		if err == nil && now.Sub(info.ModTime()) >= ttl {
 			if err = os.Remove(filepath.Join(t.repo.Work, f.Name())); err != nil {
 				log.Printf("download cleanup: %v", err)
-			}
-		}
-	}
-}
-
-func (s *Service) work(ctx context.Context) {
-	var workers sync.WaitGroup
-	defer workers.Wait()
-	const concurrency = 2
-	running := make(map[*Tenant]bool)
-	done := make(chan *Tenant, concurrency)
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
-	s.signal()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-s.wake:
-		case t := <-done:
-			delete(running, t)
-		case <-ticker.C:
-		}
-		for _, t := range s.registry() {
-			if t.repo.Held != nil {
-				continue
-			}
-			if ctx.Err() != nil {
-				return
-			}
-			now := time.Now()
-			t.expire(now)
-			if err := t.request(Request{Action: "scheduled"}, 0, "Administrator", now); err != nil && !errors.Is(err, busy) {
-				log.Printf("schedule: %v", err)
-			}
-			if !running[t] && t.view().active() && len(running) < concurrency {
-				running[t] = true
-				workers.Go(func() {
-					started := t.run(ctx)
-					if !started {
-						select {
-						case <-time.After(time.Minute):
-						case <-ctx.Done():
-						}
-					}
-
-					select {
-					case done <- t:
-					case <-ctx.Done():
-					}
-				})
 			}
 		}
 	}

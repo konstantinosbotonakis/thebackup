@@ -27,6 +27,7 @@ type Repository struct {
 }
 
 type Point struct {
+	RunID               string   `json:",omitempty"`
 	Original, Tree      string   `json:",omitempty"`
 	PlanID, Group       string   `json:",omitempty"`
 	Parts               []string `json:",omitempty"`
@@ -178,12 +179,12 @@ func (r Repository) store(ctx context.Context, dir, kind string) error {
 	return r.storePlan(ctx, dir, kind, BackupPlan{})
 }
 
-func (r Repository) capture(ctx context.Context, p BackupPlan) error {
+func (r Repository) capture(ctx context.Context, p BackupPlan, runID string) error {
 	if r.Directory != "" {
 		if err := checkDirectory(r.Directory, r.Repo); err != nil {
 			return err
 		}
-		return r.storePlan(ctx, r.Directory, "directory", p)
+		return r.storeRun(ctx, r.Directory, "directory", p, runID)
 	}
 	live, _, err := identify(r.Name)
 	if err != nil || live != r.Identity {
@@ -212,15 +213,12 @@ func (r Repository) capture(ctx context.Context, p BackupPlan) error {
 	if err != nil || live != r.Identity {
 		return denied
 	}
-	if p.ID == "" {
-		return r.backup(ctx, dir)
-	}
-	if p.Scope.has("account") {
+	if p.ID == "" || p.Scope.has("account") {
 		if st, e := os.Lstat(filepath.Join(dir, "homedir")); e != nil || !st.IsDir() {
 			return errors.New("missing account home in package")
 		}
 	}
-	return r.storePlan(ctx, dir, "account", p)
+	return r.storeRun(ctx, dir, "account", p, runID)
 }
 
 func validPath(p string) bool {

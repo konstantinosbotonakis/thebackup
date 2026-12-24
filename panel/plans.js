@@ -412,6 +412,16 @@ function planList() {
     const details = div("grow", el("strong", "", p.Name), el("small", "", describeScope(p)));
     for (const time of p.Times || []) details.append(el("small", "", describeTime(time)));
     if (!p.Times?.length) details.append(el("small", "", "Manual only"));
+    if (p.Priority || p.NoRetry)
+      details.append(
+        el(
+          "small",
+          "",
+          [p.Priority && p.Priority + " priority", p.NoRetry && "Automatic retries off"]
+            .filter(Boolean)
+            .join(" · "),
+        ),
+      );
     if (p.Disabled) details.append(el("strong", "bad", "Paused"));
     rows.append(
       div(
@@ -453,6 +463,10 @@ function editPlan(p = {}) {
   const enabled = el("input", "");
   enabled.type = "checkbox";
   enabled.checked = !p.Disabled;
+  const priority = prioritySelect(p.Priority || "", true);
+  const noRetry = el("input", "");
+  noRetry.type = "checkbox";
+  noRetry.checked = !!p.NoRetry;
   const full = el("input", "");
   full.type = "checkbox";
   full.checked = !p.Scope || p.Scope.Parts.includes("account");
@@ -554,6 +568,9 @@ function editPlan(p = {}) {
     ),
     schedules,
     btn("Add schedule", () => add(), "", "plus"),
+    el("h2", "subhead", "Queue"),
+    el("label", "", "Priority", priority),
+    el("label", "", noRetry, "Disable automatic retries for this job"),
     el("h2", "subhead", "Retention"),
     el(
       "p",
@@ -604,7 +621,16 @@ function editPlan(p = {}) {
     }
     const Retention = retention.read();
     if (!Retention) return;
-    const plan = { ID: p.ID || "", Name, Scope, Times, Retention, Disabled: !enabled.checked };
+    const plan = {
+      ID: p.ID || "",
+      Name,
+      Scope,
+      Times,
+      Retention,
+      Disabled: !enabled.checked,
+      Priority: priority.value,
+      NoRetry: noRetry.checked,
+    };
     return saveWithRetention(Retention, Name, () => storePlan(plan));
   }
   $("view").append(

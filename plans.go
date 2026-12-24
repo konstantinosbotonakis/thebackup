@@ -25,6 +25,8 @@ type Trigger struct {
 }
 
 type BackupPlan struct {
+	Priority  Priority `json:",omitempty"`
+	NoRetry   bool     `json:",omitempty"`
 	ID, Name  string
 	Disabled  bool
 	Scope     CaptureScope
@@ -143,7 +145,7 @@ func (s State) changePlan(q Request, directory bool) (State, error) {
 	}
 	p := *q.Plan
 	p.Name = strings.TrimSpace(p.Name)
-	if p.Name == "" || utf8.RuneCountInString(p.Name) > 80 || strings.IndexFunc(p.Name, unicode.IsControl) >= 0 || !p.Retention.valid() {
+	if p.Name == "" || utf8.RuneCountInString(p.Name) > 80 || strings.IndexFunc(p.Name, unicode.IsControl) >= 0 || !p.Retention.valid() || !p.Priority.valid() {
 		return s, invalid
 	}
 	for n, plan := range s.Plans {
@@ -199,6 +201,12 @@ func (s *State) due(now time.Time) (string, bool) {
 	for step := 0; step <= len(s.Plans); step++ {
 		pos := (start + step) % (len(s.Plans) + 1)
 		id := ""
+		if pos > 0 {
+			id = s.Plans[pos-1].ID
+		}
+		if slices.ContainsFunc(s.Jobs, func(j Job) bool { return j.active() && j.capture() && j.PlanID == id }) {
+			continue
+		}
 		if pos == 0 {
 			slot := s.Calendar.slot(now, s.Schedule)
 			if slot == "" || s.LastScheduled >= slot {
@@ -227,7 +235,6 @@ func (s *State) due(now time.Time) (string, bool) {
 			}
 			s.Plans = slices.Clone(s.Plans)
 			s.Plans[pos-1] = p
-			id = p.ID
 		}
 		s.NextSchedule = ""
 		if pos < len(s.Plans) {

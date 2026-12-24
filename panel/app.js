@@ -7,6 +7,7 @@ const art = {
   plans: "M4 5h16v16H4zM8 3v4M16 3v4M4 10h16M8 15h3M8 18h6",
   vault: "M4 4h16v16H4zM7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0M12 9v6m-3-3h6",
   activity: "M2 12h5l3-9 4 18 3-9h5",
+  queue: "M4 5h16M4 11h10M4 17h7M17 14l5 4-5 4z",
   policy: "M4 6h8m4 0h4M4 18h4m4 0h8M14 4v4M10 16v4M4 12h3m4 0h9M9 10v4",
   lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3",
   plus: "M12 5v14M5 12h14",
@@ -88,6 +89,7 @@ const tabs = {
   history: "Recovery points",
   plans: "Backup jobs",
   activity: "Activity",
+  queue: "Queue",
   policy: "Settings",
   vault: "Recovery vault",
 };
@@ -99,7 +101,9 @@ let accounts = [],
   revision = 0,
   browseID = 0;
 const isAdmin = () => active?.Role === "Administrator";
-const working = () => ["Running", "Queued"].includes(state?.Jobs?.[0]?.State);
+const inProgress = (j) => ["Running", "Queued", "Retrying"].includes(j.State);
+const working = () => state?.Jobs?.find((j) => j.State === "Running") || state?.Jobs?.find(inProgress);
+const adminTabs = ["policy", "plans", "vault", "queue"];
 async function api(Action, data = {}, Account = active?.Name) {
   const response = await fetch(location.pathname, {
     method: "POST",
@@ -145,8 +149,8 @@ async function load(name = active?.Name, next = tab) {
   $("view").inert = false;
   $("nav").inert = false;
   tab = next || (accounts.length > 1 ? "accounts" : "history");
-  if (active?.Held && tab !== "accounts" && tab !== "vault") tab = "history";
-  if ((tab === "policy" || tab === "plans" || tab === "vault") && !isAdmin()) tab = "history";
+  if (active?.Held && !["accounts", "vault", "queue"].includes(tab)) tab = "history";
+  if (adminTabs.includes(tab) && !isAdmin()) tab = "history";
   $("account").hidden = !active;
   $("account").replaceChildren(...list.map((a) => new Option(a.Name, a.Name, false, a === chosen)));
   $("role").textContent = active?.Role || "Administrator";
@@ -162,9 +166,9 @@ function render() {
   $("nav").replaceChildren();
   for (const [key, title] of Object.entries(tabs)) {
     if (
-      (active?.Held && key !== "accounts" && key !== "history" && key !== "vault") ||
+      (active?.Held && !["accounts", "history", "vault", "queue"].includes(key)) ||
       (key === "accounts" && accounts.length < 2 && !isAdmin()) ||
-      ((key === "policy" || key === "plans" || key === "vault") && !isAdmin()) ||
+      (adminTabs.includes(key) && !isAdmin()) ||
       !active
     )
       continue;
@@ -172,6 +176,7 @@ function render() {
       active?.Held && key === "history" ? "Recovery review" : title,
       () => {
         notice();
+        if (tab === "queue" && key !== tab) return load(active.Name, key);
         tab = key;
         render();
       },
@@ -196,6 +201,10 @@ function render() {
   }
   if (tab === "vault") {
     vaultView().catch(report);
+    return;
+  }
+  if (tab === "queue") {
+    queueView().catch(report);
     return;
   }
   if (active.Held && tab !== "accounts") {
@@ -243,10 +252,11 @@ function points() {
   if (isAdmin() || state.OnDemand)
     actions.push(btn("Back up now", () => confirmTask("backup"), "primary", "plus"));
   head("Recovery points", "Choose a backup to recover data for " + active.Name + ".", ...actions);
-  if (working())
+  const current = working();
+  if (current)
     $("view").append(
       btn(
-        labels[state.Jobs[0].Action] + " · " + state.Jobs[0].State + " · view activity",
+        labels[current.Action] + " · " + (current.Paused ? "Paused" : current.State) + " · view activity",
         () => {
           tab = "activity";
           render();
@@ -489,7 +499,7 @@ function overview() {
     partial: "Partial backups only",
     stale: "Full backup over 24 hours old",
     busy: "In progress",
-    failed: "Last operation failed",
+    failed: "Last operation failed or incomplete",
   })) {
     filter.append(new Option(text, key, false, key === filterState));
   }
@@ -641,7 +651,7 @@ function batch(targets) {
     el(
       "p",
       "",
-      "The service runs two accounts at a time. Busy accounts are skipped. A full integrity check reads all stored data.",
+      "The server’s queue limits apply. Busy accounts are skipped. A full integrity check reads all stored data.",
     ),
     div(
       "actions",
@@ -666,6 +676,8 @@ function jobs() {
     const tools = div("actions");
     if (
       isAdmin() &&
+      !j.Unconfirmed &&
+      !["replicate", "retention"].includes(j.Stage) &&
       ["Failed", "Cancelled", "Interrupted"].includes(j.State) &&
       ["backup", "scheduled", "check"].includes(j.Action)
     ) {
@@ -676,8 +688,7 @@ function jobs() {
     if (j.CanRestoreMail) tools.append(btn("Choose messages", () => mailReview(j), "primary", "mail"));
     if (j.CanReview) tools.append(btn("Review changes", () => fileReview(j), "primary", "history"));
     if (j.CanUndo) tools.append(btn("Undo restore", () => confirmUndo(j), "", "history"));
-    if (j.CanCancel && ["Running", "Queued"].includes(j.State))
-      tools.append(btn("Cancel", () => confirmTask("cancel", { ID: j.ID })));
+    if (j.CanCancel && inProgress(j)) tools.append(btn("Cancel", () => confirmTask("cancel", { ID: j.ID })));
     if (
       j.CanFetch &&
       ["download", "downloadDatabase"].includes(j.Action) &&
@@ -694,6 +705,7 @@ function jobs() {
           "",
           el("strong", "", j.PlanName || labels[j.Action]),
           el("small", "", when(j.Created) + " · " + j.ID.slice(0, 12) + msg),
+          ...jobProgress(j),
           ...(j.Action === "restoreDatabase" && j.Result ? [databaseResult(j)] : []),
           ...((j.Action === "prepareMail" || j.Action === "restoreMail") && j.Path ? [mailResult(j)] : []),
           ...(j.Action === "applyFiles" && j.Result && j.CanUndo
@@ -717,8 +729,10 @@ function jobs() {
           j.State === "Partial"
             ? ["copy", "applyFiles"].includes(j.Action)
               ? "Partial · unsupported items skipped"
-              : "Partial · secondary copy failed"
-            : j.State,
+              : "Partial"
+            : j.Paused
+              ? "Paused"
+              : j.State,
         ),
         tools,
       ),
@@ -1017,6 +1031,8 @@ function settings() {
     ),
   );
   $("view").append(
+    el("h2", "subhead", "Queue policy"),
+    queuePolicy(),
     el("h2", "subhead", "Repository"),
     div(
       "panel settings",
@@ -1141,7 +1157,7 @@ function confirmTask(action, data = {}, point) {
   modal(details[0], ...children);
 }
 async function submit(action, data) {
-  await api(action, data);
+  await api(action, { ...data, Enqueue: true });
   $("dialog").close();
   notice();
   await load(active.Name, "activity");

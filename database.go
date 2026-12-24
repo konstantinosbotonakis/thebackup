@@ -160,18 +160,6 @@ func (a Account) databaseExists(ctx context.Context, name string) (bool, error) 
 	return slices.ContainsFunc(databases, func(db schema) bool { return db.Database == name }), nil
 }
 
-func (t *Tenant) databaseCheckpoint(j Job) error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	state := t.state
-	if !state.active() || state.Jobs[0].ID != j.ID {
-		return denied
-	}
-	state.Jobs = slices.Clone(state.Jobs)
-	state.Jobs[0] = j
-	return t.save(state)
-}
-
 // Confirm the account still owns the login and no other database uses
 // it before removing a credential left over after an interrupted import.
 func (a Account) revoke(ctx context.Context, j *Job, password string) error {
@@ -262,7 +250,7 @@ func (t *Tenant) recoverDatabase(ctx context.Context, j *Job, f *os.File) (err e
 		return err
 	}
 	j.Result = db
-	if err = t.databaseCheckpoint(*j); err != nil {
+	if err = t.checkpoint(*j); err != nil {
 		return err
 	}
 	if exists, e := a.databaseExists(ctx, db); e != nil || !exists {
@@ -278,7 +266,7 @@ func (t *Tenant) recoverDatabase(ctx context.Context, j *Job, f *os.File) (err e
 			err = errors.Join(err, errors.New("database login cleanup requires administrator attention"))
 		}
 	}()
-	if err = t.databaseCheckpoint(*j); err != nil {
+	if err = t.checkpoint(*j); err != nil {
 		return err
 	}
 	const privileges = "ALTER,CREATE,CREATE TEMPORARY TABLES,DELETE,DROP,INDEX,INSERT,LOCK TABLES,REFERENCES,SELECT,UPDATE"

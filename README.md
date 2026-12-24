@@ -28,6 +28,18 @@ Use **Add schedule** for each run time. A job without a schedule runs manually. 
 
 Each job has its own retention settings. A selection change starts a separate retention history. Removing a job leaves its recovery points in the repository. The account’s default expiry rules do not delete recovery points from named jobs. Review older histories when planning storage capacity.
 
+### Managing the queue
+
+WHM administrators can open **Queue** to see work across accounts. Select an account name to check its activity. For a waiting job, you can change priority, pause, resume or cancel it. A customer or reseller can cancel their own request in **Activity** and have one request waiting per account.
+
+Under **Server limits**, choose how many jobs can run at once and how many of those can be backups. Both limits default to two. The service runs one job per account at a time. Pausing new starts lets running jobs finish and keeps accepting scheduled and manual requests. The server remembers the pause after a restart.
+
+Use **Settings → Queue policy** for the selected account. Choose a default priority for each type of work. A ready job gains one priority level every 15 minutes until it reaches high priority. Within a level, the oldest request runs first. You can override backup priority or disable retries when editing a named job.
+
+Automatic retries start disabled. Set up to three additional attempts for eligible backup and secondary copy failures. The first delay defaults to 60 seconds and doubles after each failed attempt. **Retry now** skips the remaining delay. A failed secondary copy retries from the existing primary backup. Restores, retention and integrity checks never retry automatically. If the service stops during a backup, refresh the catalogue and check secondary copies before starting another run.
+
+Set a run time or full backup age to show warnings in **Queue**. A partial backup cannot clear an overdue full backup warning. These warnings use the local catalogue. If you have changed a repository outside the service, refresh its catalogue in **Settings**.
+
 ### Restore files to their original locations
 
 Choose **Restore → Prepare preview**, then open **Activity → Review changes**. The preview lists missing files, differences, unchanged paths and skipped items. A preview lasts 30 minutes. By default, the service adds missing files and folders. Select **Replace existing files that differ** to replace reviewed versions too. It leaves files found only in the current account in place.
@@ -67,6 +79,7 @@ go vet ./...
 node --check panel/app.js
 node --check panel/plans.js
 node --check panel/recovery.js
+node --check panel/queue.js
 TEST_RESTIC="$(command -v restic)" go test -race -count=1 -v ./...
 bash packaging/build.sh
 bash packaging/restic.sh
@@ -108,7 +121,7 @@ A capture uses cPanel's `pkgacct --incremental` in a fresh private directory. Pl
 
 Schedules repeat within the selected local day. Short months use the last valid date. A repeated hour runs once. Failure alerts use the local sendmail interface. Leave the address blank to keep email off.
 
-Automatic expiry starts disabled. Once enabled, the next successful backup can remove unprotected recovery points outside the policy. Protected points are excluded by local policy. This does not give the storage provider an immutable copy. **Reclaim storage** runs a separate repository prune.
+Automatic expiry starts disabled. Once enabled, the next successful backup can remove unprotected recovery points outside the policy. Expiry skips points needed by waiting jobs and unexpired previews. These protections apply locally. They do not give the storage provider an immutable copy. **Reclaim storage** runs a separate repository prune.
 
 ## Recovery
 
@@ -127,7 +140,7 @@ Use a separate local or SFTP repository for the recovery vault. Keep an independ
 
 Initialise once. The daily time is UTC. Use `off` instead of a time to link the vault for manual runs only. WHM administrators can then use **Recovery vault** to change the schedule, run a backup and see the last service-run result. Manual CLI backups are visible through `vault points`. The service checks the repository data before marking a new vault snapshot ready.
 
-The vault includes private configuration files, account and secondary keys, access settings, schedules, named jobs, retention, alert recipients, notes and protection flags. It leaves out queued work, restore previews, download links, live job history and the vault schedule itself. Keep regular files and directories under `/etc/thebackup` private to root. The vault refuses symlinks and hard links to its own password file. Refresh it after enrolment, key changes and changes to protection rules. Refresh the account catalogue first when upgrading from a build that did not record original snapshot identifiers.
+The vault includes private configuration files, account and secondary keys, access settings, schedules, named jobs, account queue policies, retention, alert recipients, notes and protection flags. It leaves out server worker limits, queued work, restore previews, download links, live job history and the vault schedule itself. Keep regular files and directories under `/etc/thebackup` private to root. The vault refuses symlinks and hard links to its own password file. Refresh it after enrolment, key changes and changes to protection rules. Refresh the account catalogue first when upgrading from a build that did not record original snapshot identifiers.
 
 ### Recover to a clean host
 
@@ -172,7 +185,7 @@ The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and availab
 | Account backup | Named jobs, selected components, file rules, multiple schedules, independent retention, encrypted snapshots and directory jobs | Real cPanel package coverage, automatic account filters, archive formats and per-database filters |
 | Destinations | Local disk, SFTP, local S3 protocol tests and secondary copies | Cloud backend acceptance, destination management, immutable storage and capacity controls |
 | Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, SQL recovery to a new database, administrator package access, offline staging | Real account recovery, in-place component restores, email account settings and rules, database users and grants, DNS, SSL, cron and FTP workflows |
-| Operations | Batch jobs, persistent queue, manual retry, email alerts, notes, protection, retention and integrity checks | Priority, automated retries, hooks, additional notification providers, monitoring, MFA and advanced permissions |
+| Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, run time and backup age warnings, email alerts, notes, protection, retention and integrity checks | Hooks, additional notification providers, per-job monitoring, MFA and advanced permissions |
 | Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs, cloning and full server rebuild |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, reseller permissions and panel acceptance |
 

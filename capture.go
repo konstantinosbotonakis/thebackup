@@ -144,9 +144,18 @@ func (p BackupPlan) backupArgs(dir, kind, id string) ([]string, error) {
 }
 
 func (r Repository) storePlan(ctx context.Context, dir, kind string, p BackupPlan) error {
+	return r.storeRun(ctx, dir, kind, p, "")
+}
+func (r Repository) storeRun(ctx context.Context, dir, kind string, p BackupPlan, runID string) error {
 	args, err := p.backupArgs(dir, kind, r.ID)
 	if err != nil {
 		return err
+	}
+	if runID != "" {
+		if !digest.MatchString(runID) {
+			return invalid
+		}
+		args = slices.Insert(args, 1, "--tag", "tb-run:"+runID)
 	}
 	var b bounded
 	if err = r.run(ctx, dir, &b, args...); err != nil {
@@ -169,11 +178,20 @@ func (r Repository) storePlan(ctx context.Context, dir, kind string, p BackupPla
 			return err
 		}
 	}
-	return r.run(ctx, r.Work, nil, "tag", "--add", "ready", summary.ID)
+	if err = r.run(ctx, r.Work, nil, "tag", "--add", "ready", summary.ID); err != nil {
+		return errors.Join(publicationUnknown, err)
+	}
+	return nil
 }
 
 func (pt *Point) readTags(tags []string) error {
 	for _, tag := range tags {
+		if id, ok := strings.CutPrefix(tag, "tb-run:"); ok {
+			if !digest.MatchString(id) || pt.RunID != "" {
+				return invalid
+			}
+			pt.RunID = id
+		}
 		if !strings.HasPrefix(tag, "tb-job:") {
 			continue
 		}

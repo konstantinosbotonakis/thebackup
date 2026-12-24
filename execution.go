@@ -1,0 +1,248 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"os/exec"
+	"slices"
+	"time"
+)
+
+var publicationUnknown = errors.New("snapshot publication could not be confirmed")
+
+func (j Job) slow(p QueuePolicy, now time.Time) bool {
+	return j.State == "Running" && !j.Started.IsZero() && p.SlowMinutes > 0 && now.Sub(j.Started) >= time.Duration(p.SlowMinutes)*time.Minute
+}
+
+func (t *Tenant) claim(parent context.Context, id string, now time.Time) (func(), error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	state := t.state
+	i := state.jobIndex(id)
+	if parent.Err() != nil || t.repo.Held != nil || t.cancel != nil || i < 0 || !state.Jobs[i].ready(now) {
+		return nil, nil
+	}
+	state.Jobs = slices.Clone(state.Jobs)
+	j := state.Jobs[i]
+	j.State = "Running"
+	j.Attempt++
+	j.Started = now
+	j.RetryAt = time.Time{}
+	j.Problem = ""
+	if j.Stage == "" {
+		switch {
+		case j.capture():
+			j.Stage = "capture"
+		case j.Action == "sync":
+			j.Stage = "replicate"
+		default:
+			j.Stage = j.Action
+		}
+	}
+	state.Jobs[i] = j
+	if err := t.save(state); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(parent, 12*time.Hour)
+	t.cancel = cancel
+	return func() {
+		defer cancel()
+		points, err := t.execute(ctx, &j)
+		t.finish(parent, ctx, j, points, err)
+	}, nil
+}
+
+// Retry only known pre-publication failures or the idempotent copy phase.
+// Never rerun a restore, a delete, an integrity failure or a cancelled job.
+func (j Job) retryable(err error) bool {
+	if j.RetryLimit < 1 || j.RetryLimit > 3 || j.Attempt < 1 || j.Attempt > j.RetryLimit || j.DelaySeconds < 5 || j.DelaySeconds > 3600 {
+		return false
+	}
+	if !(j.capture() && (j.Stage == "capture" || j.Stage == "replicate") || j.Action == "sync" && j.Stage == "replicate") {
+		return false
+	}
+	if errors.Is(err, publicationUnknown) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var failure *exec.ExitError
+	if !errors.As(err, &failure) {
+		return false
+	}
+	switch failure.ExitCode() {
+	case 1, 3, 11:
+		return true
+	default:
+		return false
+	}
+}
+
+// Only fixed descriptions reach the panel. Command output can contain
+// secrets, repository addresses or filenames private to another operator.
+func problem(j Job, err error) string {
+	var failure *exec.ExitError
+	switch {
+	case errors.Is(err, denied):
+		return "Account identity or permission check failed."
+	case errors.Is(err, missing):
+		return "The selected backup or prepared item is unavailable."
+	case errors.Is(err, lowSpace):
+		return "The staging volume has insufficient free space."
+	case errors.Is(err, tooLarge):
+		return "The result exceeded the size limit. Choose a smaller selection."
+	case errors.Is(err, publicationUnknown):
+		return "Publication is unconfirmed. Refresh the catalogue before starting a new backup."
+	case errors.Is(err, context.DeadlineExceeded):
+		return "The operation exceeded its time limit."
+	case errors.Is(err, incompleteCopy):
+		return "A secondary copy failed. Check the destination and run Sync copies."
+	case errors.As(err, &failure) && failure.ExitCode() == 11:
+		return "The repository is locked by another operation."
+	case errors.As(err, &failure) && failure.ExitCode() == 12:
+		return "The repository did not accept its configured key."
+	case j.Stage == "retention":
+		return "The backup was published but catalogue refresh or retention failed."
+	case j.Stage == "capture":
+		return "Capture failed. Check packaging, source paths and storage."
+	case j.Action == "check":
+		return "The integrity check failed. Review repository health before recovery."
+	default:
+		return "Check the service log for this operation."
+	}
+}
+
+func (j *Job) outcome(now time.Time, ctxErr, err error) {
+	j.Finished = now
+	j.State = "Completed"
+	if err == nil {
+		return
+	}
+	j.Unconfirmed = errors.Is(err, publicationUnknown)
+	switch {
+	case j.CleanupUser == "" && errors.Is(ctxErr, context.Canceled):
+		j.State = "Cancelled"
+	case errors.Is(err, changed) || errors.Is(err, mailConflict):
+		j.State = "Conflict"
+	case errors.Is(err, omitted):
+		j.State = "Partial"
+	default:
+		j.Problem = problem(*j, err)
+		if ctxErr == nil && j.retryable(err) {
+			j.State = "Retrying"
+			j.Finished = time.Time{}
+			j.RetryAt = now.Add(time.Duration(j.DelaySeconds<<uint(j.Attempt-1)) * time.Second)
+		} else if errors.Is(err, incompleteCopy) || j.capture() && (j.Stage == "retention" || j.Stage == "replicate") {
+			j.State = "Partial"
+		} else {
+			j.State = "Failed"
+		}
+	}
+}
+
+func (t *Tenant) finish(parent, ctx context.Context, j Job, points []Point, err error) {
+	now := time.Now()
+	j.outcome(now, ctx.Err(), err)
+	if err != nil {
+		log.Printf("job %s %s attempt %d: %v", j.ID, j.Action, j.Attempt, err)
+	}
+	t.mu.Lock()
+	t.cancel = nil
+	s := t.state
+	i := s.jobIndex(j.ID)
+	if i < 0 || s.Jobs[i].State != "Running" {
+		t.mu.Unlock()
+		log.Printf("running job %s is no longer in the queue", j.ID)
+		return
+	}
+	s.Jobs = slices.Clone(s.Jobs)
+	s.Jobs[i] = j
+	if points != nil {
+		s.Points = points
+		s.Indexed = now
+	}
+	if err == nil && j.Action == "check" {
+		s.Checked = now
+	}
+	alert := s.AlertEmail != "" && (j.State == "Failed" || j.State == "Partial") && now.Sub(s.LastAlert) >= time.Hour
+	if alert {
+		s.LastAlert = now
+	}
+	saveErr := t.save(s)
+	if saveErr != nil {
+		// The operation already ended. Keep its actual result in memory.
+		// On disk the Running entry remains fail-closed on restart.
+		t.state = s
+	}
+	t.mu.Unlock()
+	if saveErr != nil {
+		log.Printf("cannot finish job: %v", saveErr)
+	} else if alert {
+		if err := notifyFailure(parent, s.AlertEmail, t.repo.Name, j); err != nil {
+			log.Printf("job %s alert delivery failed: %v", j.ID, err)
+		}
+	}
+}
+
+func published(pts []Point, j Job) bool {
+	return slices.ContainsFunc(pts, func(pt Point) bool { return pt.RunID == j.ID && pt.PlanID == j.PlanID })
+}
+
+func (t *Tenant) captureJob(ctx context.Context, j *Job) ([]Point, error) {
+	r, s := t.repo, t.view()
+	plan, err := s.plan(j.PlanID)
+	if err != nil {
+		return nil, err
+	}
+	if plan.Disabled || plan.ID != "" && !plan.Scope.valid(r.Directory != "") {
+		return nil, invalid
+	}
+	if j.Attempt > 1 {
+		// Resolve an uncertain repository outcome before doing any more work.
+		points, err := r.snapshots(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if published(points, *j) {
+			j.Stage = "replicate"
+		} else if j.Stage != "capture" {
+			return points, missing
+		}
+	}
+	if j.Stage == "capture" {
+		var need int64
+		if r.Directory == "" {
+			group := plan.group()
+			for _, pt := range s.Points {
+				if pt.Group == group {
+					need = pt.Bytes
+					break
+				}
+			}
+		}
+		if err = checkSpace(r.Work, need); err != nil {
+			return nil, err
+		}
+		if err = r.capture(ctx, plan, j.ID); err != nil {
+			if !errors.Is(err, publicationUnknown) || ctx.Err() != nil {
+				return nil, err
+			}
+			pts, e := r.snapshots(ctx)
+			if e != nil || !published(pts, *j) {
+				return pts, err
+			}
+		}
+	}
+	j.Stage = "replicate"
+	if err = t.checkpoint(*j); err != nil {
+		return nil, err
+	}
+	if err = r.replicate(ctx); err != nil {
+		pts, lookup := r.snapshots(ctx)
+		return pts, errors.Join(err, lookup)
+	}
+	j.Stage = "retention"
+	if err = t.checkpoint(*j); err != nil {
+		return nil, err
+	}
+	return r.retainPlan(ctx, t.view(), plan)
+}
