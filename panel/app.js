@@ -15,6 +15,9 @@ const art = {
   lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3",
   plus: "M12 5v14M5 12h14",
   folder: "M3 5h7l2 3h9v12H3z",
+  box: "M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8M7.5 5.5l9 5",
+  server: "M4 4h16v7H4zM4 13h16v7H4zM7.5 7.5h.01M7.5 16.5h.01M11 7.5h6M11 16.5h6",
+  bucket: "M4 6a8 3 0 0 0 16 0 8 3 0 0 0-16 0l2 13a6 2 0 0 0 12 0l2-13M5 12q7 4 14 0",
   file: "M6 3h8l4 4v14H6zM14 3v5h4",
   arrow: "M5 12h14m-6-6 6 6-6 6",
   check: "M4 12l5 5L20 6",
@@ -165,8 +168,13 @@ async function api(Action, data = {}, Account = active?.Name) {
     throw error;
   }
   if (!response.ok) {
-    const reason = await response.text();
-    const error = new Error(reason.length < 150 ? reason : "Request failed. Refresh the page to try again.");
+    // The service answers in plain text. Anything else is a page from cPanel.
+    const plain = response.headers.get("Content-Type")?.startsWith("text/plain");
+    const error = new Error(
+      plain
+        ? (await response.text()).trim()
+        : "Request failed (" + response.status + "). Refresh the page to try again.",
+    );
     error.status = response.status;
     throw error;
   }
@@ -413,20 +421,79 @@ function restoreButton(p, liveAccount) {
     add(p.FTPIndex && can("FTPRecovery"), "FTP accounts", "Logins and folders", "ftp", () => ftpReview(p));
   }
   if (!choices.length) return [];
-  const open = () =>
-    modal(
-      "What do you want to restore?",
-      el("p", "", active.Name + " · " + when(p.Time)),
-      div(
-        "restore-options",
-        ...choices.map((c) => {
-          const item = btn("", c.run, "restore-option", c.symbol);
-          item.append(div("", el("strong", "", c.title), el("small", "", c.note)));
-          return item;
-        }),
-      ),
-    );
+  const open = () => {
+    const picture = restorePicture(p);
+    modal("What do you want to restore?", div("places", ...choices.map((c) => place(c, c.run))));
+    $("body").prepend(picture.element);
+  };
   return [btn("Restore", choices.length === 1 ? choices[0].run : open, "primary", "history")];
+}
+function restorePicture(p) {
+  return linkPicture(
+    { symbol: "box", title: "Backup", note: when(p.Time) },
+    { symbol: "server", title: active.Name, note: "Live account" },
+    "arrow",
+  );
+}
+// Choose where the files go. The picture says what each choice touches.
+function restoreFiles(data, point, original, separate) {
+  const picture = restorePicture(point);
+  const name = data.Path === "homedir" ? "the home folder" : data.Path.replace(/^homedir\//, "");
+  const ways = [
+    ...(separate
+      ? [
+          {
+            title: "A new folder",
+            note: "Existing files stay as they are. Links and special files are skipped.",
+            symbol: "folder",
+            to: { symbol: "folder", title: "New folder", note: "In the home folder of " + active.Name },
+            label: "Restore a copy",
+            run: () => submit("copy", data),
+          },
+        ]
+      : []),
+    ...(original
+      ? [
+          {
+            title: "Their original place",
+            note:
+              "You see the differences first. Nothing changes until you approve them in Activity." +
+              (data.Path === "homedir" ? " Mail is restored separately." : ""),
+            symbol: "server",
+            to: { symbol: "server", title: active.Name, note: "Live files, after your review" },
+            label: "Compare with current files",
+            run: () => submit("previewFiles", data),
+          },
+        ]
+      : []),
+  ];
+  let chosen = ways[0];
+  const start = btn(chosen.label, () => chosen.run(), "primary");
+  const pick = (way) => {
+    chosen = way;
+    picture.to(way.to);
+    start.textContent = way.label;
+  };
+  const options = ways.map((way, i) => {
+    const input = el("input", "");
+    input.type = "radio";
+    input.name = "restoreWay";
+    input.checked = i === 0;
+    input.onchange = () => pick(way);
+    return el("label", "way", input, icon(way.symbol), div("", el("strong", "", way.title), el("small", "", way.note)));
+  });
+  pick(chosen);
+  modal(
+    "Where should the files go?",
+    el("p", "", "Restoring ", el("strong", "", name)),
+    div("ways", ...options),
+    div(
+      "actions",
+      start,
+      btn("Cancel", () => $("dialog").close(), "link"),
+    ),
+  );
+  $("body").prepend(picture.element);
 }
 function points() {
   const list = state.Points || [],
@@ -1646,45 +1713,13 @@ $("dialog").onclose = () => {
     $("body").replaceChildren();
 };
 function confirmTask(action, data = {}, point) {
-  if (
-    action === "copy" &&
-    !active.Directory &&
-    (isAdmin() || state.OriginalRestore) &&
-    (!point || pointPart(point, "home")) &&
-    !managedMailPath(data.Path)
-  ) {
-    modal(
-      "Restore files",
-      el("p", "", active.Name + " · " + when(point.Time)),
-      el("code", "", data.Path),
-      ...(resellerCan("copy")
-        ? [
-            div(
-              "restore-choice",
-              el("h3", "", "Separate copy"),
-              el(
-                "p",
-                "",
-                "Write to a new folder in this account’s home directory. Existing files stay in place.",
-              ),
-              btn("Restore a copy", () => submit("copy", data), "primary", "folder"),
-            ),
-          ]
-        : []),
-      div(
-        "restore-choice",
-        el("h3", "", "Original location"),
-        el(
-          "p",
-          "",
-          "Compare this backup with the current files. Review the differences in Activity before changing anything." +
-            (data.Path === "homedir"
-              ? " This skips mail and mailbox settings. Recover them separately."
-              : ""),
-        ),
-        btn("Prepare preview", () => submit("previewFiles", data), "", "history"),
-      ),
-    );
+  if (action === "copy") {
+    const original =
+      !active.Directory &&
+      (isAdmin() || state.OriginalRestore) &&
+      pointPart(point, "home") &&
+      !managedMailPath(data.Path);
+    restoreFiles(data, point, original, !original || resellerCan("copy"));
     return;
   }
   const details = {
@@ -1714,11 +1749,6 @@ function confirmTask(action, data = {}, point) {
       "Start check",
     ],
     cancel: ["Cancel this job?", "An interrupted restore can leave a partial recovery folder.", "Cancel job"],
-    copy: [
-      "Restore a separate copy?",
-      "TheBackup writes to a new folder in the selected account’s home directory. Existing files stay in place. The copy skips links and special files.",
-      "Restore a copy",
-    ],
     restoreDatabase: [
       "Restore a database copy?",
       "TheBackup creates a new database for " +

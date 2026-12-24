@@ -75,3 +75,19 @@ func TestBucketCheckKeepsProviderError(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestKnownProvider(t *testing.T) {
+	published := storageBoxHosts[0]
+	for _, c := range []struct{ host, print, want string }{
+		{"u1-sub2.your-storagebox.de", published, "Hetzner"},
+		{"U1.Your-StorageBox.de", published, "Hetzner"},
+		{"u1.your-storagebox.de", "SHA256:other", ""},
+		{"u1.your-storagebox.de.example.com", published, ""},
+		{"your-storagebox.de.evil", published, ""},
+		{"backup.example.com", published, ""},
+	} {
+		if got := knownProvider(c.host, c.print); got != c.want {
+			t.Errorf("%s: %q", c.host, got)
+		}
+	}
+}

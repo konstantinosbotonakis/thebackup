@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -65,7 +66,26 @@ type storageLocation struct {
 	AccessKey, SecretKey     string
 	Password, Fingerprint    string
 }
-type locationCheck struct{ Fingerprint, PublicKey string }
+type locationCheck struct {
+	Fingerprint, PublicKey string
+	// Provider is set when it publishes this fingerprint for its servers.
+	Provider string `json:",omitempty"`
+}
+
+// https://docs.hetzner.com/storage/storage-box/general/ (18 Sep 2026)
+var storageBoxHosts = []string{
+	"SHA256:XqONwb1S0zuj5A1CDxpOSuD2hnAArV1A3wKY7Z3sdgM",
+	"SHA256:EMlfI8GsRIfpVkoW1H2u0zYVpFGKkIMKHFZIRkf2ioI",
+	"SHA256:oDHZqKXnoMtgvPBjjC57pcuFez28roaEuFcfwyg8O5c",
+}
+
+func knownProvider(host, fingerprint string) string {
+	if strings.HasSuffix(strings.ToLower(host), ".your-storagebox.de") && slices.Contains(storageBoxHosts, fingerprint) {
+		return "Hetzner"
+	}
+	return ""
+}
+
 type objectCredentials struct{ AccessKey, SecretKey, Region string }
 
 func (c objectCredentials) env() []string {
@@ -197,7 +217,8 @@ func (l storageLocation) probe(ctx context.Context) (*locationCheck, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &locationCheck{Fingerprint: ssh.FingerprintSHA256(host), PublicKey: publicKey(key)}, nil
+	print := ssh.FingerprintSHA256(host)
+	return &locationCheck{Fingerprint: print, PublicKey: publicKey(key), Provider: knownProvider(l.Host, print)}, nil
 }
 
 // Append the public key over a connection that used the password.

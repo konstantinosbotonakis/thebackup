@@ -191,80 +191,6 @@ function removeStorage(p) {
   );
 }
 
-function attachStorage(profiles, stores, chosen) {
-  const account = active.Name;
-  const used = new Set(stores.map((r) => r.Destination));
-  const options = profiles.filter(
-    (p) => p.Available && !used.has(p.Name) && !profiles.some((c) => c.Root === p.Name && used.has(c.Name)),
-  );
-  if (!options.length) {
-    addLocation();
-    return;
-  }
-  const label = storageName(chosen || "offsite");
-  const dest = el("select", "");
-  for (const p of options) dest.append(new Option(storageLabel(p), p.Name, false, p.Name === chosen));
-  const note = el("p", "");
-  dest.onchange = () => {
-    note.textContent =
-      options[dest.selectedIndex].Type === "local"
-        ? "A local copy shares this server’s failure risk. Keep a separate off-site copy."
-        : "This keeps the backup safe if this server is lost.";
-  };
-  dest.onchange();
-  const error = el("p", "bad");
-  error.setAttribute("role", "alert");
-  const add = btn(
-    "Create copy",
-    async () => {
-      if (!label.reportValidity()) return;
-      if (stores.some((r) => r.Label === label.value)) {
-        error.textContent = "This copy label is already in use.";
-        label.focus();
-        return;
-      }
-      const choice = options[dest.selectedIndex];
-      error.textContent = "";
-      add.textContent = "Creating repository…";
-      try {
-        await api(
-          "attachStorage",
-          { Destination: choice.Name, Approval: choice.Version, Target: label.value },
-          account,
-        );
-      } catch (e) {
-        error.textContent = e.message;
-        add.textContent = "Create copy";
-        return;
-      }
-      await refreshStorage(
-        "Secondary added for " + account + ". Update the recovery vault, then sync copies.",
-      );
-    },
-    "primary",
-  );
-  modal(
-    "Add a second copy for " + account,
-    el(
-      "p",
-      "",
-      "The copy is encrypted with its own key. It updates after each successful backup.",
-    ),
-    div(
-      "storage-form",
-      el("label", "", "Copy label", label),
-      el("label", "", "Destination", dest),
-      note,
-      error,
-    ),
-    div(
-      "actions",
-      btn("Cancel", () => $("dialog").close()),
-      add,
-    ),
-  );
-}
-
 function storageCapacity(p) {
   const box = div("storage-usage");
   const report = div("");
@@ -615,7 +541,7 @@ async function storageView() {
               div(
                 "actions",
                 ...(active.Copies?.length ? [btn("Sync copies", () => confirmTask("sync"))] : []),
-                btn("Add a second copy", () => attachStorage(profiles, stores), "", "plus"),
+                btn("Add a second copy", () => addLocation({ copy: true }), "", "plus"),
               ),
             ]
           : []),
@@ -660,7 +586,7 @@ async function storageView() {
         remove.setAttribute("aria-label", "Remove destination " + p.Name);
         actions.append(remove);
       }
-      if (p.Type === "s3" && !p.Root) actions.append(btn("Update keys", () => addLocation(p), "link"));
+      if (p.Type === "s3" && !p.Root) actions.append(btn("Update keys", () => addLocation({ current: p }), "link"));
       if (!p.Root && p.Name !== "local" && !p.Accounts && !p.Groups && !p.LockDays) {
         const forget = btn("Remove", () => removeLocation(p), "link bad");
         forget.setAttribute("aria-label", "Remove save location " + p.Name);

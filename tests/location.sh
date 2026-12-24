@@ -42,6 +42,7 @@ field(){ perl -MJSON::PP -0777 -ne "my \$d=decode_json(\$_);my \$v=$1;print \$v"
 at='"Type":"sftp","Host":"127.0.0.1","Port":2223,"User":"box","Folder":"backups/thebackup"'
 found=$(ctl root "{\"Action\":\"probeLocation\",\"Location\":{\"Name\":\"storagebox\",$at}}")
 print=$(printf %s "$found"|field '$d->{LocationCheck}{Fingerprint}')
+if printf %s "$found"|grep -q Provider;then exit 1;fi
 test "$print" = "$(ssh-keygen -lf /tmp/hostkey.pub|cut -d' ' -f2)"
 save(){ printf '{"Action":"saveLocation","Location":{"Name":"storagebox",%s,"Fingerprint":"%s","Password":"%s"}}' "$at" "$1" "$2"; }
 refuse . alice "$(save "$print" "$secret")"
