@@ -1,16 +1,17 @@
 async function sslReview(point) {
   notice();
   const request = ++browseID;
-  modal(t("ssl_certificates"), el("p", "", t("checking_the_websites_on_this_account")));
+  modal("lock", t("ssl_certificates"), el("p", "", t("checking_the_websites_on_this_account")));
   const { SSLSites = [] } = await api("sslSites", { ID: point.ID });
   if (request !== browseID || !$("dialog").open) return;
   if (!SSLSites.length) {
-    modal(t("ssl_certificates"), el("p", "", t("this_account_has_no_eligible_websites")));
+    modal("lock", t("ssl_certificates"), el("p", "", t("this_account_has_no_eligible_websites")));
     return;
   }
   async function inspect(target) {
     const seq = ++browseID;
     modal(
+      "lock",
       t("compare_certificates"),
       el("p", "ssl-domain", t("checking_saved_keys_certificate_chains_and", { target })),
     );
@@ -22,8 +23,9 @@ async function sslReview(point) {
   const select = el("select", "");
   SSLSites.forEach((site) => select.append(new Option(site, site)));
   modal(
+    "lock",
     t("ssl_certificates"),
-    el("p", "", active.Name + " · " + when(point.Time)),
+    el("p", "modal-note", active.Name + " · " + when(point.Time)),
     el("label", "mail-field", t("website"), select),
     el("p", "", t("choose_a_current_website_to_compare")),
     div(
@@ -61,12 +63,13 @@ function sslSummary(label, cert) {
 
 function sslChoices(point, v, multiple) {
   const options = v.Options || [];
-  const context = () => el("p", "ssl-domain", v.Target + " · " + when(point.Time));
+  const context = () => el("p", "ssl-domain modal-note", v.Target + " · " + when(point.Time));
   const back = multiple
     ? btn(t("other_website"), () => sslReview(point))
     : btn(t("close"), () => $("dialog").close());
   if (!options.length) {
     modal(
+      "lock",
       t("no_matching_certificates"),
       context(),
       el("p", "", t("this_backup_contains_no_certificate_matching")),
@@ -112,6 +115,7 @@ function sslChoices(point, v, multiple) {
   }
   function show() {
     modal(
+      "lock",
       t("compare_certificates"),
       context(),
       sslSummary(
@@ -147,6 +151,7 @@ function sslChoices(point, v, multiple) {
       warnings.push(el("p", "bad", t("the_saved_certificate_expires_earlier_than")));
     if (v.AutoSSL) warnings.push(el("p", "bad", t("this_replaces_an_autossl_certificate_check")));
     modal(
+      "lock",
       t("install_this_certificate"),
       context(),
       div("ssl-comparison", sslSummary(t("current"), v.Current), sslSummary(t("after_restore"), cert)),
@@ -172,8 +177,9 @@ function sslChoices(point, v, multiple) {
 
 function undoSSL(job) {
   modal(
+    "history",
     t("undo_ssl_restore_2"),
-    el("p", "ssl-domain", job.Target + " · " + when(job.Finished)),
+    el("p", "ssl-domain modal-note", job.Target + " · " + when(job.Finished)),
     el("p", "", t("reinstall_the_previous_certificate_using_the")),
     div(
       "actions",

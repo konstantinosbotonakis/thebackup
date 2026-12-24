@@ -9,13 +9,13 @@ const ftpPath = (user) => (user.Folder ? "~/" + user.Folder : t("directory_unava
 async function ftpReview(point) {
   notice();
   const seq = ++browseID;
-  modal(t("ftp_accounts"), el("p", "", t("comparing_saved_logins_with_current_accounts")));
+  modal("ftp", t("ftp_accounts"), el("p", "", t("comparing_saved_logins_with_current_accounts")));
   const { FTP } = await api("ftpReview", { ID: point.ID });
   if (seq !== browseID || !$("dialog").open) return;
   const items = FTP.Accounts || [];
-  const context = () => el("p", "ftp-context", active.Name + " · " + when(point.Time));
+  const context = () => el("p", "ftp-context modal-note", active.Name + " · " + when(point.Time));
   if (!items.length) {
-    modal(t("ftp_accounts"), context(), el("p", "", t("there_are_no_individual_ftp_accounts")));
+    modal("ftp", t("ftp_accounts"), context(), el("p", "", t("there_are_no_individual_ftp_accounts")));
     return;
   }
   const query = el("input", "");
@@ -59,6 +59,7 @@ async function ftpReview(point) {
   }
   function show() {
     modal(
+      "ftp",
       t("ftp_accounts"),
       context(),
       el("p", "", t("choose_a_login_to_review_its")),
@@ -110,8 +111,9 @@ async function ftpReview(point) {
     keep.onchange = passwordNotice;
     passwordNotice();
     modal(
+      "ftp",
       create ? t("recreate_ftp_login") : t("restore_ftp_settings"),
-      el("p", "ftp-context", login),
+      el("p", "ftp-context modal-note", login),
       div("ftp-compare", summary(t("current"), entry.Current), summary(t("after_restore"), entry.Saved)),
       ...(create
         ? [
@@ -157,8 +159,9 @@ function ftpResult(job) {
 
 function undoFTP(job) {
   modal(
+    "history",
     t("undo_ftp_settings_2"),
-    el("p", "ftp-context", job.Target + " · " + when(job.Finished)),
+    el("p", "ftp-context modal-note", job.Target + " · " + when(job.Finished)),
     el("p", "", t("return_the_login_to_its_earlier")),
     div(
       "actions ftp-actions",

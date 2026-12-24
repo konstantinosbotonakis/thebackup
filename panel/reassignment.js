@@ -40,7 +40,7 @@ async function reassignHistories() {
     const apply = async () => {
       const status = el("p", "", t("checking_identities_and_repositories_large_histories"));
       status.setAttribute("role", "status");
-      modal(activate ? t("checking_activation") : t("checking_selected_histories"), status);
+      modal("accounts", activate ? t("checking_activation") : t("checking_selected_histories"), status);
       const token = ++browseID;
       view.inert = true;
       const progress = el("p", "muted", t("checking_the_selected_accounts_closing_this"));
@@ -71,6 +71,7 @@ async function reassignHistories() {
       }
     };
     modal(
+      "accounts",
       activate ? t("activate_selected_histories") : t("place_selected_histories_on_hold"),
       el("p", "history-private", choices.map((c) => c.Account).join(", ")),
       el("p", "", message),

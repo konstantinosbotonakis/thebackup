@@ -13,7 +13,7 @@ function mailRuleChoice(point) {
   async function choose() {
     if (!isAdmin()) {
       const seq = ++browseID;
-      modal(t("mail_rules"), el("p", "routing-private", t("checking_your_current_permissions")));
+      modal("mail", t("mail_rules"), el("p", "routing-private", t("checking_your_current_permissions")));
       const details = await api("status", {}, account);
       if (!$("dialog").open || active?.Name !== account || seq !== browseID) return;
       const fresh = details.State?.Points?.find((p) => p.ID === point.ID);
@@ -27,8 +27,9 @@ function mailRuleChoice(point) {
       }
     }
     modal(
+      "mail",
       t("mail_rules"),
-      el("p", "routing-private", active.Name, " · ", when(point.Time)),
+      el("p", "routing-private modal-note", active.Name, " · ", when(point.Time)),
       ...(!available.length ? [el("p", "muted", t("there_are_no_mail_rules_available"))] : []),
       ...available.map(([kind, , note]) =>
         div(
@@ -143,7 +144,7 @@ async function reviewMailRules(source, kind, undo = false, back) {
   const current = () => seq === browseID && active?.Name === account && $("dialog").open;
   const title = partLabels[kind],
     defaults = kind === "defaultAddresses";
-  modal(title, el("p", "routing-private", t("checking_live_settings_and_account_ownership")));
+  modal("mail", title, el("p", "routing-private", t("checking_live_settings_and_account_ownership")));
   let review;
   try {
     const result = await api(undo ? "routingUndoReview" : "routingReview", { ID, Routing: { Kind: kind } });
@@ -162,7 +163,7 @@ async function reviewMailRules(source, kind, undo = false, back) {
   const rows = review.Rows || [];
   const selected = new Set();
   const context = () =>
-    el("p", "routing-private", account + " · " + when(undo ? source.Finished : source.Time));
+    el("p", "routing-private modal-note", account + " · " + when(undo ? source.Finished : source.Time));
   const skipped = () =>
     review.Skipped
       ? [
@@ -250,6 +251,7 @@ async function reviewMailRules(source, kind, undo = false, back) {
   }
   function show() {
     modal(
+      "mail",
       title,
       context(),
       el(
@@ -268,7 +270,7 @@ async function reviewMailRules(source, kind, undo = false, back) {
     const indices = undo ? rows.map((_, i) => i) : [...selected].sort((a, b) => a - b);
     const chosen = indices.map((i) => rows[i]);
     if (!chosen.length || chosen.some((row) => row.Issue)) {
-      modal(title, context(), el("p", "bad", t("these_rules_can_no_longer_be")));
+      modal("mail", title, context(), el("p", "bad", t("these_rules_can_no_longer_be")));
       return;
     }
     const fields = Object.entries({
@@ -305,6 +307,7 @@ async function reviewMailRules(source, kind, undo = false, back) {
       return el("label", "restore-option forward-check", box, text);
     });
     modal(
+      undo ? "history" : "mail",
       undo ? t("undo_mail_rule_changes_2") : t("review_mail_rules"),
       context(),
       el(
@@ -330,6 +333,7 @@ async function reviewMailRules(source, kind, undo = false, back) {
   };
   if (!rows.length)
     modal(
+      "mail",
       title,
       context(),
       el("p", "", t("no_supported_mail_rules_are_available")),

@@ -107,6 +107,7 @@ async function filterLibrary(message = "") {
 
 function removeFilter(f) {
   modal(
+    "bin",
     t("remove", { name: f.Name }),
     el("p", "filter-private", t("this_removes_the_unused_filter_from")),
     div(
@@ -200,6 +201,7 @@ function editFilter(initial = {}) {
         "primary",
       );
       modal(
+        "policy",
         t("review_4", { name: SavedFilter.Name }),
         el("p", "filter-private", describeGroup(SavedFilter.Filter)),
         ...(jobs
@@ -256,6 +258,7 @@ function saveInlineFilter(Filter, attach) {
     "primary",
   );
   modal(
+    "policy",
     t("save_this_selection"),
     el("p", "filter-private", describeGroup(Filter)),
     el("p", "", t("the_new_filter_will_replace_these")),

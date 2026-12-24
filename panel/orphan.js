@@ -49,7 +49,7 @@ async function pauseOrphan(rule) {
 async function orphanPolicies() {
   if (!isAdmin()) return;
   const seq = ++browseID;
-  modal(t("orphan_retention"), el("p", "", t("checking_schedules")));
+  modal("history", t("orphan_retention"), el("p", "", t("checking_schedules")));
   const { OrphanRules: rules = [] } = await api("orphanRules");
   if (seq !== browseID || !$("dialog").open) return;
   if ($("view").querySelector(".history-workspace:not(.reassign)")) {
@@ -79,6 +79,7 @@ async function orphanPolicies() {
     );
   }
   modal(
+    "history",
     t("orphan_retention"),
     el("p", "", t("only_histories_you_approved_on_this")),
     rows,
@@ -113,7 +114,7 @@ function orphanEditor(history, entry) {
         "link",
       ),
     );
-    modal(t("review_unavailable"), err);
+    modal("problem", t("review_unavailable"), err);
     err.focus();
   };
   function edit() {
@@ -125,7 +126,7 @@ function orphanEditor(history, entry) {
         const OrphanDays = days.valueAsNumber;
         const wait = el("p", "", t("verifying_the_primary_repository_and_all"));
         wait.setAttribute("role", "status");
-        modal(t("preview_expiry"), wait, err);
+        modal("history", t("preview_expiry"), wait, err);
         try {
           const { Orphan: p } = await api("previewOrphan", { ...fields, OrphanDays }, history.Name);
           if (current()) preview(p);
@@ -137,6 +138,7 @@ function orphanEditor(history, entry) {
     );
     const enabled = entry.CanExpire && rule?.State !== "Running";
     modal(
+      "history",
       t("orphan_retention"),
       historyContext(history, entry),
       ...(rule ? [orphanSummary(rule)] : []),
@@ -224,7 +226,7 @@ function orphanEditor(history, entry) {
     const approve = async () => {
       const wait = el("p", "", t("rechecking_the_selection_before_scheduling"));
       wait.setAttribute("role", "status");
-      modal(t("orphan_retention"), wait, err);
+      modal("history", t("orphan_retention"), wait, err);
       try {
         await api(
           "saveOrphan",
@@ -237,6 +239,7 @@ function orphanEditor(history, entry) {
       }
     };
     modal(
+      "bin",
       t("review_permanent_expiry"),
       div(
         "history-private",

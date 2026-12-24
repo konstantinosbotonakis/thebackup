@@ -4,7 +4,7 @@ function restoreConditionsButton() {
 
 async function manageConditions() {
   const seq = ++browseID;
-  modal(t("restore_conditions"), el("p", "", t("loading_server_settings")));
+  modal("policy", t("restore_conditions"), el("p", "", t("loading_server_settings")));
   const result = await api("restoreConditions");
   if (seq !== browseID || !$("dialog").open) return;
   let policy = result.Conditions;
@@ -42,6 +42,7 @@ async function manageConditions() {
     const add = btn(t("add_condition"), () => edit(), "primary", "plus");
     add.disabled = items.length >= 24;
     modal(
+      "policy",
       t("restore_conditions"),
       el(
         "p",
@@ -123,6 +124,7 @@ async function manageConditions() {
     text.oninput = update;
     update();
     modal(
+      "policy",
       item ? t("edit_condition") : t("add_condition"),
       el("p", "", t("all_accounts_on_this_server")),
       el("label", "condition-editor conditions-private", t("condition_text"), text, counter),
@@ -140,6 +142,7 @@ async function manageConditions() {
   function confirmChange(item, remove) {
     const error = feedback();
     modal(
+      remove ? "bin" : "policy",
       remove ? t("remove_condition") : item.Disabled ? t("enable_condition") : t("disable_condition"),
       el("p", "", t("all_accounts_on_this_server")),
       el("div", "condition-sample condition-text conditions-private", item.Text),
@@ -205,8 +208,9 @@ function confirmConditions(account, action, data, review) {
   update();
   const target = [data.Path, data.Target].filter(Boolean).join(" → ");
   modal(
+    "policy",
     t("restore_conditions"),
-    el("p", "condition-text", account + " · " + labels[action]),
+    el("p", "condition-text modal-note", account + " · " + labels[action]),
     ...(target ? [el("code", "condition-target", target)] : []),
     el("p", "", t("select_each_condition_to_accept_it", { date: when(review.Expires) })),
     list,

@@ -62,7 +62,7 @@ async function resellerSettings(account) {
   const global = !account,
     seq = ++browseID;
   const title = global ? t("reseller_defaults") : t("reseller_access");
-  modal(title, el("p", "", t("checking_permissions_and_current_ownership")));
+  modal("accounts", title, el("p", "", t("checking_permissions_and_current_ownership")));
   const { Reseller: v } = await api(global ? "resellerDefaults" : "resellerPermissions", {}, account);
   if (seq !== browseID || !$("dialog").open) return;
   const owner = v.Owner;
@@ -87,7 +87,7 @@ async function resellerSettings(account) {
   const context = () =>
     el(
       "p",
-      "grant-context grant-private",
+      "grant-context grant-private modal-note",
       global
         ? t("all_linked_accounts_on_this_server")
         : account + " · " + (owner ? t("current_owner", { owner }) : t("no_verified_reseller_owner")),
@@ -207,6 +207,7 @@ async function resellerSettings(account) {
       else if (rights[key] === "allow") list.append(el("li", "", resellerLabels[key]));
     }
     modal(
+      revoke ? "bin" : "accounts",
       revoke ? t("revoke_reseller_access") : t("review_reseller_permissions"),
       context(),
       ...(revoke
@@ -228,6 +229,7 @@ async function resellerSettings(account) {
   }
   function show() {
     modal(
+      "accounts",
       title,
       context(),
       ...(v.GrantedTo && !v.Active

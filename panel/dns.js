@@ -7,16 +7,16 @@ const dnsAction = (c) => (!c.Current?.length ? t("add_2") : c.Backup?.length ? t
 async function dnsZones(point) {
   notice();
   const request = ++browseID;
-  modal(t("dns_recovery"), el("p", "", t("checking_the_domains_on_this_account")));
+  modal("dns", t("dns_recovery"), el("p", "", t("checking_the_domains_on_this_account")));
   const { Zones = [] } = await api("zones", { ID: point.ID });
   if (request !== browseID || !$("dialog").open) return;
   if (!Zones.length) {
-    modal(t("dns_recovery"), el("p", "", t("this_backup_contains_no_dns_zones")));
+    modal("dns", t("dns_recovery"), el("p", "", t("this_backup_contains_no_dns_zones")));
     return;
   }
   async function compareZone(zone) {
     const seq = ++browseID;
-    modal(t("compare_dns_records"), el("p", "", t("reading_from_this_backup_and_cpanel", { zone })));
+    modal("dns", t("compare_dns_records"), el("p", "", t("reading_from_this_backup_and_cpanel", { zone })));
     const { DNS } = await api("dnsReview", { ID: point.ID, Target: zone });
     if (seq !== browseID || !$("dialog").open) return;
     dnsChoice(point, DNS);
@@ -25,8 +25,9 @@ async function dnsZones(point) {
   const select = el("select", "");
   Zones.forEach((name) => select.append(new Option(name, name)));
   modal(
+    "dns",
     t("dns_recovery"),
-    el("p", "", active.Name + " · " + when(point.Time)),
+    el("p", "modal-note", active.Name + " · " + when(point.Time)),
     el("label", "mail-field", t("domain"), select),
     div(
       "actions",
@@ -50,7 +51,7 @@ function dnsValues(label, records) {
 
 function dnsChoice(point, dns) {
   const changes = dns.Changes || [];
-  const context = () => el("p", "dns-context", dns.Zone + " · " + when(point.Time));
+  const context = () => el("p", "dns-context modal-note", dns.Zone + " · " + when(point.Time));
   const stats = el(
     "p",
     "muted",
@@ -62,6 +63,7 @@ function dnsChoice(point, dns) {
   );
   if (!changes.length) {
     modal(
+      "check",
       t("dns_records_match"),
       context(),
       stats,
@@ -129,6 +131,7 @@ function dnsChoice(point, dns) {
   }
   function show() {
     modal(
+      "dns",
       t("compare_dns_records"),
       context(),
       stats,
@@ -172,6 +175,7 @@ function dnsChoice(point, dns) {
     };
     save.disabled = overwrite;
     modal(
+      "dns",
       t("restore_2", { records: dnsCount(groups.length) }),
       context(),
       el("p", "", t("changes_affect_this_cpanel_zone_if")),
@@ -186,8 +190,9 @@ function dnsChoice(point, dns) {
 
 function undoDNS(job) {
   modal(
+    "history",
     t("undo_dns_restore_2"),
-    el("p", "dns-context", job.Target + " · " + when(job.Finished)),
+    el("p", "dns-context modal-note", job.Target + " · " + when(job.Finished)),
     el("p", "", t("return_the_affected_records_to_their")),
     div(
       "actions",

@@ -29,6 +29,11 @@ const art = {
   database: "M4 6a8 3 0 0 0 16 0 8 3 0 0 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0",
   down: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
   chevron: "M6 9l6 6 6-6",
+  bin: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
+  copy: "M8 8h12v12H8zM16 8V4H4v12h4",
+  shield: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4",
+  problem: "M12 7v6M12 17h.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18",
+  clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2",
   alert: "M12 6v7M12 17h.01",
   site: "M3 5h18v14H3zM3 9h18M6 7h.01M8.5 7h.01",
 };
@@ -266,6 +271,8 @@ async function load(name = active?.Name ?? lastView().account, next = tab || las
   }
   if (seq !== revision) return;
   if (chosen?.Name !== active?.Name) openPoint = allPoints = undefined;
+  if (chosen?.Name !== active?.Name && !keepStory) openStory = undefined;
+  keepStory = false;
   accounts = list;
   state = detail?.State || { Recovery: detail?.Recovery };
   state.Protection = detail?.Protection;
@@ -434,6 +441,7 @@ function restoreFiles(data, point, original, separate) {
   });
   pick(chosen);
   modal(
+    "folder",
     t("where_should_the_files_go"),
     el("p", "", t("restoring") + " · ", el("strong", "", name)),
     div("ways", ...options),
@@ -528,6 +536,7 @@ function compare(list) {
     more();
   }
   modal(
+    "history",
     t("compare_backups"),
     el("p", "", t("see_which_files_changed_between_two")),
     div(
@@ -545,11 +554,11 @@ const selected = new Set();
 async function enrol() {
   const { Candidates, Destinations, GroupProfiles, ResellerApprovals, Rights } = await api("discover");
   if (!Destinations?.length) {
-    modal(t("enrol_account"), el("p", "", t("enable_a_writable_destination_in_storage")));
+    modal("accounts", t("enrol_account"), el("p", "", t("enable_a_writable_destination_in_storage")));
     return;
   }
   if (!Candidates?.length) {
-    modal(t("enrol_account"), el("p", "", t("no_other_active_cpanel_accounts_are")));
+    modal("accounts", t("enrol_account"), el("p", "", t("no_other_active_cpanel_accounts_are")));
     return;
   }
   const who = el("select", ""),
@@ -606,6 +615,7 @@ async function enrol() {
     notice(t("enrolled_update_the_recovery_vault_before", { name }));
   }
   modal(
+    "accounts",
     t("enrol_account"),
     div(
       "settings",
@@ -813,6 +823,7 @@ function batch(targets) {
     const failures = res.Batch.filter((item) => !item.Queued);
     const queued = res.Batch.length - failures.length;
     modal(
+      "check",
       t("batch_results"),
       el("p", "", t("of_queued_check_activity_on_each", { queued, count: targets.length })),
       ...failures.map((item) => el("p", "", item.Account + " · " + said(item.Reason))),
@@ -820,10 +831,11 @@ function batch(targets) {
     );
   }
   modal(
+    "accounts",
     targets.length === 1
       ? t("manage_account", { count: targets.length })
       : t("manage_accounts", { count: targets.length }),
-    el("p", "", targets.join(", ")),
+    el("p", "modal-note", targets.join(", ")),
     el("p", "", t("the_servers_queue_limits_apply_busy")),
     div(
       "actions",
@@ -833,203 +845,11 @@ function batch(targets) {
     ),
   );
 }
-function jobs() {
-  head(
-    t("activity"),
-    t("what_happened_with_newest_first", { name: active.Name }),
-    btn(t("refresh"), () => load()),
-  );
-  if (!state.Jobs?.length) {
-    empty(t("no_activity_yet"), t("jobs_and_download_links_will_appear"));
-    return;
-  }
-  const rows = div("panel");
-  for (const j of state.Jobs) {
-    const tools = div("actions");
-    if (
-      isAdmin() &&
-      !j.Unconfirmed &&
-      !["replicate", "retention"].includes(j.Stage) &&
-      ["Failed", "Cancelled", "Interrupted"].includes(j.State) &&
-      ["backup", "scheduled", "check"].includes(j.Action)
-    ) {
-      const original = state.Plans?.find((p) => p.ID === j.PlanID);
-      if (!j.PlanID)
-        tools.append(btn(t("retry"), () => confirmTask(j.Action === "check" ? "check" : "backup")));
-      else if (original && !original.Disabled) tools.append(btn(t("run_job"), () => runPlan(original)));
-    }
-    if (
-      j.MailboxCreated &&
-      j.Target &&
-      j.State === "Completed" &&
-      (isAdmin() || state.MailRecovery) &&
-      state.Points?.some((p) => p.ID === j.Point && pointPart(p, "mail"))
-    ) {
-      tools.append(btn(t("recover_messages"), () => prepareRecreated(j), "", "mail"));
-    }
-    if (j.CanRestoreMail) tools.append(btn(t("choose_messages"), () => mailReview(j), "primary", "mail"));
-    if (j.CanReview) tools.append(btn(t("review_changes"), () => fileReview(j), "primary", "history"));
-    if (j.CanSwap)
-      tools.append(btn(t("review_replacement"), () => reviewDatabaseSwitch(j, false), "primary", "database"));
-    if (j.CanUndo && j.Action === "restoreDatabaseInPlace")
-      tools.append(btn(t("review_undo"), () => reviewDatabaseSwitch(j, true), "", "history"));
-    else if (j.CanUndo && j.Action === "restoreMailRules")
-      tools.append(btn(t("undo_mail_rules"), () => reviewMailRules(j, j.RouteKind, true), "", "history"));
-    else if (j.CanUndo && j.Action === "restoreForwarders")
-      tools.append(btn(t("undo_forwarding"), () => forwardReview(j, true), "", "history"));
-    else if (j.CanUndo && j.Action === "restoreMailbox")
-      tools.append(btn(t("undo_quota_change"), () => undoMailbox(j), "", "history"));
-    else if (j.CanUndo && j.Action === "restoreDBUser")
-      tools.append(btn(t("undo_grants"), () => undoDBUser(j), "", "history"));
-    else if (j.CanUndo && j.Action === "restoreFTP")
-      tools.append(btn(t("undo_ftp_settings"), () => undoFTP(j), "", "history"));
-    else if (j.CanUndo && j.Action === "restoreSSL")
-      tools.append(btn(t("undo_ssl_restore"), () => undoSSL(j), "", "history"));
-    else if (j.CanUndo && j.Action === "restoreCron")
-      tools.append(btn(t("undo_cron_restore"), () => undoCron(j), "", "history"));
-    else if (j.CanUndo && j.Action === "restoreDNS")
-      tools.append(btn(t("undo_dns_restore"), () => undoDNS(j), "", "history"));
-    else if (j.CanUndo) tools.append(btn(t("undo_restore"), () => confirmUndo(j), "", "history"));
-    if (j.CanCancel && inProgress(j))
-      tools.append(btn(t("cancel"), () => confirmTask("cancel", { ID: j.ID })));
-    if (
-      j.CanFetch &&
-      ["download", "downloadArchive", "downloadDatabase"].includes(j.Action) &&
-      j.State === "Completed" &&
-      Date.now() - Date.parse(j.Finished) < 1800000
-    ) {
-      tools.append(btn(t("download"), () => download(j.ID), "primary", "down"));
-    }
-    const msg =
-      j.Action === "downloadArchive" && (j.Target || j.Result)
-        ? (j.Target ? " · " + t("secondary", { target: j.Target }) : "") + (j.Result ? " · " + j.Result : "")
-        : j.Action === "copy" && j.Result
-          ? " · ~/" + j.Result
-          : j.Path
-            ? " · " + j.Path
-            : "";
-    rows.append(
-      div(
-        "row",
-        div(
-          "",
-          el("strong", "", j.LockSet ? t("download_from_protected_set") : jobTitle(j)),
-          activityTime(j, msg),
-          ...jobProgress(j),
-          ...(j.Conditions ? [conditionReceipt(j)] : []),
-          ...(j.Forwarded ? [forwardResult(j)] : []),
-          ...(j.RouteKind
-            ? [
-                el(
-                  "small",
-                  "",
-                  partLabels[j.RouteKind] +
-                    (j.Routes ? " · " + t("verified", { routes: j.Routes }) : "") +
-                    (j.CanUndo
-                      ? " · " +
-                        t("undo_until", {
-                          date: when(new Date(Date.parse(j.Finished) + 86400000).toISOString()),
-                        })
-                      : ""),
-                ),
-              ]
-            : []),
-          ...(["restoreMailbox", "undoMailbox"].includes(j.Action) && j.Target ? [mailboxResult(j)] : []),
-          ...(["restoreDBUser", "undoDBUser"].includes(j.Action) && j.Target ? [dbUserResult(j)] : []),
-          ...(["restoreFTP", "undoFTP"].includes(j.Action) && j.Target ? [ftpResult(j)] : []),
-          ...(["restoreSSL", "undoSSL"].includes(j.Action) && j.Target
-            ? [
-                el(
-                  "small",
-                  "",
-                  j.Target +
-                    (j.State === "Completed" ? " · " + t("local_https_verified") : "") +
-                    (j.CanUndo
-                      ? " · " +
-                        t("undo_until", {
-                          date: when(new Date(Date.parse(j.Finished) + 86400000).toISOString()),
-                        })
-                      : ""),
-                ),
-              ]
-            : []),
-          ...(j.Action === "restoreCron" && j.State === "Completed"
-            ? [
-                el(
-                  "small",
-                  "",
-                  (j.Overwrite ? t("full_table_restored") : t("selected_jobs_added")) +
-                    (j.CanUndo
-                      ? " · " +
-                        t("undo_until", {
-                          date: when(new Date(Date.parse(j.Finished) + 86400000).toISOString()),
-                        })
-                      : ""),
-                ),
-              ]
-            : []),
-          ...(["restoreDNS", "undoDNS"].includes(j.Action) && j.Target
-            ? [
-                el(
-                  "small",
-                  "",
-                  j.Target +
-                    (j.DNSChanges ? " · " + t("verified_2", { records: dnsCount(j.DNSChanges) }) : "") +
-                    (j.CanUndo
-                      ? " · " +
-                        t("undo_until", {
-                          date: when(new Date(Date.parse(j.Finished) + 86400000).toISOString()),
-                        })
-                      : ""),
-                ),
-              ]
-            : []),
-          ...(j.Action === "restoreDatabase" && j.Result ? [databaseResult(j)] : []),
-          ...((j.Action === "restoreDatabaseInPlace" || j.Action === "undoDatabase") && j.Result
-            ? [switchResult(j)]
-            : []),
-          ...((j.Action === "prepareMail" || j.Action === "restoreMail") && j.Path ? [mailResult(j)] : []),
-          ...(j.Action === "applyFiles" && j.Result && j.CanUndo
-            ? [el("small", "", t("previous_files") + " · ~/" + j.Result)]
-            : []),
-          ...(j.State === "Conflict" && ["applyFiles", "undoFiles"].includes(j.Action)
-            ? [
-                el(
-                  "small",
-                  "bad",
-                  j.Action === "undoFiles"
-                    ? t("a_restored_file_was_edited_check")
-                    : t("files_changed_after_the_preview_review"),
-                ),
-              ]
-            : []),
-        ),
-        el(
-          "strong",
-          ["Failed", "Partial", "Conflict"].includes(j.State) ? "bad" : j.State === "Completed" ? "ok" : "",
-          j.State === "Partial"
-            ? ["copy", "applyFiles"].includes(j.Action)
-              ? t("partial") + " · " + t("unsupported_items_skipped")
-              : t("partial")
-            : j.Paused
-              ? t("paused")
-              : said(j.State),
-        ),
-        tools,
-      ),
-    );
-  }
-  $("view").append(rows);
-}
-function activityTime(j, msg) {
-  const line = el("small", "sentence-case", ago(j.Created) + msg);
-  line.title = when(j.Created) + " · " + t("code", { id: j.ID.slice(0, 12) });
-  return line;
-}
 function confirmUndo(job) {
   modal(
+    "history",
     t("undo_file_restore_2"),
-    el("p", "", active.Name + " · " + when(job.Finished)),
+    el("p", "modal-note", active.Name + " · " + when(job.Finished)),
     el("code", "", job.Path),
     el("p", "", t("the_previous_files_will_return_to")),
     div(
@@ -1041,7 +861,7 @@ function confirmUndo(job) {
 }
 async function fileReview(job) {
   const seq = ++browseID;
-  modal(t("review_changes"), el("p", "", t("loading_preview")));
+  modal("folder", t("review_changes"), el("p", "", t("loading_preview")));
   const { Review } = await api("fileReview", { ID: job.ID });
   if (seq !== browseID || !$("dialog").open) return;
   const totals = Review.Totals;
@@ -1136,8 +956,9 @@ async function fileReview(job) {
   update();
   const point = state.Points?.find((p) => p.ID === job.Point);
   modal(
+    "folder",
     t("review_changes"),
-    el("p", "", active.Name + " · " + when(point?.Time)),
+    el("p", "modal-note", active.Name + " · " + when(point?.Time)),
     el("code", "", job.Path),
     summary,
     div("actions restore-filter", search, filters),
@@ -1221,8 +1042,9 @@ function annotate(p) {
   pin.onchange = period.onchange = showProtection;
   showProtection();
   modal(
+    "lock",
     t("recovery_point_details"),
-    el("p", "", active.Name + " · " + when(p.Time)),
+    el("p", "modal-note", active.Name + " · " + when(p.Time)),
     el("code", "", p.ID),
     el("p", "", pointLabel(p)),
     ...(p.Partial ? [el("p", "", t("this_recovery_point_cannot_recreate_a"))] : []),
@@ -1496,10 +1318,45 @@ function settings() {
     ),
   );
 }
-function modal(title, ...items) {
+// Every window shares one frame: a symbol and the question on top, the content,
+// and the buttons in a bar at the bottom. The symbol also sets the tone.
+const windowTones = { bin: "fail", problem: "fail", check: "good" };
+function modal(symbol, title, ...items) {
   const h = el("h2", "", title);
   h.id = "modalTitle";
-  $("body").replaceChildren(h, ...items);
+  const note = items[0]?.classList?.contains("modal-note") ? [items.shift()] : [];
+  const main = div("modal-main", ...items);
+  // The last button row becomes the bar, also when a form holds it.
+  let bar = main.lastElementChild;
+  while (bar?.tagName === "DIV" && !bar.matches(".actions, .row, .panel")) bar = bar.lastElementChild;
+  let foot = bar?.matches("div.actions:not(.filters):has(button)") ? bar : null;
+  if (foot) {
+    foot.className = "modal-foot";
+    const primary = foot.querySelector(".primary");
+    if (primary) foot.append(primary);
+    foot.remove();
+  }
+  if (main.children.length === 1 && main.textContent.endsWith("…")) {
+    main.append(...["", "w82", "w64"].map((width) => div("skeleton " + width)));
+    main.setAttribute("aria-busy", "true");
+  } else if (!foot) {
+    // A single button at the end moves to the bar. Otherwise offer a way out.
+    const last = main.lastElementChild;
+    foot = div(
+      "modal-foot",
+      last?.matches("button:not(.place)") ? last : btn(t("close"), () => $("dialog").close()),
+    );
+  }
+  const tone = windowTones[symbol] || "";
+  const short = !main.querySelector(
+    "table, pre, textarea, .panel, .row, .places, .ways, .retention, [class*=list], [class*=compare], [class*=grid], [class*=rows]",
+  );
+  $("body").replaceChildren(
+    div("modal-head", el("span", "badge " + tone, icon(symbol)), div("", h, ...note)),
+    ...(main.childNodes.length ? [main] : []),
+    ...(foot ? [foot] : []),
+  );
+  $("dialog").className = [tone === "fail" && "danger", short && "short"].filter(Boolean).join(" ");
   if (!$("dialog").open) $("dialog").showModal();
   h.tabIndex = -1;
   h.focus();
@@ -1557,12 +1414,20 @@ function confirmTask(action, data = {}, point) {
     ],
     download: [t("prepare_download_2"), t("the_download_will_be_available_in"), t("prepare_download")],
   }[action];
-  const children = [el("p", "", details[1])];
-  if (point)
-    children.push(
-      el("p", "", active.Name + " · " + when(point.Time) + " · " + point.ID.slice(0, 8)),
-      el("code", "", data.Path),
-    );
+  const symbol = {
+    compact: "bin",
+    check: "shield",
+    cancel: "problem",
+    restoreDatabase: "database",
+    downloadDatabase: "down",
+    download: "down",
+  }[action];
+  const context = point && " · " + when(point.Time) + " · " + point.ID.slice(0, 8);
+  const children = [
+    el("p", "modal-note", active.Name + (context || "")),
+    el("p", "", details[1]),
+    ...(point ? [el("code", "", data.Path)] : []),
+  ];
   children.push(
     div(
       "actions",
@@ -1570,7 +1435,7 @@ function confirmTask(action, data = {}, point) {
       btn(details[2], () => submit(action, data), "primary"),
     ),
   );
-  modal(details[0], ...children);
+  modal(symbol || "copy", details[0], ...children);
 }
 async function submit(action, data) {
   const account = active.Name,
@@ -1620,11 +1485,11 @@ function mailResult(job) {
 }
 async function mailboxes(point) {
   const seq = ++browseID;
-  modal(t("email_recovery"), el("p", "", t("reading_mailbox_names")));
+  modal("mail", t("email_recovery"), el("p", "", t("reading_mailbox_names")));
   const { Mailboxes = [] } = await api("mailboxes", { ID: point.ID });
   if (seq !== browseID || !$("dialog").open) return;
   if (!Mailboxes.length) {
-    modal(t("email_recovery"), el("p", "", t("no_individual_mailboxes_were_found_in")));
+    modal("mail", t("email_recovery"), el("p", "", t("no_individual_mailboxes_were_found_in")));
     return;
   }
   const select = el("select", "");
@@ -1639,8 +1504,9 @@ async function mailboxes(point) {
     "mail",
   );
   modal(
+    "mail",
     t("email_recovery"),
-    el("p", "", active.Name + " · " + when(point.Time)),
+    el("p", "modal-note", active.Name + " · " + when(point.Time)),
     el("label", "mail-field", t("mailbox_in_this_backup"), select),
     el("p", "", t("prepare_the_mailbox_then_choose_a")),
     div(
@@ -1652,13 +1518,13 @@ async function mailboxes(point) {
 }
 async function mailReview(job) {
   const seq = ++browseID;
-  modal(t("recover_messages"), el("p", "", t("checking_available_mailboxes")));
+  modal("mail", t("recover_messages"), el("p", "", t("checking_available_mailboxes")));
   const { Mail } = await api("mailReview", { ID: job.ID });
   if (seq !== browseID || !$("dialog").open) return;
   const [domain, user] = job.Path.slice("homedir/mail/".length).split("/");
   const source = user + "@" + domain;
   if (!Mail.Targets?.length) {
-    modal(t("recover_messages"), el("p", "", t("theres_no_active_destination_mailbox_create")));
+    modal("mail", t("recover_messages"), el("p", "", t("theres_no_active_destination_mailbox_create")));
     return;
   }
   const folders = el("select", ""),
@@ -1673,8 +1539,9 @@ async function mailReview(job) {
   const find = btn(t("find_a_message"), () => openMessages(), "link", "mail");
   const overview = () => {
     modal(
+      "mail",
       t("recover_messages"),
-      el("p", "", source + " · " + when(point?.Time) + " · " + Mail.Format),
+      el("p", "modal-note", source + " · " + when(point?.Time) + " · " + Mail.Format),
       el("label", "mail-field", t("messages_to_recover"), folders),
       selection,
       el("label", "mail-field", t("destination_mailbox"), targets),
@@ -1754,8 +1621,9 @@ async function mailReview(job) {
       }
     };
     modal(
+      "mail",
       t("find_a_message"),
-      el("p", "", source + " · " + folder),
+      el("p", "modal-note", source + " · " + folder),
       div("actions restore-filter", search, run),
       page,
       div("actions", back),
@@ -1822,7 +1690,7 @@ async function databases(point, Engine) {
   const seq = ++browseID;
   const title = t("databases", { value: partLabels[Engine] });
   const format = Engine === "postgres" ? t("postgresql_archive") : "SQL";
-  modal(title, el("p", "", t("reading_the_recovery_point")));
+  modal("database", title, el("p", "", t("reading_the_recovery_point")));
   const { Entries } = await api("databases", { ID: point.ID, Engine });
   if (seq !== browseID || !$("dialog").open) return;
   const list = div("database-list");
@@ -1861,11 +1729,16 @@ async function databases(point, Engine) {
   }
   if (!Entries?.length)
     list.append(el("p", "", t("no_supported_dumps_were_found_in", { value: partLabels[Engine] })));
-  modal(title, el("p", "", active.Name + " · " + when(point.Time) + " · " + point.ID.slice(0, 8)), list);
+  modal(
+    "database",
+    title,
+    el("p", "modal-note", active.Name + " · " + when(point.Time) + " · " + point.ID.slice(0, 8)),
+    list,
+  );
 }
 async function browse(point, path) {
   const seq = ++browseID;
-  modal(t("browse_files"), el("p", "", t("loading", { path })));
+  modal("folder", t("browse_files"), el("p", "", t("loading", { path })));
   const { Entries } = await api("browse", { ID: point.ID, Path: path });
   if (seq !== browseID || !$("dialog").open) return;
   const trail = div("trail");
@@ -1943,7 +1816,14 @@ async function browse(point, path) {
   }
   search.oninput = draw;
   draw();
-  modal(t("browse_files"), el("p", "", when(point.Time) + " · " + active.Name), trail, search, files);
+  modal(
+    "folder",
+    t("browse_files"),
+    el("p", "modal-note", when(point.Time) + " · " + active.Name),
+    trail,
+    search,
+    files,
+  );
 }
 function download(id, extra = {}) {
   const form = el("form", "");

@@ -52,7 +52,7 @@ function hookProgress(job) {
 }
 async function manageHooks() {
   const seq = ++browseID;
-  modal(t("automation_hooks"), el("p", "", t("checking_programs_and_current_settings")));
+  modal("activity", t("automation_hooks"), el("p", "", t("checking_programs_and_current_settings")));
   const result = await api("hooks");
   if (seq !== browseID || !$("dialog").open) return;
   let state = result.Hooks;
@@ -151,6 +151,7 @@ async function manageHooks() {
       list.append(row);
     }
     modal(
+      "activity",
       t("automation_hooks"),
       el(
         "p",
@@ -191,8 +192,9 @@ async function manageHooks() {
   function confirm(h, remove) {
     const error = feedback();
     modal(
+      remove ? "bin" : "activity",
       remove ? t("remove_hook") : t("disable_hook"),
-      el("p", "condition-text hooks-private", h.Name),
+      el("p", "condition-text hooks-private modal-note", h.Name),
       el("p", "", t("this_stops_future_runs_a_program")),
       error,
       div(
@@ -349,6 +351,7 @@ async function manageHooks() {
       "primary",
     );
     modal(
+      "activity",
       h ? t("edit_hook") : t("add_hook"),
       el("p", "", t("programs_run_as_thebackup_hooks_check")),
       ...(h && missing(h)

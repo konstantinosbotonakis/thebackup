@@ -1,7 +1,7 @@
 // Four menu items. Related pages sit together as sections under one item.
 const menu = { history: t("backups"), activity: t("activity"), storage: t("storage"), policy: t("settings") };
 const sections = {
-  activity: { activity: t("this_account"), queue: t("server_queue") },
+  activity: { activity: t("this_account"), queue: t("whole_server") },
   storage: { storage: t("save_locations"), vault: t("recovery_vault") },
   policy: { policy: t("this_account"), plans: t("backup_jobs") },
 };
@@ -258,7 +258,7 @@ function safety() {
     return view(
       c.Time ? t("the_second_copy_is_behind") : t("the_second_copy_has_no_backups"),
       c.Time ? t("your_main_backup_is_fine_the", { time: ago(c.Time) }) : t("your_main_backup_is_fine_copy"),
-      btn(c.Time ? t("update_the_copy") : t("copy_existing_backups"), () => confirmTask("sync")),
+      btn(c.Time ? t("sync_copies") : t("copy_existing_backups"), () => confirmTask("sync")),
     );
   }
   if (admin && !away)
@@ -416,7 +416,7 @@ function restoreChoices(p) {
 function openRestore(p, choices) {
   if (choices.length === 1) return choices[0].run();
   const picture = restorePicture(p);
-  modal(t("what_do_you_want_to_restore"), div("places", ...choices.map((c) => place(c, c.run))));
+  modal("history", t("what_do_you_want_to_restore"), div("places", ...choices.map((c) => place(c, c.run))));
   $("body").prepend(picture.element);
 }
 

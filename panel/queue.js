@@ -105,13 +105,12 @@ function jobProgress(j) {
   const parts = [];
   if (lines.length) parts.push(el("small", "", lines.join(" · ")));
   parts.push(...hookProgress(j));
-  if (j.Problem && j.State !== "Cancelled")
-    parts.push(el("small", j.State === "Review" ? "muted" : "bad", said(j.Problem)));
   return parts;
 }
 
 function queueDialog(title, label, save, ...content) {
   modal(
+    "queue",
     title,
     ...content,
     div(
@@ -215,35 +214,32 @@ function queueRow({ Job: j, Account: name, Slow }, busy) {
         "link bad",
       ),
     );
-  const text = div(
-    "grow",
-    btn(name, () => load(name, "activity"), "link"),
-    el("strong", "", title),
-    el(
-      "small",
-      "",
-      (running ? t("started", { date: when(j.Started) }) : t("requested", { date: when(j.Created) })) +
-        " · " +
-        j.ID.slice(0, 12),
-    ),
-    ...jobProgress(j),
-  );
-  if (j.GroupRun) text.append(btn(t("view_shared_run"), () => sharedHistory(j.GroupRun), "link"));
-  if (!running && !j.Paused && busy.has(name))
-    text.append(el("small", "", t("waiting_for_the_current_job_on")));
-  const status = div(
-    "queue-state",
-    el("strong", Slow ? "bad" : "", j.Paused ? t("paused") : Slow ? t("running_long") : said(j.State)),
-    el("small", "", t("priority", { value: priorities[j.Priority || "normal"] })),
-  );
-  const row = div("row queue-row", text, status, actions);
-  row.setAttribute("role", "group");
-  row.setAttribute("aria-label", name + " · " + title + " · " + j.ID.slice(0, 12));
-  return row;
+  const waits = !running && !j.Paused && busy.has(name);
+  const priority = t("priority", { value: priorities[j.Priority || "normal"] });
+  return storyRow({
+    id: j.ID,
+    symbol: [running ? "activity" : "clock", Slow ? "fail" : running ? "busy" : ""],
+    title: name + " · " + title,
+    note: [
+      j.Paused ? t("paused") : Slow ? t("running_long") : said(j.State),
+      running ? ago(j.Started) : priority,
+    ].join(" · "),
+    bad: Slow,
+    time: running ? j.Started : j.Created,
+    details: () => [
+      ...problemBox(j),
+      ...jobProgress(j),
+      ...(waits ? [el("small", "", t("waiting_for_the_current_job_on"))] : []),
+      ...(j.GroupRun ? [btn(t("view_shared_run"), () => sharedHistory(j.GroupRun), "link")] : []),
+      actions,
+      factLine(running && priority, t("code", { id: j.ID.slice(0, 12) })),
+    ],
+  });
 }
-
-async function queueView() {
+let finished, queueIDs;
+async function queueView(again = false) {
   clearTimeout(timer);
+  if (!again) finished = serverStory();
   const seq = ++revision;
   $("view").setAttribute("aria-busy", "true");
   const {
@@ -253,39 +249,44 @@ async function queueView() {
   document.title = t("queue") + " · TheBackup";
   const rows = Items || [];
   const busy = new Set(rows.filter((r) => r.Job.State === "Running").map((r) => r.Account));
-  const held = rows.filter((r) => r.Job.Paused).length;
   $("view").replaceChildren();
   $("view").setAttribute("aria-busy", "false");
-  head(
-    t("server_queue"),
-    Limits.Paused ? t("new_starts_are_paused_running_jobs") : t("one_job_at_a_time_per"),
+  const more = moreMenu(
     btn(t("refresh"), () => queueView()),
-    btn(t("recent_jobs"), recentJobs, "", "history"),
-    ...(!active?.Pilot ? [btn(t("backup_monitoring"), monitorScreen, "", "activity")] : []),
     ...(!active?.Pilot
-      ? [hookButton(), btn(t("server_limits"), () => workerSettings(Limits), "primary", "policy")]
+      ? [
+          btn(t("server_limits"), () => workerSettings(Limits)),
+          btn(t("backup_monitoring"), monitorScreen),
+          hookButton(),
+          activityButton(() => finished.read(0)),
+          orphanButton(),
+        ]
       : []),
   );
   $("view").append(
-    div(
-      "panel summary",
-      metric(t("running"), t("of_4", { count: busy.size, workers: Limits.Workers }), "activity"),
-      metric(t("waiting"), String(rows.length - busy.size - held), "queue"),
-      metric(t("paused_jobs"), String(held), "history"),
+    band(
+      busy.size
+        ? t("queue_running", { count: busy.size, workers: Limits.Workers, waiting: rows.length - busy.size })
+        : rows.length
+          ? t("queue_waiting", { count: rows.length })
+          : t("queue_idle"),
+      Limits.Paused
+        ? t("new_starts_are_paused_running_jobs")
+        : rows.length
+          ? t("one_job_at_a_time_per")
+          : t("queue_idle_text"),
+      div("actions", ...more),
+      ...(busy.size ? [div("band-pulse")] : []),
     ),
   );
   if (Critical)
     $("view").append(
       div(
-        "monitor-critical",
-        el(
-          "strong",
-          "bad",
-          Critical === 1
-            ? t("job_needs_attention", { critical: Critical })
-            : t("jobs_need_attention", { critical: Critical }),
-        ),
-        btn(t("review_alerts"), monitorScreen, "link", "arrow"),
+        "why band-alert",
+        Critical === 1
+          ? t("job_needs_attention", { critical: Critical })
+          : t("jobs_need_attention", { critical: Critical }),
+        btn(t("review_alerts"), monitorScreen, "link"),
       ),
     );
   if (Warnings?.length) {
@@ -303,15 +304,26 @@ async function queueView() {
           btn(t("recovery_points_2"), () => load(row.Account, "history")),
         ),
       );
-    $("view").append(el("h2", "subhead", t("full_backups_overdue")), warnings);
+    $("view").append(el("section", "story-day", el("h2", "", t("full_backups_overdue")), warnings));
   }
-  $("view").append(el("h2", "subhead", t("current_jobs")));
-  if (!rows.length) empty(t("queue_is_empty"), t("open_recent_jobs_to_see_finished"));
-  else $("view").append(div("panel", ...rows.map((r) => queueRow(r, busy))));
+  if (rows.length)
+    $("view").append(
+      el(
+        "section",
+        "story-day",
+        el("h2", "", t("story_now")),
+        div("panel", ...rows.map((r) => queueRow(r, busy))),
+      ),
+    );
+  $("view").append(finished.element);
+  // Read the finished jobs again only when the queue has changed.
+  const ids = rows.map((r) => r.Job.ID).join();
+  if (!again || ids !== queueIDs) finished.read(0).catch(report);
+  queueIDs = ids;
   function refresh() {
     if (tab !== "queue" || seq !== revision) return;
     if ($("dialog").open || $("view").contains(document.activeElement)) timer = setTimeout(refresh, 5000);
-    else queueView().catch(report);
+    else queueView(true).catch(report);
   }
   timer = setTimeout(refresh, rows.length ? 5000 : 30000);
 }

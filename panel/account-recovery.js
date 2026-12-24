@@ -26,6 +26,7 @@ function accountConfirmation(account, label, run, extra) {
 function missingAccountNotice(account, Approval) {
   const review = () =>
     modal(
+      "lock",
       t("place_on_hold", { account }),
       el("p", "", t("this_pauses_schedules_automatic_expiry_and")),
       el("p", "", t("afterwards_you_can_create_the_missing")),
@@ -143,8 +144,9 @@ function selectAccountBackup(info) {
 function confirmAccountBackup(info, Target, p) {
   const previous = info.LastCreation;
   modal(
+    "history",
     t("create_from_backup", { name: info.Name }),
-    el("p", "", when(p.Time) + " · " + (Target || t("primary_storage")) + " · " + bytes(p.Bytes)),
+    el("p", "modal-note", when(p.Time) + " · " + (Target || t("primary_storage")) + " · " + bytes(p.Bytes)),
     el("code", "condition-target", p.ID),
     el("p", "", t("use_only_a_trusted_backup_cpanels")),
     el("p", "", t("this_can_restore_live_website_database")),

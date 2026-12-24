@@ -151,6 +151,7 @@ function confirmRecovery(info) {
     activate.disabled = name.value !== info.Name || (verify && !checked.checked);
   };
   modal(
+    "history",
     info.IdentityChanged ? t("bind_a_changed_account") : t("activate_recovered_settings"),
     el(
       "p",
@@ -251,10 +252,11 @@ function expiryNotice() {
       resume.disabled = !acknowledge.checked;
     };
     modal(
+      "history",
       t("review_automatic_expiry"),
       el(
         "p",
-        "",
+        "modal-note",
         target +
           " · " +
           (count === 1
@@ -293,15 +295,11 @@ function expiryNotice() {
 
 async function vaultView() {
   const seq = revision;
-  head(
-    t("recovery_vault"),
-    t("server_wide_protection_for_account_keys"),
-    btn(t("refresh"), () => load()),
-  );
   const { Vault: v } = await api("vaultStatus");
   if (seq !== revision || tab !== "vault") return;
   if (!v.Configured) {
-    empty(t("no_recovery_vault_linked"), t("use_the_server_command_line_to"));
+    $("view").append(band(t("no_recovery_vault_linked"), t("vault_text")));
+    empty(t("vault_link"), t("use_the_server_command_line_to"));
     return;
   }
   const running = ["Running", "Queued"].includes(v.Status);
@@ -332,26 +330,32 @@ async function vaultView() {
     "link",
   );
   clear.disabled = running;
+  const good = !!v.LastSuccess && !v.LastSuccess.startsWith("0001");
+  const failed = ["Failed", "Interrupted"].includes(v.Status);
   $("view").append(
-    div(
-      "panel summary",
-      metric(t("latest_run"), said(v.Status), "activity"),
-      metric(t("last_attempt"), when(v.LastAttempt), "history"),
-      metric(t("last_verified_here"), when(v.LastSuccess), "lock"),
-    ),
-    div(
-      "panel settings recovery-review",
-      el("h2", "", t("configuration_backup")),
-      el("p", "", t("this_saves_keys_destinations_schedules_access")),
-      el("p", "", t("keep_the_vault_password_and_ssh")),
+    band(
+      running ? t("vault_running") : failed ? t("vault_failed") : good ? t("vault_good") : t("vault_empty"),
+      good ? t("vault_verified", { time: ago(v.LastSuccess) }) : t("vault_text"),
       run,
+      ...(running ? [div("band-pulse")] : []),
     ),
     div(
-      "panel settings recovery-review",
-      el("h2", "", t("daily_schedule")),
-      div("actions", el("label", "", t("start_time_utc"), clock), clear),
-      el("p", "", t("clear_the_time_for_manual_backups")),
-      save,
+      "settings-form",
+      el(
+        "section",
+        "panel settings card",
+        el("p", "sentence", t("vault_every_day"), " ", clock, " UTC."),
+        el("p", "muted", t("clear_the_time_for_manual_backups")),
+        div("actions", save, clear),
+      ),
+      el(
+        "section",
+        "panel settings card",
+        el("h2", "", t("configuration_backup")),
+        el("p", "", t("this_saves_keys_destinations_schedules_access")),
+        el("p", "", t("keep_the_vault_password_and_ssh")),
+        factLine(t("last_attempt") + " " + when(v.LastAttempt), said(v.Status)),
+      ),
     ),
   );
   if (running) renderLater();

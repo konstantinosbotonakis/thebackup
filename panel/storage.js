@@ -124,7 +124,10 @@ function editStorage(profiles, current) {
     await refreshStorage(t("destination_saved_refresh_the_recovery_vault"));
   }
   modal(
-    current ? t("edit", { name: current.Name }) : t("new_subfolder"),
+    "storage",
+    current
+      ? t("limits_for", { name: current.Name === "local" ? storageKind("local") : current.Name })
+      : t("new_subfolder"),
     el(
       "p",
       "",
@@ -155,6 +158,7 @@ function editStorage(profiles, current) {
 
 function removeStorage(p) {
   modal(
+    "bin",
     t("remove", { name: p.Name }),
     el("p", "", t("this_removes_an_unused_profile_stored")),
     div(
@@ -262,11 +266,11 @@ function storageCapacity(p) {
 async function browseCopy(repository) {
   const seq = ++browseID;
   const title = t("secondary_2") + " · " + repository.Label;
-  modal(title, el("p", "", t("checking_the_repository_and_loading_its")));
+  modal("storage", title, el("p", "", t("checking_the_repository_and_loading_its")));
   const { CopyPoints = [] } = await api("copyPoints", { Target: repository.Label }, repository.Account);
   if (seq !== browseID || !$("dialog").open || active?.Name !== repository.Account) return;
   if (!CopyPoints.length) {
-    modal(title, el("p", "", t("there_are_no_recovery_points_here")));
+    modal("storage", title, el("p", "", t("there_are_no_recovery_points_here")));
     return;
   }
   const points = el("select", "");
@@ -279,6 +283,7 @@ async function browseCopy(repository) {
   };
   points.onchange();
   modal(
+    "storage",
     title,
     el("p", "", repository.Account + " · " + t("download_from_this_copy_even_when")),
     div("storage-form", el("label", "", t("recovery_point"), points), detail),
@@ -301,7 +306,7 @@ async function protectedHistory(repo) {
   const title = t("protected_recovery_sets");
   const seq = ++browseID;
   const current = () => seq === browseID && $("dialog").open && active?.Name === repo.Account;
-  modal(title, el("p", "", t("checking_s3_retention_and_looking_for")));
+  modal("storage", title, el("p", "", t("checking_s3_retention_and_looking_for")));
   const {
     Protected: { Default: rule, Sets = [] },
   } = await request();
@@ -318,7 +323,7 @@ async function protectedHistory(repo) {
           : t("bucket_default_years", { years: rule.Years }))
     : t("bucket_compliance_unverified_check_s3_defaults");
   const context = () =>
-    el("p", "lock-private", repo.Account + " · " + (repo.Label || t("primary_2")) + " · S3");
+    el("p", "lock-private modal-note", repo.Account + " · " + (repo.Label || t("primary_2")) + " · S3");
   const sets = el("select", "");
   for (const set of Sets) sets.append(new Option(when(set.Created) + " · " + set.ID.slice(0, 8), set.ID));
   function list() {
@@ -350,6 +355,7 @@ async function protectedHistory(repo) {
       "lock",
     );
     modal(
+      "storage",
       title,
       context(),
       el("p", rule ? "ok" : "bad", policy),
@@ -381,6 +387,7 @@ async function protectedHistory(repo) {
     points.onchange();
     const expired = Date.parse(set.Until) <= Date.now();
     modal(
+      "check",
       t("verified_recovery_index"),
       context(),
       div(
@@ -419,130 +426,204 @@ async function storageView() {
   if (!box.isConnected) return;
   const profiles = Storage.Profiles || [];
   const stores = (Storage.Repositories || []).filter((r) => r.Account === active?.Name);
-  box.remove();
-  head(
-    t("storage"),
-    t("where_backups_are_saved_on_this"),
-    btn(t("refresh"), () => load()),
-    ...(!active ? [btn(t("enrol_account"), enrol)] : []),
-    btn(t("new_subfolder"), () => editStorage(profiles)),
-    btn(t("add_save_location"), () => addLocation(), "primary", "plus"),
+  box.replaceChildren(
+    ...(active && stores.length ? storageMap(stores, profiles) : []),
+    ...storagePlaces(profiles),
   );
-  if (active) {
-    const area = div("panel");
-    for (const r of stores) {
-      const status = el(
-        "small",
-        "muted",
-        r.Held
-          ? t("on_recovery_hold")
-          : r.Pinned
-            ? ""
-            : t("older_repository") + " · " + t("identity_not_recorded"),
-      );
-      status.setAttribute("role", "status");
-      const check = btn(
-        t("check_storage"),
-        async () => {
-          status.textContent = t("checking_credentials_and_reading_repository_data");
-          status.className = "muted";
-          try {
-            const { StorageCheck: c } = await api("checkStorage", { Target: r.Label }, r.Account);
-            status.className = c.Pinned ? "ok" : "muted";
-            status.textContent = [
-              c.Pinned ? t("identity_verified") : t("connected") + " · " + t("identity_not_recorded"),
-              c.Points === 1
-                ? t("recovery_point_2", { points: c.Points })
-                : t("recovery_points", { points: c.Points }),
-              t("referenced", { bytes: bytes(c.Referenced) }),
-              c.Points ? t("latest", { date: when(c.Latest) }) : "",
-            ]
-              .filter(Boolean)
-              .join(" · ");
-          } catch (e) {
-            status.className = "bad";
-            status.textContent = e.message;
-          }
-        },
-        "",
-        "check",
-      );
-      check.setAttribute(
-        "aria-label",
-        t("check_storage_for_on", { label: r.Label || t("primary"), account: r.Account }),
-      );
-      check.disabled = r.Held || r.Limits.Disabled;
-      const protectedButton = btn(t("protected_sets"), () => protectedHistory(r), "", "lock");
-      protectedButton.setAttribute(
-        "aria-label",
-        t("protected_sets_for_on", { label: r.Label || t("primary"), account: r.Account }),
-      );
-      area.append(
-        div(
-          "row",
-          div(
-            "grow",
-            el("strong", "", r.Label ? t("copy") + " · " + r.Label : t("main_backup")),
-            el("small", "", (r.Destination || t("server_configuration")) + " · " + storageKind(r.Type)),
-            el("code", "address", r.Address),
-            status,
-            ...(r.Limits.LockDays
-              ? [
-                  el(
-                    "small",
-                    "lock-requirement",
-                    t("object_lock_required") + " · " + t("days", { lockDays: r.Limits.LockDays }),
-                  ),
-                ]
-              : []),
-            ...(!r.Held && ["sftp", "s3"].includes(r.Type) ? [storageCapacity(r)] : []),
-          ),
-          div(
-            "actions",
-            ...(r.Label && !r.Held && !r.Limits.Disabled
-              ? [btn(t("recovery_points_2"), () => browseCopy(r), "", "history")]
-              : []),
-            ...(r.Type === "s3" && r.Pinned && !r.Held && !r.Limits.Disabled && r.Limits.LockDays
-              ? [protectedButton]
-              : []),
-            check,
-          ),
-        ),
-      );
-    }
-    $("view").append(
-      div(
-        "storage-heading",
-        el("h2", "", t("where_is_saved", { name: active.Name })),
-        ...(!active.Held
-          ? [
-              div(
-                "actions",
-                ...(active.Copies?.length ? [btn(t("sync_copies"), () => confirmTask("sync"))] : []),
-                btn(t("add_a_second_copy"), () => addLocation({ copy: true }), "", "plus"),
-              ),
-            ]
-          : []),
-      ),
-      area,
-      el(
-        "p",
-        "storage-note muted",
-        t("check_storage_reads_the_catalogue_and") +
-          (stores.some((r) => r.Type === "s3") ? " " + t("measure_usage_lists_current_s3_objects") : ""),
-      ),
+}
+
+// Where this account goes: one line to each place, with the chosen one open.
+let chosenStore = "";
+function storageMap(stores, profiles) {
+  const copies = state.Protection?.Copies || [];
+  const symbols = { local: "server", s3: "bucket" };
+  const places = stores.map((r) => {
+    const copy = r.Label && copies.find((c) => c.Label === r.Label);
+    const time = r.Label ? copy?.Time : state.Points?.[0]?.Time;
+    const profile = profiles.find((p) => p.Name === r.Destination);
+    const usage = r.Type !== "s3" && (r.Usage || profile?.Usage);
+    const [tone, status] = r.Held
+      ? ["bad", t("on_recovery_hold")]
+      : r.Limits.Disabled
+        ? ["bad", t("disabled")]
+        : copy?.Behind
+          ? ["warn", time ? t("place_behind") : t("place_empty")]
+          : ["ok", t("place_works")];
+    return {
+      r,
+      profile,
+      tone,
+      status,
+      title: r.Label ? t("copy") + " · " + r.Label : t("main_backup"),
+      note: [storageKind(r.Type), time ? shortTime(time) : t("empty")].join(", "),
+      used: usage?.Total && ((usage.Total - usage.Available) / usage.Total) * 100,
+      free: usage?.Total && usage.Available,
+      points: r.Label ? "" : state.Points?.length,
+    };
+  });
+  const offsite = stores.some((r) => r.Type !== "local"),
+    behind = places.some((p) => p.tone === "warn");
+  const spots = div("spots"),
+    sheet = div("panel place-sheet");
+  const draw = () => {
+    const chosen = places.find((p) => p.r.Label === chosenStore) || places[0];
+    spots.replaceChildren(
+      ...places.map((p) => {
+        const spot = el(
+          "button",
+          "spot",
+          icon(symbols[p.r.Type] || "box"),
+          div("", el("strong", "", p.title), el("small", "", p.note)),
+        );
+        const end = div("spot-end");
+        if (Number.isFinite(p.used)) {
+          const bar = el("progress", "");
+          bar.max = 100;
+          bar.value = p.used;
+          bar.setAttribute("aria-label", t("volume_used", { label: p.title }));
+          end.append(bar);
+        }
+        if (p.tone !== "ok") end.append(icon("problem"));
+        spot.append(end);
+        spot.type = "button";
+        spot.setAttribute("aria-pressed", p === chosen);
+        spot.onclick = () => {
+          chosenStore = p.r.Label;
+          draw();
+          spots.children[places.indexOf(p)].focus({ preventScroll: true });
+        };
+        return spot;
+      }),
+      ...(active.Held
+        ? []
+        : [btn(t("add_a_second_copy_2"), () => addLocation({ copy: true }), "spot add", "plus")]),
     );
-  }
+    sheet.replaceChildren(...placeSheet(chosen, profiles));
+  };
+  draw();
+  const advice = behind
+    ? t("places_behind")
+    : !offsite
+      ? t("every_backup_is_on_this_server")
+      : stores.length > 1
+        ? t("places_safe")
+        : t("places_one_away");
+  const map = div(
+    "place-map",
+    div(
+      "link-node",
+      icon("site"),
+      div(
+        "",
+        el("strong", "", active.Name),
+        el("small", "", active.Directory ? t("server_folder") : t("live_account")),
+      ),
+    ),
+    div("fork"),
+    spots,
+  );
+  return [
+    band(
+      stores.length === 1
+        ? t("kept_in_one_place", { name: active.Name })
+        : t("kept_in_places", { name: active.Name, count: stores.length }),
+      advice,
+      behind && btn(t("update_the_copies"), () => confirmTask("sync")),
+      map,
+    ),
+    sheet,
+  ];
+}
+function placeSheet({ r, profile, tone, status, title, free, points }, profiles) {
+  const facts = div("facts");
+  const show = (...items) =>
+    facts.replaceChildren(
+      ...items
+        .filter(([value]) => value || value === 0)
+        .map(([value, label]) => div("", el("strong", "", value), el("small", "", label))),
+    );
+  const known = [
+    [free ? bytes(free) : "", t("fact_free")],
+    [points ? points.toLocaleString(locale) : "", t("recovery_points_2")],
+    [profile?.Accounts ? profile.Accounts.toLocaleString(locale) : "", t("fact_accounts")],
+  ];
+  show(...known);
+  const result = el(
+    "p",
+    "muted",
+    r.Pinned || r.Held ? "" : t("older_repository") + " · " + t("identity_not_recorded"),
+  );
+  result.setAttribute("role", "status");
+  const check = btn(
+    t("check_storage"),
+    async () => {
+      result.className = "muted";
+      result.textContent = t("checking_credentials_and_reading_repository_data");
+      try {
+        const { StorageCheck: c } = await api("checkStorage", { Target: r.Label }, r.Account);
+        result.className = c.Pinned ? "ok" : "muted";
+        result.textContent = c.Pinned
+          ? t("identity_verified")
+          : t("connected") + " · " + t("identity_not_recorded");
+        show(
+          known[0],
+          [c.Points.toLocaleString(locale), t("recovery_points_2")],
+          [bytes(c.Referenced), t("fact_stored")],
+          [c.Points ? when(c.Latest) : "", t("fact_latest")],
+        );
+      } catch (error) {
+        result.className = "why";
+        result.textContent = error.message;
+      }
+    },
+    "",
+    "shield",
+  );
+  check.setAttribute(
+    "aria-label",
+    t("check_storage_for_on", { label: r.Label || t("primary"), account: r.Account }),
+  );
+  const usable = !r.Held && !r.Limits.Disabled;
+  check.disabled = !usable;
+  return [
+    div("list-head", el("h2", "", title), el("span", "tag " + tone, status)),
+    facts,
+    el("code", "address", r.Address),
+    ...(r.Limits.LockDays
+      ? [
+          el(
+            "p",
+            "lock-requirement",
+            t("object_lock_required") + " · " + t("days", { lockDays: r.Limits.LockDays }),
+          ),
+        ]
+      : []),
+    ...(!r.Held && ["sftp", "s3"].includes(r.Type) ? [storageCapacity(r)] : []),
+    result,
+    div(
+      "actions",
+      check,
+      ...(r.Label && usable ? [btn(t("recovery_points_2"), () => browseCopy(r), "", "history")] : []),
+      ...(r.Type === "s3" && r.Pinned && usable && r.Limits.LockDays
+        ? [btn(t("protected_sets"), () => protectedHistory(r), "", "lock")]
+        : []),
+      ...(profile && !profile.Changed ? [btn(t("place_limits"), () => editStorage(profiles, profile))] : []),
+    ),
+  ];
+}
+
+// Every place on this server, for all accounts.
+function storagePlaces(profiles) {
   const rows = div("panel");
   for (const p of profiles) {
-    const stateText = p.Changed
+    const status = p.Changed
       ? t("location_changed")
       : !p.Available && p.Mode === "active"
         ? t("parent_restricted")
         : storageModes[p.Mode];
     const stats = [
-      storageKind(p.Type),
-      p.Root ? t("under", { root: p.Root }) : t("server_location"),
+      p.Name === "local" ? "" : storageKind(p.Type),
+      p.Root ? t("under", { root: p.Root }) : "",
       p.Accounts === 1
         ? t("used_by_backup", { accounts: p.Accounts })
         : t("used_by_backups", { accounts: p.Accounts }),
@@ -558,35 +639,61 @@ async function storageView() {
       .join(" · ");
     const actions = div("actions");
     if (!p.Changed) {
-      const edit = btn(t("edit_2"), () => editStorage(profiles, p));
+      const edit = btn(t("place_limits"), () => editStorage(profiles, p));
       edit.setAttribute("aria-label", t("edit_destination", { name: p.Name }));
-      actions.append(edit);
-      if (p.Root && !p.Accounts && !p.Groups && !p.LockDays) {
-        const remove = btn(t("remove_2"), () => removeStorage(p), "link bad");
-        remove.setAttribute("aria-label", t("remove_destination", { name: p.Name }));
-        actions.append(remove);
-      }
-      if (p.Type === "s3" && !p.Root)
-        actions.append(btn(t("update_keys"), () => addLocation({ current: p }), "link"));
-      if (!p.Root && p.Name !== "local" && !p.Accounts && !p.Groups && !p.LockDays) {
-        const forget = btn(t("remove_2"), () => removeLocation(p), "link bad");
-        forget.setAttribute("aria-label", t("remove_save_location", { name: p.Name }));
-        actions.append(forget);
-      }
+      const unused = !p.Accounts && !p.Groups && !p.LockDays;
+      actions.append(
+        edit,
+        ...moreMenu(
+          ...(p.Type === "s3" && !p.Root ? [btn(t("update_keys"), () => addLocation({ current: p }))] : []),
+          ...(unused && p.Root ? [btn(t("remove_2"), () => removeStorage(p), "bad")] : []),
+          ...(unused && !p.Root && p.Name !== "local"
+            ? [btn(t("remove_2"), () => removeLocation(p), "bad")]
+            : []),
+        ),
+      );
     }
     rows.append(
       div(
         "row storage-row",
-        div("grow", el("strong", "", p.Name), el("small", "", stats), el("code", "address", p.Address)),
-        el("span", p.Available ? "ok" : "bad", stateText),
+        el("span", "badge", icon({ local: "server", s3: "bucket" }[p.Type] || "box")),
+        div(
+          "grow",
+          el("strong", "", p.Name === "local" ? storageKind("local") : p.Name),
+          el("small", "", stats),
+          el("code", "address", p.Address),
+        ),
         storageCapacity(p),
+        el("span", "tag " + (p.Available ? "ok" : "bad"), status),
         actions,
       ),
     );
   }
-  $("view").append(
-    el("h2", "subhead", t("save_locations")),
+  return [
+    div(
+      "list-head",
+      el("h2", "", t("all_places")),
+      div(
+        "actions",
+        btn(t("add_save_location"), () => addLocation(), "", "plus"),
+        ...moreMenu(
+          btn(t("refresh"), () => load()),
+          btn(t("new_subfolder"), () => editStorage(profiles)),
+          ...(!active ? [btn(t("enrol_account"), enrol)] : []),
+        ),
+      ),
+    ),
     rows,
-    el("p", "storage-note muted", t("local_and_sftp_capacity_refers_to")),
-  );
+    div(
+      "panel more-settings place-help",
+      el(
+        "details",
+        "",
+        el("summary", "", el("strong", "", t("places_help")), el("small", "", t("places_help_note"))),
+        el("p", "", t("local_and_sftp_capacity_refers_to")),
+        el("p", "", t("check_storage_reads_the_catalogue_and")),
+        el("p", "", t("measure_usage_lists_current_s3_objects")),
+      ),
+    ),
+  ];
 }

@@ -16,8 +16,8 @@ async function databaseUsers(point, Engine) {
   const account = active.Name;
   const title = partLabels[Engine + "Users"];
   const data = { ID: point.ID, Engine };
-  const context = () => el("p", "grant-context", account + " · " + when(point.Time));
-  modal(title, el("p", "", t("reading_saved_logins")));
+  const context = () => el("p", "grant-context modal-note", account + " · " + when(point.Time));
+  modal("database", title, el("p", "", t("reading_saved_logins")));
   const { DBUsers: users = {} } = await api("databaseUsers", data, account);
   if (seq !== browseID || !$("dialog").open) return;
   const entries = Object.entries(users);
@@ -100,6 +100,7 @@ async function databaseUsers(point, Engine) {
   query.oninput = draw;
   function show() {
     modal(
+      "database",
       title,
       context(),
       el("p", "", t("review_a_login_to_restore_its")),
@@ -113,6 +114,7 @@ async function databaseUsers(point, Engine) {
   }
   async function compare(Target) {
     modal(
+      "database",
       t("compare_access"),
       el("p", "db-user-private", t("reading_current_permissions_for", { target: Target })),
     );
@@ -194,6 +196,7 @@ async function databaseUsers(point, Engine) {
     }
     function edit() {
       modal(
+        "database",
         t("access_for", { target: Target }),
         context(),
         el("p", "db-user-private", description),
@@ -219,6 +222,7 @@ async function databaseUsers(point, Engine) {
         },
       };
       modal(
+        "database",
         create ? t("create_database_user") : t("change_database_permissions"),
         context(),
         div(
@@ -264,10 +268,11 @@ function dbUserResult(job) {
 
 async function undoDBUser(job) {
   const seq = ++browseID;
-  modal(t("undo_database_permissions"), el("p", "", t("checking_current_grants")));
+  modal("history", t("undo_database_permissions"), el("p", "", t("checking_current_grants")));
   const { DBUndo } = await api("dbUserUndoReview", { ID: job.ID });
   if (seq !== browseID || !$("dialog").open) return;
   modal(
+    "history",
     t("undo_database_permissions_2"),
     div(
       "db-user-private",

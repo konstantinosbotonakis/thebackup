@@ -66,6 +66,7 @@ function archiveDownload(point, copy = "", protectedSet = {}) {
   scope.onchange = format.onchange = show;
   show();
   modal(
+    "down",
     admin ? t("download_archive") : t("download_home_files"),
     el(
       "p",

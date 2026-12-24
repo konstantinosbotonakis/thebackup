@@ -12,6 +12,7 @@ function replacementPermission(parent, enabled) {
 
 function prepareDatabaseSwitch(point, engine, name, data) {
   modal(
+    "database",
     t("prepare_a_replacement"),
     div(
       "db-switch-private",
@@ -79,7 +80,7 @@ async function reviewDatabaseSwitch(job, undo) {
   const seq = ++browseID,
     account = active.Name;
   const title = undo ? t("review_database_undo") : t("review_database_replacement");
-  modal(title, el("p", "db-switch-private", t("checking_both_databases_and_permissions")));
+  modal("database", title, el("p", "db-switch-private", t("checking_both_databases_and_permissions")));
   const current = () => seq === browseID && active?.Name === account && $("dialog").open;
   let v;
   try {
@@ -121,6 +122,7 @@ async function reviewDatabaseSwitch(job, undo) {
   apply.disabled = true;
   const point = state.Points?.find((p) => p.ID === job.Point);
   modal(
+    "database",
     title,
     div(
       "db-switch-private creation-confirm",

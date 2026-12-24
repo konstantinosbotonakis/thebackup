@@ -9,7 +9,7 @@ function mailboxLimits(box) {
 
 async function mailboxSettings(point) {
   const seq = ++browseID;
-  modal(t("mailbox_settings"), el("p", "", t("checking_addresses_and_quotas")));
+  modal("mail", t("mailbox_settings"), el("p", "", t("checking_addresses_and_quotas")));
   const account = active.Name;
   const fetchPage = async (Search, Cursor) =>
     (await api("mailboxReview", { ID: point.ID, Paged: true, Search, Cursor }, account)).Mailbox;
@@ -17,9 +17,15 @@ async function mailboxSettings(point) {
   if (seq !== browseID || !$("dialog").open) return;
   const items = first.Accounts || [];
   const paged = first.Total > items.length;
-  const context = () => el("p", "ftp-context mailbox-private", active.Name + " · " + when(point.Time));
+  const context = () =>
+    el("p", "ftp-context mailbox-private modal-note", active.Name + " · " + when(point.Time));
   if (!items.length) {
-    modal(t("mailbox_settings"), context(), el("p", "", t("this_backup_contains_no_individual_email")));
+    modal(
+      "mail",
+      t("mailbox_settings"),
+      context(),
+      el("p", "", t("this_backup_contains_no_individual_email")),
+    );
     return;
   }
   const query = el("input", "");
@@ -129,6 +135,7 @@ async function mailboxSettings(point) {
   }
   function show() {
     modal(
+      "mail",
       t("mailbox_settings"),
       context(),
       el(
@@ -204,8 +211,9 @@ async function mailboxSettings(point) {
       apply.disabled = !ack.checked;
     };
     modal(
+      "mail",
       Current ? t("restore_restrictions") : t("recreate_restricted_mailbox"),
-      el("p", "ftp-context mailbox-private", Saved.Address),
+      el("p", "ftp-context mailbox-private modal-note", Saved.Address),
       table,
       ...(Guarded
         ? [
@@ -261,8 +269,9 @@ async function mailboxSettings(point) {
       save.disabled = !ack.checked;
     };
     modal(
+      "mail",
       create ? t("recreate_mailbox_2") : t("restore_mailbox_quota"),
-      el("p", "ftp-context mailbox-private", Saved.Address),
+      el("p", "ftp-context mailbox-private modal-note", Saved.Address),
       div(
         "ftp-compare",
         div(
@@ -307,11 +316,11 @@ async function mailboxSettings(point) {
 
 async function prepareRecreated(job) {
   const seq = ++browseID;
-  modal(t("recover_messages"), el("p", "", t("checking_this_backup_for_messages")));
+  modal("mail", t("recover_messages"), el("p", "", t("checking_this_backup_for_messages")));
   const { Mailboxes = [] } = await api("mailboxes", { ID: job.Point });
   if (seq !== browseID || !$("dialog").open) return;
   if (!Mailboxes.includes(job.Target)) {
-    modal(t("recover_messages"), el("p", "", t("this_backup_has_no_mail_folder")));
+    modal("mail", t("recover_messages"), el("p", "", t("this_backup_has_no_mail_folder")));
     return;
   }
   const [user, domain] = job.Target.split("@");
@@ -340,8 +349,9 @@ function mailboxResult(job) {
 
 function undoMailbox(job) {
   modal(
+    "history",
     t("undo_quota_change_2"),
-    el("p", "ftp-context mailbox-private", job.Target + " · " + when(job.Finished)),
+    el("p", "ftp-context mailbox-private modal-note", job.Target + " · " + when(job.Finished)),
     el("p", "", t("restore_the_previous_quota_undo_stops")),
     div(
       "actions ftp-actions",

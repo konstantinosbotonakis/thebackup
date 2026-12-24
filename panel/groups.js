@@ -33,6 +33,7 @@ async function editTags() {
   tags.value = state.Tags?.join(", ") || "";
   tags.placeholder = "retail, priority";
   modal(
+    "plans",
     t("account_tags_for", { target }),
     el("p", "", t("separate_tags_with_commas_shared_jobs")),
     el("label", "tag-input", t("tags"), tags),
@@ -380,7 +381,7 @@ async function saveGroup(Group, jobs, Confirmation) {
 async function reviewGroup(g) {
   notice();
   const seq = ++browseID;
-  modal(t("matching_accounts_2"), el("p", "", t("checking_current_account_details")));
+  modal("plans", t("matching_accounts_2"), el("p", "", t("checking_current_account_details")));
   const Group = {
     Plan: { ID: g.Plan.ID },
     Version: g.Version,
@@ -397,6 +398,7 @@ async function reviewGroup(g) {
     const failed = Batch.filter((item) => !item.Queued);
     const count = t("of_3", { count: Batch.length - failed.length, count2: Batch.length });
     modal(
+      "plans",
       g.Clone ? t("clone_job") : t("shared_job"),
       el(
         "p",
@@ -427,6 +429,7 @@ async function reviewGroup(g) {
   if (!g.Plan.Disabled && preview.Members?.length)
     actions.append(btn(t("start_backups"), () => start(), "primary"));
   modal(
+    "plans",
     g.Plan.Name,
     el(
       "p",
@@ -447,6 +450,7 @@ async function reviewGroup(g) {
 
 function removeGroup(g) {
   modal(
+    "bin",
     t("remove", { name: g.Plan.Name }),
     el("p", "", g.Clone ? t("this_stops_waiting_and_future_runs") : t("this_stops_future_runs_and_prevents")),
     div(
@@ -744,6 +748,7 @@ async function sharedHistory(id = "") {
   }
   search.oninput = filter.onchange = show;
   modal(
+    "history",
     t("run_history"),
     el("p", "", t("shared_backups_and_clones") + " · " + t("active_runs_pending_schedules_and_up")),
     div(

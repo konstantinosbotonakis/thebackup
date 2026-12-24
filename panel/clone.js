@@ -16,6 +16,7 @@ async function editClone(g) {
   if (seq !== revision || tab !== "plans") return;
   if (!peers.length) {
     modal(
+      "copy",
       t("pair_a_receiving_server"),
       el("p", "", t("use_a_dedicated_ssh_key_and")),
       el("p", "", t("on_the_destination_allow_the_accounts")),
@@ -162,6 +163,7 @@ function confirmClone(g, run, proceed, members, jobs = []) {
     .filter(([key]) => !c.Skip?.includes(key))
     .map(([, label]) => label);
   modal(
+    "copy",
     run ? t("clone_matching_accounts") : t("enable_this_clone_job"),
     div(
       "creation-confirm clone-private",

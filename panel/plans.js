@@ -247,6 +247,7 @@ function retentionEditor(values = {}, currentDays = 0) {
 function saveWithRetention(Retention, label, commit, shared = false) {
   if ((!shared && state.ExpiryHold) || Object.values(Retention).every((n) => n === 0)) return commit();
   modal(
+    "bin",
     t("remove_older_backups_automatically"),
     el("p", "", t("after_each_successful_backup_thebackup_removes", { label })),
     el(
@@ -359,8 +360,9 @@ function describeScope(p) {
 }
 function runPlan(p) {
   modal(
+    "plans",
     t("run_2", { name: p.Name }),
-    el("p", "", active.Name + " · " + describeScope(p)),
+    el("p", "modal-note", active.Name + " · " + describeScope(p)),
     el("p", "", t("this_run_uses_the_jobs_saved")),
     div(
       "actions",
@@ -377,6 +379,7 @@ async function storePlan(Plan) {
 }
 function removePlan(p) {
   modal(
+    "bin",
     t("remove", { name: p.Name }),
     el("p", "", t("this_removes_the_job_and_its")),
     div(
@@ -397,11 +400,11 @@ function removePlan(p) {
 }
 async function copyPlan(p) {
   const seq = ++browseID;
-  modal(t("copy_backup_job"), el("p", "", t("finding_eligible_destinations")));
+  modal("copy", t("copy_backup_job"), el("p", "", t("finding_eligible_destinations")));
   const { PlanTargets: targets = [] } = await api("planTargets", { PlanID: p.ID });
   if (seq !== browseID || !$("dialog").open) return;
   if (!targets.length) {
-    modal(t("copy_backup_job"), el("p", "", t("no_other_enrolled_targets_are_available")));
+    modal("copy", t("copy_backup_job"), el("p", "", t("no_other_enrolled_targets_are_available")));
     return;
   }
   const selected = new Set();
@@ -427,6 +430,7 @@ async function copyPlan(p) {
     () => {
       const Targets = [...selected];
       modal(
+        "copy",
         t("copy_2", { name: p.Name }),
         el("p", "", describeScope(p)),
         el("p", "", Targets.join(", ")),
@@ -443,6 +447,7 @@ async function copyPlan(p) {
               const { Batch } = await api("copyPlan", { PlanID: p.ID, Targets });
               const failed = Batch.filter((item) => !item.Saved);
               modal(
+                "check",
                 t("copy_results"),
                 el(
                   "p",
@@ -494,6 +499,7 @@ async function copyPlan(p) {
   }
   function pick() {
     modal(
+      "copy",
       t("copy_3", { name: p.Name }),
       el("p", "", t("select_up_to_200_destinations_each")),
       div("actions filters", search, owner, pack),

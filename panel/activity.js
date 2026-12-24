@@ -19,7 +19,7 @@ async function manageActivity(done) {
   if (!isAdmin()) return;
   const seq = ++browseID;
   const current = () => seq === browseID && $("dialog").open && isAdmin();
-  modal(t("history_retention"), el("p", "", t("loading_server_settings")));
+  modal("history", t("history_retention"), el("p", "", t("loading_server_settings")));
   const { Activity: initial } = await api("activityRetention");
   if (!current()) return;
   const policy = initial.Policy;
@@ -41,6 +41,7 @@ async function manageActivity(done) {
   function edit() {
     message.textContent = "";
     modal(
+      "history",
       t("history_retention"),
       el("p", "", t("applies_across_this_server_cleanup_runs")),
       div(
@@ -92,6 +93,7 @@ async function manageActivity(done) {
       const cleaning = !Activity.Paused && (Activity.LogDays > 0 || Activity.AlertDays > 0);
       const age = (n) => (n ? (n === 1 ? t("day_2", { n }) : t("days_3", { n })) : t("off"));
       modal(
+        "history",
         t("review_history_retention"),
         el(
           "p",
@@ -145,6 +147,7 @@ async function manageActivity(done) {
       if (!current()) return;
       const c = result.Counts;
       modal(
+        "check",
         t("history_retention_saved"),
         el("p", "", Activity.Paused ? t("automatic_cleanup_is_paused") : t("records_removed_in_this_check")),
         cleanupCounts(c),
@@ -170,118 +173,4 @@ async function manageActivity(done) {
     }
   }
   edit();
-}
-
-async function recentJobs() {
-  if (!isAdmin()) return;
-  clearTimeout(timer);
-  const seq = ++revision;
-  let page = 0,
-    request = 0;
-  const query = el("input", "");
-  query.type = "search";
-  query.placeholder = t("account_job_name_or_id");
-  query.maxLength = 80;
-  query.setAttribute("aria-label", query.placeholder);
-  const stateFilter = groupSelect(
-    {
-      "": t("all_results"),
-      attention: t("needs_attention"),
-      completed: t("completed_2"),
-      cancelled: t("cancelled_2"),
-    },
-    "",
-  );
-  stateFilter.setAttribute("aria-label", t("job_result"));
-  const results = div("panel history-rows recent-rows");
-  const status = el("p", "muted recent-status", "");
-  status.setAttribute("role", "status");
-  const previous = btn(t("newer"), () => read(Math.max(0, page - 50)));
-  const next = btn(t("older"), () => read(page + 50));
-  const controls = div(
-    "actions filters",
-    query,
-    stateFilter,
-    btn(t("search"), () => read(0)),
-    previous,
-    next,
-  );
-  const current = () => seq === revision && tab === "queue" && results.isConnected;
-  async function read(offset) {
-    const id = ++request;
-    status.textContent = t("loading_finished_jobs");
-    results.setAttribute("aria-busy", "true");
-    previous.hidden = next.hidden = true;
-    try {
-      const { RecentJobs: r } = await api("recentJobs", {
-        Search: query.value,
-        Target: stateFilter.value,
-        Cursor: offset,
-      });
-      if (id !== request || !current()) return;
-      const rows = r.Rows || [];
-      page = offset;
-      previous.hidden = !page;
-      next.hidden = !r.Next;
-      const period = r.Hours
-        ? r.Hours === 1
-          ? t("last_hour", { hours: r.Hours })
-          : t("last_hours_2", { hours: r.Hours })
-        : t("all_retained_activity");
-      status.textContent =
-        period +
-        " · " +
-        (rows.length
-          ? t("of_2", { count: page + 1, count2: page + rows.length, total: r.Total })
-          : t("no_matching_jobs"));
-      results.replaceChildren();
-      for (const row of rows) {
-        const issue = row.Unconfirmed || !["Completed", "Cancelled"].includes(row.State);
-        const account = btn(row.Account, () => load(row.Account, "activity"), "link");
-        account.setAttribute("aria-label", t("activity_for", { account: row.Account }));
-        results.append(
-          div(
-            "row",
-            div(
-              "grow",
-              el("strong", "", jobTitle(row) || row.Action),
-              el("small", "", t("finished", { date: when(row.Finished) }) + " · " + row.ID.slice(0, 12)),
-              ...(row.Attempt > 1 ? [el("small", "muted", t("attempts_2", { attempt: row.Attempt }))] : []),
-            ),
-            account,
-            div(
-              "queue-state",
-              el(
-                "strong",
-                issue ? "bad" : row.State === "Completed" ? "ok" : "muted",
-                row.Unconfirmed ? t("unconfirmed") : said(row.State),
-              ),
-              ...(row.HookIssue ? [el("small", "bad", t("hook_issue"))] : []),
-            ),
-          ),
-        );
-      }
-      if (!rows.length) results.append(el("p", "monitor-empty", t("no_finished_jobs_match_this_view")));
-    } finally {
-      if (id === request) results.setAttribute("aria-busy", "false");
-    }
-  }
-  query.onkeydown = (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      read(0).catch(report);
-    }
-  };
-  stateFilter.onchange = () => read(0).catch(report);
-  $("view").replaceChildren();
-  document.title = t("recent_jobs") + " · TheBackup";
-  head(
-    t("recent_jobs"),
-    t("choose_an_account_to_see_its"),
-    btn(t("back_to_queue"), queueView),
-    ...(!active?.Pilot ? [activityButton(() => read(0)), orphanButton()] : []),
-    btn(t("refresh"), () => read(0)),
-  );
-  $("view").append(controls, status, results);
-  await read(0);
 }

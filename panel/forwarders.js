@@ -26,12 +26,12 @@ async function forwardReview(source, undo = false) {
   const seq = ++browseID;
   const ID = source.ID;
   const title = undo ? t("undo_forwarding_changes") : t("email_forwarders");
-  modal(title, el("p", "", t("checking_live_destinations_and_domain_ownership")));
+  modal("forward", title, el("p", "", t("checking_live_destinations_and_domain_ownership")));
   const { Forward } = await api(undo ? "forwardUndoReview" : "forwardReview", { ID });
   if (seq !== browseID || !$("dialog").open) return;
   const rows = Forward.Rows || [];
   const context = () =>
-    el("p", "forward-private", active.Name + " · " + when(undo ? source.Finished : source.Time));
+    el("p", "forward-private modal-note", active.Name + " · " + when(undo ? source.Finished : source.Time));
   const selected = new Set();
   const search = el("input", "");
   search.type = "search";
@@ -137,6 +137,7 @@ async function forwardReview(source, undo = false) {
   }
   function show() {
     modal(
+      "forward",
       title,
       context(),
       el("p", "", t("select_missing_destinations_to_add_current")),
@@ -190,6 +191,7 @@ async function forwardReview(source, undo = false) {
         ack(undo ? t("remove_only_the_forwarders_added_by") : t("i_approve_these_destinations_for_future")),
       );
     modal(
+      undo ? "history" : "forward",
       undo ? t("remove_these_forwarders_2") : t("review_email_forwarding"),
       context(),
       el("p", "", undo ? t("this_will_stop_forwarding_to_the") : t("these_changes_affect_new_messages_they")),
@@ -207,7 +209,8 @@ async function forwardReview(source, undo = false) {
     draw();
     list.scrollTop = 0;
   };
-  if (!rows.length) modal(title, context(), el("p", "", t("no_supported_forwarders_are_available_for")));
+  if (!rows.length)
+    modal("forward", title, context(), el("p", "", t("no_supported_forwarders_are_available_for")));
   else if (undo) confirm();
   else show();
 }

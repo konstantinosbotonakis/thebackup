@@ -17,7 +17,7 @@ In cPanel, browse a home directory by date, compare two versions or recover a fi
 | Menu | What you find there |
 | --- | --- |
 | **Backups** | Whether the account is safe, where its copies are and the days you can go back to. Open a day to restore, browse or download it. |
-| **Activity** | What happened with this account. WHM administrators also see the **Server queue**. |
+| **Activity** | What happened with this account. WHM administrators also see the **Whole server**. |
 | **Storage** | Save locations and, for WHM administrators, the **Recovery vault**. |
 | **Settings** | The schedule, how long to keep backups, alerts and permissions. **Backup jobs** holds additional and shared jobs. |
 
@@ -251,9 +251,9 @@ One protected set supports up to 250,000 repository files and a 64 MiB encrypted
 
 ### Managing the queue
 
-WHM administrators can open **Activity → Server queue** to see work across accounts. Select an account name to check its activity. For a waiting job, you can change priority, pause, resume or cancel it. A customer or reseller can cancel their own request in **Activity** and have one request waiting per account.
+WHM administrators can open **Activity → Whole server** to see work across accounts. Select an account name to check its activity. For a waiting job, you can change priority, pause, resume or cancel it. A customer or reseller can cancel their own request in **Activity** and have one request waiting per account.
 
-Under **Server limits**, choose how many jobs can run at once and how many of those can be backups or clones. Both limits default to two. The service runs one job per account at a time. Pausing new starts lets running jobs finish and keeps accepting scheduled and manual requests. The server remembers the pause after a restart.
+Under **More → Server limits**, choose how many jobs can run at once and how many of those can be backups or clones. Both limits default to two. The service runs one job per account at a time. Pausing new starts lets running jobs finish and keeps accepting scheduled and manual requests. The server remembers the pause after a restart.
 
 Use **Settings → Queue policy** for the selected account. Choose a default priority for each type of work. A ready job gains one priority level every 15 minutes until it reaches high priority. Within a level, the oldest request runs first. You can override backup priority or disable retries when editing a named job.
 
@@ -263,9 +263,9 @@ Set a run time or full backup age to show warnings in **Queue**. A partial backu
 
 ### Recent jobs and history retention
 
-WHM server administrators can open **Activity → Server queue → Recent jobs** to search finished operations by username, job name or ID. Choose **Needs attention** to find failures, interrupted operations, clone handoffs awaiting review and hook issues. Select the account to open its activity. The initial window shows the last 48 hours.
+WHM server administrators can open **Activity → Whole server** to search finished operations by username, job name or ID. Choose **Needs attention** to find failures, interrupted operations, clone handoffs awaiting review and hook issues. Select the account to open its activity. The initial window shows the last 48 hours.
 
-Open **History retention** from **Recent jobs**, **Backup monitoring** or **Settings**. Each setting applies across the server.
+Open **History retention** from **More** in **Activity → Whole server** or in **Settings**, or from **Backup monitoring**. Each setting applies across the server.
 
 | Setting | What it controls |
 | --- | --- |
@@ -293,7 +293,7 @@ In WHM, open **Backup monitoring** in the default backup’s **Settings** or in 
 
 A runtime alert must come before the time limit. Crossing an alert threshold leaves the operation running. The time limit can interrupt an attempt. Check **Activity** and the recovery points before starting another run.
 
-**Activity → Server queue → Backup monitoring** lists monitored jobs, critical alerts and the last 100 cleared alerts. Search by account or job name. Shared jobs use the membership from their latest run and track each member separately. A job that has never run can still become overdue. Paused definitions and accounts on recovery hold are excluded. Changing a rule or removing a job can clear an alert without a new backup.
+**Activity → Whole server → Backup monitoring** lists monitored jobs, critical alerts and the last 100 cleared alerts. Search by account or job name. Shared jobs use the membership from their latest run and track each member separately. A job that has never run can still become overdue. Paused definitions and accounts on recovery hold are excluded. Changing a rule or removing a job can clear an alert without a new backup.
 
 Monitoring uses the local catalogue. A failed attempt, a different job or a missing archive payload cannot clear a missing-backup alert. A partial selection counts for its own job. A primary recovery point can exist even if a later copy fails. Check secondary storage separately.
 
@@ -307,7 +307,7 @@ A hook runs a local program before or after a matching operation. Only WHM admin
 
 1. On a disposable Linux host, create a locked system user and primary group named `thebackup-hooks`. Use a non-login shell, no supplementary groups and no access to repository keys, customer homes or privileged commands. Keep this identity separate from hosting accounts.
 2. As root, install the programs you trust in `/usr/local/libexec/thebackup-hooks`. Use root-owned directories with no group or world write access. For each program, use a root-owned regular file with group `thebackup-hooks` and mode `0750`. The service rejects links, set-ID files, file capabilities, unsafe permissions and files larger than 16 MiB. A script needs a working interpreter line. Keep its interpreter and dependencies under administrator control.
-3. Open **Activity → Server queue → Automation hooks → Add hook** or use **Settings → Automation hooks**. Choose a program and compare its SHA-256 digest with your trusted copy. Choose the operation, when to run it and which details the program needs. Use **per account** for an individual account or directory, or **whole job** for a shared backup or clone. Choose **Enable this hook** when ready. Save without selecting it to keep a disabled registration.
+3. Open **Activity → Whole server → Automation hooks → Add hook** or use **Settings → Automation hooks**. Choose a program and compare its SHA-256 digest with your trusted copy. Choose the operation, when to run it and which details the program needs. Use **per account** for an individual account or directory, or **whole job** for a shared backup or clone. Choose **Enable this hook** when ready. Save without selecting it to keep a disabled registration.
 4. Review the latest result in **Automation hooks**. Open **Settings → Backup jobs → Run history** for a shared run or **Activity** for an account attempt. If the program or service identity changes, verify the replacement and save the hook again. Removing a registration leaves the program on disk.
 
 The server allows 32 hooks. Within each phase, hooks run in registration order. Each program has a timeout of 1 to 120 seconds. Choose the scope according to what the program does.
@@ -768,7 +768,7 @@ Previous histories retain their keys, destination settings and named copies. Whe
 3. Review the primary and every secondary. Expand **Backups due for removal** to check dates, IDs and paired archives. The same backup can have a different snapshot ID on each copy. Each location reports its own count. Deduplication means the file sizes do not predict the space reclaimed.
 4. Confirm the former customer and destinations, type the displayed phrase and select **Schedule permanent expiry**. The service can remove the last recovery point. It also prunes unreferenced data in each affected repository. Removed snapshots cannot be restored through TheBackup.
 
-In **Activity → Server queue → Recent jobs → Orphan retention**, review schedules or pause a future run. Pausing the server queue also stops new cleanup runs. An operation that has started can finish. Enabling a paused rule requires a fresh preview and confirmation.
+In **Activity → Whole server → Recent jobs → Orphan retention**, review schedules or pause a future run. Pausing the server queue also stops new cleanup runs. An operation that has started can finish. Enabling a paused rule requires a fresh preview and confirmation.
 
 The service checks the saved identity, current cPanel records, recovery holds, repository IDs and complete snapshot lists. It rejects mixed repositories, incomplete archives and disabled, read-only or Object Lock destinations. An absent account must also have no remaining home directory or suspension record. Timed and permanent protections apply to matching copies. The service checks each repository with `restic check --read-data` before removing anything. On a large remote repository this can involve substantial transfer and take hours.
 
@@ -819,7 +819,7 @@ Initialise once. The daily time is UTC. Use `off` instead of a time to link the 
 
 The vault includes private configuration files, account and secondary keys, repository identities, destination policies, hook registrations, server-wide restore conditions, monitoring thresholds and delivery settings, access settings, schedules, named jobs, account queue policies, retention, alert recipients, notes and protection flags. It leaves out server worker limits, queued work, restore previews, download links, live job history and the vault schedule itself. Keep regular files and directories under `/etc/thebackup` private to root. The vault refuses symlinks and hard links to its own password file. Refresh it after enrolment, key changes and changes to protection rules. Refresh the account catalogue first when upgrading from a build that did not record original snapshot identifiers.
 
-Monitor email delivery starts disabled on the replacement host. Review the saved address in **Activity → Server queue → Backup monitoring → Monitor delivery** before enabling it. Monitor history stays on the original server. Shared jobs resume monitoring when enabled again.
+Monitor email delivery starts disabled on the replacement host. Review the saved address in **Activity → Whole server → Backup monitoring → Monitor delivery** before enabling it. Monitor history stays on the original server. Shared jobs resume monitoring when enabled again.
 
 Keep approved hook programs and their dependencies separately. The vault restores hook registrations disabled and does not install executables. Recreate the service user, verify each program and check its scope before enabling it on the new host.
 

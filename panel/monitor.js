@@ -135,6 +135,7 @@ function monitorDeliveryEditor(settings, done) {
     "primary",
   );
   modal(
+    "activity",
     t("monitor_delivery"),
     el("p", "", t("server_wide") + " · " + t("critical_alerts_from_monitored_jobs_email")),
     div("queue-fields monitor-private", el("label", "", t("delivery"), frequency), recipient, time),

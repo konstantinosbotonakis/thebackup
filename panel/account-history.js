@@ -166,6 +166,7 @@ function separateHistory(h) {
   info.setAttribute("role", "status");
   const current = h.Entries[0];
   modal(
+    "history",
     t("start_a_separate_history"),
     historyContext(h, current),
     el("p", "", t("the_previous_history_stays_private_the")),
@@ -200,6 +201,7 @@ function separateHistory(h) {
 
 function selectHistory(h, entry) {
   modal(
+    "history",
     t("select_this_history_for_recovery"),
     historyContext(h, entry),
     el("p", "", t("thebackup_will_put_this_history_on", { name: h.Name })),
@@ -233,7 +235,13 @@ async function historyPoints(h, entry, copy = "") {
     el("p", "muted", t("checking_repository_identity_and_reading_recovery")),
   );
   list.setAttribute("role", "status");
-  modal(t("inspect_backups"), historyContext(h, entry), el("label", "mail-field", t("source"), source), list);
+  modal(
+    "history",
+    t("inspect_backups"),
+    historyContext(h, entry),
+    el("label", "mail-field", t("source"), source),
+    list,
+  );
   let result;
   try {
     result = await api("historyPoints", query, h.Name);
@@ -271,7 +279,12 @@ async function historyPoints(h, entry, copy = "") {
   }
   async function browse(p, path) {
     const turn = ++browseID;
-    modal(t("browse_historical_files"), historyContext(h, entry), el("p", "muted", t("reading_files")));
+    modal(
+      "folder",
+      t("browse_historical_files"),
+      historyContext(h, entry),
+      el("p", "muted", t("reading_files")),
+    );
     const result = await api("historyBrowse", { ...query, ID: p.ID, Path: path }, h.Name);
     if (turn !== browseID || !$("dialog").open || active?.Name !== h.Name) return;
     const folder = div("history-points");
@@ -326,6 +339,7 @@ async function historyPoints(h, entry, copy = "") {
     };
     draw();
     modal(
+      "folder",
       t("browse_historical_files"),
       historyContext(h, entry),
       el("p", "muted", when(p.Time) + " · " + (copy || t("primary_storage"))),

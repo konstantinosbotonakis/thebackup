@@ -5,7 +5,7 @@ const noticesButton = () => btn(t("user_notices"), manageNotices, "", "lock");
 
 async function manageNotices() {
   const seq = ++browseID;
-  modal(t("user_notices"), el("p", "", t("loading_notices")));
+  modal("lock", t("user_notices"), el("p", "", t("loading_notices")));
   const { Privacy } = await api("privacy");
   if (seq !== browseID || !$("dialog").open) return;
   const editor = div("notices-private");
@@ -49,6 +49,7 @@ async function manageNotices() {
   }
   function show() {
     modal(
+      "lock",
       t("user_notices"),
       el("p", "", t("all_cpanel_users_and_resellers_on")),
       editor,
@@ -72,6 +73,7 @@ async function manageNotices() {
       "primary",
     );
     modal(
+      "lock",
       t("review_user_notices"),
       el(
         "p",
@@ -94,6 +96,7 @@ async function viewNotices() {
   if (seq !== browseID) return;
   if (!p.AcceptedAt) return requestNotices(p);
   modal(
+    "lock",
     t("privacy_and_terms"),
     el("p", "", t("acknowledged", { date: when(p.AcceptedAt) })),
     div(

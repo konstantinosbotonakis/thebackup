@@ -22,24 +22,25 @@ function cronTableView(label, table) {
 async function cronReview(point) {
   notice();
   const seq = ++browseID;
-  modal(t("cron_recovery"), el("p", "", t("comparing_the_saved_and_current_schedules")));
+  modal("cron", t("cron_recovery"), el("p", "", t("comparing_the_saved_and_current_schedules")));
   const { Cron: v } = await api("cronReview", { ID: point.ID });
   if (seq !== browseID || !$("dialog").open) return;
   const jobs = v.Jobs || [],
     picked = new Set();
   const context = (download = false) =>
     div(
-      "cron-private",
+      "cron-private modal-note",
       el("p", "", active.Name + " · " + when(point.Time)),
       ...(download ? [btn(t("download_backup"), exportTable, "link", "down")] : []),
     );
   const matches = v.Current.Present && v.Backup.Text === v.Current.Text;
   async function exportTable() {
-    modal(t("download_cron_table"), context(), el("p", "", t("checking_access_to_the_saved_table")));
+    modal("cron", t("download_cron_table"), context(), el("p", "", t("checking_access_to_the_saved_table")));
     const { Cron } = await api("cronReview", { ID: point.ID });
     if (seq !== browseID || !$("dialog").open) return;
     const file = "thebackup-" + active.Name + "-" + point.ID.slice(0, 12) + "-cron.txt";
     modal(
+      "cron",
       t("download_cron_table_2"),
       context(),
       el("p", "", t("this_text_file_includes_saved_commands")),
@@ -66,7 +67,12 @@ async function cronReview(point) {
     );
   }
   if (matches) {
-    modal(t("cron_tables_match"), context(true), el("p", "", t("this_account_already_has_the_schedule")));
+    modal(
+      "check",
+      t("cron_tables_match"),
+      context(true),
+      el("p", "", t("this_account_already_has_the_schedule")),
+    );
     return;
   }
   let revealed = false;
@@ -135,6 +141,7 @@ async function cronReview(point) {
   }
   function show() {
     modal(
+      "cron",
       t("compare_cron_jobs"),
       context(true),
       div(
@@ -200,6 +207,7 @@ async function cronReview(point) {
       save.disabled = !ack.checked;
     };
     modal(
+      replace ? "problem" : "cron",
       replace ? t("replace_the_cron_table") : t("add", { jobs: cronCount(selected.length) }),
       context(),
       el("p", "", replace ? t("the_current_table_will_be_replaced") : t("current_jobs_stay_in_place_the")),
@@ -213,8 +221,9 @@ async function cronReview(point) {
 
 function undoCron(job) {
   modal(
+    "history",
     t("undo_cron_restore_2"),
-    el("p", "", active.Name + " · " + when(job.Finished)),
+    el("p", "modal-note", active.Name + " · " + when(job.Finished)),
     el("p", "", t("return_to_the_schedule_from_before")),
     div(
       "actions",

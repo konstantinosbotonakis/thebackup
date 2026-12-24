@@ -220,7 +220,7 @@ async function addLocation({ copy = false, current } = {}) {
   for (const key of ["user", "host", "bucket", "path"]) box[key].oninput = draw;
 
   function show(title, ...items) {
-    modal(title, ...items);
+    modal("box", title, ...items);
     $("body").prepend(picture.element);
   }
   function choose() {
@@ -416,15 +416,16 @@ async function addLocation({ copy = false, current } = {}) {
       if (!open()) return;
       picture.phase("");
       $("modalTitle").textContent = connected ? t("the_copy_could_not_be_created") : t("could_not_connect");
+      $("body").querySelector(".modal-foot")?.remove();
       $("body").append(
         div(
-          "actions",
+          "modal-foot",
           ...(connected
             ? [
+                btn(t("back"), () => addLocation({ copy })),
                 btn(t("try_again"), () => connect(local), "primary"),
-                btn(t("back"), () => addLocation({ copy }), "link"),
               ]
-            : [btn(t("change_details"), ask, "primary"), btn(t("try_again"), () => connect(local), "link")]),
+            : [btn(t("try_again"), () => connect(local)), btn(t("change_details"), ask, "primary")]),
         ),
       );
       return;
@@ -492,6 +493,7 @@ async function addLocation({ copy = false, current } = {}) {
 
 function removeLocation(p) {
   modal(
+    "bin",
     t("remove", { name: p.Name }),
     el("p", "", t("thebackup_forgets_this_location_files_already")),
     div(

@@ -211,6 +211,7 @@ async function showSecurity() {
     actions.push(
       btn(t("new_recovery_codes"), () =>
         modal(
+          "lock",
           t("replace_recovery_codes"),
           el("p", "", t("all_previous_recovery_codes_and_other")),
           div(
@@ -235,6 +236,7 @@ async function showSecurity() {
           t("turn_off"),
           () =>
             modal(
+              "problem",
               t("turn_off_two_step_verification"),
               el("p", "", t("other_processes_running_under_your_hosting")),
               div(
@@ -264,10 +266,11 @@ async function showSecurity() {
         ? t("required_for_all_accounts")
         : t("optional_for_customers_and_resellers");
   modal(
+    "lock",
     t("two_step_verification"),
     el(
       "p",
-      "grant-context",
+      "grant-context modal-note",
       v.Actor + " · " + (v.Enrolled ? t("authenticator_connected") : t("no_authenticator_connected")),
     ),
     ...(v.Admin ? [el("p", "", t("server_policy") + " · " + server)] : []),
@@ -336,6 +339,7 @@ function factorSettings(v) {
     "primary",
   );
   modal(
+    "lock",
     t("server_verification_settings"),
     el("label", "mail-field", t("two_step_verification"), mode),
     el("label", "mail-field", t("session_length_in_minutes_5_60"), duration),
@@ -388,6 +392,7 @@ async function manageFactors() {
         const { Security } = await api("mfaInvite", data);
         const item = el("code", "factor-secret factor-private", Security.Invitation);
         modal(
+          "lock",
           t("setup_code_for", { name }),
           el("p", "", t("verify_the_recipients_identity_before_sharing")),
           item,
@@ -404,6 +409,7 @@ async function manageFactors() {
       "primary",
     );
     modal(
+      "lock",
       t("verification_for", { name }),
       el("p", "factor-private", t("issuing_a_code_immediately_disconnects_the")),
       div("actions", btn(t("back"), manageFactors), invite),
@@ -432,6 +438,7 @@ async function manageFactors() {
   find.oninput = draw;
   draw();
   modal(
+    "lock",
     t("manage_verification"),
     el("p", "", t("only_active_enrolled_hosting_accounts_and")),
     div("ftp-search", find),
