@@ -218,6 +218,9 @@ func (r Repository) capture(ctx context.Context, p BackupPlan, runID string) err
 			return errors.New("missing account home in package")
 		}
 	}
+	if err = p.Scope.stageSSL(dir); err != nil {
+		return err
+	}
 	return r.storeRun(ctx, dir, "account", p, runID)
 }
 

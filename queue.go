@@ -34,10 +34,12 @@ func (p QueuePolicy) valid() bool {
 		p.SlowMinutes >= 0 && p.SlowMinutes <= 10080 && p.StaleHours >= 0 && p.StaleHours <= 8760
 }
 
-func (j Job) capture() bool            { return j.Action == "backup" || j.Action == "scheduled" }
-func (j Job) pending() bool            { return j.State == "Queued" || j.State == "Retrying" }
-func (j Job) active() bool             { return j.pending() || j.State == "Running" }
-func (j Job) committing() bool         { return j.Stage == "applyDNS" || j.Stage == "applyCron" }
+func (j Job) capture() bool { return j.Action == "backup" || j.Action == "scheduled" }
+func (j Job) pending() bool { return j.State == "Queued" || j.State == "Retrying" }
+func (j Job) active() bool  { return j.pending() || j.State == "Running" }
+func (j Job) committing() bool {
+	return j.Stage == "applyDNS" || j.Stage == "applyCron" || j.Stage == "applySSL"
+}
 func (j Job) ready(now time.Time) bool { return j.pending() && !j.Paused && !j.RetryAt.After(now) }
 func (s State) active() bool           { return slices.ContainsFunc(s.Jobs, Job.active) }
 func (s State) lastFailed() bool {
@@ -285,6 +287,7 @@ func queueItems(tenants map[string]*Tenant, now time.Time) []queueItem {
 			j.UID = 0
 			j.DNS = nil
 			j.Cron = nil
+			j.SSL, j.SSLUndoHash = nil, ""
 			j.DNSUndoHash = ""
 			j.Path, j.Target, j.Folder, j.Result, j.MessageKey, j.CleanupUser = "", "", "", "", "", ""
 			rows = append(rows, queueItem{Account: name, Job: j, Slow: j.slow(state.QueuePolicy, now)})

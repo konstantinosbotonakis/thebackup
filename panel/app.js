@@ -89,6 +89,8 @@ const labels = {
   undoDNS: "Undo DNS restore",
   restoreCron: "Restore cron jobs",
   undoCron: "Undo cron restore",
+  restoreSSL: "Install SSL certificate",
+  undoSSL: "Undo SSL restore",
 };
 const tabs = {
   accounts: "Accounts",
@@ -333,6 +335,9 @@ function points() {
             : []),
           ...(!active.Directory && pointPart(p, "cron") && (isAdmin() || state.CronRecovery)
             ? [btn("Cron jobs", () => cronReview(p), "", "cron")]
+            : []),
+          ...(!active.Directory && pointPart(p, "ssl") && (isAdmin() || state.SSLRecovery)
+            ? [btn("SSL", () => sslReview(p), "", "lock")]
             : []),
           ...(active.Directory || !pointFiles(p)
             ? []
@@ -699,7 +704,9 @@ function jobs() {
     }
     if (j.CanRestoreMail) tools.append(btn("Choose messages", () => mailReview(j), "primary", "mail"));
     if (j.CanReview) tools.append(btn("Review changes", () => fileReview(j), "primary", "history"));
-    if (j.CanUndo && j.Action === "restoreCron")
+    if (j.CanUndo && j.Action === "restoreSSL")
+      tools.append(btn("Undo SSL restore", () => undoSSL(j), "", "history"));
+    else if (j.CanUndo && j.Action === "restoreCron")
       tools.append(btn("Undo cron restore", () => undoCron(j), "", "history"));
     else if (j.CanUndo && j.Action === "restoreDNS")
       tools.append(btn("Undo DNS restore", () => undoDNS(j), "", "history"));
@@ -722,6 +729,19 @@ function jobs() {
           el("strong", "", j.PlanName || labels[j.Action]),
           el("small", "", when(j.Created) + " · " + j.ID.slice(0, 12) + msg),
           ...jobProgress(j),
+          ...(["restoreSSL", "undoSSL"].includes(j.Action) && j.Target
+            ? [
+                el(
+                  "small",
+                  "",
+                  j.Target +
+                    (j.State === "Completed" ? " · Local HTTPS verified" : "") +
+                    (j.CanUndo
+                      ? " · Undo until " + when(new Date(Date.parse(j.Finished) + 86400000).toISOString())
+                      : ""),
+                ),
+              ]
+            : []),
           ...(j.Action === "restoreCron" && j.State === "Completed"
             ? [
                 el(
@@ -1005,6 +1025,9 @@ function settings() {
   const cronRecovery = el("input", "");
   cronRecovery.type = "checkbox";
   cronRecovery.checked = state.CronRecovery;
+  const sslRecovery = el("input", "");
+  sslRecovery.type = "checkbox";
+  sslRecovery.checked = state.SSLRecovery;
   const originals = el("input", "");
   originals.type = "checkbox";
   originals.checked = state.OriginalRestore;
@@ -1020,6 +1043,7 @@ function settings() {
       DatabaseRecovery: databaseRecovery.checked,
       DNSRecovery: dnsRecovery.checked,
       CronRecovery: cronRecovery.checked,
+      SSLRecovery: sslRecovery.checked,
       MailRecovery: mailRecovery.checked,
       OriginalRestore: originals.checked,
       Retention,
@@ -1072,6 +1096,12 @@ function settings() {
               "p",
               "",
               "Anyone running as this account can read backed-up commands and schedule them again. This requires Cron Jobs access in cPanel. Resellers do not inherit this permission.",
+            ),
+            el("label", "", sslRecovery, "Allow the account to restore SSL certificates"),
+            el(
+              "p",
+              "",
+              "This account and its applications can replace website certificates if cPanel allows SSL installation. Resellers do not inherit this permission.",
             ),
           ]),
       el("h2", "", "Failure alerts"),

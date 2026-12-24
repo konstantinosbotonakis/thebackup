@@ -18,6 +18,8 @@ import (
 )
 
 type Request struct {
+	SSL                                         *sslSelection
+	SSLRecovery                                 bool
 	Cron                                        *cronSelection
 	CronRecovery                                bool
 	DNS                                         *dnsSelection
@@ -49,6 +51,8 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
+	SSL                                    *sslSelection  `json:",omitempty"`
+	SSLUndoHash                            string         `json:",omitempty"`
 	Cron                                   *cronSelection `json:",omitempty"`
 	DNS                                    *dnsSelection  `json:",omitempty"`
 	DNSUndoHash                            string         `json:",omitempty"`
@@ -76,6 +80,7 @@ type Job struct {
 	Created, Finished                      time.Time
 }
 type State struct {
+	SSLRecovery                   bool
 	CronRecovery                  bool
 	DNSRecovery                   bool
 	QueuePolicy                   QueuePolicy
@@ -167,6 +172,10 @@ func openTenant(r Repository) (*Tenant, error) {
 		if j.Stage == "applyCron" {
 			j.Unconfirmed = true
 			j.Problem = "Service stopped during cron recovery. Check the current table before taking further action."
+		}
+		if j.Stage == "applySSL" {
+			j.Unconfirmed = true
+			j.Problem = "Service stopped during certificate installation. Check the website over HTTPS before starting another restore."
 		}
 		if j.Action == "restoreDatabase" && j.CleanupUser != "" {
 			if err := r.revoke(context.Background(), j, ""); err != nil {
@@ -291,7 +300,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 				return invalid
 			}
 		}
-		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.OriginalRestore || q.MailRecovery || q.DNSRecovery || q.CronRecovery) {
+		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.OriginalRestore || q.MailRecovery || q.DNSRecovery || q.CronRecovery || q.SSLRecovery) {
 			return invalid
 		}
 		if !q.Retention.valid() || !q.Calendar.valid() || !validRecipient(q.AlertEmail) {
@@ -308,6 +317,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		s.DatabaseRecovery = q.DatabaseRecovery
 		s.DNSRecovery = q.DNSRecovery
 		s.CronRecovery = q.CronRecovery
+		s.SSLRecovery = q.SSLRecovery
 		s.MailRecovery = q.MailRecovery
 		s.OriginalRestore = q.OriginalRestore
 		return t.save(s)
@@ -367,6 +377,20 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		}
 		if uid != 0 {
 			return denied
+		}
+	case "restoreSSL":
+		if !t.sslAccess(uid, s) {
+			return denied
+		}
+		p, ok := findPoint(s.Points, q.ID)
+		if !ok || !p.supports("ssl") || !zoneName(q.Target) || q.SSL == nil || !q.SSL.Confirm || !digest.MatchString(q.SSL.Fingerprint) || !digest.MatchString(q.SSL.Revision) {
+			return invalid
+		}
+	case "undoSSL":
+		var err error
+		source, err = t.sslUndo(s, q.ID, uid, now)
+		if err != nil {
+			return err
 		}
 	case "restoreCron":
 		if !t.cronAccess(uid, s) {
@@ -464,7 +488,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	if source.ID != "" {
 		j.Parent, j.Path, j.Point, j.Totals = source.ID, source.Path, source.Point, source.Totals
 		switch q.Action {
-		case "undoDNS", "undoCron":
+		case "undoDNS", "undoCron", "undoSSL":
 			j.Target = source.Target
 			j.Point = ""
 		case "restoreMail":
@@ -474,6 +498,8 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		case "undoFiles":
 			j.Overwrite, j.Result = source.Overwrite, source.Result
 		}
+	} else if q.Action == "restoreSSL" {
+		j.Point, j.Target, j.SSL = q.ID, q.Target, q.SSL
 	} else if q.Action == "restoreCron" {
 		j.Point, j.Overwrite, j.Cron = q.ID, q.Overwrite, q.Cron
 	} else if q.Action == "restoreDNS" {
@@ -505,6 +531,8 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		return t.captureJob(ctx, j)
 	case "index":
 		return r.snapshots(ctx)
+	case "restoreSSL", "undoSSL":
+		return nil, t.restoreSSL(ctx, j)
 	case "restoreCron", "undoCron":
 		return nil, t.restoreCron(ctx, j)
 	case "restoreDNS", "undoDNS":
@@ -601,6 +629,8 @@ func (t *Tenant) expire(now time.Time) {
 		}
 		ttl := lifetime
 		switch kind {
+		case "sslundo":
+			ttl = sslUndoLifetime
 		case "cronundo":
 			ttl = cronUndoLifetime
 		case "dnsundo":

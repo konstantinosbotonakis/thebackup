@@ -1013,3 +1013,110 @@ dialog select {
     overflow-wrap: anywhere;
   }
 }
+.ssl-domain,
+.ssl-info,
+.ssl-pick,
+.ssl-confirm {
+  overflow-wrap: anywhere;
+}
+.ssl-info {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 13px 16px;
+  border-radius: 10px;
+  margin-top: 16px;
+}
+.ssl-info > *,
+.ssl-info details > *,
+.ssl-pick small {
+  display: block;
+}
+.ssl-info summary {
+  display: list-item;
+  cursor: pointer;
+  color: var(--blue);
+  margin-top: 6px;
+  font-size: 14px;
+}
+.ssl-info summary:focus-visible {
+  outline: 3px solid #7990ff;
+  outline-offset: 2px;
+}
+.ssl-info code {
+  font-size: 12px;
+  user-select: all;
+}
+.ssl-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.ssl-title {
+  margin-top: 20px;
+}
+.ssl-list {
+  border-block: 1px solid var(--line);
+  max-height: 32dvh;
+  overflow: auto;
+  margin-top: 14px;
+}
+.ssl-pick {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(80px, 35%);
+  padding: 12px;
+  gap: 12px;
+  align-items: center;
+}
+.ssl-pick + .ssl-pick {
+  border-top: 1px solid var(--line);
+}
+.ssl-pick:has(:checked) {
+  background: var(--soft);
+}
+.ssl-pick:has(:enabled) {
+  cursor: pointer;
+}
+.ssl-pick input {
+  margin: 0;
+  width: 18px;
+  min-height: 18px;
+  accent-color: var(--blue);
+}
+.ssl-pick > span:last-child {
+  text-align: right;
+  font-size: 13px;
+}
+.ssl-bottom {
+  justify-content: space-between;
+}
+.ssl-confirm {
+  margin-top: 16px;
+}
+@media (max-width: 560px) {
+  .ssl-comparison {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .ssl-info {
+    padding: 9px 10px;
+    margin-top: 10px;
+  }
+  .ssl-pick {
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 4px 8px;
+    padding: 10px 6px;
+  }
+  .ssl-pick > span:last-child {
+    text-align: left;
+    grid-column: 2;
+  }
+  .ssl-bottom {
+    position: sticky;
+    bottom: -17px;
+    padding-block: 8px;
+    background: var(--paper);
+  }
+  .ssl-bottom .primary {
+    flex: 1;
+  }
+}

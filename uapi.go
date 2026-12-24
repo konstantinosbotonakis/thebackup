@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// Use WHM's stdin JSON interface. UAPI command-line parameters would
-// expose the temporary database password in the process list.
+// Use WHM's stdin JSON interface to keep temporary database passwords
+// and SSL keys out of the process list.
 func (a Account) uapi(ctx context.Context, module, fn string, params map[string]string, out any) error {
 	input := make(map[string]any, len(params)+3)
 	for key, value := range params {

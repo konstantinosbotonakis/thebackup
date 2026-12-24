@@ -26,7 +26,7 @@ var componentPaths = map[string][]string{
 func (s CaptureScope) pkgacctArgs(name, dir string) []string {
 	args := []string{"--incremental"}
 	if len(s.Parts) > 0 && !s.has("account") {
-		if !s.has("home") && !s.has("mail") {
+		if !s.has("home") && !s.has("mail") && !s.has("ssl") {
 			args = append(args, "--skiphomedir")
 		} else if !s.has("home") {
 			args = append(args, "--skippublichtml")
@@ -38,6 +38,27 @@ func (s CaptureScope) pkgacctArgs(name, dir string) []string {
 		}
 	}
 	return append(args, name, dir)
+}
+
+// Some pkgacct versions put the SSL store only in homedir. In a scoped
+// package without home access, keep that store outside the browsable mail
+// tree. This runs only inside the private, disposable pkgacct staging area.
+func (s CaptureScope) stageSSL(root string) error {
+	if !s.has("ssl") || s.has("home") {
+		return nil
+	}
+	if err := checkSource(root, "homedir/ssl", false); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	dest := filepath.Join(root, "ssl")
+	if _, err := os.Lstat(dest); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return os.Rename(filepath.Join(root, "homedir", "ssl"), dest)
 }
 
 // Refuse symlink traversal in a selected path. For a live directory the
@@ -86,7 +107,17 @@ func (s CaptureScope) sources(root string) ([]string, error) {
 				return nil, err
 			}
 		default:
-			start := len(paths)
+			found := false
+			if part == "ssl" && s.has("home") {
+				if err := checkSource(root, "homedir/ssl", false); err == nil {
+					if len(s.Include) > 0 {
+						paths = append(paths, "homedir/ssl")
+					}
+					found = true
+				} else if !errors.Is(err, os.ErrNotExist) {
+					return nil, err
+				}
+			}
 			for _, p := range componentPaths[part] {
 				if _, err := os.Lstat(filepath.Join(root, p)); errors.Is(err, os.ErrNotExist) {
 					continue
@@ -94,8 +125,9 @@ func (s CaptureScope) sources(root string) ([]string, error) {
 					return nil, err
 				}
 				paths = append(paths, p)
+				found = true
 			}
-			if start == len(paths) {
+			if !found {
 				return nil, errors.New("requested cPanel component is absent: " + part)
 			}
 		}

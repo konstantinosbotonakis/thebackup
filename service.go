@@ -30,6 +30,8 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	SSLSites     []string         `json:",omitempty"`
+	SSL          *sslReview       `json:",omitempty"`
 	Cron         *cronReview      `json:",omitempty"`
 	Zones        []string         `json:",omitempty"`
 	DNS          *dnsReview       `json:",omitempty"`
@@ -58,7 +60,7 @@ func (t *Tenant) beginRead(ctx context.Context, action string) bool {
 		return true
 	default:
 	}
-	if (action != "zones" && action != "dnsReview" && action != "cronReview") || !t.previewWaiting.CompareAndSwap(false, true) {
+	if (action != "zones" && action != "dnsReview" && action != "cronReview" && action != "sslSites" && action != "sslReview") || !t.previewWaiting.CompareAndSwap(false, true) {
 		return false
 	}
 	defer t.previewWaiting.Store(false)
@@ -166,7 +168,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		return res, nil
 	}
 	switch q.Action {
-	case "cronReview", "restoreCron", "zones", "dnsReview", "restoreDNS", "mailReview", "mailMessages", "restoreMail", "browse", "compare", "databases", "mailboxes", "fileReview":
+	case "sslSites", "sslReview", "restoreSSL", "cronReview", "restoreCron", "zones", "dnsReview", "restoreDNS", "mailReview", "mailMessages", "restoreMail", "browse", "compare", "databases", "mailboxes", "fileReview":
 		if !t.beginRead(ctx, q.Action) {
 			return res, busy
 		}
@@ -182,6 +184,37 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		defer cancel()
 	}
 	switch q.Action {
+	case "sslSites":
+		if err := t.sslPoint(ctx, uid, q.ID); err != nil {
+			return res, err
+		}
+		sites, err := t.repo.sslSites(ctx)
+		if err != nil {
+			return res, err
+		}
+		for name := range sites {
+			res.SSLSites = append(res.SSLSites, name)
+		}
+		slices.Sort(res.SSLSites)
+		return res, nil
+	case "sslReview", "restoreSSL":
+		store := newSSLArchive()
+		defer store.clear()
+		plan, err := t.planSSL(ctx, uid, q.ID, q.Target, store)
+		if err != nil {
+			return res, err
+		}
+		if q.Action == "sslReview" {
+			res.SSL = &plan.review
+			return res, nil
+		}
+		if _, err = plan.selectSSL(q.SSL); err != nil {
+			return res, err
+		}
+		if err = t.request(q, uid, role, time.Now()); err != nil {
+			return res, err
+		}
+		s.signal()
 	case "cronReview", "restoreCron":
 		review, err := t.cronPreview(ctx, uid, q.ID)
 		if err != nil {
@@ -329,6 +362,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		state.DatabaseRecovery = t.databaseAccess(uid, state)
 		state.DNSRecovery = t.dnsAccess(uid, state)
 		state.CronRecovery = t.cronAccess(uid, state)
+		state.SSLRecovery = t.sslAccess(uid, state)
 		state.MailRecovery = t.mailAccess(uid, state)
 		state.OriginalRestore = t.fileAccess(uid, state)
 	}
@@ -339,13 +373,19 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		j.Cron = nil
 		j.DNS = nil
 		j.DNSUndoHash = ""
-		if (j.Action == "restoreCron" || j.Action == "restoreDNS") && !slices.ContainsFunc(state.Jobs, func(other Job) bool { return other.active() && other.Parent == j.ID }) {
+		if (j.Action == "restoreCron" || j.Action == "restoreDNS" || j.Action == "restoreSSL") && !slices.ContainsFunc(state.Jobs, func(other Job) bool { return other.active() && other.Parent == j.ID }) {
 			undo := t.dnsUndo
 			if j.Action == "restoreCron" {
 				undo = t.cronUndo
+			} else if j.Action == "restoreSSL" {
+				undo = t.sslUndo
 			}
 			_, err := undo(state, j.ID, uid, time.Now())
 			j.CanUndo = err == nil
+		}
+		j.SSL, j.SSLUndoHash = nil, ""
+		if uid != 0 && (j.Action == "restoreSSL" || j.Action == "undoSSL") && (!state.SSLRecovery || j.UID != uid) {
+			j.Target, j.Point = "", ""
 		}
 		if uid != 0 && (j.Action == "restoreCron" || j.Action == "undoCron") && (!state.CronRecovery || j.UID != uid) {
 			j.Point = ""
@@ -423,9 +463,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch err {
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, missing, badZone, badCron:
+		case invalid, missing, badZone, badCron, sslBlocked, sslUnavailable:
 			http.Error(w, err.Error(), 400)
-		case busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged:
+		case busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged:
 			http.Error(w, err.Error(), 409)
 		default:
 			http.Error(w, "Operation unavailable. Check the service log.", 500)

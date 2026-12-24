@@ -82,6 +82,8 @@ func (j Job) retryable(err error) bool {
 func problem(j Job, err error) string {
 	var failure *exec.ExitError
 	switch {
+	case errors.Is(err, sslRejected), errors.Is(err, sslBlocked), errors.Is(err, sslUnavailable):
+		return "Check SSL permissions, domain ownership and certificate eligibility in cPanel."
 	case errors.Is(err, cronRejected):
 		return "Cron could not read or install the table. Check access and schedule syntax."
 	case errors.Is(err, badCron):
@@ -127,6 +129,13 @@ func (j *Job) outcome(now time.Time, ctxErr, err error) {
 	}
 	j.Unconfirmed = errors.Is(err, publicationUnknown)
 	switch {
+	case errors.Is(err, sslChanged):
+		j.State = "Conflict"
+		j.Problem = "The website or certificate changed after review. Compare the certificates again."
+	case errors.Is(err, sslUnverified):
+		j.State = "Partial"
+		j.Unconfirmed = true
+		j.Problem = "The installed certificate could not be verified. Check cPanel and the website over HTTPS before trying again."
 	case errors.Is(err, cronChanged):
 		j.State = "Conflict"
 		j.Problem = "The cron table changed after review. Compare the schedules again."

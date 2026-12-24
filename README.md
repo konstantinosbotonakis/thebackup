@@ -100,6 +100,18 @@ WHM administrators can enable **Settings → Allow the account to restore cron j
 
 The adapter expects a regular `cron/USERNAME` file in the [account package](https://docs.cpanel.net/knowledge-base/backup/backup-tarball-contents/#cron). cPanel documents the directory but leaves the filename unspecified. Verify that path and the `cron` feature check on a licensed lab host. A missing file never clears the live table. The current limits are 1 MiB per table, 2,000 jobs and 8,192 bytes per line. Use a UTF-8 table with a final newline.
 
+### Restore a website certificate
+
+Open **Recovery points → SSL** and choose a website on the account. Compare the saved certificate with the current one. Check the names, expiry date and SHA-256 fingerprint under **Certificate details**. Two certificates from the same issuer can have the same expiry date. If the current certificate uses AutoSSL, review renewal settings after a replacement.
+
+TheBackup looks for PEM files in the [cPanel account package](https://docs.cpanel.net/knowledge-base/backup/backup-tarball-contents/#apache_tls), including `apache_tls`, `sslcerts`, `sslkeys`, `ssl` and `homedir/ssl`. The SSL review shows public certificate details only. To qualify, a certificate must have a matching key, cover the required website names and chain to a root trusted by the server. An archived root cannot grant trust. The adapter supports RSA keys from 2,048 to 8,192 bits and ECDSA P-256 and P-384. It skips linked files and files over 512 KiB, and limits each directory dump to 32 MiB and each review to 2,048 PEM blocks.
+
+WHM administrators can enable **Settings → Allow the account to restore SSL certificates**. Self-service also requires cPanel's SSL installation permission. Processes running as the account get the same access. A reseller's home-directory grant does not include certificate installation. Review that file grant separately, since a home backup may contain keys.
+
+The worker checks ownership and the [installed certificate](https://api.docs.cpanel.net/specifications/cpanel.openapi/cpanel-account-ssl-management/ssl-installed_hosts) again before [installation](https://api.docs.cpanel.net/specifications/cpanel.openapi/ssl-certificate-management/ssl-install_ssl). Avoid changing the same website through another tool during a restore. The worker verifies the fingerprint over HTTPS on port 443 at the local address reported by cPanel. It checks each website name with SNI. A proxy, separate mail service or CDN can present a different certificate. Verify public endpoints separately.
+
+**Partial** means the worker could not confirm the entire result. Check cPanel and the actual HTTPS listener before taking further action. The service never automatically repeats an SSL installation. If the previous certificate passed verification, the same operator can choose **Activity → Undo SSL restore** for up to 24 hours while the job remains in history. Undo needs the previous public chain, a still-valid certificate, the original key in cPanel and an unchanged website. A first installation has no previous certificate to restore.
+
 ## Build and test
 
 Use Go 1.26.12 or newer, Bash, Perl, Node.js for the JavaScript syntax check, and restic 0.20.0. The panel assets are embedded. Building requires no npm packages.
@@ -112,6 +124,7 @@ node --check panel/recovery.js
 node --check panel/queue.js
 node --check panel/dns.js
 node --check panel/cron.js
+node --check panel/ssl.js
 TEST_RESTIC="$(command -v restic)" go test -race -count=1 -v ./...
 bash packaging/build.sh
 bash packaging/restic.sh
@@ -124,6 +137,8 @@ For the isolated Linux tests, run `bash tests/linux.sh`. Set `TEST_RCLONE` to an
 The DNS test restores a synthetic zone from an encrypted repository. BIND validates the zone files and the test compares their contents after undo. A local adapter simulates cPanel's domain list and DNS functions. Confirm UAPI field formats, multi-record requests and serial handling on a licensed lab host before release.
 
 The cron tests use real Cronie tables and synthetic cPanel accounts. The containers leave the scheduler stopped. Set `TEST_ALMA_CRON=1` when running `tests/linux.sh` to repeat the Alpine checks on AlmaLinux 8.10 with Cronie 1.5.2. The tests cover account isolation, stale reviews, replacement, merge, undo and invalid tables.
+
+The SSL test creates a temporary certificate authority and two nginx sites inside an isolated container. A local adapter simulates cPanel's API. OpenSSL checks the certificates actually served on loopback. A licensed lab still needs to confirm real package paths, API parameter handling, virtual host selection, Apache reloads and interaction with AutoSSL.
 
 Run `bash tests/databases.sh` for the database checks. It runs real MySQL 8.0 and MariaDB 10.11 engines without network access. The MariaDB queue test uses a stand-in for the WHM API and a synthetic cPanel package. It covers permission revocation, cancellation, service interruption, temporary login cleanup and cross-account isolation.
 
@@ -220,7 +235,7 @@ The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and availab
 | --- | --- | --- |
 | Account backup | Named jobs, selected components, file rules, multiple schedules, independent retention, encrypted snapshots and directory jobs | Real cPanel package coverage, automatic account filters, archive formats and per-database filters |
 | Destinations | Local disk, SFTP, local S3 protocol tests and secondary copies | Cloud backend acceptance, destination management, immutable storage and capacity controls |
-| Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, SQL recovery to a new database, DNS record recovery, cron merge and replacement, guarded undo, administrator package access, offline staging | Real account recovery, in-place component restores, email account settings and rules, database users and grants, licensed DNS and cron acceptance, SSL and FTP workflows |
+| Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, SQL recovery to a new database, DNS record recovery, cron merge and replacement, website certificate installation with HTTPS verification, guarded undo, administrator package access, offline staging | Real account recovery, in-place component restores, email account settings and rules, database users and grants, licensed DNS, cron and SSL acceptance, FTP workflows |
 | Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, run time and backup age warnings, email alerts, notes, protection, retention and integrity checks | Hooks, additional notification providers, per-job monitoring, MFA and advanced permissions |
 | Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs, cloning and full server rebuild |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, reseller permissions and panel acceptance |

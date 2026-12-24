@@ -13,7 +13,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o "$temp/suite" .
 docker build --platform linux/amd64 -t thebackup-test:local - < tests/Dockerfile
 docker run --rm --platform linux/amd64 --network none -v "$temp/suite:/suite:ro" \
   thebackup-test:local /suite -test.v -test.run '^TestVaultFileIntegrity$'
-for suite in install panels files plans queue dns cron sftp; do
+for suite in install panels files plans queue dns cron ssl sftp; do
  docker run --rm --platform linux/amd64 --network none \
    -v "$TEST_LINUX_RESTIC:/restic:ro" -v "$temp/suite:/suite:ro" \
    -v "$temp/thebackup-0.1.0/thebackup:/thebackup:ro" -v "$bundle:/bundle:ro" \
