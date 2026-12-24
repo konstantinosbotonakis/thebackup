@@ -3,9 +3,6 @@ package main
 import (
 	"bytes"
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"net/netip"
 	"regexp"
@@ -48,12 +45,6 @@ type dnsLine struct {
 	Kind  string  `json:"record_type"`
 	TTL   *uint32
 	Data  [][]byte `json:"data_b64"`
-}
-
-func dnsDigest(v any) string {
-	data, _ := json.Marshal(v)
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
 }
 
 func zoneName(name string) bool { return len(name) <= 253 && mailDomain.MatchString(name) }
@@ -262,7 +253,7 @@ func currentZone(zone string, lines []dnsLine) (dnsZone, error) {
 			l.Index = nil
 			l.Data = slices.Clone(l.Data)
 			l.Data[2] = nil
-			z.Authority = dnsDigest(l)
+			z.Authority = reviewDigest(l)
 			soa = true
 			continue
 		}
@@ -271,7 +262,7 @@ func currentZone(zone string, lines []dnsLine) (dnsZone, error) {
 		}
 		if !editableDNS(l.Kind) {
 			l.Index = nil
-			z.Protected = append(z.Protected, name+" "+dnsDigest(l))
+			z.Protected = append(z.Protected, name+" "+reviewDigest(l))
 			continue
 		}
 		record := dnsRecord{Name: name, Kind: l.Kind, TTL: *l.TTL, Line: l.Index}

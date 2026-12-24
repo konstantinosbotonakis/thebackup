@@ -171,7 +171,7 @@ function queueRow({ Job: j, Account: name, Slow }, busy) {
     if (!j.Paused && j.State === "Retrying" && Date.parse(j.RetryAt) > Date.now())
       actions.append(btn("Retry now", () => change("retryNow")));
   }
-  if (j.Stage !== "applyDNS")
+  if (!["applyDNS", "applyCron"].includes(j.Stage))
     actions.append(
       btn(
         "Cancel",

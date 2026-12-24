@@ -18,6 +18,8 @@ import (
 )
 
 type Request struct {
+	Cron                                        *cronSelection
+	CronRecovery                                bool
 	DNS                                         *dnsSelection
 	DNSRecovery                                 bool
 	Enqueue                                     bool
@@ -47,13 +49,14 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
-	DNS                                    *dnsSelection `json:",omitempty"`
-	DNSUndoHash                            string        `json:",omitempty"`
-	DNSChanges                             int           `json:",omitempty"`
-	Priority                               Priority      `json:",omitempty"`
-	Attempt, RetryLimit, DelaySeconds      int           `json:",omitempty"`
-	Paused                                 bool          `json:",omitempty"`
-	Unconfirmed                            bool          `json:",omitempty"`
+	Cron                                   *cronSelection `json:",omitempty"`
+	DNS                                    *dnsSelection  `json:",omitempty"`
+	DNSUndoHash                            string         `json:",omitempty"`
+	DNSChanges                             int            `json:",omitempty"`
+	Priority                               Priority       `json:",omitempty"`
+	Attempt, RetryLimit, DelaySeconds      int            `json:",omitempty"`
+	Paused                                 bool           `json:",omitempty"`
+	Unconfirmed                            bool           `json:",omitempty"`
 	Started, RetryAt                       time.Time
 	Stage, Problem                         string      `json:",omitempty"`
 	PlanID, PlanName                       string      `json:",omitempty"`
@@ -73,6 +76,7 @@ type Job struct {
 	Created, Finished                      time.Time
 }
 type State struct {
+	CronRecovery                  bool
 	DNSRecovery                   bool
 	QueuePolicy                   QueuePolicy
 	RecoveredFrom                 string       `json:",omitempty"`
@@ -94,12 +98,12 @@ type State struct {
 	LastRequest, Checked, Indexed time.Time
 }
 type Tenant struct {
-	repo       Repository
-	mu         sync.Mutex
-	state      State
-	cancel     context.CancelFunc
-	browsing   chan struct{}
-	dnsWaiting atomic.Bool
+	repo           Repository
+	mu             sync.Mutex
+	state          State
+	cancel         context.CancelFunc
+	browsing       chan struct{}
+	previewWaiting atomic.Bool
 }
 type Service struct {
 	queueMu    sync.Mutex
@@ -117,7 +121,7 @@ var rateLimit = errors.New("on-demand backups are limited to one per hour")
 
 const lifetime = 30 * time.Minute
 
-var transient = regexp.MustCompile(`^(capture|export)-[0-9]+$`)
+var transient = regexp.MustCompile(`^(capture|export|cronwork)-[0-9]+$`)
 
 func openTenant(r Repository) (*Tenant, error) {
 	if r.Held != nil {
@@ -159,6 +163,10 @@ func openTenant(r Repository) (*Tenant, error) {
 		if j.capture() {
 			j.Unconfirmed = true
 			j.Problem = "Service stopped during backup. Refresh the catalogue and check secondary copies before starting again."
+		}
+		if j.Stage == "applyCron" {
+			j.Unconfirmed = true
+			j.Problem = "Service stopped during cron recovery. Check the current table before taking further action."
 		}
 		if j.Action == "restoreDatabase" && j.CleanupUser != "" {
 			if err := r.revoke(context.Background(), j, ""); err != nil {
@@ -283,7 +291,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 				return invalid
 			}
 		}
-		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.OriginalRestore || q.MailRecovery || q.DNSRecovery) {
+		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.OriginalRestore || q.MailRecovery || q.DNSRecovery || q.CronRecovery) {
 			return invalid
 		}
 		if !q.Retention.valid() || !q.Calendar.valid() || !validRecipient(q.AlertEmail) {
@@ -299,6 +307,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		s.OnDemand = q.OnDemand
 		s.DatabaseRecovery = q.DatabaseRecovery
 		s.DNSRecovery = q.DNSRecovery
+		s.CronRecovery = q.CronRecovery
 		s.MailRecovery = q.MailRecovery
 		s.OriginalRestore = q.OriginalRestore
 		return t.save(s)
@@ -358,6 +367,20 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		}
 		if uid != 0 {
 			return denied
+		}
+	case "restoreCron":
+		if !t.cronAccess(uid, s) {
+			return denied
+		}
+		point, ok := findPoint(s.Points, q.ID)
+		if !ok || !point.supports("cron") || q.Cron == nil || !digest.MatchString(q.Cron.Revision) || !q.Cron.Confirm || q.Overwrite == (len(q.Cron.Selected) > 0) {
+			return invalid
+		}
+	case "undoCron":
+		var err error
+		source, err = t.cronUndo(s, q.ID, uid, now)
+		if err != nil {
+			return err
 		}
 	case "restoreDNS":
 		if !t.dnsAccess(uid, s) {
@@ -441,7 +464,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	if source.ID != "" {
 		j.Parent, j.Path, j.Point, j.Totals = source.ID, source.Path, source.Point, source.Totals
 		switch q.Action {
-		case "undoDNS":
+		case "undoDNS", "undoCron":
 			j.Target = source.Target
 			j.Point = ""
 		case "restoreMail":
@@ -451,6 +474,8 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		case "undoFiles":
 			j.Overwrite, j.Result = source.Overwrite, source.Result
 		}
+	} else if q.Action == "restoreCron" {
+		j.Point, j.Overwrite, j.Cron = q.ID, q.Overwrite, q.Cron
 	} else if q.Action == "restoreDNS" {
 		j.Point, j.Target, j.Overwrite, j.DNS = q.ID, q.Target, q.Overwrite, q.DNS
 	} else if q.Action == "copy" || q.Action == "download" || q.Action == "restoreDatabase" || q.Action == "downloadDatabase" || q.Action == "previewFiles" || q.Action == "prepareMail" {
@@ -480,6 +505,8 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		return t.captureJob(ctx, j)
 	case "index":
 		return r.snapshots(ctx)
+	case "restoreCron", "undoCron":
+		return nil, t.restoreCron(ctx, j)
 	case "restoreDNS", "undoDNS":
 		return nil, t.restoreDNS(ctx, j)
 	case "restoreMail":
@@ -574,6 +601,8 @@ func (t *Tenant) expire(now time.Time) {
 		}
 		ttl := lifetime
 		switch kind {
+		case "cronundo":
+			ttl = cronUndoLifetime
 		case "dnsundo":
 			ttl = dnsUndoLifetime
 		case "undo":

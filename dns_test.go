@@ -130,7 +130,7 @@ func TestDNSReviewUsesCurrentLineNumbers(t *testing.T) {
 	next = append(next, raw[5], raw[6], zoneLine(60, "www", "A", "192.0.2.4"), zoneLine(61, "mail", "TXT", "first", "second"))
 	got, err := currentZone("example.test", next)
 	must(t, err)
-	if zoneContent(got) != zoneContent(want) || dnsDigest(live) == dnsDigest(got) {
+	if zoneContent(got) != zoneContent(want) || reviewDigest(live) == reviewDigest(got) {
 		t.Fatal("incorrect expected zone")
 	}
 	got.Records[0].TTL++
@@ -202,10 +202,10 @@ func TestDNSConcurrentPreview(t *testing.T) {
 	ready := make(chan bool, 1)
 	go func() { ready <- tenant.beginRead(t.Context(), "dnsReview") }()
 	until := time.Now().Add(time.Second)
-	for !tenant.dnsWaiting.Load() && time.Now().Before(until) {
+	for !tenant.previewWaiting.Load() && time.Now().Before(until) {
 		time.Sleep(time.Millisecond)
 	}
-	if !tenant.dnsWaiting.Load() || tenant.beginRead(t.Context(), "zones") || tenant.beginRead(t.Context(), "restoreDNS") {
+	if !tenant.previewWaiting.Load() || tenant.beginRead(t.Context(), "zones") || tenant.beginRead(t.Context(), "restoreDNS") {
 		t.Fatal("unbounded waiting")
 	}
 	<-tenant.browsing
@@ -214,7 +214,7 @@ func TestDNSConcurrentPreview(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if tenant.beginRead(ctx, "dnsReview") || tenant.dnsWaiting.Load() {
+	if tenant.beginRead(ctx, "dnsReview") || tenant.previewWaiting.Load() {
 		t.Fatal("cancelled reader stayed in queue")
 	}
 	<-tenant.browsing

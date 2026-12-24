@@ -13,13 +13,19 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o "$temp/suite" .
 docker build --platform linux/amd64 -t thebackup-test:local - < tests/Dockerfile
 docker run --rm --platform linux/amd64 --network none -v "$temp/suite:/suite:ro" \
   thebackup-test:local /suite -test.v -test.run '^TestVaultFileIntegrity$'
-for suite in install panels files plans queue dns sftp; do
+for suite in install panels files plans queue dns cron sftp; do
  docker run --rm --platform linux/amd64 --network none \
    -v "$TEST_LINUX_RESTIC:/restic:ro" -v "$temp/suite:/suite:ro" \
    -v "$temp/thebackup-0.1.0/thebackup:/thebackup:ro" -v "$bundle:/bundle:ro" \
    -v "$PWD/packaging:/packaging:ro" -v "$PWD/tests:/tests:ro" \
    thebackup-test:local bash "/tests/$suite.sh"
 done
+if [[ ${TEST_ALMA_CRON:-} = 1 ]]; then
+ docker build --platform linux/amd64 -t thebackup-alma-cron:local - < tests/Dockerfile.cron-alma
+ docker run --rm --platform linux/amd64 --network none --security-opt=no-new-privileges \
+   -v "$TEST_LINUX_RESTIC:/restic:ro" -v "$temp/thebackup-0.1.0/thebackup:/thebackup:ro" \
+   -v "$PWD/tests:/tests:ro" thebackup-alma-cron:local bash /tests/cron.sh
+fi
 TEST_LINUX_RESTIC="$TEST_LINUX_RESTIC" TEST_THEBACKUP="$temp/thebackup-0.1.0/thebackup" bash tests/recovery.sh
 for format in maildir mdbox; do
  docker run --rm --platform linux/amd64 --network none \

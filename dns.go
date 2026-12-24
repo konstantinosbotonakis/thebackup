@@ -178,7 +178,7 @@ func (t *Tenant) dnsPreview(ctx context.Context, uid uint32, point, zone string)
 		return empty, dnsZone{}, err
 	}
 	review := compareZones(zone, live, backup)
-	review.Revision = dnsDigest([]any{t.repo.ID, uid, point, zone, live, backup})
+	review.Revision = reviewDigest([]any{t.repo.ID, uid, point, zone, live, backup})
 	return review, live, nil
 }
 
@@ -259,7 +259,7 @@ func zoneContent(z dnsZone) string {
 		z.Records[i].Line = nil
 	}
 	z.Serial = 0
-	return dnsDigest(z)
+	return reviewDigest(z)
 }
 
 func (t *Tenant) dnsUndo(s State, id string, uid uint32, now time.Time) (Job, error) {
@@ -294,14 +294,14 @@ func (t *Tenant) restoreDNS(ctx context.Context, j *Job) error {
 		}
 		defer file.Close()
 		var h dnsHistory
-		if readJSON(file, &h) != nil || h.Zone != zone || dnsDigest(h) != parent.DNSUndoHash {
+		if readJSON(file, &h) != nil || h.Zone != zone || reviewDigest(h) != parent.DNSUndoHash {
 			return invalid
 		}
 		live, err = r.liveZone(ctx, zone)
 		if err != nil {
 			return err
 		}
-		if dnsDigest(live) != h.After {
+		if reviewDigest(live) != h.After {
 			return dnsChanged
 		}
 		changes = compareZones(zone, live, h.Before).Changes
@@ -346,7 +346,7 @@ func (t *Tenant) restoreDNS(ctx context.Context, j *Job) error {
 	if err != nil {
 		return dnsUnverified
 	}
-	if writeErr != nil && dnsDigest(actual) == dnsDigest(live) {
+	if writeErr != nil && reviewDigest(actual) == reviewDigest(live) {
 		return writeErr
 	}
 	if actual.Serial == live.Serial || zoneContent(actual) != zoneContent(expected) || writeErr == nil && (reply.Serial == nil || *reply.Serial != actual.Serial) {
@@ -356,10 +356,10 @@ func (t *Tenant) restoreDNS(ctx context.Context, j *Job) error {
 	if j.Action == "undoDNS" {
 		return os.Remove(filepath.Join(r.Work, "dnsundo-"+j.Parent))
 	}
-	history.After = dnsDigest(actual)
+	history.After = reviewDigest(actual)
 	if err = writeJSON(path, history); err != nil {
 		return dnsUnverified
 	}
-	j.DNSUndoHash = dnsDigest(history)
+	j.DNSUndoHash = reviewDigest(history)
 	return nil
 }

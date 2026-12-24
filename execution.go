@@ -82,6 +82,10 @@ func (j Job) retryable(err error) bool {
 func problem(j Job, err error) string {
 	var failure *exec.ExitError
 	switch {
+	case errors.Is(err, cronRejected):
+		return "Cron could not read or install the table. Check access and schedule syntax."
+	case errors.Is(err, badCron):
+		return "The cron table has an unsupported entry. Review it before trying again."
 	case errors.Is(err, badZone):
 		return "Check for unsupported DNS records or conflicting aliases. No changes were sent."
 	case j.Action == "restoreDNS" || j.Action == "undoDNS":
@@ -123,6 +127,13 @@ func (j *Job) outcome(now time.Time, ctxErr, err error) {
 	}
 	j.Unconfirmed = errors.Is(err, publicationUnknown)
 	switch {
+	case errors.Is(err, cronChanged):
+		j.State = "Conflict"
+		j.Problem = "The cron table changed after review. Compare the schedules again."
+	case errors.Is(err, cronUnverified):
+		j.Unconfirmed = true
+		j.State = "Partial"
+		j.Problem = "The cron table could not be verified. Inspect the active jobs before trying again."
 	case errors.Is(err, dnsUnverified):
 		j.Unconfirmed = true
 		j.State = "Partial"

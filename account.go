@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -55,6 +56,15 @@ func token() string {
 		panic(err)
 	}
 	return hex.EncodeToString(b[:])
+}
+
+// Fingerprint deterministic, server-derived review data. Authorization is
+// checked separately using the Unix peer and the live account identity.
+func reviewDigest(v any) string {
+	data, _ := json.Marshal(v)
+	sum := sha256.Sum256(data)
+	clear(data)
+	return hex.EncodeToString(sum[:])
 }
 
 type accountDetails struct{ Owner, Package, Domain string }

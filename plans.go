@@ -274,7 +274,7 @@ func (t *Tenant) visiblePoints(uid uint32, s State) []Point {
 	}
 	var out []Point
 	for _, p := range s.Points {
-		if !p.files() && !(p.supports("mysql") && t.databaseAccess(uid, s)) && !(p.supports("dns") && t.dnsAccess(uid, s)) {
+		if !p.files() && !(p.supports("mysql") && t.databaseAccess(uid, s)) && !(p.supports("dns") && t.dnsAccess(uid, s)) && !(p.supports("cron") && t.cronAccess(uid, s)) {
 			continue
 		}
 		p.PlanID, p.Original, p.Tree = "", "", ""

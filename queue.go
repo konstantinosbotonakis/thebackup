@@ -37,6 +37,7 @@ func (p QueuePolicy) valid() bool {
 func (j Job) capture() bool            { return j.Action == "backup" || j.Action == "scheduled" }
 func (j Job) pending() bool            { return j.State == "Queued" || j.State == "Retrying" }
 func (j Job) active() bool             { return j.pending() || j.State == "Running" }
+func (j Job) committing() bool         { return j.Stage == "applyDNS" || j.Stage == "applyCron" }
 func (j Job) ready(now time.Time) bool { return j.pending() && !j.Paused && !j.RetryAt.After(now) }
 func (s State) active() bool           { return slices.ContainsFunc(s.Jobs, Job.active) }
 func (s State) lastFailed() bool {
@@ -146,7 +147,7 @@ func (t *Tenant) changeJob(s State, q Request, uid uint32, now time.Time) error 
 	}
 	if q.Action == "cancel" {
 		if j.State == "Running" {
-			if t.cancel == nil || j.Stage == "applyDNS" {
+			if t.cancel == nil || j.committing() {
 				return busy
 			}
 			t.cancel()
@@ -283,6 +284,7 @@ func queueItems(tenants map[string]*Tenant, now time.Time) []queueItem {
 			}
 			j.UID = 0
 			j.DNS = nil
+			j.Cron = nil
 			j.DNSUndoHash = ""
 			j.Path, j.Target, j.Folder, j.Result, j.MessageKey, j.CleanupUser = "", "", "", "", "", ""
 			rows = append(rows, queueItem{Account: name, Job: j, Slow: j.slow(state.QueuePolicy, now)})

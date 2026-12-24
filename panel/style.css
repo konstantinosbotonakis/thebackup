@@ -880,3 +880,136 @@ dialog select {
     flex-basis: 100%;
   }
 }
+.row:has(.actions button:nth-child(6)) {
+  flex-wrap: wrap;
+}
+.row:has(.actions button:nth-child(6)) > .actions {
+  width: 100%;
+  justify-content: flex-start;
+}
+.cron-private {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.cron-private button {
+  min-height: 30px;
+}
+.cron-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 11px 0;
+  margin: 12px 0;
+  border-block: 1px solid var(--line);
+}
+.cron-summary > div + div {
+  padding-left: 20px;
+  border-left: 1px solid var(--line);
+}
+.cron-summary strong {
+  display: block;
+  font-size: 19px;
+}
+.cron-tools,
+.cron-pick,
+.cron-bottom {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.cron-tools {
+  margin-top: 16px;
+}
+.cron-list {
+  margin: 12px 0;
+  max-height: 34dvh;
+  overflow: auto;
+  border-block: 1px solid var(--line);
+}
+.cron-entry,
+.cron-table {
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.cron-entry + .cron-entry,
+.cron-table + .cron-table {
+  border-top: 1px solid var(--line);
+}
+.cron-pick input {
+  margin: 0;
+  flex: none;
+}
+.cron-pick code {
+  min-width: 0;
+  flex: 1;
+  font-weight: 600;
+}
+.cron-entry:has(:checked) {
+  background: var(--soft);
+}
+.cron-pick:has(input:enabled) {
+  cursor: pointer;
+}
+.cron-command,
+.cron-raw {
+  display: block;
+  margin: 6px 0 0;
+  font:
+    13px/1.6 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cron-pick + .cron-command {
+  margin-left: 30px;
+}
+.cron-bottom {
+  justify-content: space-between;
+}
+.cron-bottom .muted {
+  margin-left: auto;
+}
+.cron-raw:focus-visible {
+  outline: 3px solid #7990ff;
+  outline-offset: 3px;
+}
+@media (max-width: 520px) {
+  .cron-tools {
+    gap: 8px;
+  }
+  .cron-tools button {
+    padding: 6px 10px;
+  }
+  .cron-pick small {
+    flex-basis: 100%;
+    margin-left: 30px;
+  }
+  .cron-pick {
+    gap: 6px 12px;
+  }
+  .cron-list {
+    max-height: 23dvh;
+  }
+  .cron-bottom {
+    background: var(--paper);
+    padding-block: 6px;
+    position: sticky;
+    bottom: -17px;
+    gap: 6px;
+  }
+  .cron-bottom .primary {
+    width: 100%;
+  }
+  .cron-bottom .link {
+    font-size: 13px;
+    min-height: 32px;
+  }
+  .cron-bottom .link svg {
+    display: none;
+  }
+  .cron-private {
+    overflow-wrap: anywhere;
+  }
+}
