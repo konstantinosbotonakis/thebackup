@@ -751,6 +751,35 @@ dialog select {
   display: block;
   margin-top: 16px;
 }
+.creation-confirm .mail-field,
+.creation-source .mail-field {
+  display: grid;
+  gap: 7px;
+  margin: 16px 0 6px;
+  font-weight: 600;
+}
+.creation-confirm input[type="text"],
+.creation-source select {
+  width: 100%;
+  min-width: 0;
+}
+.creation-source,
+.creation-status {
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+  margin-top: 20px;
+}
+.creation-status small {
+  display: block;
+  margin-top: 6px;
+}
+.creation-confirm .actions {
+  margin-top: 20px;
+  justify-content: flex-end;
+}
+.creation-results:not(:empty) {
+  margin-top: 16px;
+}
 .recovery-review .bad {
   color: var(--bad);
 }

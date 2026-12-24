@@ -45,7 +45,8 @@ cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
 #!/bin/bash
 set -eu
 dest="${!#}/cpmove-alice"
-mkdir -p "$dest/homedir/site"
+mkdir -p "$dest/homedir/site" "$dest/cp"
+cp /var/cpanel/users/alice "$dest/cp/alice"
 echo "synthetic file" >"$dest/homedir/site/index.php"
 echo "temporary" >"$dest/homedir/site/session.log"
 echo run >>/tmp/captures
@@ -200,8 +201,57 @@ test ! -e "$copy/homedir/site/session.log"
 deny thebackup recovery activate alice --confirm-rebind "$approval"
 approval=$(get_approval)
 test ! -e /storage/alice
+# No account remains on the replacement host. Exercise creation from the
+# read-only mirror using the recovered key, conditions and repository ID.
+mv /home/alice /tmp/previous-home
+mv /var/cpanel/users/alice /tmp/previous-metadata
+sed -i 's/^alice:/previous:/' /etc/passwd /etc/group /etc/shadow
+cat >/usr/local/cpanel/scripts/restorepkg <<'SCRIPT'
+#!/bin/bash
+set -eu
+test -e /.dockerenv && test "$#" = 2 && test "$1" = --restricted
+test ! -e /var/cpanel/users/alice && test ! -e /home/alice
+test "$(basename "$2")" = cpmove-alice.tar.gz
+mkdir -m 700 /tmp/stage
+tar -xzf "$2" -C /tmp/stage
+src=/tmp/stage/cpmove-alice
+grep -qx 'synthetic file' "$src/homedir/site/index.php"
+adduser -D -u 19439 alice
+cp -R "$src/homedir/." /home/alice/
+chown -R alice:alice /home/alice
+sed 's/STARTDATE=123/STARTDATE=555/' "$src/cp/alice" >/var/cpanel/users/alice
+SCRIPT
+chmod 755 /usr/local/cpanel/scripts/restorepkg
 start_queue
-activation=$(printf '{"Action":"activateRecovery","Account":"alice","ID":"alice","Rebind":true,"Approval":"%s"}' "$approval")
+create=$(ctl root '{"Action":"accountPoints","Account":"alice","Target":"remote"}'|perl -MJSON::PP -0777 -ne '
+ my $d=decode_json($_)->{AccountPoints};
+ die unless $d->{Skipped}==1 && @{$d->{Points}}==1;
+ my $p=$d->{Points}[0];
+ print encode_json({Action=>"restoreMissing",Account=>"alice",Confirmation=>"alice",Target=>"remote",ID=>$p->{ID},Approval=>$p->{Approval}});')
+if ctl root "$create" >/tmp/terms 2>/tmp/challenge;then exit 1;fi
+grep -q '^428 ' /tmp/challenge
+reviewed=$(CREATE="$create" perl -MJSON::PP -0777 -ne '
+ my $d=decode_json($_);my $q=decode_json($ENV{CREATE});
+ die unless $d->{Items}[0]{Text} eq "Verify recovery from the intended host.";
+ $q->{Acceptance}={Ticket=>$d->{Ticket},Accepted=>[$d->{Items}[0]{ID}]};print encode_json($q);' /tmp/terms)
+ctl root "$reviewed" >/dev/null
+for i in $(seq 300);do
+ report=$(ctl root '{"Action":"status","Account":"alice"}')
+ state=$(printf %s "$report"|perl -MJSON::PP -0777 -ne 'print decode_json($_)->{Recovery}{LastCreation}{State}')
+ if [[ "$state" = Review ]];then break;fi
+ if [[ "$state" != Queued && "$state" != Running ]];then echo "Unexpected creation state $state";exit 1;fi
+ sleep .25
+done
+test "$state" = Review
+grep -qx 'synthetic file' /home/alice/site/index.php
+test "$(stat -c %U /home/alice/site/index.php)" = alice
+deny ctl alice '{"Action":"list"}'
+deny ctl root "$(printf '{"Action":"activateRecovery","Account":"alice","ID":"alice","Rebind":true,"Approval":"%s"}' "$approval")"
+activation=$(printf %s "$report"|perl -MJSON::PP -0777 -ne '
+ my $r=decode_json($_)->{Recovery};
+ die unless $r->{IdentityChanged} && $r->{CurrentUID}==19439;
+ print encode_json({Action=>"activateRecovery",Account=>"alice",ID=>"alice",Rebind=>JSON::PP::true,Approval=>$r->{Approval},Reviewed=>$r->{LastCreation}{ID}});')
+echo 'PASS: replacement host recreated the missing account from a verified read-only secondary while the primary was offline'
 deny ctl alice "$activation"
 deny ctl root '{"Action":"activateRecovery","Account":"alice","ID":"alice","Rebind":true,"Approval":"wrong"}'
 ctl root "$activation" >/dev/null

@@ -13,8 +13,12 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o "$temp/suite" .
 docker build --platform linux/amd64 -t thebackup-test:local - < tests/Dockerfile
 docker run --rm --platform linux/amd64 --network none -v "$temp/suite:/suite:ro" \
   thebackup-test:local /suite -test.v -test.run '^TestVaultFileIntegrity$|^TestStoragePolicyFile$|^TestHookVaultImport$'
-for suite in install panels conditions hooks monitor reseller files plans archives groups storage queue dns cron ssl ftp forwarders sftp mail-filter; do
+for suite in install panels conditions hooks monitor reseller account-recovery account-incremental account-powerloss account-scale files plans archives groups storage queue dns cron ssl ftp forwarders sftp mail-filter; do
  extra=()
+ mode=()
+ case "$suite" in
+  account-incremental|account-powerloss|account-scale) mode=("${suite#account-}");suite=account-recovery;;
+ esac
  if [[ "$suite" == mail-filter ]];then extra=(--memory=768m --hostname lab.example.test --add-host lab.example.test:127.0.0.1);fi
  if [[ "$suite" == storage && -n ${TEST_RCLONE:-} ]];then
   [[ "$TEST_RCLONE" = /* && -x "$TEST_RCLONE" ]]
@@ -24,7 +28,7 @@ for suite in install panels conditions hooks monitor reseller files plans archiv
    -v "$TEST_LINUX_RESTIC:/restic:ro" -v "$temp/suite:/suite:ro" \
    -v "$temp/thebackup-0.1.0/thebackup:/thebackup:ro" -v "$bundle:/bundle:ro" \
    -v "$PWD/packaging:/packaging:ro" -v "$PWD/tests:/tests:ro" \
-   thebackup-test:local bash "/tests/$suite.sh"
+   thebackup-test:local bash "/tests/$suite.sh" ${mode[@]+"${mode[@]}"}
 done
 if [[ ${TEST_ALMA_CRON:-} = 1 ]]; then
  docker build --platform linux/amd64 -t thebackup-alma-cron:local - < tests/Dockerfile.cron-alma

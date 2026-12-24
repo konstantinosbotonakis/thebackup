@@ -84,6 +84,8 @@ function jobProgress(j) {
     lines.push("Attempt " + j.Attempt + " of " + (1 + (j.RetryLimit || 0)));
   if (inProgress(j) && j.Stage === "replicate") lines.push("Secondary copy");
   if (inProgress(j) && j.Stage === "retention") lines.push("Retention");
+  if (inProgress(j) && j.Stage === "restoreMissing") lines.push("Checking the account package");
+  if (inProgress(j) && j.Stage === "applyAccount") lines.push("Creating the account in cPanel");
   if (inProgress(j) && j.Stage === "applySSL") lines.push("Installing and checking local HTTPS");
   if (inProgress(j) && j.Stage === "applyForwarders") lines.push("Checking mail forwarding changes");
   if (inProgress(j) && j.Stage === "applyMailbox") lines.push("Updating and checking the mailbox");
@@ -93,7 +95,8 @@ function jobProgress(j) {
   const parts = [];
   if (lines.length) parts.push(el("small", "", lines.join(" · ")));
   parts.push(...hookProgress(j));
-  if (j.Problem && j.State !== "Cancelled") parts.push(el("small", "bad", j.Problem));
+  if (j.Problem && j.State !== "Cancelled")
+    parts.push(el("small", j.State === "Review" ? "muted" : "bad", j.Problem));
   return parts;
 }
 
@@ -178,6 +181,7 @@ function queueRow({ Job: j, Account: name, Slow }, busy) {
   }
   if (
     ![
+      "applyAccount",
       "applyDNS",
       "applyCron",
       "applySSL",

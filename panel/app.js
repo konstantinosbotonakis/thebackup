@@ -75,6 +75,7 @@ function bytes(n) {
   );
 }
 const labels = {
+  restoreMissing: "Create missing account",
   compact: "Reclaim storage",
   sync: "Sync copies",
   index: "Refresh catalogue",
@@ -221,6 +222,7 @@ async function load(name = active?.Name, next = tab) {
   if (seq !== revision) return;
   accounts = list;
   state = detail?.State || { Recovery: detail?.Recovery };
+  if (chosen) chosen.HoldApproval = detail?.HoldApproval;
   if (chosen) chosen.Rights = detail?.Rights;
   if (chosen) chosen.Held = !!detail?.Recovery;
   active = chosen;
@@ -329,6 +331,7 @@ function points() {
   const list = state.Points || [],
     last = list[0];
   const actions = [btn("Refresh", () => load())];
+  const liveAccount = !active.Directory && !active.HoldApproval;
   if (active.PrivacyEnabled) actions.push(btn("Privacy and terms", viewNotices, "", "lock"));
   const files = resellerCan("browse") ? list.filter(pointFiles) : [];
   const groups = new Map();
@@ -338,9 +341,10 @@ function points() {
   }
   const comparable = files.filter((p) => groups.get(pointGroup(p)) > 1);
   if (comparable.length > 1) actions.push(btn("Compare", () => compare(comparable), "", "activity"));
-  if (isAdmin() || state.OnDemand)
+  if (!active.HoldApproval && (isAdmin() || state.OnDemand))
     actions.push(btn("Back up now", () => confirmTask("backup"), "primary", "plus"));
   head("Recovery points", "Choose a backup to recover data for " + active.Name + ".", ...actions);
+  if (active.HoldApproval) $("view").append(missingAccountNotice(active.Name, active.HoldApproval));
   const current = working();
   if (current)
     $("view").append(
@@ -408,33 +412,33 @@ function points() {
           ...(pointFiles(p) && resellerCan("browse")
             ? [btn("Browse files", () => browse(p, active.Directory ? "" : "homedir"), "", "folder")]
             : []),
-          ...(!active.Directory && p.MailboxIndex && (isAdmin() || state.MailboxRecovery)
+          ...(liveAccount && p.MailboxIndex && (isAdmin() || state.MailboxRecovery)
             ? [btn("Mailbox settings", () => mailboxSettings(p), "", "mail")]
             : []),
-          ...(!active.Directory && pointPart(p, "mail") && (isAdmin() || state.MailRecovery)
+          ...(liveAccount && pointPart(p, "mail") && (isAdmin() || state.MailRecovery)
             ? [btn("Email", () => mailboxes(p), "", "mail")]
             : []),
-          ...(!active.Directory && pointPart(p, "mysql") && (isAdmin() || state.DatabaseRecovery)
+          ...(liveAccount && pointPart(p, "mysql") && (isAdmin() || state.DatabaseRecovery)
             ? [btn("MySQL", () => databases(p, "mysql"), "", "database")]
             : []),
-          ...(!active.Directory && pointPart(p, "postgres") && (isAdmin() || state.PostgresRecovery)
+          ...(liveAccount && pointPart(p, "postgres") && (isAdmin() || state.PostgresRecovery)
             ? [btn("PostgreSQL", () => databases(p, "postgres"), "", "database")]
             : []),
-          ...(!active.Directory && pointPart(p, "dns") && (isAdmin() || state.DNSRecovery)
+          ...(liveAccount && pointPart(p, "dns") && (isAdmin() || state.DNSRecovery)
             ? [btn("DNS", () => dnsZones(p), "", "dns")]
             : []),
-          ...(!active.Directory && pointPart(p, "cron") && (isAdmin() || state.CronRecovery)
+          ...(liveAccount && pointPart(p, "cron") && (isAdmin() || state.CronRecovery)
             ? [btn("Cron jobs", () => cronReview(p), "", "cron")]
             : []),
-          ...(!active.Directory && pointPart(p, "ssl") && (isAdmin() || state.SSLRecovery)
+          ...(liveAccount && pointPart(p, "ssl") && (isAdmin() || state.SSLRecovery)
             ? [btn("SSL", () => sslReview(p), "", "lock")]
             : []),
-          ...(!active.Directory &&
+          ...(liveAccount &&
           p.ForwardIndex &&
           (isAdmin() || state.ForwardRecovery || state.DomainForwardRecovery)
             ? [btn("Forwarders", () => forwardReview(p), "", "forward")]
             : []),
-          ...(!active.Directory && p.FTPIndex && (isAdmin() || state.FTPRecovery)
+          ...(liveAccount && p.FTPIndex && (isAdmin() || state.FTPRecovery)
             ? [btn("FTP accounts", () => ftpReview(p), "", "ftp")]
             : []),
           ...(!canRecoverHome(p, "homedir") || !pointFiles(p)
@@ -656,7 +660,9 @@ function overview() {
   filter.setAttribute("aria-label", "Filter by status");
   for (const [key, text] of Object.entries({
     all: "All accounts",
-    ...(isAdmin() ? { held: "Recovery on hold", expiry: "Expiry suspended" } : {}),
+    ...(isAdmin()
+      ? { missing: "Missing accounts", held: "Recovery on hold", expiry: "Expiry suspended" }
+      : {}),
     empty: "No backup",
     partial: "Partial backups only",
     stale: "Full backup over 24 hours old",
@@ -665,10 +671,11 @@ function overview() {
   })) {
     filter.append(new Option(text, key, false, key === filterState));
   }
-  const chosen = () => accounts.filter((a) => !a.Held && selected.has(a.Name)).map((a) => a.Name);
+  const chosen = () =>
+    accounts.filter((a) => !a.Held && !a.Missing && selected.has(a.Name)).map((a) => a.Name);
   const action = btn("Manage selected", () => batch(chosen()), "primary");
   const pick = btn("Select visible", () => {
-    const targets = visible().filter((a) => !a.Active && !a.Held);
+    const targets = visible().filter((a) => !a.Active && !a.Held && !a.Missing);
     if (targets.length > 200) {
       notice("Narrow the list to 200 accounts or fewer.", true);
       return;
@@ -688,6 +695,7 @@ function overview() {
         a.Name.includes(filterName.toLowerCase().trim()) &&
         {
           all: true,
+          missing: a.Missing,
           held: a.Held,
           expiry: a.ExpiryHold,
           empty: !a.Latest && !a.Held,
@@ -705,8 +713,8 @@ function overview() {
     for (const a of list) {
       const check = el("input", "");
       check.type = "checkbox";
-      check.disabled = !!a.Held;
-      check.checked = !a.Held && selected.has(a.Name);
+      check.disabled = !!(a.Held || a.Missing);
+      check.checked = !a.Held && !a.Missing && selected.has(a.Name);
       check.setAttribute("aria-label", "Select " + a.Name);
       check.onchange = () => {
         if (check.checked) selected.add(a.Name);
@@ -736,22 +744,24 @@ function overview() {
             "stamp",
             el(
               "strong",
-              a.Failed || a.Held ? "bad" : "",
-              a.Held
-                ? "Recovery on hold"
-                : a.Active
-                  ? "In progress"
-                  : a.Failed
-                    ? "Last operation failed"
-                    : a.Full
-                      ? "Last full backup"
-                      : a.Latest
-                        ? "Partial backups only"
-                        : "No backup",
+              a.Failed || a.Held || a.Missing ? "bad" : "",
+              a.Missing && !a.Held
+                ? "Account missing"
+                : a.Held
+                  ? "Recovery on hold"
+                  : a.Active
+                    ? "In progress"
+                    : a.Failed
+                      ? "Last operation failed"
+                      : a.Full
+                        ? "Last full backup"
+                        : a.Latest
+                          ? "Partial backups only"
+                          : "No backup",
             ),
             el("small", "", a.Held ? "Customer access suspended" : when(a.Full?.Time || a.Latest?.Time)),
           ),
-          btn(a.Held ? "Review" : "Open", () => load(a.Name, "history"), "", "arrow"),
+          btn(a.Held || a.Missing ? "Review" : "Open", () => load(a.Name, "history"), "", "arrow"),
         ),
       );
     }
@@ -1506,7 +1516,7 @@ async function submit(action, data) {
   if (active?.Name !== account) return;
   $("dialog").close();
   notice();
-  await load(active.Name, "activity");
+  await load(active.Name, action === "restoreMissing" ? "history" : "activity");
 }
 const messageCount = (n) => n.toLocaleString() + (n === 1 ? " message" : " messages");
 function mailResult(job) {

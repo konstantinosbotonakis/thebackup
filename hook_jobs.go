@@ -113,6 +113,10 @@ func runHooks(ctx context.Context, r Repository, j *Job, points []Point, phase s
 // Account creation is the one operation that intentionally changes identity.
 func (r Repository) hookIdentity(j Job) bool {
 	if j.Action == "restoreMissing" {
+		if j.State == "Review" {
+			who, _, err := identify(r.Name)
+			return err == nil && j.Result == reviewDigest(who)
+		}
 		if j.State != "Completed" {
 			return requireAbsent(r.Name) == nil
 		}

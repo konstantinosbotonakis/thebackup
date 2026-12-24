@@ -38,9 +38,10 @@ type savedPolicy struct {
 }
 
 type recoveryHold struct {
-	Rebuilt  bool `json:",omitempty"`
-	Snapshot string
-	Policy   savedPolicy
+	LocalState string `json:",omitempty"`
+	Rebuilt    bool   `json:",omitempty"`
+	Snapshot   string
+	Policy     savedPolicy
 }
 
 const manifestName = "thebackup-recovery"

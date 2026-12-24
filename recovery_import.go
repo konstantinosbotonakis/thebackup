@@ -17,22 +17,26 @@ import (
 )
 
 var onHold = errors.New("recovered account is on hold")
+var ownershipChanged = errors.New("The recovery review has changed. Refresh and check the current WHM owner, identity and access before activating.")
 var occupied = errors.New("recovery requires an empty configuration directory and no existing state for the imported accounts")
 
 type recoverySummary struct {
-	PreviousCreated, CurrentCreated          string   `json:",omitempty"`
-	Rebuilt                                  bool     `json:",omitempty"`
-	PreviousHome, CurrentHome, Domain        string   `json:",omitempty"`
-	Access                                   []string `json:",omitempty"`
-	Name                                     string
-	Directory                                bool
-	Plans, Schedules, Protected              int
-	ExpiryConfigured                         bool
-	PreviousUID, CurrentUID                  uint32
-	Ready, IdentityChanged, ResellerRetained bool
-	ResellerName                             string   `json:",omitempty"`
-	ResellerRights                           []string `json:",omitempty"`
-	Approval                                 string   `json:",omitempty"`
+	Missing                                         bool
+	Copies                                          []string
+	LastCreation                                    *Job     `json:",omitempty"`
+	PreviousCreated, CurrentCreated                 string   `json:",omitempty"`
+	Rebuilt                                         bool     `json:",omitempty"`
+	PreviousHome, CurrentHome, Domain, CurrentOwner string   `json:",omitempty"`
+	Access                                          []string `json:",omitempty"`
+	Name                                            string
+	Directory                                       bool
+	Plans, Schedules, Protected                     int
+	ExpiryConfigured                                bool
+	PreviousUID, CurrentUID                         uint32
+	Ready, IdentityChanged, ResellerRetained        bool
+	ResellerName                                    string   `json:",omitempty"`
+	ResellerRights                                  []string `json:",omitempty"`
+	Approval                                        string   `json:",omitempty"`
 }
 
 func (a Account) reviewRecovery() (recoverySummary, Account) {
@@ -117,6 +121,7 @@ func (a Account) reviewRecoveryAt(dir string) (recoverySummary, Account) {
 		report.CurrentHome = current.Home
 		report.CurrentCreated = current.Created
 		report.Domain = details.Domain
+		report.CurrentOwner = details.Owner
 		report.IdentityChanged = current != a.Identity
 		a.Identity = current
 		if a.Reseller != nil {
@@ -361,7 +366,7 @@ func activateAccount(ctx context.Context, name, flag, approval string) error {
 		required = "--confirm-rebind"
 	}
 	if !report.Ready || approval != report.Approval || flag != required {
-		return errors.New("review the current identity with recovery status before activating")
+		return ownershipChanged
 	}
 	if err = private(keyPath(a), false); err != nil {
 		return err
@@ -376,8 +381,13 @@ func activateAccount(ctx context.Context, name, flag, approval string) error {
 	if err = private(path, false); err == nil {
 		data, e := os.ReadFile(path)
 		var old State
-		if e != nil || json.Unmarshal(data, &old) != nil || old.RecoveredFrom != a.Held.Snapshot || !old.ExpiryHold || len(old.Jobs) != 0 {
+		if e != nil || json.Unmarshal(data, &old) != nil {
 			return occupied
+		}
+		if old.RecoveredFrom != a.Held.Snapshot || !old.ExpiryHold || len(old.Jobs) != 0 {
+			if err = preserveAccountState(path, a.Held.Snapshot, a.Held.LocalState); err != nil {
+				return err
+			}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -394,7 +404,7 @@ func activateAccount(ctx context.Context, name, flag, approval string) error {
 	}
 	after, bound := a.reviewRecovery()
 	if !after.Ready || after.Approval != approval {
-		return errors.New("account identity changed during repository checks")
+		return ownershipChanged
 	}
 	s := a.Held.Policy.resume(time.Now(), points, a.Held.Snapshot)
 	if err = writeJSON(path, s); err != nil {

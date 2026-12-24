@@ -56,18 +56,38 @@ func (r Repository) restoreMissing(ctx context.Context, id, accepted string) err
 		if err := r.checkOfflineConditions(id, accepted, false); err != nil {
 			return Identity{}, err
 		}
-		cmd := exec.CommandContext(ctx, "/usr/local/cpanel/scripts/restorepkg", "--restricted", dest)
-		cmd.Env = []string{"PATH=/usr/local/cpanel/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/bin", "HOME=/root", "LANG=C"}
-		if err := cmd.Run(); err != nil {
-			return Identity{}, fmt.Errorf("restorepkg failed (%w), check cPanel transfer logs", err)
-		}
-		who, _, err := identify(r.Name)
+		lock, err := acquire("restorepkg.lock")
 		if err != nil {
-			return Identity{}, errors.New("cPanel account could not be verified after restorepkg")
+			return Identity{}, err
+		}
+		defer lock.Close()
+		who, err := restorePackage(ctx, r.Name, dest)
+		if err != nil {
+			return Identity{}, err
 		}
 		fmt.Println("Account exists. Review the cPanel transfer report for skipped components before accepting recovery.")
 		return who, nil
 	})
+}
+
+// The CLI and WHM use the same fixed cPanel entry point and arguments.
+// There is no overwrite, shell or reseller option exposed to the caller.
+func restorePackage(ctx context.Context, name, dest string) (Identity, error) {
+	if err := requireAbsent(name); err != nil {
+		return Identity{}, err
+	}
+	cmd := exec.CommandContext(ctx, "/usr/local/cpanel/scripts/restorepkg", "--restricted", dest)
+	cmd.Env = []string{"PATH=/usr/local/cpanel/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/bin", "HOME=/root", "LANG=C"}
+	isolate(cmd)
+	if err := cmd.Run(); err != nil {
+		return Identity{}, fmt.Errorf("restorepkg failed (%w), check cPanel transfer logs", err)
+	}
+	who, _, err := identify(name)
+	if err != nil {
+		return Identity{}, errors.New("cPanel account could not be verified after restorepkg")
+	}
+
+	return who, nil
 }
 
 // A separate password and repository are required to recover account keys

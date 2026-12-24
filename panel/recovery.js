@@ -57,6 +57,7 @@ function recoveryReview(info) {
             creationDate(info.CurrentCreated),
         ),
       );
+      if (info.CurrentOwner) content.append(el("p", "", "Current WHM owner · " + info.CurrentOwner));
       if (info.Domain) content.append(el("p", "", "Current domain · " + info.Domain));
       if (info.IdentityChanged)
         content.append(
@@ -91,7 +92,17 @@ function recoveryReview(info) {
       );
     }
   }
-  if (!info.Ready) {
+  if (info.LastCreation) {
+    const summary = recoveryStatus(info.LastCreation);
+    content.append(summary.text);
+    if (summary.live) {
+      $("view").append(content);
+      return;
+    }
+  }
+  if (info.Missing) {
+    content.append(selectAccountBackup(info));
+  } else if (!info.Ready) {
     content.append(
       el(
         "p",
@@ -126,13 +137,21 @@ function confirmRecovery(info) {
   name.autocomplete = "off";
   const progress = el("p", "muted");
   progress.setAttribute("role", "status");
+  const checked = el("input", "");
+  checked.type = "checkbox";
+  const verify = info.LastCreation && (info.LastCreation.Unconfirmed || info.LastCreation.State === "Review");
   const activate = btn(
     info.IdentityChanged ? "Bind account and activate" : "Activate",
     async () => {
       progress.textContent = "Checking the repository and rebuilding the catalogue…";
       await api(
         "activateRecovery",
-        { ID: name.value, Approval: info.Approval, Rebind: info.IdentityChanged },
+        {
+          ID: name.value,
+          Approval: info.Approval,
+          Rebind: info.IdentityChanged,
+          Reviewed: info.LastCreation?.ID || "",
+        },
         info.Name,
       );
       $("dialog").close();
@@ -142,8 +161,8 @@ function confirmRecovery(info) {
     "primary",
   );
   activate.disabled = true;
-  name.oninput = () => {
-    activate.disabled = name.value !== info.Name;
+  name.oninput = checked.onchange = () => {
+    activate.disabled = name.value !== info.Name || (verify && !checked.checked);
   };
   modal(
     info.IdentityChanged ? "Bind a changed account?" : "Activate recovered settings?",
@@ -154,6 +173,16 @@ function confirmRecovery(info) {
         ? "Confirm this is the intended directory on this server."
         : "Only continue if the current owner should have access to this backup history.",
     ),
+    ...(verify
+      ? [
+          el(
+            "label",
+            "condition-check",
+            checked,
+            "I checked the cPanel transfer report, account ownership and recovered data.",
+          ),
+        ]
+      : []),
     el("label", "mail-field", "Type " + info.Name + " to confirm", name),
     div(
       "actions",

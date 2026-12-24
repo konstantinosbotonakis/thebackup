@@ -20,6 +20,7 @@ import (
 
 type peerKey struct{}
 type Overview struct {
+	Missing                 bool `json:",omitempty"`
 	Held                    bool `json:",omitempty"`
 	ExpiryHold              bool `json:",omitempty"`
 	Copies                  []string
@@ -30,6 +31,8 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	HoldApproval      string            `json:",omitempty"`
+	AccountPoints     *accountCatalog   `json:",omitempty"`
 	Privacy           *noticeReview     `json:",omitempty"`
 	PrivacyEnabled    bool              `json:",omitempty"`
 	Reseller          *resellerAccess   `json:",omitempty"`
@@ -149,6 +152,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 			item := Overview{Directory: t.repo.Directory != "", Name: t.repo.Name, Role: role, Destination: strings.ToUpper(dest), Count: len(state.Points), Active: state.active(), Failed: state.lastFailed()}
 			if uid == 0 {
 				item.Held = t.repo.Held != nil
+				item.Missing = t.repo.missingAccount()
 				item.ExpiryHold = state.ExpiryHold
 				for _, cp := range t.storageRepo().Copies {
 					item.Copies = append(item.Copies, cp.Label)
@@ -196,29 +200,53 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 	}
 	res.Account = t.repo.Name
 	if t.repo.Held != nil {
-		if q.Action == "activateRecovery" {
-			if uid != 0 || q.ID != t.repo.Name {
+		if uid != 0 {
+			return res, denied
+		}
+		switch q.Action {
+		case "activateRecovery":
+			if q.ID != t.repo.Name {
 				return res, denied
 			}
-			flag := "--confirm-resume"
-			if q.Rebind {
-				flag = "--confirm-rebind"
+			return res, s.resumeHeld(ctx, t, q)
+		case "accountPoints", "restoreMissing":
+			return s.accountRecovery(ctx, t, q)
+		case "cancel", "pauseJob", "resumeJob", "priority":
+			t.mu.Lock()
+			defer t.mu.Unlock()
+			if t.retired || t.managing {
+				return res, busy
 			}
-			if err := activateAccount(ctx, t.repo.Name, flag, q.Approval); err != nil {
-				return res, err
+			err := t.changeJob(t.state, q, 0, time.Now())
+			if err == nil {
+				s.signal()
 			}
-			if err := s.reloadTenant(t.repo.Name); err != nil {
-				return res, err
+			return res, err
+		case "status":
+			info, _ := t.repo.reviewRecovery()
+			info.Missing = t.repo.missingAccount()
+			for _, cp := range t.repo.Copies {
+				info.Copies = append(info.Copies, cp.Label)
 			}
-			s.signal()
+			if jobs := t.view().Jobs; len(jobs) > 0 {
+				j := jobs[0]
+				j.Result = ""
+				info.LastCreation = &j
+			}
+			res.Recovery = &info
 			return res, nil
-		}
-		if q.Action != "status" {
+		default:
 			return res, onHold
 		}
-		info, _ := t.repo.reviewRecovery()
-		res.Recovery = &info
-		return res, nil
+	}
+	if q.Action == "holdMissing" {
+		if uid != 0 {
+			return res, denied
+		}
+		return res, s.holdMissing(t, q)
+	}
+	if q.Action == "status" && uid == 0 && t.repo.missingAccount() {
+		res.HoldApproval = reviewDigest(t.storageRepo().Account)
 	}
 	switch q.Action {
 	case "forwardReview", "restoreForwarders", "forwardUndoReview", "undoForwarders", "mailboxReview", "restoreMailbox", "ftpReview", "restoreFTP", "sslSites", "sslReview", "restoreSSL", "cronReview", "restoreCron", "zones", "dnsReview", "restoreDNS", "mailReview", "mailMessages", "restoreMail", "browse", "compare", "databases", "mailboxes", "fileReview":
@@ -664,7 +692,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), 403)
 		case invalid, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
-		case stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
+		case ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)
 		default:
 			http.Error(w, "Operation unavailable. Check the service log.", 500)

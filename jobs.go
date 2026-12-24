@@ -18,6 +18,7 @@ import (
 )
 
 type Request struct {
+	Confirmation, Reviewed                      string
 	Notices                                     *providerNotices
 	Agree, AcknowledgePolicy                    bool
 	Rules                                       resellerRules
@@ -146,20 +147,20 @@ type State struct {
 	LastRequest, Checked, Indexed          time.Time
 }
 type Tenant struct {
-	resellers      *resellerStore
-	monitors       *monitorService
-	hooks          *hookStore
-	conditions     *conditionStore
-	tickets        map[string]conditionTicket
-	storage        atomic.Pointer[Account]
-	managing       bool
-	groups         *groupStore
-	repo           Repository
-	mu             sync.Mutex
-	state          State
-	cancel         context.CancelFunc
-	browsing       chan struct{}
-	previewWaiting atomic.Bool
+	resellers         *resellerStore
+	monitors          *monitorService
+	hooks             *hookStore
+	conditions        *conditionStore
+	tickets           map[string]conditionTicket
+	storage           atomic.Pointer[Account]
+	managing, retired bool
+	groups            *groupStore
+	repo              Repository
+	mu                sync.Mutex
+	state             State
+	cancel            context.CancelFunc
+	browsing          chan struct{}
+	previewWaiting    atomic.Bool
 }
 type Service struct {
 	notices    noticeStore
@@ -187,7 +188,7 @@ var transient = regexp.MustCompile(`^(capture|export|cronwork)-[0-9]+$`)
 
 func openTenant(r Repository) (*Tenant, error) {
 	if r.Held != nil {
-		return &Tenant{repo: r}, nil
+		return openHeld(r)
 	}
 	// Only the daemon owns these random staging paths. Offline recoveries
 	// and completed downloads have separate names and lifetimes.
@@ -269,6 +270,16 @@ func openTenant(r Repository) (*Tenant, error) {
 }
 
 func (t *Tenant) save(s State) error {
+	if t.retired {
+		return onHold
+	}
+	if t.repo.Held != nil {
+		if err := writeJSON(t.repo.recoveryJournal(), s.Jobs); err != nil {
+			return err
+		}
+		t.state = s
+		return nil
+	}
 	if err := writeJSON(filepath.Join(t.repo.Work, "state.json"), s); err != nil {
 		return err
 	}
@@ -312,7 +323,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	s := t.state
-	if t.managing && q.Action != "scheduled" {
+	if t.retired || t.managing && q.Action != "scheduled" {
 		return busy
 	}
 	if role == "" || role == "Reseller" && (q.grant == "" || q.grant != t.grantStamp(uid) || t.storageRepo().role(uid) != "Reseller") {
@@ -696,6 +707,9 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 }
 
 func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
+	if j.Action == "restoreMissing" {
+		return nil, t.createAccount(ctx, j)
+	}
 	r := t.storageRepo()
 	if r.Held != nil || r.role(j.UID) == "" || !t.liveGrant(*j) || j.Grant != "" && j.capture() && !t.permits(j.UID, "backup", t.view().OnDemand) {
 		return nil, denied

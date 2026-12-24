@@ -20,7 +20,7 @@ func (t *Tenant) claim(parent context.Context, id string, now time.Time) (func()
 	defer t.mu.Unlock()
 	state := t.state
 	i := state.jobIndex(id)
-	if parent.Err() != nil || t.repo.Held != nil || t.managing || t.cancel != nil || i < 0 || !state.Jobs[i].ready(now) {
+	if parent.Err() != nil || t.retired || t.managing || t.cancel != nil || i < 0 || !state.Jobs[i].ready(now) || (t.repo.Held != nil) != (state.Jobs[i].Action == "restoreMissing") {
 		return nil, nil
 	}
 	state.Jobs = slices.Clone(state.Jobs)
@@ -84,7 +84,7 @@ func (j Job) retryable(err error) bool {
 // Only fixed descriptions reach the panel. Command output can contain
 // secrets, repository addresses or filenames private to another operator.
 func problem(j Job, err error) string {
-	for _, issue := range []error{mailFilterFailed, postgresUnavailable, postgresImportFailed, databaseEmpty, databaseUnavailable, databaseChanged, databaseDumpMissing} {
+	for _, issue := range []error{accountPackageInvalid, accountPresent, accountChanged, mailFilterFailed, postgresUnavailable, postgresImportFailed, databaseEmpty, databaseUnavailable, databaseChanged, databaseDumpMissing} {
 		if errors.Is(err, issue) {
 			return issue.Error()
 		}
@@ -157,11 +157,23 @@ func problem(j Job, err error) string {
 func (j *Job) outcome(now time.Time, ctxErr, err error) {
 	j.Finished = now
 	j.State = "Completed"
+	// WHM keeps newly created accounts on hold. The standalone command
+	// reports its completed handoff to existing CLI hooks.
+	if j.Stage == "applyAccount" && j.Action == "restoreMissing" && err == nil {
+		j.State = "Review"
+		j.Unconfirmed = false
+		j.Problem = "Account found. Check the cPanel report for skipped components and verify the restored data before activation."
+		return
+	}
 	if err == nil {
 		return
 	}
 	j.Unconfirmed = errors.Is(err, publicationUnknown)
 	switch {
+	case j.Action == "restoreMissing" && (errors.Is(err, accountUnconfirmed) || j.Stage == "applyAccount" && errors.Is(ctxErr, context.Canceled)):
+		j.State = "Partial"
+		j.Unconfirmed = true
+		j.Problem = accountUnconfirmed.Error()
 	case errors.Is(err, groupChanged) && j.Stage == "replicate":
 		j.State = "Partial"
 		j.Problem = "The primary backup was published. Group membership changed before replication could finish."

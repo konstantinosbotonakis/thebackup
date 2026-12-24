@@ -38,7 +38,7 @@ func (j Job) capture() bool { return j.Action == "backup" || j.Action == "schedu
 func (j Job) pending() bool { return j.State == "Queued" || j.State == "Retrying" }
 func (j Job) active() bool  { return j.pending() || j.State == "Running" }
 func (j Job) committing() bool {
-	return j.Stage == "applyDNS" || j.Stage == "applyCron" || j.Stage == "applySSL" || j.Stage == "applyFTP" || j.Stage == "applyMailbox" || j.Stage == "applyForwarders"
+	return j.Stage == "applyAccount" || j.Stage == "applyDNS" || j.Stage == "applyCron" || j.Stage == "applySSL" || j.Stage == "applyFTP" || j.Stage == "applyMailbox" || j.Stage == "applyForwarders"
 }
 func (j Job) ready(now time.Time) bool { return j.pending() && !j.Paused && !j.RetryAt.After(now) }
 func (s State) active() bool           { return slices.ContainsFunc(s.Jobs, Job.active) }
@@ -278,9 +278,6 @@ func queueWarnings(tenants map[string]*Tenant, now time.Time) []queueWarning {
 func queueItems(tenants map[string]*Tenant, now time.Time) []queueItem {
 	var rows []queueItem
 	for name, t := range tenants {
-		if t.repo.Held != nil {
-			continue
-		}
 		state := t.view()
 		for _, j := range state.Jobs {
 			if j.afterPending() {
@@ -395,7 +392,9 @@ func (s *Service) work(ctx context.Context) {
 		limits := s.limits
 		next := nextSweep
 		captures := 0
-		for _, capture := range running {
+		creating := false
+		for tenant, capture := range running {
+			creating = creating || tenant.repo.Held != nil
 			if capture {
 				captures++
 			}
@@ -414,6 +413,9 @@ func (s *Service) work(ctx context.Context) {
 				}
 				continue
 			}
+			if creating && t.repo.Held != nil {
+				continue
+			}
 			if j.capture() && captures >= limits.BackupWorkers {
 				continue
 			}
@@ -425,6 +427,7 @@ func (s *Service) work(ctx context.Context) {
 			if run == nil {
 				continue
 			}
+			creating = creating || t.repo.Held != nil
 			running[t] = j.capture()
 			if j.capture() {
 				captures++

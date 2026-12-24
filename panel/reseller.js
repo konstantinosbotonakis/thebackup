@@ -45,6 +45,7 @@ const managedMailPath = (path) =>
     path,
   );
 const canRecoverHome = (point, path) =>
+  !active.HoldApproval &&
   !active.Directory &&
   (resellerCan("copy") ||
     ((isAdmin() || state.OriginalRestore) && pointPart(point, "home") && !managedMailPath(path)));

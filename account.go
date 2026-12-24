@@ -250,7 +250,7 @@ func readAccount(dir, name string) (Account, error) {
 	if !a.validReseller() || a.Name != name || name == "root" || !digest.MatchString(a.ID) || !validRepo(a.Repo) {
 		return a, invalid
 	}
-	if a.Held != nil && (!digest.MatchString(a.Held.Snapshot) || a.Held.Policy.validate(a) != nil) {
+	if a.Held != nil && (a.Held.LocalState != "" && !digest.MatchString(a.Held.LocalState) || !digest.MatchString(a.Held.Snapshot) || a.Held.Policy.validate(a) != nil) {
 		return a, invalid
 	}
 	if err = a.validateCopies(); err != nil {
