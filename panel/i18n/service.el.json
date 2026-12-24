@@ -10,7 +10,7 @@
   "Invalid client": "Μη έγκυρο πρόγραμμα-πελάτης",
   "Download unavailable": "Η λήψη δεν είναι διαθέσιμη",
   "The backup service is unavailable.": "Η υπηρεσία αντιγράφων δεν είναι διαθέσιμη.",
-  "This pilot is restricted to the test account and manual backup and recovery.": "Αυτή η πιλοτική εγκατάσταση περιορίζεται στον δοκιμαστικό λογαριασμό, σε χειροκίνητα αντίγραφα και σε ανάκτηση.",
+  "This pilot covers only its own accounts and a shorter list of actions.": "Αυτή η πιλοτική εγκατάσταση καλύπτει μόνο τους δικούς της λογαριασμούς και λιγότερες ενέργειες.",
   "Session ended. Refresh to continue.": "Η σύνδεση έληξε. Ανανεώστε τη σελίδα για να συνεχίσετε.",
   "Operation unavailable. Check the service log.": "Η ενέργεια δεν είναι διαθέσιμη. Ελέγξτε το αρχείο καταγραφής της υπηρεσίας.",
   "Completed": "Ολοκληρώθηκε",

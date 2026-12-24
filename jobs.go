@@ -212,7 +212,7 @@ type Tenant struct {
 	previewWaiting               atomic.Bool
 }
 type Service struct {
-	pilot      *Identity
+	pilot      pilotAccounts
 	orphans    orphanStore
 	activity   activityStore
 	runs       runStore

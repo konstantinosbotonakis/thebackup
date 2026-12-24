@@ -283,10 +283,7 @@ async function load(name = active?.Name ?? lastView().account, next = tab || las
   $("view").inert = false;
   $("nav").inert = false;
   tab = next || (accounts.length > 1 ? "accounts" : "history");
-  if ((active?.Held || active?.Changed) && !["accounts", "vault", "queue", "storage"].includes(tab))
-    tab = "history";
-  if (!active && !setupTabs.includes(tab)) tab = "accounts";
-  if (active && adminTabs.includes(tab) && !isAdmin()) tab = "history";
+  if (!canOpen(tab)) tab = active ? "history" : "accounts";
   accountMenu();
   $("role").textContent = active?.Pilot ? t("pilot") : active?.Role === "Reseller" ? t("reseller") : "";
   if (active?.Pilot) $("security").replaceChildren();

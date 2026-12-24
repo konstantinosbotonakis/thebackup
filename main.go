@@ -13,7 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"os/user"
-
+	"slices"
 	"syscall"
 	"time"
 )
@@ -101,12 +101,13 @@ func run(args []string) error {
 		defer lock.Close()
 		if args[0] == "serve" {
 			if len(args) == 1 {
-				return serve(ctx, "")
+				return serve(ctx, nil)
 			}
-			if len(args) == 3 && args[1] == "--pilot" && username.MatchString(args[2]) && args[2] != "root" {
-				return serve(ctx, args[2])
+			outside := func(name string) bool { return name == "root" || !username.MatchString(name) }
+			if len(args) < 3 || args[1] != "--pilot" || slices.ContainsFunc(args[2:], outside) {
+				return invalid
 			}
-			return invalid
+			return serve(ctx, args[2:])
 		}
 		if args[0] == "add-copy" {
 			if len(args) != 4 {

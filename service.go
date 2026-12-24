@@ -825,8 +825,8 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid request", 400)
 		return
 	}
-	if s.pilot != nil && !s.pilot.permitsPilot(uid, q) {
-		http.Error(w, "This pilot is restricted to the test account and manual backup and recovery.", 403)
+	if s.pilot != nil && !s.pilot.permits(uid, q) {
+		http.Error(w, "This pilot covers only its own accounts and a shorter list of actions.", 403)
 		return
 	}
 	// Authentication covers both transports, notices and download forms.
@@ -950,7 +950,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(res)
 }
 
-func serve(ctx context.Context, pilot string) error {
+func serve(ctx context.Context, pilots []string) error {
 	limits, err := loadLimits()
 	if err != nil {
 		return err
@@ -1000,15 +1000,19 @@ func serve(ctx context.Context, pilot string) error {
 	if err != nil {
 		return err
 	}
-	if pilot != "" {
-		if len(files) != 1 || files[0] != filepath.Join(configDir, pilot+".json") || len(book.Jobs) > 0 || len(svc.hooks.book.Items) > 0 {
+	if len(pilots) > 0 {
+		svc.pilot = pilotAccounts{}
+		for _, name := range pilots {
+			who, owner, e := identify(name)
+			if e != nil || owner != "root" {
+				return denied
+			}
+			svc.pilot[name] = who
+		}
+		// Each named account is enrolled and no other one is.
+		if len(files) != len(svc.pilot) || len(book.Jobs) > 0 || len(svc.hooks.book.Items) > 0 {
 			return denied
 		}
-		who, owner, e := identify(pilot)
-		if e != nil || owner != "root" {
-			return denied
-		}
-		svc.pilot = &who
 	}
 	ids := map[string]bool{}
 	for _, p := range files {
@@ -1035,7 +1039,7 @@ func serve(ctx context.Context, pilot string) error {
 		if err != nil {
 			return err
 		}
-		if svc.pilot != nil && (a.Identity != *svc.pilot || a.Directory != "" || a.Held != nil || a.Reseller != nil || len(a.History) != 0 || len(t.state.Plans) != 0) {
+		if svc.pilot != nil && (a.Identity != svc.pilot[a.Name] || a.Directory != "" || a.Held != nil || a.Reseller != nil || len(a.History) != 0 || len(t.state.Plans) != 0) {
 			return denied
 		}
 		svc.tenants[a.Name] = t

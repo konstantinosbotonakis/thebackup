@@ -1,5 +1,5 @@
 #!/bin/bash
-# Single-account pilot, with two other Linux identities outside the pilot.
+# Pilot with two named accounts and two other Linux identities outside it.
 set -euo pipefail
 test -e /.dockerenv && test ! -e /usr/local/cpanel || exit 1
 mkdir -p /usr/local/thebackup /usr/local/cpanel/scripts /run/thebackup /var/cpanel/users
@@ -7,27 +7,38 @@ mkdir -m 700 /etc/thebackup /var/lib/thebackup
 cp /thebackup /usr/local/thebackup/thebackup
 cp /restic /usr/local/thebackup/restic
 export PATH=/usr/local/thebackup:$PATH
-for u in pilot bystander partner;do
+for u in pilot second bystander partner;do
  adduser -D "$u"
  printf 'USER=%s\nSTARTDATE=123\nOWNER=root\n' "$u" >/var/cpanel/users/"$u"
 done
 cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
 #!/bin/bash
 set -eu
-test "$2" = pilot
-mkdir -p "$3/cpmove-pilot/homedir/site"
-echo original >"$3/cpmove-pilot/homedir/site/file.txt"
+case "$2" in pilot|second);;*)exit 1;;esac
+mkdir -p "$3/cpmove-$2/homedir/site"
+echo "original $2" >"$3/cpmove-$2/homedir/site/file.txt"
 SCRIPT
 chmod 755 /usr/local/cpanel/scripts/pkgacct
 thebackup enrol pilot /var/lib/thebackup/repositories/pilot
-thebackup serve --pilot pilot &
+thebackup enrol second /var/lib/thebackup/repositories/second
+# The named accounts must match the enrolled ones exactly.
+for names in pilot 'pilot root' 'pilot bystander' 'pilot second partner';do
+ if timeout 10 thebackup serve --pilot $names 2>/dev/null;then exit 1;else test $? -ne 124;fi
+done
+thebackup serve --pilot pilot second &
 pid=$!
 trap 'kill "$pid";wait "$pid"' EXIT
 ctl(){ printf '%s' "$2"|su -s /bin/sh "$1" -c /usr/local/thebackup/thebackup\ ctl; }
 deny(){ if "$@" >/dev/null 2>&1;then echo "unexpected success ${BASH_LINENO[0]}";exit 1;fi; }
 for i in $(seq 100);do if test -S /run/thebackup/panel.sock;then break;fi;sleep .1;done
+listed(){ ctl "$1" '{"Action":"list"}'|perl -MJSON::PP -0777 -ne 'my $a=decode_json($_)->{Accounts};die if grep {!$_->{Pilot}} @$a;print join " ",sort map {$_->{Name}} @$a'; }
+test "$(listed root)" = 'pilot second'
+test "$(listed second)" = second
+deny ctl pilot '{"Action":"status","Account":"second"}'
+deny ctl pilot '{"Action":"backup","Account":"second"}'
+deny ctl second '{"Action":"browse","Account":"pilot","ID":"latest"}'
 for u in root pilot;do
- ctl "$u" '{"Action":"list"}'|perl -MJSON::PP -0777 -ne 'my $a=decode_json($_)->{Accounts};die unless @$a==1 && $a->[0]{Pilot} && $a->[0]{Name} eq "pilot"'
+ test "$u" = root || test "$(listed "$u")" = pilot
  for op in enrol discover saveGroup savePlan vaultBackup saveOrphan;do
   deny ctl "$u" "$(printf '{"Account":"pilot","Action":"%s"}' "$op")"
  done
@@ -54,8 +65,11 @@ finish
 id=$(printf %s "$result"|perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
 ctl pilot "$(printf '{"Action":"copy","Account":"pilot","Path":"homedir/site/file.txt","ID":"%s"}' "$id")" >/dev/null
 finish
-grep -qx original /home/pilot/TheBackup-*/file.txt
+grep -qx 'original pilot' /home/pilot/TheBackup-*/file.txt
+! ls -d /home/second/TheBackup-* 2>/dev/null
 sed -i 's/STARTDATE=123/STARTDATE=124/' /var/cpanel/users/pilot
 deny ctl pilot '{"Action":"list"}'
 deny ctl root '{"Action":"list"}'
-echo 'PASS: pilot isolation, real encrypted backup and file restore, changed identity denied'
+deny ctl root '{"Action":"status","Account":"pilot"}'
+test "$(listed second)" = second
+echo 'PASS: pilot isolation between accounts, real encrypted backup and file restore, changed identity denied'

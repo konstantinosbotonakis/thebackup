@@ -1,17 +1,31 @@
 package main
 
-// Pilot mode is opt-in at daemon startup. Check the original identity on
-// every request, including downloads, before consulting the account state.
-func (p Identity) permitsPilot(uid uint32, q Request) bool {
-	if uid != 0 && uid != p.UID || q.Account != "" && q.Account != p.Name || q.LockSet != "" || q.HistoryID != "" || len(q.Targets) > 0 {
+// Pilot mode is opt-in at daemon startup and names every account it covers.
+type pilotAccounts map[string]Identity
+
+// Check the original identity on every request, including downloads, before
+// consulting the account state. The administrator reaches every pilot account,
+// an account only itself.
+func (p pilotAccounts) permits(uid uint32, q Request) bool {
+	if q.LockSet != "" || q.HistoryID != "" || len(q.Targets) > 0 {
 		return false
 	}
-	live, owner, err := identify(p.Name)
-	if err != nil || live != p || owner != "root" {
+	reached := false
+	for name, who := range p {
+		if uid != 0 && uid != who.UID || q.Account != "" && q.Account != name {
+			continue
+		}
+		live, owner, err := identify(name)
+		if err != nil || live != who || owner != "root" {
+			return false
+		}
+		reached = true
+	}
+	if !reached {
 		return false
 	}
 	// The root administrator can also set the schedule, retention and storage
-	// of this one account. The account itself keeps the shorter list below.
+	// of these accounts. An account itself keeps the shorter list below.
 	if uid == 0 {
 		switch q.Action {
 		case "policy", "queuePolicy", "sync", "compact", "copyPoints", "storage", "storageCapacity", "checkStorage", "saveStorage", "removeStorage", "attachStorage", "probeLocation", "saveLocation", "removeLocation":
