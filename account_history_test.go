@@ -65,7 +65,7 @@ func TestHistoryValidation(t *testing.T) {
 	current := testHistoryAccount("alice", "202")
 	old := testHistoryAccount("alice", "101")
 	key := token()
-	old.Copies = []Replica{{"mirror", "/repo/second", key}}
+	old.Copies = []Replica{{Label: "mirror", Repo: "/repo/second", KeyID: key}}
 	old.RepositoryIDs[key] = token()
 	h := recoveryHold{Snapshot: token()}
 	v := historyView{Name: old.Name, Live: &current.Identity, Changed: true, Entries: []historyIdentity{{ID: old.ID}}}

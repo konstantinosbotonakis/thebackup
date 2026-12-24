@@ -26,7 +26,7 @@ function field(value = "", type = "text") {
 
 // A picture of two ends and the line between them. It repeats what the text
 // says, so screen readers skip it.
-function linkPicture(from, to, badge = "lock") {
+function linkPicture(from, to, badge) {
   const node = (n) =>
     div(
       "link-node" + (n.ghost ? " ghost" : ""),
@@ -45,6 +45,10 @@ function linkPicture(from, to, badge = "lock") {
       end.replaceWith(next);
       end = next;
       element.classList.toggle("same", !!n.same);
+    },
+    mark(name) {
+      badge = name;
+      mark.replaceChildren(icon(name));
     },
     phase(name) {
       element.dataset.phase = name;
@@ -123,6 +127,7 @@ async function addLocation({ copy = false, current } = {}) {
       note: t("not_chosen_yet"),
       ghost: true,
     },
+    "arrow",
   );
   const saved = current ? new URL(current.Address.slice(3)) : null;
   const [savedBucket, ...savedFolder] = saved ? saved.pathname.slice(1).split("/") : [""];
@@ -201,6 +206,8 @@ async function addLocation({ copy = false, current } = {}) {
       },
     ],
   };
+  const encryption = encryptionChoice();
+  encryption.box.onchange = () => picture.mark(encryption.box.checked ? "lock" : "arrow");
   let kind = current ? "s3" : "",
     step = current ? 1 : 0,
     connected = "";
@@ -265,6 +272,7 @@ async function addLocation({ copy = false, current } = {}) {
           }),
         ),
       ),
+      ...(copy ? [encryption.label] : []),
     );
   }
   function ask() {
@@ -409,8 +417,7 @@ async function addLocation({ copy = false, current } = {}) {
         box.password.value = box.secret.value = "";
         connected = Location.Name;
       }
-      if (copy)
-        await work(t("creating_the_encrypted_copy"), t("encrypted_copy_created"), () => attach(local))();
+      if (copy) await work(t("creating_the_copy"), t("copy_created"), () => attach(local))();
     } catch (error) {
       if (error.locked || error.privacy) throw error;
       if (!open()) return;
@@ -448,6 +455,7 @@ async function addLocation({ copy = false, current } = {}) {
         Destination: connected,
         Approval: p?.Version,
         Target: freeName(local ? "second" : "offsite", labels),
+        Encrypted: encryption.box.checked,
       },
       account,
     );
@@ -469,7 +477,7 @@ async function addLocation({ copy = false, current } = {}) {
             : t("you_can_now_choose_for_any", { connected }),
       ),
       ...(local ? [el("p", "warn", t("this_is_on_the_same_server"))] : []),
-      ...(copy ? [el("p", "", t("update_the_recovery_vault_so_it"))] : []),
+      ...(copy && encryption.box.checked ? [el("p", "", t("update_the_recovery_vault_so_it"))] : []),
       div(
         "actions",
         ...(copying ? [btn(t("copy_existing_backups_now"), () => submit("sync", {}), "primary")] : []),

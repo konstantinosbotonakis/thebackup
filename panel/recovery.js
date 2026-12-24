@@ -300,6 +300,7 @@ async function vaultView() {
   if (!v.Configured) {
     $("view").append(band(t("no_recovery_vault_linked"), t("vault_text")));
     empty(t("vault_link"), t("use_the_server_command_line_to"));
+    $("view").append(el("p", "muted", t("vault_and_encryption")));
     return;
   }
   const running = ["Running", "Queued"].includes(v.Status);

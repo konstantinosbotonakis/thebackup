@@ -141,7 +141,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		return s.hookAction(q, uid)
 	case "restoreConditions", "saveCondition", "removeCondition":
 		return s.conditions.manage(q, uid)
-	case "copyPoints", "lockedSets", "storage", "storageCapacity", "saveStorage", "removeStorage", "attachStorage", "checkStorage", "probeLocation", "saveLocation", "removeLocation":
+	case "copyPoints", "lockedSets", "storage", "storageCapacity", "saveStorage", "removeStorage", "attachStorage", "encryptStorage", "checkStorage", "probeLocation", "saveLocation", "removeLocation":
 		return s.storageAction(ctx, q, uid)
 	case "accountFilters", "saveAccountFilter", "removeAccountFilter", "previewAccountFilter":
 		return s.filterAction(ctx, q, uid)

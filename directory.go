@@ -45,12 +45,12 @@ func checkDirectory(dir, repo string) error {
 	return nil
 }
 
-func enrolDirectory(ctx context.Context, name, dir, repo string) error {
+func enrolDirectory(ctx context.Context, name, dir, repo string, encrypt bool) error {
 	if !username.MatchString(name) || name == "root" {
 		return invalid
 	}
 	if err := checkDirectory(dir, repo); err != nil {
 		return err
 	}
-	return initialise(ctx, Account{Identity: Identity{Name: name}, ID: token(), Directory: dir, Repo: repo})
+	return initialise(ctx, Account{Identity: Identity{Name: name}, ID: token(), Directory: dir, Repo: repo, Open: !encrypt})
 }

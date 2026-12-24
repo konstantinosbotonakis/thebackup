@@ -30,6 +30,7 @@ type Request struct {
 	MySQLReplace, PostgresReplace, PrepareSwap  bool
 	LockDays                                    int          `json:",omitempty"`
 	LockSet                                     string       `json:",omitempty"`
+	Encrypted                                   bool         `json:",omitempty"`
 	SavedFilter                                 *savedFilter `json:",omitempty"`
 	Session                                     string       `json:",omitempty"`
 	Auth                                        *factorInput `json:",omitempty"`
@@ -1102,11 +1103,12 @@ func (t *Tenant) expire(now time.Time) {
 	}
 }
 
-func enrol(ctx context.Context, name, repo string, allowReseller bool) error {
+func enrol(ctx context.Context, name, repo string, allowReseller, encrypt bool) error {
 	a, err := enrollment(name, repo, allowReseller)
 	if err != nil {
 		return err
 	}
+	a.Open = !encrypt
 	return initialise(ctx, a)
 }
 
@@ -1165,6 +1167,9 @@ func initRepository(ctx context.Context, a *Account) error {
 	id, err := r.initStorage(ctx, false)
 	if err != nil {
 		return fmt.Errorf("repository initialisation failed, key retained in %s: %w", r.Key, err)
+	}
+	if err = r.setEncryption(ctx, !a.Open); err != nil {
+		return fmt.Errorf("repository created, but its encryption could not be set, key retained in %s: %w", r.Key, err)
 	}
 	a.RepositoryIDs = map[string]string{a.ID: id}
 	return nil

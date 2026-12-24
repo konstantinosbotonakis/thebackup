@@ -9,6 +9,7 @@ import (
 
 type Replica struct {
 	Label, Repo, KeyID string
+	Open               bool `json:",omitempty"` // Accepts an empty password.
 }
 
 var incompleteCopy = errors.New("secondary copy failed")
@@ -51,7 +52,7 @@ func (r Repository) namedCopy(label string) (Repository, error) {
 func (r Repository) secondary(cp Replica) Repository {
 	// Keep the original account's hostname filter. restic copy retains it
 	// even though the destination repository uses an independent key.
-	r.Repo = cp.Repo
+	r.Repo, r.Open = cp.Repo, cp.Open
 	r.Key = filepath.Join(configDir, cp.KeyID+".key")
 	return r
 }
@@ -62,22 +63,22 @@ func (r Repository) sourceForCopy(cp Replica) Repository {
 	return dst
 }
 
-func addCopy(ctx context.Context, name, label, dest string) error {
+func addCopy(ctx context.Context, name, label, dest string, encrypt bool) error {
 	a, err := loadAccount(name)
 	if err != nil {
 		return err
 	}
-	_, err = initialiseCopy(ctx, a, label, dest)
+	_, err = initialiseCopy(ctx, a, label, dest, encrypt)
 	if err == nil {
 		fmt.Println("Secondary added. Refresh your recovery vault, restart the service and run Sync copies.")
 	}
 	return err
 }
-func initialiseCopy(ctx context.Context, a Account, label, dest string) (Account, error) {
+func initialiseCopy(ctx context.Context, a Account, label, dest string, encrypt bool) (Account, error) {
 	if a.Held != nil {
 		return a, onHold
 	}
-	cp := Replica{Label: label, Repo: dest, KeyID: token()}
+	cp := Replica{Label: label, Repo: dest, KeyID: token(), Open: !encrypt}
 	a.Copies = append(a.Copies, cp)
 	if err := a.validateCopies(); err != nil {
 		return a, err
@@ -99,6 +100,9 @@ func initialiseCopy(ctx context.Context, a Account, label, dest string) (Account
 	id, err := dst.initStorage(ctx, true)
 	if err != nil {
 		return a, fmt.Errorf("secondary initialisation failed, key retained in %s: %w", dst.Key, err)
+	}
+	if err = dst.setEncryption(ctx, encrypt); err != nil {
+		return a, fmt.Errorf("secondary created, but its encryption could not be set, key retained in %s: %w", dst.Key, err)
 	}
 	if a.RepositoryIDs == nil {
 		a.RepositoryIDs = map[string]string{}

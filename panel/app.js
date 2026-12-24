@@ -588,6 +588,7 @@ async function enrol() {
   };
   who.onchange();
   const details = el("p", "");
+  const encryption = encryptionChoice();
   dest.onchange = () => {
     details.textContent =
       Destinations[dest.selectedIndex].Type === "LOCAL"
@@ -601,6 +602,7 @@ async function enrol() {
       "enrol",
       {
         Destination: dest.value,
+        Encrypted: encryption.box.checked,
         Reseller: share.checked,
         ResellerApproval: share.checked ? ResellerApprovals[name] : "",
         Approval: GroupProfiles?.[dest.value],
@@ -609,7 +611,11 @@ async function enrol() {
     );
     $("dialog").close();
     await load(name, "policy");
-    notice(t("enrolled_update_the_recovery_vault_before", { name }));
+    notice(
+      encryption.box.checked
+        ? t("enrolled_update_the_recovery_vault_before", { name })
+        : t("enrolled_name", { name }),
+    );
   }
   modal(
     "accounts",
@@ -621,6 +627,7 @@ async function enrol() {
       grant,
       access,
       details,
+      encryption.label,
     ),
     div(
       "actions",

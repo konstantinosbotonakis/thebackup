@@ -4205,3 +4205,14 @@ button > svg:last-child:not(:first-child) {
     flex: 1 1 auto;
   }
 }
+.encryption-choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  align-items: start;
+  margin-top: 16px;
+}
+.encryption-choice strong,
+.encryption-choice small {
+  display: block;
+}

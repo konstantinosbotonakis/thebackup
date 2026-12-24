@@ -97,7 +97,7 @@ func (s *Service) enrolMember(ctx context.Context, g GroupJob, who Identity, par
 	if !validRepo(repo) {
 		return nil, invalid
 	}
-	if err = initialise(ctx, Account{Identity: who, ID: id, Repo: repo, Domain: member.Domain}); err != nil {
+	if err = initialise(ctx, Account{Identity: who, ID: id, Repo: repo, Open: true, Domain: member.Domain}); err != nil {
 		return nil, err
 	}
 	if err = s.reloadTenant(who.Name); err != nil {

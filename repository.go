@@ -128,7 +128,11 @@ func (r Repository) runInput(ctx context.Context, dir string, in io.Reader, out 
 	cmd := exec.CommandContext(run, r.Restic, args...)
 	cmd.Stdin = in
 	cmd.Dir = dir
-	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "HOME=/root", "LANG=C", "GOMAXPROCS=2", "RESTIC_REPOSITORY=" + r.Repo, "RESTIC_PASSWORD_FILE=" + r.Key, "RESTIC_CACHE_DIR=" + r.Work + "/cache", "TMPDIR=" + r.Work}, r.credentials()...)
+	key := r.Key
+	if slices.Contains(args, emptyPassword) {
+		key = ""
+	}
+	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "HOME=/root", "LANG=C", "GOMAXPROCS=2", "RESTIC_REPOSITORY=" + r.Repo, "RESTIC_PASSWORD_FILE=" + key, "RESTIC_CACHE_DIR=" + r.Work + "/cache", "TMPDIR=" + r.Work}, r.credentials()...)
 	isolate(cmd)
 	// A rejected path or a full staging disk can stop a consumer early.
 	// Drain dump output so restic can release its shared lock before a

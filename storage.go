@@ -15,7 +15,7 @@ import (
 
 type storageBindingView struct {
 	Account, Label, Type, Destination string
-	Pinned                            bool
+	Pinned, Open                      bool
 	Limits                            storageLimits
 	Version                           string
 	Held                              bool
@@ -140,7 +140,7 @@ func (s *Service) storageView(book storageBook) storageView {
 		return destination
 	}
 	add := func(r Repository, label string) {
-		row := storageBindingView{Account: r.Name, Label: label, Type: backend(r.Repo), Pinned: r.expectedID() != "", Held: r.Held != nil, Destination: location(r.Repo), Address: shownAddress(r.Repo)}
+		row := storageBindingView{Account: r.Name, Label: label, Type: backend(r.Repo), Pinned: r.expectedID() != "", Open: r.Open, Held: r.Held != nil, Destination: location(r.Repo), Address: shownAddress(r.Repo)}
 		row.Limits = effectiveLimits(matchesStorage(book.rules, r.Repo))
 		row.Version = r.capacityVersion(row.Limits)
 		v.Repositories = append(v.Repositories, row)
@@ -272,6 +272,22 @@ func prepareStorage(base string) error {
 	return nil
 }
 
+// currentAccount reloads the configuration before a change to its storage.
+func (t *Tenant) currentAccount(name string) (Account, error) {
+	a, err := loadAccount(name)
+	if err != nil || a.Held != nil || a.ID != t.repo.ID || a.Identity != t.repo.Identity {
+		return a, denied
+	}
+	if a.Directory != "" {
+		if checkDirectory(a.Directory, a.Repo) != nil {
+			return a, denied
+		}
+	} else if who, _, err := identify(a.Name); err != nil || who != a.Identity {
+		return a, denied
+	}
+	return a, nil
+}
+
 func (s *Service) attachStorage(ctx context.Context, t *Tenant, book storageBook, q Request) error {
 	p, ok := book.profiles[q.Destination]
 	if !ok || p.Version != q.Approval || !book.available(p) {
@@ -280,17 +296,9 @@ func (s *Service) attachStorage(ctx context.Context, t *Tenant, book storageBook
 	if !username.MatchString(q.Target) {
 		return invalid
 	}
-	a, err := loadAccount(q.Account)
-	if err != nil || a.Held != nil || a.ID != t.repo.ID || a.Identity != t.repo.Identity {
-		return denied
-	}
-	if a.Directory == "" {
-		who, _, err := identify(a.Name)
-		if err != nil || who != a.Identity {
-			return denied
-		}
-	} else if checkDirectory(a.Directory, a.Repo) != nil {
-		return denied
+	a, err := t.currentAccount(q.Account)
+	if err != nil {
+		return err
 	}
 	if inside(p.base, a.Repo) {
 		return storageInUse
@@ -307,7 +315,7 @@ func (s *Service) attachStorage(ctx context.Context, t *Tenant, book storageBook
 	if err = prepareStorage(p.base); err != nil {
 		return err
 	}
-	next, err := initialiseCopy(ctx, a, q.Target, dest)
+	next, err := initialiseCopy(ctx, a, q.Target, dest, q.Encrypted)
 	if err != nil {
 		return err
 	}
@@ -320,7 +328,7 @@ func (s *Service) storageAction(ctx context.Context, q Request, uid uint32) (Res
 	if uid != 0 {
 		return result, denied
 	}
-	write := q.Action == "saveStorage" || q.Action == "removeStorage" || q.Action == "attachStorage" || q.Action == "probeLocation" || q.Action == "saveLocation" || q.Action == "removeLocation"
+	write := q.Action == "saveStorage" || q.Action == "removeStorage" || q.Action == "attachStorage" || q.Action == "encryptStorage" || q.Action == "probeLocation" || q.Action == "saveLocation" || q.Action == "removeLocation"
 	if write {
 		lock, err := acquire("enrol.lock")
 		if err != nil {
@@ -358,13 +366,13 @@ func (s *Service) storageAction(ctx context.Context, q Request, uid uint32) (Res
 		s.queueMu.Lock()
 		defer s.queueMu.Unlock()
 		return result, s.removeLocation(book, q)
-	case "checkStorage", "attachStorage", "copyPoints", "lockedSets":
+	case "checkStorage", "attachStorage", "encryptStorage", "copyPoints", "lockedSets":
 		t := s.registry()[q.Account]
 		if t == nil || t.repo.Held != nil {
 			return result, denied
 		}
 		t.mu.Lock()
-		if t.retired || t.managing || t.cancel != nil || q.Action == "attachStorage" && t.state.active() {
+		if t.retired || t.managing || t.cancel != nil || write && t.state.active() {
 			t.mu.Unlock()
 			return result, busy
 		}
@@ -375,6 +383,9 @@ func (s *Service) storageAction(ctx context.Context, q Request, uid uint32) (Res
 		defer cancel()
 		if q.Action == "attachStorage" {
 			return result, s.attachStorage(ctx, t, book, q)
+		}
+		if q.Action == "encryptStorage" {
+			return result, s.encryptStorage(ctx, t, q)
 		}
 		r := t.storageRepo()
 		if q.Target != "" || q.Action == "copyPoints" {

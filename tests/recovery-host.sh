@@ -210,6 +210,8 @@ deny thebackup recovery rebuild alice remote --confirm-new-primary
 rebuilt=$(thebackup points alice | perl -MJSON::PP -0777 -ne 'print decode_json($_)->[0]{ID}')
 rebuiltArchive=$(thebackup archive alice "$rebuilt")
 cmp "$savedArchive" "$rebuiltArchive"
+# The rebuilt primary keeps the choice of the original, open without a key.
+RESTIC_CACHE_DIR=/tmp/open-cache restic -r "$(ls -d /var/lib/thebackup/repositories/rebuilt-alice-*)" --insecure-no-password --no-lock snapshots --json|grep -q "$rebuilt"
 echo 'PASS: archive remained byte-identical across independent keys and a rebuilt primary'
 copy=$(thebackup recover alice "$rebuilt")
 grep -qx 'synthetic file' "$copy/homedir/site/index.php"

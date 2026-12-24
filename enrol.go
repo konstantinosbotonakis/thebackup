@@ -150,6 +150,7 @@ func (s *Service) provision(ctx context.Context, q Request) error {
 	if a.Reseller != nil && q.ResellerApproval != s.resellers.snapshot().enrollmentApproval(a.Identity, *a.Reseller) {
 		return resellerChanged
 	}
+	a.Open = !q.Encrypted
 	if err = prepareStorage(base); err != nil {
 		return err
 	}

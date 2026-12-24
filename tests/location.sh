@@ -84,6 +84,39 @@ printf %s "$state"|field '$d->{Protection}{Next}=~/T01:15:00Z$|T03:15:00/?1:0'|g
 printf %s "$state"|field '$d->{Protection}{Copies}[0]{Label}eq"offsite"&&$d->{Protection}{Copies}[0]{Time}&&!$d->{Protection}{Copies}[0]{Behind}&&!$d->{State}{Copied}?1:0'|grep -qx 1
 ctl alice '{"Action":"status","Account":"alice"}'|field '$d->{Protection}{Copies}[0]{Time}&&!exists $d->{Protection}{Copies}[0]{Label}&&!exists $d->{Protection}{Copies}[0]{Kind}?1:0'|grep -qx 1
 echo 'PASS: schedule and retention survive a restart, backup copied to the SFTP location and verified'
+# Backups open without any key until the administrator chooses encryption.
+main=/var/lib/thebackup/repositories/alice far=$(ls -d /home/box/backups/thebackup/alice-*)
+opens(){ RESTIC_CACHE_DIR=/tmp/cache restic -r "$1" --insecure-no-password --no-lock snapshots --json 2>/dev/null|grep -q '"id"'; }
+label(){ ctl root '{"Action":"storage","Account":"alice"}'|field '(grep {$_->{Label} eq "'"$1"'"} @{$d->{Storage}{Repositories}})[0]->{Open}?"open":"encrypted"'; }
+change(){ printf '{"Action":"encryptStorage","Account":"alice","Target":"%s","Encrypted":%s}' "$1" "$2"; }
+both(){ test "$(label "$1")" = "$3";if [[ $3 = open ]];then opens "$2";else if opens "$2";then exit 1;fi;fi; }
+both '' "$main" open;both offsite "$far" open
+restic -r "$far" --insecure-no-password --no-lock --no-cache restore latest --target /tmp/elsewhere >/dev/null
+find /tmp/elsewhere -name file.txt -exec cat {} +|grep -qx original
+refuse . alice "$(change offsite true)"
+ctl root "$(change offsite true)" >/dev/null
+both offsite "$far" encrypted;both '' "$main" open
+ctl root '{"Action":"backup","Account":"alice"}' >/dev/null
+finish
+ctl root '{"Action":"checkStorage","Account":"alice","Target":"offsite"}'|field '$d->{StorageCheck}{Points}'|grep -qx 2
+# A change that fails half way must never call an open repository encrypted.
+keys(){ chown "$1" "$far/keys";chmod "$2" "$far/keys"; }
+keys root 755
+if ctl root "$(change offsite false)" >/dev/null 2>&1;then exit 1;fi
+both offsite "$far" encrypted
+keys box 700
+ctl root "$(change offsite false)" >/dev/null
+both offsite "$far" open
+keys root 755
+if ctl root "$(change offsite true)" >/dev/null 2>&1;then exit 1;fi
+both offsite "$far" open
+keys box 700
+ctl root "$(change offsite true)" >/dev/null
+ctl root "$(change '' true)" >/dev/null
+kill "$pid";wait "$pid"||:
+start
+both offsite "$far" encrypted;both '' "$main" encrypted
+echo 'PASS: backups open without a key by default, encryption can be switched and an interrupted change stays honest'
 kill "$(cat /tmp/sshd.pid)";sleep .3;rm -f /tmp/sshd.pid
 host
 refuse . root '{"Action":"checkStorage","Account":"alice","Target":"offsite"}'

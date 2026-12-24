@@ -2,7 +2,7 @@
 
 # TheBackup
 
-TheBackup 0.1.0 is a development build by Konstantinos Botonakis, licensed under [MIT](LICENSE). It uses a Go service and [restic](https://restic.net/) to store encrypted recovery points in a separate repository for each hosting account.
+TheBackup 0.1.0 is a development build by Konstantinos Botonakis, licensed under [MIT](LICENSE). It uses a Go service and [restic](https://restic.net/) to store recovery points in a separate repository for each hosting account. Encryption is optional and off by default.
 
 **Use a disposable lab only.** The Linux tests use a synthetic account package. A real cPanel installation, a complete account restore and a disaster recovery drill still need verification. Keep your existing backups and recovery process in place.
 
@@ -85,17 +85,37 @@ Choose **Backup format** in WHM **Settings** for the default job, or in the edit
 
 | Format | What the repository stores | When to use it |
 | --- | --- | --- |
-| Incremental | Encrypted file snapshots with block reuse | Routine backups. Prepare a tar or gzip archive when needed. |
+| Incremental | File snapshots with block reuse | Routine backups. Prepare a tar or gzip archive when needed. |
 | Archived (.tar) | A browsable snapshot and a verified tar file | Keep a ready-to-export package without gzip processing. |
 | Compressed (.tar.gz) | A browsable snapshot and a verified gzip-compressed tar file | Keep a smaller download for compressible data. |
 
-An archive uses the exact files in the filtered snapshot. The service streams it into encrypted storage and reads it back to check its size and SHA-256 digest. This costs additional storage, CPU and repository traffic. Already compressed content may gain little from gzip. The archive and file tree share a recovery point, pin and expiry. Changing the format starts a separate retention history.
+An archive uses the exact files in the filtered snapshot. The service streams it into the repository and reads it back to check its size and SHA-256 digest. This costs additional storage, CPU and repository traffic. Already compressed content may gain little from gzip. The archive and file tree share a recovery point, pin and expiry. Changing the format starts a separate retention history.
 
 In **Recovery points**, an administrator can choose **Download archive** for a full account, a partial selection or a server directory. A stored archive shows its size and SHA-256 digest. Selecting a different format builds a new download from the file tree. Account users and authorised resellers can choose **Download home** for the home files saved in that recovery point. They cannot request the full account package.
 
 **Exported files are unencrypted.** Keep them private. Only the requesting operator can fetch a prepared download in **Activity**, for up to 30 minutes. Offline exports stay in the administrator’s private staging directory until removed.
 
 Archive creation rejects unsafe paths, absolute or escaping links, and unsupported file types. A rejected archive job does not publish a recovery point. Check the source and use incremental backups if you need to preserve such entries. If a previously stored archive goes missing, file recovery remains available. Check the repository before relying on its contents or rebuilding a primary.
+
+### Encryption
+
+New backups are not encrypted unless you choose it. They open on any server without a key, even if the original server is lost. Anyone who can read the files in that storage place can open them too, including websites, databases, email and passwords. Transfers over SFTP and HTTPS are encrypted either way.
+
+- To encrypt from the start, tick **Encrypt these backups** when you enrol an account or add a second copy. On the command line, add `--encrypt` to `enrol`, `enrol-directory` or `add-copy`. Accounts enrolled automatically by a shared job start without encryption.
+- To change it later, open **Storage**, select the place and choose **Encrypt** or **Remove encryption**. Each place has its own setting. Existing backups stay where they are and nothing is copied again.
+- Encrypted backups open only with this server’s key. Keep a recovery vault for them, or they are lost with the server.
+- Encrypting later stops new readers. Someone who already had access to the files may still be able to open them. Add a new encrypted copy if that matters.
+
+Repositories always use restic’s own format, so the files on the storage are not a plain folder of websites. Without encryption the repository also accepts an empty password. Repositories created before this option stay encrypted until you change them. A read-only storage place must be active before you can switch.
+
+To open an unencrypted backup without TheBackup, install [restic](https://restic.net/) and use the address shown in **Storage**:
+
+```sh
+restic -r "$ADDRESS" --insecure-no-password snapshots
+restic -r "$ADDRESS" --insecure-no-password restore latest --target /root/recovered
+```
+
+The restored folder contains the cPanel account package, with the home folder and the database dumps.
 
 ### Shared jobs across cPanel accounts
 
@@ -185,7 +205,7 @@ Resolution removes the retained staging package and records your check. It never
    - **Folder on this server.** Choose a folder that only root can write to, preferably on another disk.
 
    An SFTP password is used once to add TheBackup’s own public key to `.ssh/authorized_keys`. It is not stored. **More options** changes the folder and the name. TheBackup tests the connection before it saves anything. If a step fails, that step shows the reason from the server. **Remove** forgets an unused location and leaves its files in place. **New subfolder** creates a separate `thebackup-NAME` folder with its own limits under an existing location. You can still define locations by hand in `/etc/thebackup/destinations`, including SSH aliases from root’s configuration.
-2. **Add a second copy** creates a new encrypted repository with its own key, without restarting the service. Locations that are already connected appear first. Back up the updated recovery vault and keep its key separately.
+2. **Add a second copy** creates a new repository with its own key, without restarting the service. Locations that are already connected appear first. If you encrypt the copy, back up the updated recovery vault and keep its key separately.
 3. Choose **Copy existing backups now**, or **Sync copies** later. Check **Activity** for the result, then **Storage → Check storage** for the identity and recovery point count. A successful connection only confirms that the repository opens and its metadata can be read. Use **Settings → Check all data** to read every block in the primary.
 4. To recover when the primary is unavailable, choose **Recovery points** beside the secondary. Select a point, choose the archive format and collect the download in **Activity** within 30 minutes. Only the requesting administrator can fetch it. For accounts on a disaster recovery hold, use the offline commands below.
 
@@ -806,6 +826,8 @@ After an interruption, check the transfer in cPanel before retrying. TheBackup n
 
 ### Save recovery settings
 
+The recovery vault keeps the keys of encrypted backups and the settings of this server. Backups without encryption open without it.
+
 Use a separate local or SFTP repository for the recovery vault. Keep an independent off-site copy of the high-entropy password file. The local file must contain at least 32 bytes, be private to root and live outside `/etc/thebackup`. Keep SSH keys and host verification records separately. Supply repository locations and password file paths through the shell variables shown below. Never put passwords in the repository URL.
 
 ```sh
@@ -892,7 +914,7 @@ The `manageBackupJob` and `manageAccountFilter` help entries describe OR within 
 
 | Area | Current coverage | Still to verify or implement |
 | --- | --- | --- |
-| Account backup | Named jobs, selected components, database name and size filters, file rules, mail folder exclusions, multiple schedules, independent retention, encrypted snapshots, directory jobs, tar and gzip archives | Licensed cpmove package and restore compatibility |
+| Account backup | Named jobs, selected components, database name and size filters, file rules, mail folder exclusions, multiple schedules, independent retention, optional encryption, directory jobs, tar and gzip archives | Licensed cpmove package and restore compatibility |
 | Shared jobs | Saved and inline filters, per-job change previews, job duplication, tags, automatic enrolment, schedule tracking, linked backup and clone jobs with delays and paused recovery | Licensed quota and suspension behaviour, delegated management and encryption-state filters |
 | Destinations | WHM profiles, connection limits, local and SFTP capacity checks, S3 object measurements and budgets, Compliance Object Lock, recovery from protected versions, read-only and disabled modes, repository identity checks, secondary setup and recovery | Hosted provider and lifecycle acceptance, provider-specific quotas, additional destination types and delegated permissions |
 | Account cloning | Paired SSH receivers, account filters, scheduled and manual runs, component and path exclusions, encrypted block reuse after interruption, guarded refresh, suspension, owner and package overrides, monitoring, per-account and whole-job hooks | Licensed cPanel transfer and refresh, separate database user selection, delegated management and multiple receivers per job |
@@ -903,7 +925,7 @@ The `manageBackupJob` and `manageAccountFilter` help entries describe OR within 
 | Database users | Separate MySQL, MariaDB and PostgreSQL inventories, login creation, selected grants, restored copies, JSON export and guarded undo | Licensed UAPI behaviour, credential portability, nonstandard role and object permissions |
 | Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, per-job monitoring, queue wait and backup age warnings, immediate and daily email alerts, notes, provider-defined restore conditions, per-account and whole-job hooks, shared run history, recent jobs, timed and indefinite protection, retention and integrity checks | Additional notification providers and advanced permissions |
 | Two-step verification | Authenticator setup, server policy, one-use recovery codes, protected CLI and downloads, revocation and replacement-host enrolment | Licensed WHM and cPanel session behaviour, interaction with native panel MFA |
-| Privacy | Provider agreements and privacy policies, per-user acknowledgements, fresh approval after changes or server replacement, age-based activity and cleared alert cleanup | Verified termination-based erasure and user-managed encryption options |
+| Privacy | Provider agreements and privacy policies, per-user acknowledgements, fresh approval after changes or server replacement, age-based activity and cleared alert cleanup, optional encryption per storage place | Verified termination-based erasure and encryption keys managed by the account user |
 | Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs and full server rebuild |
 | Reseller access | Explicit owner links, 25 permissions, server defaults, locked denials, account overrides and revocation | Delegated administration, licensed WHM access controls and session tests |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, panel acceptance |

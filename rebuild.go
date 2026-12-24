@@ -150,6 +150,9 @@ func rebuild(ctx context.Context, name, label string) error {
 	if err = r.run(ctx, r.Work, nil, "check", "--read-data"); err != nil {
 		return err
 	}
+	if err = r.setEncryption(ctx, !a.Open); err != nil {
+		return err
+	}
 	points, err := r.snapshots(ctx)
 	if err != nil {
 		return err

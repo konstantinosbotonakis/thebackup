@@ -28,7 +28,7 @@ func (p pilotAccounts) permits(uid uint32, q Request) bool {
 	// and recovery vault of these accounts. An account itself keeps the shorter list below.
 	if uid == 0 {
 		switch q.Action {
-		case "policy", "queuePolicy", "sync", "compact", "copyPoints", "storage", "storageCapacity", "checkStorage", "saveStorage", "removeStorage", "attachStorage", "probeLocation", "saveLocation", "removeLocation", "vaultStatus", "vaultSchedule", "vaultBackup":
+		case "policy", "queuePolicy", "sync", "compact", "copyPoints", "storage", "storageCapacity", "checkStorage", "saveStorage", "removeStorage", "attachStorage", "encryptStorage", "probeLocation", "saveLocation", "removeLocation", "vaultStatus", "vaultSchedule", "vaultBackup":
 			return true
 		}
 	}

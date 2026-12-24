@@ -534,6 +534,42 @@ function storageMap(stores, profiles) {
     sheet,
   ];
 }
+// The choice beside every new place for backups. Off unless someone ticks it.
+function encryptionChoice() {
+  const box = el("input", "");
+  box.type = "checkbox";
+  const label = el(
+    "label",
+    "encryption-choice",
+    box,
+    div("", el("strong", "", t("encrypt_these_backups")), el("small", "", t("encryption_explained"))),
+  );
+  return { box, label };
+}
+function editEncryption(r) {
+  const encrypt = r.Open;
+  modal(
+    encrypt ? "lock" : "problem",
+    encrypt ? t("encrypt_backups_now") : t("remove_encryption_now"),
+    el("p", "modal-note", r.Account + " · " + (r.Label || t("primary"))),
+    el("p", "", encrypt ? t("only_this_server_opens_them") : t("anyone_with_the_files_opens_them")),
+    el("p", "", encrypt ? t("earlier_readers_can_keep_access") : t("nothing_is_copied_again")),
+    div(
+      "actions",
+      btn(t("cancel"), () => $("dialog").close()),
+      btn(
+        encrypt ? t("encrypt") : t("remove_encryption"),
+        async () => {
+          await api("encryptStorage", { Target: r.Label, Encrypted: encrypt }, r.Account);
+          $("dialog").close();
+          await load();
+          notice(encrypt ? t("backups_are_encrypted") : t("backups_open_without_a_key"));
+        },
+        "primary",
+      ),
+    ),
+  );
+}
 function placeSheet({ r, profile, tone, status, title, free, points }, profiles) {
   const facts = div("facts");
   const show = (...items) =>
@@ -546,6 +582,7 @@ function placeSheet({ r, profile, tone, status, title, free, points }, profiles)
     [free ? bytes(free) : "", t("fact_free")],
     [points ? points.toLocaleString(locale) : "", t("recovery_points_2")],
     [profile?.Accounts ? profile.Accounts.toLocaleString(locale) : "", t("fact_accounts")],
+    [r.Open ? t("encryption_off") : t("encryption_on"), t("encryption")],
   ];
   show(...known);
   const result = el(
@@ -570,6 +607,7 @@ function placeSheet({ r, profile, tone, status, title, free, points }, profiles)
           [c.Points.toLocaleString(locale), t("recovery_points_2")],
           [bytes(c.Referenced), t("fact_stored")],
           [c.Points ? when(c.Latest) : "", t("fact_latest")],
+          known[3],
         );
       } catch (error) {
         result.className = "why";
@@ -606,6 +644,9 @@ function placeSheet({ r, profile, tone, status, title, free, points }, profiles)
       ...(r.Label && usable ? [btn(t("recovery_points_2"), () => browseCopy(r), "", "history")] : []),
       ...(r.Type === "s3" && r.Pinned && usable && r.Limits.LockDays
         ? [btn(t("protected_sets"), () => protectedHistory(r), "", "lock")]
+        : []),
+      ...(usable && !r.Limits.ReadOnly
+        ? [btn(r.Open ? t("encrypt") : t("remove_encryption"), () => editEncryption(r), "", "lock")]
         : []),
       ...(profile && !profile.Changed ? [btn(t("place_limits"), () => editStorage(profiles, profile))] : []),
     ),

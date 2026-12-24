@@ -50,6 +50,7 @@ type Account struct {
 	RepositoryIDs   map[string]string `json:",omitempty"`
 	Held            *recoveryHold     `json:",omitempty"`
 	Copies          []Replica         `json:",omitempty"`
+	Open            bool              `json:",omitempty"` // The primary accepts an empty password.
 	Directory       string            `json:",omitempty"`
 	Identity
 	ID       string

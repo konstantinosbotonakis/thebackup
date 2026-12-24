@@ -33,7 +33,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: thebackup version | panel | ctl [--verify|--code-fd 3] | serve | clone-add LABEL SSH_ALIAS | clone-disable LABEL | clone-allow SOURCE [--refresh] USER... | clone-deny SOURCE | clone-status SOURCE USER | clone-resolve SOURCE USER RUN --confirm-verified|--confirm-no-account | reset-root-mfa --confirm-lost-device | enrol USER REPOSITORY [--reseller] | enrol-directory NAME PATH REPOSITORY | add-copy USER LABEL REPOSITORY | locked-sets USER [LABEL] | locked-points USER SET [LABEL] | recover-locked USER SET SNAPSHOT [LABEL] | points USER [LABEL] | recover USER SNAPSHOT [LABEL] | archive USER SNAPSHOT [LABEL] [--tar|--gzip] | restore-missing USER SNAPSHOT [LABEL] --confirm-new-account [--accept-conditions REVIEW] | vault init|backup|points|inspect|recover|import REPO PASSWORD_FILE [SNAPSHOT] [--confirm-empty-host] | vault schedule REPO PASSWORD_FILE HH:MM|off | vault status | recovery status | recovery rebuild NAME LABEL --confirm-new-primary | recovery activate NAME --confirm-resume|--confirm-rebind REVIEW")
+		return errors.New("usage: thebackup version | panel | ctl [--verify|--code-fd 3] | serve | clone-add LABEL SSH_ALIAS | clone-disable LABEL | clone-allow SOURCE [--refresh] USER... | clone-deny SOURCE | clone-status SOURCE USER | clone-resolve SOURCE USER RUN --confirm-verified|--confirm-no-account | reset-root-mfa --confirm-lost-device | enrol USER REPOSITORY [--reseller] [--encrypt] | enrol-directory NAME PATH REPOSITORY [--encrypt] | add-copy USER LABEL REPOSITORY [--encrypt] | locked-sets USER [LABEL] | locked-points USER SET [LABEL] | recover-locked USER SET SNAPSHOT [LABEL] | points USER [LABEL] | recover USER SNAPSHOT [LABEL] | archive USER SNAPSHOT [LABEL] [--tar|--gzip] | restore-missing USER SNAPSHOT [LABEL] --confirm-new-account [--accept-conditions REVIEW] | vault init|backup|points|inspect|recover|import REPO PASSWORD_FILE [SNAPSHOT] [--confirm-empty-host] | vault schedule REPO PASSWORD_FILE HH:MM|off | vault status | recovery status | recovery rebuild NAME LABEL --confirm-new-primary | recovery activate NAME --confirm-resume|--confirm-rebind REVIEW")
 	}
 	switch args[0] {
 	case "version":
@@ -109,22 +109,26 @@ func run(args []string) error {
 			}
 			return serve(ctx, args[2:])
 		}
+		encrypt := args[len(args)-1] == "--encrypt"
+		if encrypt {
+			args = args[:len(args)-1]
+		}
 		if args[0] == "add-copy" {
 			if len(args) != 4 {
 				return invalid
 			}
-			return addCopy(ctx, args[1], args[2], args[3])
+			return addCopy(ctx, args[1], args[2], args[3], encrypt)
 		}
 		if args[0] == "enrol-directory" {
 			if len(args) != 4 {
 				return invalid
 			}
-			return enrolDirectory(ctx, args[1], args[2], args[3])
+			return enrolDirectory(ctx, args[1], args[2], args[3], encrypt)
 		}
 		if len(args) != 3 && (len(args) != 4 || args[3] != "--reseller") {
 			return invalid
 		}
-		return enrol(ctx, args[1], args[2], len(args) == 4)
+		return enrol(ctx, args[1], args[2], len(args) == 4, encrypt)
 	case "recovery":
 		return recoveryCommand(ctx, args[1:])
 	case "vault":

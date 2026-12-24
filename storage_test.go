@@ -93,7 +93,7 @@ func TestStorageScopeAndRedaction(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
-	for _, action := range []string{"storage", "saveStorage", "removeStorage", "attachStorage", "checkStorage"} {
+	for _, action := range []string{"storage", "saveStorage", "removeStorage", "attachStorage", "encryptStorage", "checkStorage"} {
 		for _, uid := range []uint32{22, 33} {
 			if _, err := svc.dispatch(t.Context(), Request{Action: action, Account: "alice"}, uid); err != denied {
 				t.Fatal("non-admin", action)

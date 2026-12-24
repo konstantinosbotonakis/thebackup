@@ -27,6 +27,7 @@ type priorAccount struct {
 	ID, Repo      string
 	RepositoryIDs map[string]string
 	Copies        []Replica
+	Open          bool `json:",omitempty"`
 	Hold          recoveryHold
 	Domain        string `json:",omitempty"`
 	Archived      time.Time
@@ -35,7 +36,7 @@ type priorAccount struct {
 }
 
 func (p priorAccount) account() Account {
-	return Account{Origin: p.Origin, Identity: p.Identity, ID: p.ID, Repo: p.Repo, Copies: p.Copies, RepositoryIDs: p.RepositoryIDs, Held: &p.Hold, SeparateEnv: true, Domain: p.Domain}
+	return Account{Origin: p.Origin, Identity: p.Identity, ID: p.ID, Repo: p.Repo, Copies: p.Copies, Open: p.Open, RepositoryIDs: p.RepositoryIDs, Held: &p.Hold, SeparateEnv: true, Domain: p.Domain}
 }
 func (a Account) generations() []Account {
 	all := make([]Account, 1, len(a.History)+1)
@@ -247,7 +248,7 @@ func rotateHistory(a Account, hold recoveryHold, view historyView, selected stri
 	if view.Name != a.Name || len(view.Entries) == 0 || view.Entries[0].ID != a.ID || view.Busy {
 		return Account{}, accountChanged
 	}
-	prior := priorAccount{Origin: a.Origin, Identity: a.Identity, ID: a.ID, Repo: a.Repo, Copies: a.Copies, RepositoryIDs: a.RepositoryIDs, Domain: a.Domain,
+	prior := priorAccount{Origin: a.Origin, Identity: a.Identity, ID: a.ID, Repo: a.Repo, Copies: a.Copies, Open: a.Open, RepositoryIDs: a.RepositoryIDs, Domain: a.Domain,
 		Hold: hold, Archived: now.UTC(), Count: view.Entries[0].Count, Latest: view.Entries[0].Latest}
 	histories := slices.Clone(a.History)
 	var next Account
@@ -346,7 +347,7 @@ func (s *Service) switchHistory(ctx context.Context, t *Tenant, q Request) error
 			return err
 		}
 		id := token()
-		newAccount := Account{ID: id, Identity: *view.Live, Domain: view.Domain, Repo: strings.TrimSuffix(base, "/") + "/" + a.Name + "-" + id}
+		newAccount := Account{ID: id, Open: a.Open, Identity: *view.Live, Domain: view.Domain, Repo: strings.TrimSuffix(base, "/") + "/" + a.Name + "-" + id}
 		init, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
 		if err = initRepository(init, &newAccount); err != nil {
