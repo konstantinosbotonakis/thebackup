@@ -313,6 +313,7 @@ function render() {
         div(
           "actions",
           btn(t("enrol_account"), enrol, "primary", "plus"),
+          btn(t("bring_accounts_back"), () => addLocation({ find: true }), "", "history"),
           btn(
             t("new_shared_job"),
             () => {
@@ -646,6 +647,7 @@ function overview() {
       btn(t("refresh"), () => load()),
       ...(isAdmin()
         ? [
+            btn(t("bring_accounts_back"), () => addLocation({ find: true })),
             ...(accounts.some(reassignable) ? [btn(t("reassign_histories"), () => reassignHistories())] : []),
             resellerButton(),
             noticesButton(),

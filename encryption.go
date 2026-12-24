@@ -12,13 +12,13 @@ import (
 // The service always opens a repository with its own random key. Without
 // encryption the repository accepts an empty password too, so any server can
 // read the backups with nothing but the files. Encryption takes that away.
-const emptyPassword = "--insecure-no-password"
-
+//
 // openKey identifies the empty password. It returns nothing when only a real
 // key opens the repository.
 func (r Repository) openKey(ctx context.Context) (string, error) {
 	var out bounded
-	err := r.run(ctx, r.Work, &out, "key", "list", "--json", "--no-cache", emptyPassword)
+	r.keyless = true
+	err := r.run(ctx, r.Work, &out, "key", "list", "--json", "--no-cache")
 	var failure *exec.ExitError
 	if errors.As(err, &failure) && failure.ExitCode() == 12 {
 		return "", nil

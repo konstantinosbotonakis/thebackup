@@ -228,6 +228,50 @@ func (s *objectStore) walk(ctx context.Context, visit func(string, uint64) error
 	return capacityUnavailable
 }
 
+// folders lists the names directly under the prefix without their contents.
+func (s *objectStore) folders(ctx context.Context) ([]string, error) {
+	query := url.Values{"list-type": {"2"}, "encoding-type": {"url"}, "prefix": {s.prefix}, "delimiter": {"/"}, "max-keys": {"1000"}}
+	var names []string
+	for range 100 {
+		response, err := s.fetch(ctx, http.MethodGet, "", query, nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		var page struct {
+			XMLName                             xml.Name `xml:"ListBucketResult"`
+			EncodingType, NextContinuationToken string
+			IsTruncated                         bool
+			CommonPrefixes                      []struct{ Prefix string }
+		}
+		err = xml.NewDecoder(io.LimitReader(response.Body, 5<<20)).Decode(&page)
+		response.Body.Close()
+		if err != nil {
+			return nil, capacityUnavailable
+		}
+		for _, p := range page.CommonPrefixes {
+			name := p.Prefix
+			if page.EncodingType == "url" {
+				if name, err = url.PathUnescape(name); err != nil {
+					return nil, capacityUnavailable
+				}
+			}
+			name, ok := strings.CutPrefix(name, s.prefix)
+			if !ok {
+				return nil, capacityUnavailable
+			}
+			names = append(names, strings.TrimSuffix(name, "/"))
+		}
+		if !page.IsTruncated {
+			return names, nil
+		}
+		if page.NextContinuationToken == "" || query.Get("continuation-token") == page.NextContinuationToken {
+			return nil, capacityUnavailable
+		}
+		query.Set("continuation-token", page.NextContinuationToken)
+	}
+	return nil, capacityUnavailable
+}
+
 // One listed page confirms the endpoint, bucket and credentials. Keep the
 // provider's own error code, which is what an administrator needs to fix it.
 func (s *objectStore) verify(ctx context.Context) error {

@@ -4216,3 +4216,70 @@ button > svg:last-child:not(:first-child) {
 .encryption-choice small {
   display: block;
 }
+.link-stage.incoming .link-node:first-child {
+  order: 3;
+}
+.link-stage.incoming .link-wire {
+  order: 2;
+}
+.return-list {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin: 16px 0;
+}
+.return-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  min-height: 62px;
+  padding: 9px 14px;
+}
+.return-row + .return-row {
+  border-top: 1px solid var(--line);
+}
+.return-row > input {
+  justify-self: center;
+}
+.return-row strong,
+.return-row small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.return-row select {
+  max-width: 210px;
+}
+.return-row .band-pulse {
+  width: 90px;
+  margin: 0;
+}
+.return-row .badge {
+  width: 34px;
+  height: 34px;
+}
+.return-key {
+  display: flex;
+  gap: 8px;
+}
+.return-facts {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0;
+  padding: 0;
+  list-style: none;
+}
+.return-facts li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 12px;
+}
+@media (max-width: 600px) {
+  .return-row {
+    grid-template-columns: 26px minmax(0, 1fr);
+  }
+  .return-row > :nth-child(3) {
+    grid-column: 2;
+    max-width: 100%;
+    justify-self: start;
+  }
+}

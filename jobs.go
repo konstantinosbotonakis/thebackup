@@ -28,9 +28,11 @@ type Request struct {
 	MailRules                                   routeFlags      `json:",omitzero"`
 	Routing                                     *routeSelection `json:",omitempty"`
 	MySQLReplace, PostgresReplace, PrepareSwap  bool
-	LockDays                                    int          `json:",omitempty"`
-	LockSet                                     string       `json:",omitempty"`
-	Encrypted                                   bool         `json:",omitempty"`
+	LockDays                                    int    `json:",omitempty"`
+	LockSet                                     string `json:",omitempty"`
+	Encrypted                                   bool   `json:",omitempty"`
+	Key                                         string `json:",omitempty"`
+	comingBack                                  bool
 	SavedFilter                                 *savedFilter `json:",omitempty"`
 	Session                                     string       `json:",omitempty"`
 	Auth                                        *factorInput `json:",omitempty"`
@@ -134,6 +136,7 @@ type Job struct {
 	Attempt, RetryLimit, DelaySeconds      int               `json:",omitempty"`
 	Paused                                 bool              `json:",omitempty"`
 	Unconfirmed                            bool              `json:",omitempty"`
+	Return                                 bool              `json:",omitempty"` // Activate after creation.
 	Started, RetryAt                       time.Time
 	Stage, Problem                         string      `json:",omitempty"`
 	PlanID, PlanName                       string      `json:",omitempty"`

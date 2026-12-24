@@ -67,16 +67,13 @@ func parseSFTP(repo string) (sftpAddress, error) {
 	return a, nil
 }
 
-// Use the server's own SFTP filesystem extension, without a remote shell,
-// command interpolation or moving credentials into the panel or the logs.
-func sftpUsage(ctx context.Context, repo string, parents int) (capacityReport, error) {
-	var out capacityReport
+// openSFTP starts root's own ssh client, without a remote shell, command
+// interpolation or moving credentials into the panel or the logs.
+func openSFTP(ctx context.Context, repo string) (*sftp.Client, sftpAddress, func(), error) {
 	addr, err := parseSFTP(repo)
 	if err != nil {
-		return out, capacityUnavailable
+		return nil, addr, nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
-	defer cancel()
 	args := []string{"-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oUpdateHostKeys=no", "-oClearAllForwardings=yes", "-oPermitLocalCommand=no", "-oConnectTimeout=6", "-oConnectionAttempts=1"}
 	if addr.user != "" {
 		args = append(args, "-l", addr.user)
@@ -92,23 +89,36 @@ func sftpUsage(ctx context.Context, repo string, parents int) (capacityReport, e
 	isolate(cmd)
 	in, err := cmd.StdinPipe()
 	if err != nil {
-		return out, capacityUnavailable
+		return nil, addr, nil, err
 	}
-	defer in.Close()
 	rd, err := cmd.StdoutPipe()
 	if err != nil {
-		return out, capacityUnavailable
+		in.Close()
+		return nil, addr, nil, err
 	}
-	defer rd.Close()
-	if cmd.Start() != nil {
-		return out, capacityUnavailable
+	if err = cmd.Start(); err != nil {
+		in.Close()
+		rd.Close()
+		return nil, addr, nil, err
 	}
-	defer func() { in.Close(); cmd.Wait() }()
 	client, err := sftp.NewClientPipe(rd, in)
+	if err != nil {
+		in.Close()
+		return nil, addr, nil, because(locationOffline, errors.Join(err, cmd.Wait()))
+	}
+	return client, addr, func() { client.Close(); in.Close(); cmd.Wait() }, nil
+}
+
+// Use the server's own SFTP filesystem extension.
+func sftpUsage(ctx context.Context, repo string, parents int) (capacityReport, error) {
+	var out capacityReport
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	client, addr, done, err := openSFTP(ctx, repo)
 	if err != nil {
 		return out, capacityUnavailable
 	}
-	defer client.Close()
+	defer done()
 	if _, ok := client.HasExtension("statvfs@openssh.com"); !ok {
 		return out, capacityUnavailable
 	}

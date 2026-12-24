@@ -824,6 +824,22 @@ TheBackup refuses a conflicting Linux or cPanel account, a suspension record or 
 
 After an interruption, check the transfer in cPanel before retrying. TheBackup never replays account creation on restart. If the outcome is uncertain, it keeps the private staged package until you confirm the previous transfer has stopped and queue a new attempt or activate the account in WHM. For a local account put on hold, the previous activity stays in a root-only file named `before-<hold ID>` in its work directory. The new user does not inherit old download links or undo rights.
 
+### Bring accounts back on a new server
+
+Use this when a server is lost and its backups are in a storage place, such as a Hetzner Storage Box. You need no settings, keys or vault from the old server, unless the backups are encrypted.
+
+1. Install TheBackup on the new server and open **Bring accounts back**. It is on the first screen, and under **More** in **Storage** and **Accounts**.
+2. Connect the storage place. Use the same folder as the old server. **More options** changes it.
+3. Choose the accounts, and a backup date for each one. An account that already exists on the server cannot be selected and never changes. An encrypted backup asks for its key, which is in a `.key` file under `/etc/thebackup` on the old server.
+4. Start. TheBackup checks each backup, creates the account through cPanel’s restricted restore and then activates it. Once every account has started, you can close the window.
+5. Check each website, then change its DNS. TheBackup does not change DNS outside this server.
+
+With **Nightly backup from tomorrow**, each account is backed up at 04:00 in your browser’s time zone. New backups continue in the same storage place, which becomes the main one for that account. Add a second copy if you want another. Other schedules, permissions and notes of the old server are not in the backups. They are in its recovery vault.
+
+Automatic deletion stays suspended for every returned account until you review its retention. If cPanel reports a problem, the account stays on recovery hold and TheBackup does not try again by itself. Check the cPanel transfer report first. If the old server is still running, stop its backups before you start, so that two servers do not write to the same place.
+
+Only backups of a whole account can come back this way. Restricted restore can skip some components, so check the cPanel report.
+
 ### Save recovery settings
 
 The recovery vault keeps the keys of encrypted backups and the settings of this server. Backups without encryption open without it.
@@ -926,7 +942,7 @@ The `manageBackupJob` and `manageAccountFilter` help entries describe OR within 
 | Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, per-job monitoring, queue wait and backup age warnings, immediate and daily email alerts, notes, provider-defined restore conditions, per-account and whole-job hooks, shared run history, recent jobs, timed and indefinite protection, retention and integrity checks | Additional notification providers and advanced permissions |
 | Two-step verification | Authenticator setup, server policy, one-use recovery codes, protected CLI and downloads, revocation and replacement-host enrolment | Licensed WHM and cPanel session behaviour, interaction with native panel MFA |
 | Privacy | Provider agreements and privacy policies, per-user acknowledgements, fresh approval after changes or server replacement, age-based activity and cleared alert cleanup, optional encryption per storage place | Verified termination-based erasure and encryption keys managed by the account user |
-| Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs and full server rebuild |
+| Disaster recovery | Accounts brought back on a new server from their storage place, scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs and full server rebuild |
 | Reseller access | Explicit owner links, 25 permissions, server defaults, locked denials, account overrides and revocation | Delegated administration, licensed WHM access controls and session tests |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, panel acceptance |
 

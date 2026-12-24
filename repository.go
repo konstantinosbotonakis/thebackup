@@ -22,6 +22,7 @@ import (
 
 type Repository struct {
 	historyOnly bool
+	keyless     bool // Sign in with the empty password.
 	Account
 	Restic, Key, Work string
 	Env               []string
@@ -121,6 +122,10 @@ func (r Repository) runInput(ctx context.Context, dir string, in io.Reader, out 
 			return err
 		}
 	}
+	key := r.Key
+	if r.keyless {
+		key, args = "", append(slices.Clone(args), "--insecure-no-password")
+	}
 	// Restic needs a chance to release its own repository lock on an
 	// interrupt. Keep the process-group kill as a bounded fallback.
 	run, force := context.WithCancel(context.WithoutCancel(ctx))
@@ -128,10 +133,6 @@ func (r Repository) runInput(ctx context.Context, dir string, in io.Reader, out 
 	cmd := exec.CommandContext(run, r.Restic, args...)
 	cmd.Stdin = in
 	cmd.Dir = dir
-	key := r.Key
-	if slices.Contains(args, emptyPassword) {
-		key = ""
-	}
 	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "HOME=/root", "LANG=C", "GOMAXPROCS=2", "RESTIC_REPOSITORY=" + r.Repo, "RESTIC_PASSWORD_FILE=" + key, "RESTIC_CACHE_DIR=" + r.Work + "/cache", "TMPDIR=" + r.Work}, r.credentials()...)
 	isolate(cmd)
 	// A rejected path or a full staging disk can stop a consumer early.
@@ -214,6 +215,10 @@ func (r Repository) readPoints(ctx context.Context, unlocked bool) ([]Point, err
 	if err := r.run(ctx, r.Work, &buf, args...); err != nil {
 		return nil, err
 	}
+	return r.parsePoints(buf.Bytes())
+}
+
+func (r Repository) parsePoints(data []byte) ([]Point, error) {
 	var raw []struct {
 		ID, Hostname, Original, Tree string
 		Time                         time.Time
@@ -224,7 +229,7 @@ func (r Repository) readPoints(ctx context.Context, unlocked bool) ([]Point, err
 			Added int64 `json:"data_added_packed"`
 		}
 	}
-	if err := json.Unmarshal(buf.Bytes(), &raw); err != nil {
+	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, err
 	}
 	points := make([]Point, 0, len(raw))

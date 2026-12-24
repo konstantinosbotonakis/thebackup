@@ -101,3 +101,33 @@ func TestObjectPagination(t *testing.T) {
 		t.Fatal("sent unsigned probe")
 	}
 }
+
+func TestObjectFolders(t *testing.T) {
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("prefix") != "tenant/" || q.Get("delimiter") != "/" {
+			w.WriteHeader(400)
+			return
+		}
+		if q.Get("continuation-token") == "" {
+			fmt.Fprint(w, "<ListBucketResult><EncodingType>url</EncodingType><IsTruncated>true</IsTruncated><NextContinuationToken>more</NextContinuationToken><Contents><Key>tenant/note</Key></Contents><CommonPrefixes><Prefix>tenant%2Falice-1%2F</Prefix></CommonPrefixes></ListBucketResult>")
+			return
+		}
+		fmt.Fprint(w, "<ListBucketResult><IsTruncated>false</IsTruncated><CommonPrefixes><Prefix>tenant/bob/</Prefix></CommonPrefixes></ListBucketResult>")
+	}))
+	defer service.Close()
+	store, err := Repository{Account: Account{Repo: "s3:" + service.URL + "/bucket/tenant"}, Env: []string{"AWS_ACCESS_KEY_ID=a", "AWS_SECRET_ACCESS_KEY=b"}}.openObjects()
+	must(t, err)
+	names, err := store.folders(t.Context())
+	if err != nil || strings.Join(names, " ") != "alice-1 bob" {
+		t.Fatal(names, err)
+	}
+}
+
+func TestFoundNames(t *testing.T) {
+	for folder, want := range map[string]string{"alice": "alice", "alice-" + token(): "alice", "alice-2": "", "thebackup-old": "", "root": "", "../x": "", "Photos": "", "rebuilt-alice-1": ""} {
+		if name, ok := foundName(folder); ok != (want != "") || ok && name != want {
+			t.Fatal(folder, name, ok)
+		}
+	}
+}

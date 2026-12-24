@@ -719,6 +719,7 @@ function storagePlaces(profiles) {
         btn(t("add_save_location"), () => addLocation(), "", "plus"),
         ...moreMenu(
           btn(t("refresh"), () => load()),
+          btn(t("bring_accounts_back"), () => addLocation({ find: true })),
           btn(t("new_subfolder"), () => editStorage(profiles)),
           ...(!active ? [btn(t("enrol_account"), enrol)] : []),
         ),

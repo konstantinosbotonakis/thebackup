@@ -105,30 +105,33 @@ const locationKinds = {
 // Ask one question at a time, test the connection, then save. The service
 // uses an SFTP password once, to install its public key, and does not keep it.
 //   copy:    also start a second copy of the selected account
+//   find:    look for accounts to bring back from this place
 //   current: an S3 location whose keys are being replaced
-async function addLocation({ copy = false, current } = {}) {
+async function addLocation({ copy = false, find = false, current } = {}) {
   const account = active && !active.Held ? active.Name : "";
   const { Storage } = await api("storage");
   const profiles = Storage.Profiles || [];
   const stores = (Storage.Repositories || []).filter((r) => r.Account === account);
-  const used = new Set(stores.map((r) => r.Destination));
+  const used = new Set(find ? [] : stores.map((r) => r.Destination));
   const ready = profiles.filter(
     (p) => p.Available && !used.has(p.Name) && !profiles.some((c) => c.Root === p.Name && used.has(c.Name)),
   );
+  const storageTitle = () => (find ? t("old_backups") : copy ? t("second_copy") : t("save_location"));
   const picture = linkPicture(
     {
       symbol: "server",
       title: t("this_server"),
-      note: copy ? t("main_backup_2", { account }) : t("backups_start_here"),
+      note: find ? t("the_new_server") : copy ? t("main_backup_2", { account }) : t("backups_start_here"),
     },
     {
       symbol: "box",
-      title: copy ? t("second_copy") : t("save_location"),
+      title: storageTitle(),
       note: t("not_chosen_yet"),
       ghost: true,
     },
     "arrow",
   );
+  picture.element.classList.toggle("incoming", find);
   const saved = current ? new URL(current.Address.slice(3)) : null;
   const [savedBucket, ...savedFolder] = saved ? saved.pathname.slice(1).split("/") : [""];
   const box = {
@@ -219,9 +222,9 @@ async function addLocation({ copy = false, current } = {}) {
     const k = locationKinds[kind];
     picture.to({
       symbol: k.symbol,
-      title: k.type === "local" ? t("same_server") : copy ? t("second_copy") : t("save_location"),
+      title: !find && k.type === "local" ? t("same_server") : storageTitle(),
       note: address(),
-      same: k.type === "local",
+      same: !find && k.type === "local",
     });
   };
   for (const key of ["user", "host", "bucket", "path"]) box[key].oninput = draw;
@@ -235,24 +238,32 @@ async function addLocation({ copy = false, current } = {}) {
     picture.phase("");
     picture.to({
       symbol: "box",
-      title: copy ? t("second_copy") : t("save_location"),
+      title: storageTitle(),
       note: t("not_chosen_yet"),
       ghost: true,
     });
     show(
-      copy ? t("where_should_the_second_copy_live") : t("where_do_you_want_to_save"),
+      find
+        ? t("where_are_your_backups")
+        : copy
+          ? t("where_should_the_second_copy_live")
+          : t("where_do_you_want_to_save"),
       div(
         "places",
-        ...(copy ? ready : []).map((p) =>
+        ...(copy || find ? ready : []).map((p) =>
           place(
-            { symbol: "check", title: p.Name, note: t("already_connected") + " · " + storageKind(p.Type) },
+            {
+              symbol: "check",
+              title: p.Name === "local" ? storageKind("local") : p.Name,
+              note: t("already_connected") + " · " + storageKind(p.Type),
+            },
             () => {
               const type = p.Type === "sftp" ? "sftp" : p.Type === "local" ? "local" : "s3";
               picture.to({
                 symbol: locationKinds[type].symbol,
-                title: type === "local" ? t("same_server") : t("second_copy"),
-                note: p.Name,
-                same: type === "local",
+                title: !find && type === "local" ? t("same_server") : storageTitle(),
+                note: p.Name === "local" ? storageKind("local") : p.Name,
+                same: !find && type === "local",
               });
               connected = p.Name;
               return connect(p.Type === "local");
@@ -260,7 +271,7 @@ async function addLocation({ copy = false, current } = {}) {
           ),
         ),
         ...Object.entries(locationKinds).map(([key, k]) =>
-          place(k, () => {
+          place(find && key === "local" ? { ...k, note: t("a_disk_you_attached") } : k, () => {
             kind = key;
             step = 0;
             box.name.value = freeName(
@@ -418,18 +429,28 @@ async function addLocation({ copy = false, current } = {}) {
         connected = Location.Name;
       }
       if (copy) await work(t("creating_the_copy"), t("copy_created"), () => attach(local))();
+      if (find) {
+        const { Found } = await work(
+          t("looking_for_accounts"),
+          ({ Found: all }) => t("accounts_found", { count: all?.length || 0 }),
+          () => api("findAccounts", { Destination: connected }),
+        )();
+        if (open()) pickAccounts(picture, connected, Found || [], () => addLocation({ find }));
+        return;
+      }
     } catch (error) {
       if (error.locked || error.privacy) throw error;
       if (!open()) return;
       picture.phase("");
-      $("modalTitle").textContent = connected ? t("the_copy_could_not_be_created") : t("could_not_connect");
+      $("modalTitle").textContent =
+        connected && copy ? t("the_copy_could_not_be_created") : t("could_not_connect");
       $("body").querySelector(".modal-foot")?.remove();
       $("body").append(
         div(
           "modal-foot",
           ...(connected
             ? [
-                btn(t("back"), () => addLocation({ copy })),
+                btn(t("back"), () => addLocation({ copy, find })),
                 btn(t("try_again"), () => connect(local), "primary"),
               ]
             : [btn(t("try_again"), () => connect(local)), btn(t("change_details"), ask, "primary")]),

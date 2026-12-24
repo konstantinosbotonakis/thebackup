@@ -46,16 +46,23 @@ func (t *Tenant) storageRepo() Repository {
 func (r Repository) expectedID() string {
 	return r.RepositoryIDs[strings.TrimSuffix(filepath.Base(r.Key), ".key")]
 }
-func (r Repository) verifyIdentity(ctx context.Context) error {
+func (r Repository) readIdentity(ctx context.Context) (string, error) {
 	var out bounded
 	if err := r.run(ctx, r.Work, &out, "cat", "config", "--no-lock", "--no-cache"); err != nil {
-		return err
+		return "", err
 	}
 	var info struct{ ID string }
 	if json.Unmarshal(out.Bytes(), &info) != nil || !digest.MatchString(info.ID) {
-		return storageUnknown
+		return "", storageUnknown
 	}
-	if expected := r.expectedID(); expected != "" && expected != info.ID {
+	return info.ID, nil
+}
+func (r Repository) verifyIdentity(ctx context.Context) error {
+	id, err := r.readIdentity(ctx)
+	if err != nil {
+		return err
+	}
+	if expected := r.expectedID(); expected != "" && expected != id {
 		return storageMismatch
 	}
 	return nil
@@ -328,9 +335,13 @@ func (s *Service) storageAction(ctx context.Context, q Request, uid uint32) (Res
 	if uid != 0 {
 		return result, denied
 	}
-	write := q.Action == "saveStorage" || q.Action == "removeStorage" || q.Action == "attachStorage" || q.Action == "encryptStorage" || q.Action == "probeLocation" || q.Action == "saveLocation" || q.Action == "removeLocation"
+	write := q.Action == "saveStorage" || q.Action == "removeStorage" || q.Action == "attachStorage" || q.Action == "encryptStorage" || q.Action == "bringBack" || q.Action == "probeLocation" || q.Action == "saveLocation" || q.Action == "removeLocation"
 	if write {
 		lock, err := acquire("enrol.lock")
+		// Accounts come back one after another. Wait for the previous one.
+		for q.Action == "bringBack" && errors.Is(err, busy) && pause(ctx) {
+			lock, err = acquire("enrol.lock")
+		}
 		if err != nil {
 			return result, err
 		}
@@ -366,6 +377,39 @@ func (s *Service) storageAction(ctx context.Context, q Request, uid uint32) (Res
 		s.queueMu.Lock()
 		defer s.queueMu.Unlock()
 		return result, s.removeLocation(book, q)
+	case "findAccounts", "readFound", "bringBack":
+		p, ok := book.profiles[q.Destination]
+		if !ok || p.Changed || p.base == "" {
+			return result, storageChanged
+		}
+		command := "snapshots"
+		if q.Action == "bringBack" {
+			command = "key"
+		}
+		if err = p.Limits.allow(command); err != nil {
+			return result, err
+		}
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		switch q.Action {
+		case "findAccounts":
+			result.Found, err = s.findAccounts(ctx, p.base)
+		case "bringBack":
+			err = s.bringBack(ctx, p.base, q)
+		default:
+			// The panel reads several accounts at once. Let them take turns.
+			select {
+			case s.reads <- struct{}{}:
+			case <-ctx.Done():
+				return result, busy
+			}
+			defer func() { <-s.reads }()
+			var one *foundAccount
+			if one, err = readFound(ctx, p.base, q); err == nil {
+				result.Found = []foundAccount{*one}
+			}
+		}
+		return result, err
 	case "checkStorage", "attachStorage", "encryptStorage", "copyPoints", "lockedSets":
 		t := s.registry()[q.Account]
 		if t == nil || t.repo.Held != nil {

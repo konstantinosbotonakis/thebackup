@@ -270,7 +270,7 @@ func (s *Service) accountRecovery(ctx context.Context, t *Tenant, q Request) (Re
 		return result, err
 	}
 	now := time.Now()
-	j := Job{ID: token(), Action: q.Action, Point: q.ID, Target: q.Target, State: "Queued", Created: now}
+	j := Job{ID: token(), Action: q.Action, Point: q.ID, Target: q.Target, State: "Queued", Created: now, Return: q.comingBack}
 	j.configure(r.Held.Policy.QueuePolicy, BackupPlan{})
 	if err = t.acceptConditions(&j, q, "Administrator", now); err != nil {
 		return result, err

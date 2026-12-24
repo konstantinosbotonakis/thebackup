@@ -482,6 +482,20 @@ func (s *Service) work(ctx context.Context) {
 				}
 			})
 		}
+		for _, t := range tenants {
+			if _, exists := running[t]; exists || limits.Paused || used >= limits.Workers || !t.comingBack() {
+				continue
+			}
+			running[t] = false
+			used++
+			workers.Go(func() {
+				s.finishReturn(ctx, t)
+				select {
+				case done <- t:
+				case <-ctx.Done():
+				}
+			})
+		}
 		s.queueMu.Unlock()
 		timer.Reset(time.Until(next))
 	}

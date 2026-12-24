@@ -1,0 +1,156 @@
+#!/bin/bash
+# Lose a server, then bring its accounts back on a fresh one from SFTP storage.
+# "return" follows one account through a restart, "refuse" covers the rest.
+set -Eeuo pipefail
+mode=${1:-return}
+case $mode in return)lost=(alice);;refuse)lost=(broken carol);;*)exit 1;;esac
+test -e /.dockerenv && test ! -e /usr/local/cpanel || exit 1
+mkdir -p /usr/local/thebackup /usr/local/cpanel/scripts /run/thebackup /var/cpanel/users /var/cpanel/suspended /run/sshd /lab
+cp /thebackup /usr/local/thebackup/thebackup
+cp /restic /usr/local/thebackup/restic
+export PATH=/usr/local/thebackup:$PATH
+cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
+#!/bin/bash
+set -eu
+name="${@: -2:1}" dest="${!#}/cpmove-${@: -2:1}"
+mkdir -p "$dest"/{homedir,mysql,cp}
+cp -a "/home/$name/." "$dest/homedir/"
+chown "$name:$name" "$dest/homedir"
+cp "/var/cpanel/users/$name" "$dest/cp/$name"
+echo "SELECT '$name';" >"$dest/mysql/${name}_shop.sql"
+SCRIPT
+cat >/usr/local/cpanel/scripts/restorepkg <<'SCRIPT'
+#!/bin/bash
+set -eu
+test "$#" = 2 && test "$1" = --restricted
+name=$(basename "$2");name=${name#cpmove-};name=${name%%.*}
+test ! -e "/var/cpanel/users/$name" && test ! -e "/home/$name"
+echo "$name" >>/lab/calls
+work=$(mktemp -d /lab/in.XXXXXX)
+tar -xf "$2" -C "$work"
+src=$work/cpmove-$name
+grep -qx "USER=$name" "$src/cp/$name"
+grep -q "$name" "$src/mysql/${name}_shop.sql"
+if test "$name" = broken;then exit 1;fi
+adduser -D "$name"
+cp -R "$src/homedir/." "/home/$name/"
+chown -R "$name:$name" "/home/$name"
+sed 's/STARTDATE=123/STARTDATE=555/' "$src/cp/$name" >"/var/cpanel/users/$name"
+SCRIPT
+chmod 755 /usr/local/cpanel/scripts/{pkgacct,restorepkg}
+secret=$(head -c 18 /dev/urandom|base64|tr '+/' 'xy')
+adduser -D box
+echo "box:$secret"|chpasswd 2>/dev/null
+ssh-keygen -q -t ed25519 -N '' -f /tmp/hostkey
+/usr/sbin/sshd -h /tmp/hostkey -p 2223 -o ListenAddress=127.0.0.1 -o PidFile=/tmp/sshd.pid -o PasswordAuthentication=yes -o PerSourcePenalties=no
+fresh(){ rm -rf /etc/thebackup /var/lib/thebackup;mkdir -m 700 /etc/thebackup /var/lib/thebackup; }
+start(){
+ rm -f /run/thebackup/panel.sock
+ thebackup serve 2>>/tmp/service.log &
+ pid=$!
+ for i in $(seq 100);do if test -S /run/thebackup/panel.sock;then break;fi;sleep .1;done
+}
+stop(){ kill "$pid";wait "$pid"||:; }
+trap 'echo "failed at line $LINENO: $BASH_COMMAND"' ERR
+trap 'code=$?;kill "$pid" 2>/dev/null||:;if test "$code" != 0;then tail -n 8 /tmp/service.log;fi' EXIT
+ctl(){ printf '%s' "$1"|thebackup ctl >/tmp/reply||{ cat /tmp/reply >&2;return 1; };cat /tmp/reply; }
+refuse(){ if ctl "$2" >/tmp/out 2>&1;then echo "unexpected success ${BASH_LINENO[0]}";exit 1;fi;grep -q "$1" /tmp/out||{ cat /tmp/out;exit 1; }; }
+field(){ perl -MJSON::PP -0777 -ne "my \$d=decode_json(\$_);my \$v=$1;print \$v"; }
+at='"Type":"sftp","Host":"127.0.0.1","Port":2223,"User":"box","Folder":"thebackup"'
+connect(){
+ print=$(ctl "{\"Action\":\"probeLocation\",\"Location\":{\"Name\":\"storagebox\",$at}}"|field '$d->{LocationCheck}{Fingerprint}')
+ ctl "$(printf '{"Action":"saveLocation","Location":{"Name":"storagebox",%s,"Fingerprint":"%s","Password":"%s"}}' "$at" "$print" "$secret")" >/dev/null
+}
+finish(){
+ for i in $(seq 240);do
+  now=$(ctl "{\"Action\":\"status\",\"Account\":\"$1\"}"|field '$d->{State}{Jobs}[0]{State}')
+  if [[ $now = Completed ]];then return;fi
+  [[ $now = Queued || $now = Running ]]||{ echo "job $now";exit 1; }
+  sleep .2
+ done
+ exit 1
+}
+# The old server keeps its accounts in the storage box. Carol is encrypted.
+fresh
+start
+connect
+stop
+for u in "${lost[@]}" bob;do
+ adduser -D "$u"
+ echo "site of $u" >"/home/$u/index.html";chown "$u:$u" "/home/$u/index.html"
+ printf 'USER=%s\nSTARTDATE=123\nOWNER=root\nDNS=%s.example.test\n' "$u" "$u" >"/var/cpanel/users/$u"
+ thebackup enrol "$u" "/var/lib/thebackup/repositories/$u" $([[ $u != carol ]]||echo --encrypt) >/dev/null
+done
+start
+stamp=$(ctl '{"Action":"storage"}'|field '(grep {$_->{Name} eq "storagebox"} @{$d->{Storage}{Profiles}})[0]->{Version}')
+for u in "${lost[@]}" bob;do
+ ctl "$(printf '{"Action":"attachStorage","Account":"%s","Destination":"storagebox","Target":"offsite","Approval":"%s","Encrypted":%s}' "$u" "$stamp" "$([[ $u = carol ]]&&echo true||echo false)")" >/dev/null
+ ctl "{\"Action\":\"backup\",\"Account\":\"$u\"}" >/dev/null
+done
+for u in "${lost[@]}" bob;do finish "$u";done
+if [[ $mode = return ]];then
+ echo 'second visit' >>/home/alice/index.html
+ ctl '{"Action":"backup","Account":"alice"}' >/dev/null;finish alice
+else key=$(cat "/etc/thebackup/$(perl -MJSON::PP -0777 -ne 'print decode_json($_)->{Copies}[0]{KeyID}' /etc/thebackup/carol.json).key");fi
+stop
+# The server is gone. Bob was already created again by hand on the new one.
+for u in "${lost[@]}";do deluser --remove-home "$u" 2>/dev/null;rm "/var/cpanel/users/$u";done
+fresh
+start
+connect
+mkdir -p /home/box/thebackup/photos /home/box/thebackup/thebackup-old;chown -R box /home/box/thebackup/{photos,thebackup-old}
+found=$(ctl '{"Action":"findAccounts","Destination":"storagebox"}')
+test "$(printf %s "$found"|field 'join(" ",map {$_->{Name}.($_->{Present}?"!":"")} @{$d->{Found}})')" = "$([[ $mode = return ]]&&echo 'alice bob!'||echo 'bob! broken carol')"
+folder(){ printf %s "$found"|field "(grep {\$_->{Name} eq \"$1\"} @{\$d->{Found}})[0]->{Folder}"; }
+look(){ printf '{"Action":"readFound","Destination":"storagebox","Path":"%s","Key":"%s"}' "$(folder "$1")" "${2:-}"; }
+point(){ ctl "$(look "$1" "${3:-}")"|field "\$d->{Found}[0]{Points}[$2]{ID}"; }
+back(){ printf '{"Action":"bringBack","Account":"%s","Destination":"storagebox","Path":"%s","ID":"%s","Key":"%s","Schedule":"04:00","Calendar":{"Zone":"Europe/Athens"}}' "$1" "$(folder "$1")" "$2" "${3:-}"; }
+active(){ ctl "{\"Action\":\"status\",\"Account\":\"$1\"}"|field '$d->{Recovery}?0:1'; }
+wait_for(){ for i in $(seq 240);do if [[ $(active "$1") = 1 ]];then return;fi;sleep .25;done;ctl "{\"Action\":\"status\",\"Account\":\"$1\"}";exit 1; }
+if [[ $mode = return ]];then
+test "$(ctl "$(look alice)"|field 'scalar @{$d->{Found}[0]{Points}}')" = 2
+# The older of two dates. Hold the configuration lock, so the restart falls
+# between the new hosting account and its activation.
+ctl "$(back alice "$(point alice 1)")" >/dev/null
+exec 9>>/var/lib/thebackup/enrol.lock;flock 9
+for i in $(seq 200);do if test -e /var/cpanel/users/alice;then break;fi;sleep .1;done
+sleep 1.5
+test "$(active alice)" = 0
+stop
+flock -u 9;exec 9>&-
+start
+wait_for alice
+test "$(cat /home/alice/index.html)" = 'site of alice'
+test "$(grep -c alice /lab/calls)" = 1
+state=$(ctl '{"Action":"status","Account":"alice"}')
+printf %s "$state"|field '$d->{State}{Schedule} eq "04:00"&&$d->{State}{Calendar}{Zone} eq "Europe/Athens"&&$d->{State}{ExpiryHold}&&@{$d->{State}{Points}}==2&&!@{$d->{State}{Jobs}||[]}?1:0'|grep -qx 1
+ctl '{"Action":"backup","Account":"alice"}' >/dev/null;finish alice
+test "$(ctl '{"Action":"checkStorage","Account":"alice"}'|field '$d->{StorageCheck}{Points}')" = 3
+echo 'PASS: an older backup came back, survived a restart, kept its history and accepts new backups'
+exit
+fi
+test "$(ctl "$(look carol)"|field '$d->{Found}[0]{Encrypted}&&!$d->{Found}[0]{Points}?1:0')" = 1
+refuse 'does not open' "$(look carol "$(printf '0%.0s' $(seq 64))")"
+test "$(ctl "$(look carol "$key")"|field 'scalar @{$d->{Found}[0]{Points}}')" = 1
+if ls /var/lib/thebackup/.found-key-* 2>/dev/null;then exit 1;fi
+refuse . '{"Action":"readFound","Destination":"storagebox","Path":"../../etc"}'
+refuse . '{"Action":"readFound","Destination":"storagebox","Path":"photos"}'
+refuse 'still exists' "$(back bob "$(point bob 0)")"
+own=$(point broken 0)
+refuse . "$(back broken "$own"|sed 's/"Account":"broken"/"Account":"carol"/')"
+if back broken "$own"|su -s /bin/sh bob -c '/usr/local/thebackup/thebackup ctl' >/dev/null 2>&1;then exit 1;fi
+test ! -e /etc/thebackup/broken.json && test ! -e /lab/calls
+echo 'PASS: accounts read without any saved settings, wrong key, existing account and customers refused'
+# Two at once: the encrypted one with its key, and one that cPanel rejects.
+ctl "$(back broken "$own")" >/dev/null
+ctl "$(back carol "$(point carol 0 "$key")" "$key")" >/dev/null
+wait_for carol
+test "$(cat /home/carol/index.html)" = 'site of carol'
+ctl '{"Action":"storage"}'|field '(grep {$_->{Account} eq "carol"} @{$d->{Storage}{Repositories}})[0]->{Open}?1:0'|grep -qx 0
+ctl '{"Action":"status","Account":"broken"}'|field '$d->{Recovery}{LastCreation}{State} eq "Partial"&&$d->{Recovery}{LastCreation}{Unconfirmed}?1:0'|grep -qx 1
+stop
+start
+sleep 1
+test "$(active broken)" = 0 && test "$(grep -c broken /lab/calls)" = 1
+if grep -rqF "$secret" /etc/thebackup /var/lib/thebackup /tmp/service.log||grep -qF "$key" /tmp/service.log;then echo 'secret was stored';exit 1;fi
+echo 'PASS: encrypted account came back with its key, a rejected one stays on hold and is never repeated'

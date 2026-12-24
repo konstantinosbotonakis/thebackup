@@ -134,6 +134,8 @@
   "The result exceeded the size limit. Choose a smaller selection.": "Το αποτέλεσμα ξεπέρασε το όριο μεγέθους. Επιλέξτε λιγότερα.",
   "Publication is unconfirmed. Refresh the catalogue before starting a new backup.": "Η δημοσίευση δεν επιβεβαιώθηκε. Ανανεώστε τον κατάλογο πριν ξεκινήσετε νέο αντίγραφο.",
   "The operation exceeded its time limit.": "Η εργασία ξεπέρασε το χρονικό όριό της.",
+  "This folder does not hold a readable TheBackup account backup.": "Αυτός ο φάκελος δεν έχει αντίγραφο λογαριασμού του TheBackup που να διαβάζεται.",
+  "This key does not open the backup.": "Αυτό το κλειδί δεν ανοίγει το αντίγραφο.",
   "A secondary copy failed. Check the destination and run Sync copies.": "Ένα επιπλέον αντίγραφο απέτυχε. Ελέγξτε τον προορισμό και εκτελέστε την «Ενημέρωση αντιγράφων».",
   "The repository is locked by another operation.": "Το αποθετήριο είναι κλειδωμένο από άλλη εργασία.",
   "The repository did not accept its configured key.": "Το αποθετήριο δεν δέχτηκε το κλειδί του.",
