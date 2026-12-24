@@ -87,6 +87,8 @@ func problem(j Job, err error) string {
 	}
 	var failure *exec.ExitError
 	switch {
+	case errors.Is(err, hookBlocked):
+		return hookBlocked.Error()
 	case errors.Is(err, forwardRejected), errors.Is(err, forwardUnavailable):
 		return "Check the account’s mail features, domain ownership and forwarding limits in cPanel."
 	case errors.Is(err, forwardLoop):
@@ -267,7 +269,10 @@ func (t *Tenant) finish(parent, ctx context.Context, j Job, points []Point, err 
 	t.mu.Unlock()
 	if saveErr != nil {
 		log.Printf("cannot finish job: %v", saveErr)
-	} else if alert {
+		return
+	}
+	t.afterHooks(parent, j)
+	if alert {
 		if err := notifyFailure(parent, s.AlertEmail, t.repo.Name, j); err != nil {
 			log.Printf("job %s alert delivery failed: %v", j.ID, err)
 		}
@@ -337,6 +342,9 @@ func (t *Tenant) captureJob(ctx context.Context, j *Job) ([]Point, error) {
 				return denied
 			}
 			return nil
+		}
+		if err = t.beforeHooks(ctx, j); err != nil {
+			return nil, err
 		}
 		if err = r.capture(ctx, plan, j.ID, check); err != nil {
 			if !errors.Is(err, publicationUnknown) || ctx.Err() != nil {

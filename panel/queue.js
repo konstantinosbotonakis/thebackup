@@ -92,6 +92,7 @@ function jobProgress(j) {
     lines.push(Date.parse(j.RetryAt) > Date.now() ? "Next attempt " + when(j.RetryAt) : "Ready to retry");
   const parts = [];
   if (lines.length) parts.push(el("small", "", lines.join(" · ")));
+  parts.push(...hookProgress(j));
   if (j.Problem && j.State !== "Cancelled") parts.push(el("small", "bad", j.Problem));
   return parts;
 }
@@ -175,7 +176,17 @@ function queueRow({ Job: j, Account: name, Slow }, busy) {
     if (!j.Paused && j.State === "Retrying" && Date.parse(j.RetryAt) > Date.now())
       actions.append(btn("Retry now", () => change("retryNow")));
   }
-  if (!["applyDNS", "applyCron", "applySSL", "applyFTP", "applyMailbox", "applyForwarders"].includes(j.Stage))
+  if (
+    ![
+      "applyDNS",
+      "applyCron",
+      "applySSL",
+      "applyFTP",
+      "applyMailbox",
+      "applyForwarders",
+      "afterHook",
+    ].includes(j.Stage)
+  )
     actions.append(
       btn(
         "Cancel",
@@ -237,6 +248,7 @@ async function queueView() {
       ? "New starts are paused. Running jobs can finish."
       : "One job at a time per account. Older requests gain priority as they wait.",
     btn("Refresh", () => queueView()),
+    hookButton(),
     btn("Server limits", () => workerSettings(Limits), "primary", "policy"),
   );
   $("view").append(

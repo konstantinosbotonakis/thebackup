@@ -298,6 +298,9 @@ func readVault(dir string) (vaultManifest, []Account, error) {
 	if count != len(m.Files) || len(accounts) != len(m.Policies) {
 		return m, nil, invalid
 	}
+	if _, err = loadHooks(dir); err != nil {
+		return m, nil, errors.New("invalid automation hooks")
+	}
 	if _, err = loadConditions(dir); err != nil {
 		return m, nil, errors.New("invalid restore conditions")
 	}

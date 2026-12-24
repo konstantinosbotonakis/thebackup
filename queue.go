@@ -281,6 +281,10 @@ func queueItems(tenants map[string]*Tenant, now time.Time) []queueItem {
 		}
 		state := t.view()
 		for _, j := range state.Jobs {
+			if j.afterPending() {
+				// The operation is finished, but its worker slot is still occupied.
+				j.State, j.Stage = "Running", "afterHook"
+			}
 			if !j.active() {
 				continue
 			}

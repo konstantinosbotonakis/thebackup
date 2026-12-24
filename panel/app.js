@@ -8,6 +8,8 @@ const art = {
   storage: "M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0v7a9 3 0 0 0 18 0V5M3 12v7a9 3 0 0 0 18 0v-7",
   vault: "M4 4h16v16H4zM7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0M12 9v6m-3-3h6",
   activity: "M2 12h5l3-9 4 18 3-9h5",
+  hooks:
+    "M9 5H6a3 3 0 0 0-3 3v1a3 3 0 0 0 3 3h12a3 3 0 1 1 0 6h-3M9 5a2 2 0 1 0 4 0 2 2 0 1 0-4 0M11 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
   queue: "M4 5h16M4 11h10M4 17h7M17 14l5 4-5 4z",
   policy: "M4 6h8m4 0h4M4 18h4m4 0h8M14 4v4M10 16v4M4 12h3m4 0h9M9 10v4",
   lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3",
@@ -121,7 +123,11 @@ let accounts = [],
   browseID = 0;
 const isAdmin = () => active?.Role === "Administrator";
 const inProgress = (j) => ["Running", "Queued", "Retrying"].includes(j.State);
-const working = () => state?.Jobs?.find((j) => j.State === "Running") || state?.Jobs?.find(inProgress);
+const working = () =>
+  state?.Jobs?.find(
+    (j) =>
+      j.State === "Running" || j.Hooks?.some((run) => run.Status === "Running" || run.Status === "Waiting"),
+  ) || state?.Jobs?.find(inProgress);
 const adminTabs = ["policy", "plans", "vault", "queue", "storage"];
 async function api(Action, data = {}, Account = active?.Name) {
   const response = await fetch(location.pathname, {
@@ -254,7 +260,14 @@ function render() {
     );
     $("view")
       .querySelector(".empty")
-      .append(div("actions", restoreConditionsButton(), btn("Enrol account", enrol, "primary", "plus")));
+      .append(
+        div(
+          "actions",
+          hookButton(),
+          restoreConditionsButton(),
+          btn("Enrol account", enrol, "primary", "plus"),
+        ),
+      );
     return;
   }
   if (tab === "vault") {
@@ -1107,7 +1120,7 @@ function annotate(p) {
   );
 }
 function settings() {
-  head("Settings", active.Name + " · backup policy", restoreConditionsButton());
+  head("Settings", active.Name + " · backup policy", hookButton(), restoreConditionsButton());
   const schedule = calendarEditor(state.Schedule, state.Calendar);
   const format = formatEditor(state.Format);
   const retention = retentionEditor(state.Retention);
@@ -1300,7 +1313,9 @@ $("dialog").onclose = () => {
   browseID++;
   if (
     !$("dialog").open &&
-    $("body").querySelector(".cron-private,.forward-private,.mailbox-private,.conditions-private")
+    $("body").querySelector(
+      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private",
+    )
   )
     $("body").replaceChildren();
 };

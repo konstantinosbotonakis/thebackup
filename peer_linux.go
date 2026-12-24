@@ -3,6 +3,8 @@ package main
 import (
 	"net"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 func peer(c *net.UnixConn) (uint32, error) {
@@ -24,4 +26,9 @@ func peer(c *net.UnixConn) (uint32, error) {
 // Do not leave an import client running after the service dies.
 func accountProcess(cred *syscall.Credential) *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{Credential: cred, Pdeathsig: syscall.SIGKILL}
+}
+
+func hookFileSafe(fd int) bool {
+	_, err := unix.Fgetxattr(fd, "security.capability", nil)
+	return err == unix.ENODATA || err == unix.ENOTSUP
 }

@@ -49,16 +49,25 @@ func (r Repository) restoreMissing(ctx context.Context, id, accepted string) err
 	if err = r.checkOfflineConditions(id, accepted, false); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, "/usr/local/cpanel/scripts/restorepkg", "--restricted", dest)
-	cmd.Env = []string{"PATH=/usr/local/cpanel/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/bin", "HOME=/root", "LANG=C"}
-	if err = cmd.Run(); err != nil {
-		return fmt.Errorf("restorepkg failed (%w), check cPanel transfer logs", err)
-	}
-	if _, _, err = identify(r.Name); err != nil {
-		return errors.New("cPanel account could not be verified after restorepkg")
-	}
-	fmt.Println("Account exists. Review the cPanel transfer report for skipped components before accepting recovery.")
-	return nil
+	return r.offlineRestore(ctx, id, func() (Identity, error) {
+		if err := requireAbsent(r.Name); err != nil {
+			return Identity{}, err
+		}
+		if err := r.checkOfflineConditions(id, accepted, false); err != nil {
+			return Identity{}, err
+		}
+		cmd := exec.CommandContext(ctx, "/usr/local/cpanel/scripts/restorepkg", "--restricted", dest)
+		cmd.Env = []string{"PATH=/usr/local/cpanel/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/bin", "HOME=/root", "LANG=C"}
+		if err := cmd.Run(); err != nil {
+			return Identity{}, fmt.Errorf("restorepkg failed (%w), check cPanel transfer logs", err)
+		}
+		who, _, err := identify(r.Name)
+		if err != nil {
+			return Identity{}, errors.New("cPanel account could not be verified after restorepkg")
+		}
+		fmt.Println("Account exists. Review the cPanel transfer report for skipped components before accepting recovery.")
+		return who, nil
+	})
 }
 
 // A separate password and repository are required to recover account keys

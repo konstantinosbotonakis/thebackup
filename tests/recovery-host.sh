@@ -77,6 +77,8 @@ if [[ $1 = source ]];then
  ctl root '{"Action":"accountTags","Account":"alice","Tags":["priority"]}' >/dev/null
  ctl root '{"Action":"saveGroup","Group":{"Filter":{"Status":"active","Rows":[[{"Field":"tag","Values":["priority"]}]]},"Plan":{"Name":"Shared web","Scope":{"Parts":["home"]}}}}' >/dev/null
  ctl root '{"Action":"saveCondition","Condition":{"Text":"Verify recovery from the intended host."}}' >/dev/null
+ source /tests/hook-lab.sh
+ add "After backup" record backup after
  storage_mode readonly
  vault init
  deny thebackup vault backup /storage/vault /etc/thebackup/alice.json
@@ -200,6 +202,11 @@ for label in "" remote;do
  ctl root "$(printf '{"Action":"checkStorage","Account":"alice","Target":"%s"}' "$label")" | grep -q '"Pinned":true'
 done
 storage_mode active
+ctl root '{"Action":"hooks"}' | perl -MJSON::PP -0777 -ne '
+ my $v=decode_json($_)->{Hooks};
+ die unless @{$v->{Items}}==1 && $v->{Items}[0]{Disabled} && $v->{Items}[0]{Name} eq "After backup" && !keys %{$v->{Programs}};'
+test ! -e /usr/local/libexec/thebackup-hooks/record
+echo 'PASS: hooks restored disabled and the source program was not imported'
 ctl root '{"Action":"restoreConditions"}' |grep -q 'Verify recovery from the intended host.'
 if ctl alice "$(printf '{"Action":"copy","Account":"alice","ID":"%s","Path":"homedir"}' "$rebuilt")" >/tmp/review 2>/tmp/challenge;then exit 1;fi
 grep -q '^428 ' /tmp/challenge

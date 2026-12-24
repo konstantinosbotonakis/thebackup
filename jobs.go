@@ -18,6 +18,7 @@ import (
 )
 
 type Request struct {
+	Hook                                        *hookDefinition
 	Condition                                   *restoreCondition
 	Acceptance                                  *conditionAcceptance
 	Profile                                     *storagePolicy
@@ -64,6 +65,7 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
+	Hooks                                  []hookReport      `json:",omitempty"`
 	Conditions                             *conditionReceipt `json:",omitempty"`
 	Format                                 archiveFormat     `json:",omitempty"`
 	Forward                                *forwardSelection `json:",omitempty"`
@@ -133,6 +135,7 @@ type State struct {
 	LastRequest, Checked, Indexed          time.Time
 }
 type Tenant struct {
+	hooks          *hookStore
 	conditions     *conditionStore
 	tickets        map[string]conditionTicket
 	storage        atomic.Pointer[Account]
@@ -146,6 +149,7 @@ type Tenant struct {
 	previewWaiting atomic.Bool
 }
 type Service struct {
+	hooks      hookStore
 	conditions conditionStore
 	groups     groupStore
 	queueMu    sync.Mutex
@@ -196,6 +200,13 @@ func openTenant(r Repository) (*Tenant, error) {
 	interrupted := false
 	for i := range t.state.Jobs {
 		j := &t.state.Jobs[i]
+		for k := range j.Hooks {
+			h := &j.Hooks[k]
+			if h.Status == "Running" || h.Status == "Waiting" {
+				h.Status = "Interrupted"
+				interrupted = true
+			}
+		}
 		if j.State != "Running" {
 			continue
 		}
@@ -664,6 +675,11 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 	}
 	if err := t.checkConditions(*j); err != nil {
 		return nil, err
+	}
+	if !j.capture() {
+		if err := t.beforeHooks(ctx, j); err != nil {
+			return nil, err
+		}
 	}
 	switch j.Action {
 	case "sync":

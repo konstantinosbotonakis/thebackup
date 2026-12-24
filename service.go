@@ -30,6 +30,7 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	Hooks         *hookView         `json:",omitempty"`
 	Conditions    *conditionView    `json:",omitempty"`
 	CopyPoints    []Point           `json:",omitempty"`
 	Storage       *storageView      `json:",omitempty"`
@@ -87,6 +88,8 @@ func (t *Tenant) beginRead(ctx context.Context, action string) bool {
 func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, error) {
 	var res Result
 	switch q.Action {
+	case "hooks", "saveHook", "disableHook", "removeHook":
+		return s.hookAction(q, uid)
 	case "restoreConditions", "saveCondition", "removeCondition":
 		return s.conditions.manage(q, uid)
 	case "copyPoints", "storage", "saveStorage", "removeStorage", "attachStorage", "checkStorage":
@@ -535,6 +538,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		dbDenied := (j.Action == "downloadDatabase" || j.Action == "restoreDatabase") && !t.databaseAccess(uid, state, dumpEngine(j.Path))
 		j.CanFetch = j.UID == uid && !dbDenied
 		if uid != 0 {
+			j.Hooks = nil
 			j.PlanID, j.PlanName, j.GroupVersion = "", "", ""
 			j.CleanupUser = ""
 			if j.UID != uid {
@@ -605,9 +609,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch err {
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, invalidCondition, missing, storageUnknown, storageFull, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
+		case invalid, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
-		case conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
+		case hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)
 		default:
 			http.Error(w, "Operation unavailable. Check the service log.", 500)
@@ -625,6 +629,10 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	svc := Service{limits: limits, vaultWake: make(chan struct{}, 1), tenants: map[string]*Tenant{}, wake: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
+	svc.hooks.book, err = loadHooks(configDir)
+	if err != nil {
+		return errors.New("invalid or unreadable automation hooks")
+	}
 	svc.conditions.policy, err = loadConditions(configDir)
 	if err != nil {
 		return errors.New("invalid or unreadable restore conditions")

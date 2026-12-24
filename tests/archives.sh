@@ -152,6 +152,9 @@ ctl root '{"Action":"backup","Account":"alice"}' >/dev/null
 waitjob Failed
 printf %s "$status"|perl -MJSON::PP -0777 -ne 'my $s=decode_json($_)->{State};die unless @{$s->{Points}}==2 && $s->{Jobs}[0]{Problem}=~/Archive unavailable/'
 ctl root '{"Action":"saveCondition","Condition":{"Text":"Check the account and destination."}}' >/dev/null
+source /tests/hook-lab.sh
+add "Restore guard" record restore before
+add "Restore receipt" record restore after
 stop
 mv /tmp/primary /tmp/offline
 mirror=$(thebackup points alice mirror | perl -MJSON::PP -0777 -ne 'my $a=decode_json($_);die unless @$a==2;print $a->[1]{ID}')
@@ -172,6 +175,10 @@ partialTerms=$(review "$mirrorPartial")
 deny thebackup restore-missing alice "$mirror" mirror --confirm-new-account --accept-conditions "$partialTerms"
 deny thebackup restore-missing alice "$mirrorPartial" mirror --confirm-new-account --accept-conditions "$partialTerms"
 test ! -e /lab/restore-calls
+test ! -e /var/tmp/receipts/events
 thebackup restore-missing alice "$mirror" mirror --confirm-new-account --accept-conditions "$accepted"
 test "$(cat /lab/restore-calls)" = called
+test "$(wc -l </var/tmp/receipts/events)" = 2
+perl -MJSON::PP -ne 'my $e=decode_json($_);die unless $e->{Event} eq "restore" && $e->{Action} eq "restoreMissing" && $e->{When} eq ($.==1?"before":"after") && $e->{Status} eq ($.==1?"Running":"Completed")' /var/tmp/receipts/events
+echo 'PASS: offline restore hooks ran only after conditions, absence and package checks'
 echo 'PASS: byte-identical offline mirror, refused partial and existing accounts, restricted archive handoff'
