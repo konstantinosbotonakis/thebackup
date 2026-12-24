@@ -199,6 +199,10 @@ func (r Repository) storePlan(ctx context.Context, dir, kind string, p BackupPla
 	return r.storeRun(ctx, dir, kind, p, "")
 }
 func (r Repository) storeRun(ctx context.Context, dir, kind string, p BackupPlan, runID string) error {
+	// Mail filtering requires the private, disposable pkgacct stage.
+	if p.Scope.ExcludeJunk {
+		return invalid
+	}
 	return r.storeChecked(ctx, dir, kind, p, runID, nil)
 }
 
@@ -212,6 +216,9 @@ func (r Repository) storeChecked(ctx context.Context, dir, kind string, p Backup
 			return invalid
 		}
 		args = slices.Insert(args, 1, "--tag", "tb-run:"+runID)
+	}
+	if p.Scope.ExcludeJunk {
+		args = slices.Insert(args, 1, "--tag", mailFilterTag)
 	}
 	if p.Scope.filteredDB() {
 		args = slices.Insert(args, 1, "--tag", p.Scope.dbTag())
@@ -343,6 +350,10 @@ func (pt *Point) readTags(tags []string) error {
 		pt.Group = BackupPlan{Scope: CaptureScope{Format: pt.Archive.Format}}.group()
 	}
 	pt.Account = slices.Contains(tags, "account") && !pt.Partial
+	pt.ExcludeJunk = slices.Contains(tags, mailFilterTag)
+	if pt.ExcludeJunk && (!pt.Partial || !slices.Contains(tags, "account") || !pt.supports("mail")) {
+		return invalid
+	}
 	if pt.SelectedDatabases > 0 && (!pt.Partial || !slices.Contains(pt.Parts, "mysql") && !slices.Contains(pt.Parts, "postgres")) {
 		return invalid
 	}

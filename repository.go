@@ -27,6 +27,7 @@ type Repository struct {
 }
 
 type Point struct {
+	ExcludeJunk                         bool         `json:",omitempty"`
 	Archive                             *archiveInfo `json:",omitempty"`
 	MailboxIndex                        bool         `json:",omitempty"`
 	ForwardIndex                        bool         `json:",omitempty"`
@@ -315,6 +316,20 @@ func (r Repository) capture(ctx context.Context, p BackupPlan, runID string, che
 	if p.ID == "" || p.Scope.has("account") {
 		if st, e := os.Lstat(filepath.Join(dir, "homedir")); e != nil || !st.IsDir() {
 			return errors.New("missing account home in package")
+		}
+	}
+	if p.Scope.ExcludeJunk {
+		if p.ID == "" || !p.Scope.valid(false) {
+			return invalid
+		}
+		if err = r.filterMail(ctx, tmp, dir); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if errors.Is(err, lowSpace) {
+				return lowSpace
+			}
+			return mailFilterFailed
 		}
 	}
 	if err = p.Scope.stageSSL(dir); err != nil {

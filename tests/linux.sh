@@ -13,8 +13,9 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o "$temp/suite" .
 docker build --platform linux/amd64 -t thebackup-test:local - < tests/Dockerfile
 docker run --rm --platform linux/amd64 --network none -v "$temp/suite:/suite:ro" \
   thebackup-test:local /suite -test.v -test.run '^TestVaultFileIntegrity$|^TestStoragePolicyFile$'
-for suite in install panels files plans archives groups storage queue dns cron ssl ftp forwarders sftp; do
+for suite in install panels files plans archives groups storage queue dns cron ssl ftp forwarders sftp mail-filter; do
  extra=()
+ if [[ "$suite" == mail-filter ]];then extra=(--memory=768m --hostname lab.example.test --add-host lab.example.test:127.0.0.1);fi
  if [[ "$suite" == storage && -n ${TEST_RCLONE:-} ]];then
   [[ "$TEST_RCLONE" = /* && -x "$TEST_RCLONE" ]]
   extra=(-v "$TEST_RCLONE:/rclone:ro")

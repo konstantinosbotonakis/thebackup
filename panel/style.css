@@ -664,6 +664,24 @@ dialog select {
   gap: 6px;
   flex-wrap: nowrap;
 }
+.mail-exclusions {
+  border-block: 1px solid var(--line);
+  padding-block: 14px;
+  margin: 16px 0;
+}
+.mail-exclusions label {
+  margin: 0;
+  align-items: flex-start;
+  flex-wrap: nowrap;
+}
+.mail-exclusions input {
+  flex: none;
+  margin: 2px 0;
+}
+.mail-exclusions p {
+  margin: 6px 0 0 28px;
+  font-size: 14px;
+}
 .plan-times {
   margin: 12px 0;
 }

@@ -46,11 +46,11 @@ func safeFolder(name string) bool {
 }
 
 type doveMessage struct {
-	Mailbox, GUID, UID string
-	Size               string `json:"size.virtual"`
-	Received           string `json:"date.received.unixtime"`
-	Subject            string `json:"hdr.subject"`
-	From               string `json:"hdr.from"`
+	Mailbox, GUID, UID, Flags string
+	Size                      string `json:"size.virtual"`
+	Received                  string `json:"date.received.unixtime"`
+	Subject                   string `json:"hdr.subject"`
+	From                      string `json:"hdr.from"`
 }
 
 func eachMessage(cmd *exec.Cmd, visit func(doveMessage) error) error {

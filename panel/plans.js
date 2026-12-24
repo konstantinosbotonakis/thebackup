@@ -185,6 +185,7 @@ const partLabels = {
   ftp: "FTP accounts",
   settings: "Account settings",
 };
+const skippedMail = "Excludes Trash, Spam, Junk and Drafts";
 const pointPart = (p, part) => !p.Partial || p.Parts.includes("account") || p.Parts.includes(part);
 const pointFiles = (p) => ["home", "mail", "directory"].some((part) => pointPart(p, part));
 const pointGroup = (p) => (p.Partial ? p.Group : "complete");
@@ -207,7 +208,16 @@ function pointLabel(p) {
       ? backupFormat(p.Archive.Format) + " · " + bytes(p.Archive.Bytes)
       : "Archive missing"
     : null;
-  return [planName, p.Partial ? "Partial" : null, contents, counts, format].filter(Boolean).join(" · ");
+  return [
+    planName,
+    p.Partial ? "Partial" : null,
+    contents,
+    p.ExcludeJunk ? skippedMail : null,
+    counts,
+    format,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 function describeTime(t) {
   const rule = t.Calendar;
@@ -225,12 +235,16 @@ function describeScope(p) {
       partLabels[k] +
       describeDatabaseRule(k === "mysql" ? p.Scope.MySQL : k === "postgres" ? p.Scope.Postgres : null),
   ).join(", ");
-  return (
-    (p.Scope.Include?.length || p.Scope.Exclude?.length ? "Filtered · " : "") +
-    parts +
-    " · " +
-    backupFormat(p.Scope.Format)
-  );
+  const filtered = p.Scope.Include?.length || p.Scope.Exclude?.length || p.Scope.ExcludeJunk;
+  const selection = filtered && p.Scope.Parts.includes("account") ? "Filtered account" : parts;
+  return [
+    filtered && !p.Scope.Parts.includes("account") ? "Filtered" : null,
+    selection,
+    p.Scope.ExcludeJunk ? skippedMail : null,
+    backupFormat(p.Scope.Format),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 function runPlan(p) {
   modal(
@@ -540,6 +554,21 @@ function editPlan(p = {}, group = null) {
     checks[key] = checkbox;
     parts.append(el("label", "", checkbox, label));
   }
+  const skipJunk = el("input", "");
+  skipJunk.type = "checkbox";
+  skipJunk.checked = !!p.Scope?.ExcludeJunk;
+  const mailNote = el(
+    "p",
+    "muted",
+    "Skips these top-level mail folders and their subfolders. The original mail stays in place. Rebuilding mdbox storage takes extra disk space.",
+  );
+  mailNote.id = "mail-exclusions-note";
+  skipJunk.setAttribute("aria-describedby", mailNote.id);
+  const mailOption = div(
+    "mail-exclusions",
+    el("label", "", skipJunk, "Exclude Trash, Spam, Junk and Drafts"),
+    mailNote,
+  );
   const mysql = databaseRules("mysql", p.Scope?.MySQL, !!group);
   const postgres = databaseRules("postgres", p.Scope?.Postgres, !!group);
   const staging = el(
@@ -565,8 +594,10 @@ function editPlan(p = {}, group = null) {
   const excludeBox = el("label", "path-field", "Exclude paths or patterns", exclude);
   const note = el("p", "muted", "");
   const summary = el("p", "scope-label", "");
+  summary.setAttribute("role", "status");
   function sync() {
     parts.hidden = directory || full.checked;
+    mailOption.hidden = directory || (!full.checked && !checks.mail.checked);
     mysql.show(!parts.hidden && checks.mysql.checked);
     postgres.show(!parts.hidden && checks.postgres.checked);
     staging.hidden = mysql.element.hidden && postgres.element.hidden;
@@ -579,13 +610,14 @@ function editPlan(p = {}, group = null) {
       ". Leave blank to include everything selected. Exclusions accept * and **. Do not start a path with /.";
     const partial =
       (!directory && !full.checked) ||
+      (!mailOption.hidden && skipJunk.checked) ||
       (!includeBox.hidden && include.value.trim()) ||
       (!excludeBox.hidden && exclude.value.trim());
     summary.textContent = partial
       ? "Partial backup. Rebuilding an entire account requires a separate full backup."
       : "";
   }
-  full.onchange = include.oninput = exclude.oninput = sync;
+  skipJunk.onchange = full.onchange = include.oninput = exclude.oninput = sync;
   parts.onchange = sync;
   sync();
   const content = div(
@@ -599,6 +631,7 @@ function editPlan(p = {}, group = null) {
       : [
           el("label", "", full, "Full account"),
           parts,
+          mailOption,
           mysql.element,
           postgres.element,
           staging,
@@ -681,6 +714,7 @@ function editPlan(p = {}, group = null) {
       return;
     }
     const Scope = { Parts, Include: lines(includeBox), Exclude: lines(excludeBox), Format: format.box.value };
+    if (!mailOption.hidden && skipJunk.checked) Scope.ExcludeJunk = true;
     const MySQL = mysql.read(),
       Postgres = postgres.read();
     if (MySQL === undefined || Postgres === undefined) return;

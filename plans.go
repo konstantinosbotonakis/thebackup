@@ -13,12 +13,13 @@ import (
 )
 
 type CaptureScope struct {
-	Format   archiveFormat `json:",omitempty"`
-	Parts    []string
-	Include  []string
-	Exclude  []string
-	MySQL    *DatabaseFilter `json:",omitempty"`
-	Postgres *DatabaseFilter `json:",omitempty"`
+	ExcludeJunk bool          `json:",omitempty"`
+	Format      archiveFormat `json:",omitempty"`
+	Parts       []string
+	Include     []string
+	Exclude     []string
+	MySQL       *DatabaseFilter `json:",omitempty"`
+	Postgres    *DatabaseFilter `json:",omitempty"`
 }
 
 type Trigger struct {
@@ -102,6 +103,9 @@ func (s CaptureScope) valid(directory bool) bool {
 			return false
 		}
 	}
+	if s.ExcludeJunk && (directory || !s.has("mail") && !s.has("account")) {
+		return false
+	}
 	if len(s.Include) > 0 && !directory && !s.has("home") {
 		return false
 	}
@@ -145,7 +149,7 @@ func (p BackupPlan) group() string {
 
 func (p BackupPlan) tag() string {
 	filter := "all"
-	if len(p.Scope.Include)+len(p.Scope.Exclude) > 0 || p.Scope.filteredDB() {
+	if len(p.Scope.Include)+len(p.Scope.Exclude) > 0 || p.Scope.filteredDB() || p.Scope.ExcludeJunk {
 		filter = "filtered"
 	}
 	return "tb-job:" + p.group() + ":" + strings.Join(p.Scope.Parts, "+") + ":" + filter
@@ -174,7 +178,9 @@ func (s State) changePlan(q Request, directory bool) (State, error) {
 			return s, invalid
 		}
 	}
-	p.Scope = CaptureScope{Format: p.Scope.Format, Parts: normalized(p.Scope.Parts), Include: normalizePaths(p.Scope.Include), Exclude: normalizePaths(p.Scope.Exclude), MySQL: p.Scope.MySQL.normalized(), Postgres: p.Scope.Postgres.normalized()}
+	p.Scope.Parts = normalized(p.Scope.Parts)
+	p.Scope.Include, p.Scope.Exclude = normalizePaths(p.Scope.Include), normalizePaths(p.Scope.Exclude)
+	p.Scope.MySQL, p.Scope.Postgres = p.Scope.MySQL.normalized(), p.Scope.Postgres.normalized()
 	if !p.Scope.valid(directory) {
 		return s, invalid
 	}
