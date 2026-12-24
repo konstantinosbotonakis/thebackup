@@ -33,7 +33,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: thebackup version | panel | ctl | serve | enrol USER REPOSITORY [--reseller] | enrol-directory NAME PATH REPOSITORY | add-copy USER LABEL REPOSITORY | points USER [LABEL] | recover USER SNAPSHOT [LABEL] | restore-missing USER SNAPSHOT [LABEL] --confirm-new-account | vault init|backup|points|inspect|recover|import REPO PASSWORD_FILE [SNAPSHOT] [--confirm-empty-host] | vault schedule REPO PASSWORD_FILE HH:MM|off | vault status | recovery status | recovery rebuild NAME LABEL --confirm-new-primary | recovery activate NAME --confirm-resume|--confirm-rebind REVIEW")
+		return errors.New("usage: thebackup version | panel | ctl | serve | enrol USER REPOSITORY [--reseller] | enrol-directory NAME PATH REPOSITORY | add-copy USER LABEL REPOSITORY | points USER [LABEL] | recover USER SNAPSHOT [LABEL] | archive USER SNAPSHOT [LABEL] [--tar|--gzip] | restore-missing USER SNAPSHOT [LABEL] --confirm-new-account | vault init|backup|points|inspect|recover|import REPO PASSWORD_FILE [SNAPSHOT] [--confirm-empty-host] | vault schedule REPO PASSWORD_FILE HH:MM|off | vault status | recovery status | recovery rebuild NAME LABEL --confirm-new-primary | recovery activate NAME --confirm-resume|--confirm-rebind REVIEW")
 	}
 	switch args[0] {
 	case "version":
@@ -111,7 +111,7 @@ func run(args []string) error {
 		return recoveryCommand(ctx, args[1:])
 	case "vault":
 		return vault(ctx, args[1:])
-	case "points", "recover", "restore-missing":
+	case "points", "recover", "archive", "restore-missing":
 		if len(args) < 2 {
 			return invalid
 		}
@@ -122,6 +122,18 @@ func run(args []string) error {
 		r, err := repository(a)
 		if err != nil {
 			return err
+		}
+		var format archiveFormat
+		if args[0] == "archive" && len(args) >= 4 {
+			switch args[len(args)-1] {
+			case "--tar":
+				format = plainTar
+			case "--gzip":
+				format = gzipTar
+			}
+			if format != "" {
+				args = args[:len(args)-1]
+			}
 		}
 		if args[0] == "restore-missing" {
 			if a.Directory != "" || len(args) < 4 || len(args) > 5 || args[len(args)-1] != "--confirm-new-account" {
@@ -162,6 +174,22 @@ func run(args []string) error {
 		}
 		if len(args) != 3 {
 			return invalid
+		}
+		if args[0] == "archive" {
+			pts, err := r.snapshots(ctx)
+			if err != nil {
+				return err
+			}
+			pt, ok := findPoint(pts, args[2])
+			if !ok {
+				return missing
+			}
+			dest, err := r.exportArchive(ctx, pt, format)
+			if err != nil {
+				return err
+			}
+			fmt.Println(dest)
+			return nil
 		}
 		dest, err := r.recover(ctx, args[2])
 		if err != nil {

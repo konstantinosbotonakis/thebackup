@@ -71,7 +71,7 @@ func (j *Job) configure(p QueuePolicy, plan BackupPlan) {
 		j.RetryLimit = p.Retries
 	case "check", "index", "compact":
 		j.Priority = p.Maintenance
-	case "download", "downloadDatabase", "prepareMail", "previewFiles":
+	case "download", "downloadArchive", "downloadDatabase", "prepareMail", "previewFiles":
 		j.Priority = p.Download
 	default:
 		j.Priority = p.Restore

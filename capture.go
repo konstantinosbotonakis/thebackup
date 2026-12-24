@@ -159,6 +159,9 @@ func (s CaptureScope) sources(root string) ([]string, error) {
 
 func (p BackupPlan) backupArgs(dir, kind, id string) ([]string, error) {
 	args := []string{"backup", "--quiet", "--json", "--host", id, "--tag", kind, "--one-file-system"}
+	if !p.Scope.Format.valid() || kind == "configuration" && p.Scope.Format != "" {
+		return nil, invalid
+	}
 	if p.ID == "" {
 		if p.Scope.filteredDB() {
 			return nil, invalid
@@ -198,7 +201,7 @@ func (r Repository) storeRun(ctx context.Context, dir, kind string, p BackupPlan
 	return r.storeChecked(ctx, dir, kind, p, runID, nil)
 }
 
-func (r Repository) storeChecked(ctx context.Context, dir, kind string, p BackupPlan, runID string, check func() error) error {
+func (r Repository) storeChecked(ctx context.Context, dir, kind string, p BackupPlan, runID string, check func() error) (result error) {
 	args, err := p.backupArgs(dir, kind, r.ID)
 	if err != nil {
 		return err
@@ -228,6 +231,16 @@ func (r Repository) storeChecked(ctx context.Context, dir, kind string, p Backup
 			return e
 		}
 	}
+	var draft string
+	if p.Scope.Format != "" {
+		draft = "tb-build:" + token()
+		args = slices.Insert(args, 1, "--tag", draft)
+		defer func() {
+			if draft != "" {
+				result = errors.Join(result, r.discardArchiveDraft(ctx, draft))
+			}
+		}()
+	}
 	var b bounded
 	if err = r.run(ctx, dir, &b, args...); err != nil {
 		return err
@@ -235,6 +248,7 @@ func (r Repository) storeChecked(ctx context.Context, dir, kind string, p Backup
 	var summary struct {
 		ID    string `json:"snapshot_id"`
 		Files int64  `json:"total_files_processed"`
+		Bytes int64  `json:"total_bytes_processed"`
 	}
 	if err = json.Unmarshal(b.Bytes(), &summary); err != nil || !digest.MatchString(summary.ID) {
 		return errors.New("backup did not produce a snapshot")
@@ -254,12 +268,31 @@ func (r Repository) storeChecked(ctx context.Context, dir, kind string, p Backup
 			return err
 		}
 	}
+	promote := []string{"tag", "--add", "ready"}
+	if p.Scope.Format != "" {
+		pt := Point{ID: summary.ID, Files: summary.Files, Bytes: summary.Bytes}
+		tags := []string{kind}
+		if p.ID != "" {
+			tags = append(tags, p.tag())
+		}
+		if err = pt.readTags(tags); err != nil {
+			return err
+		}
+		archive, err := r.storeArchive(ctx, pt, p.Scope.Format, draft)
+		if err != nil {
+			return err
+		}
+		promote = append(promote, "--remove", draft, "--add", archive.tag(), archive.Snapshot)
+	}
 	if check != nil {
 		if err = check(); err != nil {
 			return err
 		}
 	}
-	if err = r.run(ctx, r.Work, nil, "tag", "--add", "ready", summary.ID); err != nil {
+	// A failed tag operation can have an ambiguous outcome. Never
+	// discard an object after publication has started.
+	draft = ""
+	if err = r.run(ctx, r.Work, nil, append(promote, summary.ID)...); err != nil {
 		return errors.Join(publicationUnknown, err)
 	}
 	return nil
@@ -267,6 +300,16 @@ func (r Repository) storeChecked(ctx context.Context, dir, kind string, p Backup
 
 func (pt *Point) readTags(tags []string) error {
 	for _, tag := range tags {
+		if v, ok := strings.CutPrefix(tag, "tb-archive:"); ok {
+			if pt.Archive != nil {
+				return invalid
+			}
+			a, err := parseArchive(v)
+			if err != nil {
+				return err
+			}
+			pt.Archive = a
+		}
 		if value, ok := strings.CutPrefix(tag, "tb-db:"); ok {
 			count, skipped, ok := strings.Cut(value, ":")
 			a, e1 := strconv.Atoi(count)
@@ -297,6 +340,9 @@ func (pt *Point) readTags(tags []string) error {
 			return invalid
 		}
 		pt.Partial = fields[4] == "filtered" || !directory && !slices.Contains(pt.Parts, "account")
+	}
+	if pt.Archive != nil && pt.PlanID == "" {
+		pt.Group = BackupPlan{Scope: CaptureScope{Format: pt.Archive.Format}}.group()
 	}
 	pt.Account = slices.Contains(tags, "account") && !pt.Partial
 	if pt.SelectedDatabases > 0 && (!pt.Partial || !slices.Contains(pt.Parts, "mysql") && !slices.Contains(pt.Parts, "postgres")) {

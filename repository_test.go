@@ -186,6 +186,18 @@ func TestResticRoundTrip(t *testing.T) {
 	}
 	must(t, r.run(ctx, dir, nil, "prune"))
 	must(t, r.run(ctx, dir, nil, "check", "--read-data"))
+	must(t, r.storeRun(ctx, source, "account", BackupPlan{Scope: CaptureScope{Format: gzipTar}}, token()))
+	pts, err = r.snapshots(ctx)
+	must(t, err)
+	if len(pts) != 3 || pts[0].Archive == nil || pts[0].Archive.Format != gzipTar {
+		t.Fatal("missing or duplicate archive")
+	}
+	archive, err := r.exportArchive(ctx, pts[0], gzipTar)
+	must(t, err)
+	if archiveMembers(t, archive)["cpmove-sample/"+file] != "changed" {
+		t.Fatal("archive differs")
+	}
+	t.Log("verified compressed recovery from repository")
 	cancelCtx, cancel := context.WithCancel(ctx)
 	cancel()
 	if err = r.backup(cancelCtx, source); !errors.Is(err, context.Canceled) {

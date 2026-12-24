@@ -201,7 +201,12 @@ function pointLabel(p) {
   const counts = p.SelectedDatabases
     ? p.SelectedDatabases + " included, " + p.SkippedDatabases + " skipped by database filters"
     : null;
-  return [planName, p.Partial ? "Partial" : null, contents, counts].filter(Boolean).join(" · ");
+  const format = p.Archive
+    ? p.Archive.Snapshot
+      ? backupFormat(p.Archive.Format) + " · " + bytes(p.Archive.Bytes)
+      : "Archive missing"
+    : null;
+  return [planName, p.Partial ? "Partial" : null, contents, counts, format].filter(Boolean).join(" · ");
 }
 function describeTime(t) {
   const rule = t.Calendar;
@@ -219,7 +224,12 @@ function describeScope(p) {
       partLabels[k] +
       describeDatabaseRule(k === "mysql" ? p.Scope.MySQL : k === "postgres" ? p.Scope.Postgres : null),
   ).join(", ");
-  return (p.Scope.Include?.length || p.Scope.Exclude?.length ? "Filtered · " : "") + parts;
+  return (
+    (p.Scope.Include?.length || p.Scope.Exclude?.length ? "Filtered · " : "") +
+    parts +
+    " · " +
+    backupFormat(p.Scope.Format)
+  );
 }
 function runPlan(p) {
   modal(
@@ -409,7 +419,11 @@ function planList() {
       div(
         "grow",
         el("strong", "", "Default backup"),
-        el("small", "", active.Directory ? "Server directory" : "Full account"),
+        el(
+          "small",
+          "",
+          (active.Directory ? "Server directory" : "Full account") + " · " + backupFormat(state.Format),
+        ),
         el(
           "small",
           "",
@@ -507,6 +521,7 @@ function editPlan(p = {}, group = null) {
   const enabled = el("input", "");
   enabled.type = "checkbox";
   enabled.checked = !p.Disabled;
+  const format = formatEditor(p.Scope?.Format);
   const priority = prioritySelect(p.Priority || "", true);
   const noRetry = el("input", "");
   noRetry.type = "checkbox";
@@ -576,6 +591,7 @@ function editPlan(p = {}, group = null) {
     "panel settings",
     el("label", "path-field", "Job name", name),
     el("label", "", enabled, "Job enabled"),
+    format.element,
     el("h2", "subhead", "What to back up"),
     ...(directory
       ? []
@@ -663,7 +679,7 @@ function editPlan(p = {}, group = null) {
       checks.home.focus();
       return;
     }
-    const Scope = { Parts, Include: lines(includeBox), Exclude: lines(excludeBox) };
+    const Scope = { Parts, Include: lines(includeBox), Exclude: lines(excludeBox), Format: format.box.value };
     const MySQL = mysql.read(),
       Postgres = postgres.read();
     if (MySQL === undefined || Postgres === undefined) return;

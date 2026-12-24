@@ -13,6 +13,7 @@ import (
 )
 
 type CaptureScope struct {
+	Format   archiveFormat `json:",omitempty"`
 	Parts    []string
 	Include  []string
 	Exclude  []string
@@ -38,7 +39,7 @@ type BackupPlan struct {
 
 func (s State) plan(id string) (BackupPlan, error) {
 	if id == "" {
-		return BackupPlan{Retention: s.Retention}, nil
+		return BackupPlan{Scope: CaptureScope{Format: s.Format}, Retention: s.Retention}, nil
 	}
 	for _, p := range s.Plans {
 		if p.ID == id {
@@ -79,7 +80,7 @@ func validRule(name string, pattern bool) bool {
 }
 
 func (s CaptureScope) valid(directory bool) bool {
-	if len(s.Parts) == 0 {
+	if !s.Format.valid() || len(s.Parts) == 0 {
 		return false
 	}
 	for _, part := range s.Parts {
@@ -122,6 +123,9 @@ func (s CaptureScope) valid(directory bool) bool {
 
 func (p BackupPlan) group() string {
 	if p.ID == "" {
+		if p.Scope.Format != "" {
+			return "default:" + string(p.Scope.Format)
+		}
 		return ""
 	}
 	if p.Scope.filteredDB() {
@@ -170,7 +174,7 @@ func (s State) changePlan(q Request, directory bool) (State, error) {
 			return s, invalid
 		}
 	}
-	p.Scope = CaptureScope{Parts: normalized(p.Scope.Parts), Include: normalizePaths(p.Scope.Include), Exclude: normalizePaths(p.Scope.Exclude), MySQL: p.Scope.MySQL.normalized(), Postgres: p.Scope.Postgres.normalized()}
+	p.Scope = CaptureScope{Format: p.Scope.Format, Parts: normalized(p.Scope.Parts), Include: normalizePaths(p.Scope.Include), Exclude: normalizePaths(p.Scope.Exclude), MySQL: p.Scope.MySQL.normalized(), Postgres: p.Scope.Postgres.normalized()}
 	if !p.Scope.valid(directory) {
 		return s, invalid
 	}
@@ -309,6 +313,7 @@ func (t *Tenant) visiblePoints(uid uint32, s State) []Point {
 		if p.Group != "" {
 			p.Group = reviewDigest([]string{t.repo.ID, p.Group})
 		}
+		p.Archive = nil
 		p.PlanID, p.Original, p.Tree, p.RunID = "", "", "", ""
 		p.SelectedDatabases, p.SkippedDatabases = 0, 0
 		p.ForwardIndex = p.ForwardIndex && access["forwarders"]

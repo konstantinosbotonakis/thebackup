@@ -27,14 +27,15 @@ type Repository struct {
 }
 
 type Point struct {
-	ForwardIndex                        bool     `json:",omitempty"`
-	SelectedDatabases, SkippedDatabases int      `json:",omitempty"`
-	FTPIndex                            bool     `json:",omitempty"`
-	RunID                               string   `json:",omitempty"`
-	Original, Tree                      string   `json:",omitempty"`
-	PlanID, Group                       string   `json:",omitempty"`
-	Parts                               []string `json:",omitempty"`
-	Partial, Account                    bool     `json:",omitempty"`
+	Archive                             *archiveInfo `json:",omitempty"`
+	ForwardIndex                        bool         `json:",omitempty"`
+	SelectedDatabases, SkippedDatabases int          `json:",omitempty"`
+	FTPIndex                            bool         `json:",omitempty"`
+	RunID                               string       `json:",omitempty"`
+	Original, Tree                      string       `json:",omitempty"`
+	PlanID, Group                       string       `json:",omitempty"`
+	Parts                               []string     `json:",omitempty"`
+	Partial, Account                    bool         `json:",omitempty"`
 	ID                                  string
 	Time                                time.Time
 	Files, Bytes, Added                 int64
@@ -93,22 +94,69 @@ func (r Repository) environment(dir string) (Repository, error) {
 }
 
 func (r Repository) run(ctx context.Context, dir string, out io.Writer, args ...string) error {
-	cmd := exec.CommandContext(ctx, r.Restic, args...)
+	return r.runInput(ctx, dir, nil, out, args...)
+}
+func (r Repository) runInput(ctx context.Context, dir string, in io.Reader, out io.Writer, args ...string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Restic needs a chance to release its own repository lock on an
+	// interrupt. Keep the process-group kill as a bounded fallback.
+	run, force := context.WithCancel(context.WithoutCancel(ctx))
+	defer force()
+	cmd := exec.CommandContext(run, r.Restic, args...)
+	cmd.Stdin = in
 	cmd.Dir = dir
 	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "HOME=/root", "LANG=C", "GOMAXPROCS=2", "RESTIC_REPOSITORY=" + r.Repo, "RESTIC_PASSWORD_FILE=" + r.Key, "RESTIC_CACHE_DIR=" + r.Work + "/cache", "TMPDIR=" + r.Work}, r.Env...)
 	isolate(cmd)
+	// A rejected path or a full staging disk can stop a consumer early.
+	// Drain dump output so restic can release its shared lock before a
+	// failed capture's private draft is discarded.
+	var sink *dumpSink
+	if args[0] == "dump" && out != nil {
+		sink = &dumpSink{dst: out}
+		out = sink
+	}
 	cmd.Stdout = out
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
+	err := cmd.Start()
+	if err == nil {
+		stop := context.AfterFunc(ctx, func() {
+			_ = cmd.Process.Signal(os.Interrupt)
+			time.AfterFunc(5*time.Second, force)
+		})
+		err = cmd.Wait()
+		stop()
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
 		if errors.Is(err, tooLarge) {
 			return tooLarge
 		}
 		// Backends can include secrets or customer filenames in stderr.
 		return fmt.Errorf("restic %s failed (%w)", args[0], err)
 	}
+	if sink != nil {
+		return sink.err
+	}
 	return nil
+}
+
+type dumpSink struct {
+	dst io.Writer
+	err error
+}
+
+func (s *dumpSink) Write(p []byte) (int, error) {
+	if s.err == nil {
+		n, err := s.dst.Write(p)
+		if err == nil && n != len(p) {
+			err = io.ErrShortWrite
+		}
+		s.err = err
+	}
+	return len(p), nil
 }
 
 type bounded struct{ bytes.Buffer }
@@ -143,6 +191,7 @@ func (r Repository) snapshots(ctx context.Context) ([]Point, error) {
 		return nil, err
 	}
 	points := make([]Point, 0, len(raw))
+	payloads := map[string]Point{}
 	for _, p := range raw {
 		if p.Hostname != r.ID || !digest.MatchString(p.ID) || !slices.Contains(p.Tags, "ready") {
 			return nil, denied
@@ -157,7 +206,34 @@ func (r Repository) snapshots(ctx context.Context) ([]Point, error) {
 		if err := pt.readTags(p.Tags); err != nil {
 			return nil, err
 		}
+		if slices.Contains(p.Tags, archivePayload) {
+			if pt.Archive == nil || pt.Files != 1 || pt.Bytes != pt.Archive.Bytes || pt.Account || pt.PlanID != "" || pt.RunID != "" {
+				return nil, invalid
+			}
+			if _, ok := payloads[pt.Archive.Source]; ok {
+				return nil, invalid
+			}
+			payloads[pt.Archive.Source] = pt
+			continue
+		}
+		if pt.Archive != nil && pt.Archive.Source != pt.Original {
+			return nil, invalid
+		}
 		points = append(points, pt)
+	}
+	for i := range points {
+		a := points[i].Archive
+		if a == nil {
+			continue
+		}
+		if payload, ok := payloads[a.Source]; ok {
+			if *payload.Archive != *a {
+				return nil, invalid
+			}
+			a.Snapshot, a.Tree = payload.ID, payload.Tree
+			points[i].Added += payload.Added
+			delete(payloads, a.Source)
+		}
 	}
 	sort.Slice(points, func(i, j int) bool {
 		if points[i].Time.Equal(points[j].Time) {
@@ -340,6 +416,9 @@ func (r Repository) restoreTree(ctx context.Context, id, name string, requireAcc
 			}
 			if p.Partial {
 				name = "partial-" + r.Name
+			}
+			if requireAccount && p.Archive != nil {
+				return r.exportArchive(ctx, p, p.Archive.Format)
 			}
 			if err := checkSpace(r.Work, p.Bytes); err != nil {
 				return "", err

@@ -43,12 +43,20 @@ func verifyRebuild(src, dst []Point) error {
 	}
 	type snapshot struct {
 		Original, Tree, Group string
+		Archive, ArchiveTree  string
 		Partial, Account      bool
 	}
-	key := func(pt Point) snapshot { return snapshot{pt.Original, pt.Tree, pt.Group, pt.Partial, pt.Account} }
+	key := func(pt Point) snapshot {
+		k := snapshot{Original: pt.Original, Tree: pt.Tree, Group: pt.Group, Partial: pt.Partial, Account: pt.Account}
+		if pt.Archive != nil {
+			k.Archive = pt.Archive.tag()
+			k.ArchiveTree = pt.Archive.Tree
+		}
+		return k
+	}
 	expected := map[snapshot]int{}
 	for _, pt := range src {
-		if !digest.MatchString(pt.Original) || !digest.MatchString(pt.Tree) {
+		if !digest.MatchString(pt.Original) || !digest.MatchString(pt.Tree) || pt.Archive != nil && (!digest.MatchString(pt.Archive.Snapshot) || !digest.MatchString(pt.Archive.Tree)) {
 			return invalid
 		}
 		expected[key(pt)]++

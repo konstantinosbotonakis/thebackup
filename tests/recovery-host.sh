@@ -55,12 +55,13 @@ if [[ $1 = source ]];then
  echo '{"archive":"/storage"}' >/etc/thebackup/destinations
  echo 'AWS_DEFAULT_REGION=us-east-1' >/etc/thebackup/alice.env
  start_queue
+ ctl root '{"Action":"policy","Account":"alice","Format":"tar.gz"}' >/dev/null
  ctl root '{"Action":"backup","Account":"alice"}' >/dev/null
  waitjob
  point=$(printf %s "$status" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
  ctl root "$(printf '{"Action":"annotate","Account":"alice","ID":"%s","Annotation":{"Pinned":true,"Note":"keep for audit"}}' "$point")" >/dev/null
- ctl root '{"Action":"policy","Account":"alice","OnDemand":true,"DatabaseRecovery":true,"PostgresRecovery":true,"OriginalRestore":true,"MailRecovery":true,"ForwardRecovery":true,"DomainForwardRecovery":true,"Retention":{"Last":2},"AlertEmail":"ops@example.invalid"}' >/dev/null
- ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Website","Scope":{"Parts":["home"],"Exclude":["**/*.log"]},"Times":[{"At":"00:00","Calendar":{"Zone":"Europe/Athens"}}],"Retention":{"Last":2}}}' >/dev/null
+ ctl root '{"Action":"policy","Account":"alice","OnDemand":true,"Format":"tar.gz","DatabaseRecovery":true,"PostgresRecovery":true,"OriginalRestore":true,"MailRecovery":true,"ForwardRecovery":true,"DomainForwardRecovery":true,"Retention":{"Last":2},"AlertEmail":"ops@example.invalid"}' >/dev/null
+ ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Website","Scope":{"Format":"tar","Parts":["home"],"Exclude":["**/*.log"]},"Times":[{"At":"00:00","Calendar":{"Zone":"Europe/Athens"}}],"Retention":{"Last":2}}}' >/dev/null
  for n in $(seq 160);do
   if [[ -e /tmp/captures && $(wc -l </tmp/captures) = 2 ]]; then break;fi
   sleep .25
@@ -142,6 +143,8 @@ deny thebackup recovery activate alice --confirm-rebind invalid
 test ! -e /tmp/captures
 stop_queue
 first=$(thebackup points alice remote | perl -MJSON::PP -0777 -ne 'print decode_json($_)->[0]{ID}')
+savedArchive=$(thebackup archive alice "$first" remote)
+test "$(basename "$savedArchive")" = partial-alice.tar
 copy=$(thebackup recover alice "$first" remote)
 grep -qx 'synthetic file' "$copy/homedir/site/index.php"
 test ! -e "$copy/homedir/site/session.log"
@@ -163,6 +166,9 @@ deny thebackup recovery rebuild alice bogus --confirm-new-primary
 thebackup recovery rebuild alice remote --confirm-new-primary
 deny thebackup recovery rebuild alice remote --confirm-new-primary
 rebuilt=$(thebackup points alice | perl -MJSON::PP -0777 -ne 'print decode_json($_)->[0]{ID}')
+rebuiltArchive=$(thebackup archive alice "$rebuilt")
+cmp "$savedArchive" "$rebuiltArchive"
+echo 'PASS: archive remained byte-identical across independent keys and a rebuilt primary'
 copy=$(thebackup recover alice "$rebuilt")
 grep -qx 'synthetic file' "$copy/homedir/site/index.php"
 test ! -e "$copy/homedir/site/session.log"
@@ -181,6 +187,7 @@ printf %s "$status" | perl -MJSON::PP -0777 -ne '
  my $s=decode_json($_)->{State};
  die unless $s->{ExpiryHold} && $s->{Retention}{Last}==2 && $s->{DatabaseRecovery} && $s->{OriginalRestore} && $s->{MailRecovery} && $s->{OnDemand};
  die unless $s->{ForwardRecovery} && $s->{DomainForwardRecovery};
+ die unless $s->{Format} eq "tar.gz" && $s->{Plans}[0]{Scope}{Format} eq "tar" && $s->{Points}[1]{Archive}{Format} eq "tar.gz";
  my $db=$s->{Plans}[1];
  die unless $s->{PostgresRecovery} && $db->{Disabled} && $db->{Name} eq "Databases";
  my ($sql,$pg)=@{$db->{Scope}}{qw(MySQL Postgres)};

@@ -105,6 +105,8 @@ func problem(j Job, err error) string {
 		return "Check the current DNS zone and account permissions before trying again."
 	case errors.Is(err, missingAttribute):
 		return missingAttribute.Error()
+	case errors.Is(err, archiveUnsafe), errors.Is(err, archiveIncomplete):
+		return "Archive unavailable. Check for unsafe links or unsupported files and verify repository integrity."
 	case errors.Is(err, denied):
 		return "Account identity or permission check failed."
 	case errors.Is(err, missing):
@@ -251,7 +253,9 @@ func (t *Tenant) finish(parent, ctx context.Context, j Job, points []Point, err 
 }
 
 func published(pts []Point, j Job) bool {
-	return slices.ContainsFunc(pts, func(pt Point) bool { return pt.RunID == j.ID && pt.PlanID == j.PlanID })
+	return slices.ContainsFunc(pts, func(pt Point) bool {
+		return pt.RunID == j.ID && pt.PlanID == j.PlanID && (pt.Archive == nil || pt.Archive.Snapshot != "")
+	})
 }
 
 func (t *Tenant) captureJob(ctx context.Context, j *Job) ([]Point, error) {

@@ -18,6 +18,7 @@ import (
 )
 
 type Request struct {
+	Format                                      archiveFormat
 	Forward                                     *forwardSelection
 	ForwardRecovery, DomainForwardRecovery      bool
 	Group                                       *GroupJob
@@ -59,6 +60,7 @@ type Request struct {
 	OnDemand                                    bool
 }
 type Job struct {
+	Format                                 archiveFormat     `json:",omitempty"`
 	Forward                                *forwardSelection `json:",omitempty"`
 	ForwardKinds                           forwardGrants     `json:",omitzero"`
 	Forwarded                              int               `json:",omitempty"`
@@ -95,6 +97,7 @@ type Job struct {
 	Created, Finished                      time.Time
 }
 type State struct {
+	Format                                 archiveFormat `json:",omitempty"`
 	ForwardRecovery, DomainForwardRecovery bool
 	GroupSlots                             map[string]string `json:",omitempty"`
 	Tags                                   []string          `json:",omitempty"`
@@ -244,6 +247,9 @@ func (s *Service) signal() {
 }
 
 func (t *Tenant) allowsExport(uid uint32, s State, action, p string) bool {
+	if action == "downloadArchive" {
+		return uid == 0 && p == "" || t.repo.Directory == "" && p == "homedir"
+	}
 	if action == "prepareMail" {
 		return t.mailAccess(uid, s) && mailAddress(p) != ""
 	}
@@ -342,7 +348,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if t.repo.Directory != "" && (q.OnDemand || q.DatabaseRecovery || q.PostgresRecovery || q.OriginalRestore || q.MailRecovery || q.DNSRecovery || q.CronRecovery || q.SSLRecovery || q.FTPRecovery || q.ForwardRecovery || q.DomainForwardRecovery) {
 			return invalid
 		}
-		if !q.Retention.valid() || !q.Calendar.valid() || !validRecipient(q.AlertEmail) {
+		if !q.Format.valid() || !q.Retention.valid() || !q.Calendar.valid() || !validRecipient(q.AlertEmail) {
 			return invalid
 		}
 		if s.active() {
@@ -351,6 +357,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		s.AlertEmail = q.AlertEmail
 		s.Calendar = q.Calendar
 		s.Retention = q.Retention
+		s.Format = q.Format
 		s.Schedule = q.Schedule
 		s.OnDemand = q.OnDemand
 		s.DatabaseRecovery = q.DatabaseRecovery
@@ -516,13 +523,16 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if q.Action == "applyFiles" && (source.Totals == nil || source.Totals.Create+source.Totals.Folders == 0 && (!q.Overwrite || source.Totals.Replace == 0)) {
 			return invalid
 		}
-	case "copy", "download", "restoreDatabase", "downloadDatabase", "previewFiles", "prepareMail":
-		if q.Action == "download" || q.Action == "downloadDatabase" || q.Action == "previewFiles" || q.Action == "prepareMail" {
+	case "copy", "download", "downloadArchive", "restoreDatabase", "downloadDatabase", "previewFiles", "prepareMail":
+		if q.Action == "downloadArchive" && (q.Format == "" || !q.Format.valid()) {
+			return invalid
+		}
+		if q.Action == "downloadArchive" || q.Action == "download" || q.Action == "downloadDatabase" || q.Action == "previewFiles" || q.Action == "prepareMail" {
 			count := 0
 			for _, j := range s.Jobs {
 				if j.active() {
 					switch j.Action {
-					case "download", "downloadDatabase", "previewFiles", "prepareMail":
+					case "download", "downloadArchive", "downloadDatabase", "previewFiles", "prepareMail":
 						count++
 					}
 					continue
@@ -531,7 +541,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 					continue
 				}
 				switch j.Action {
-				case "download", "downloadDatabase":
+				case "download", "downloadArchive", "downloadDatabase":
 					count++
 				case "prepareMail":
 					if _, err := os.Stat(filepath.Join(t.repo.Work, "maildata-"+j.ID)); err == nil {
@@ -551,7 +561,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 			return denied
 		}
 		pt, ok := findPoint(s.Points, q.ID)
-		if !ok || (q.Action == "restoreDatabase" || q.Action == "downloadDatabase") && !pt.supports(string(dumpEngine(q.Path))) {
+		if !ok || q.Action == "downloadArchive" && q.Path == "homedir" && !pt.files() || (q.Action == "restoreDatabase" || q.Action == "downloadDatabase") && !pt.supports(string(dumpEngine(q.Path))) {
 			return invalid
 		}
 	default:
@@ -583,6 +593,8 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		j.Point, j.Overwrite, j.Cron = q.ID, q.Overwrite, q.Cron
 	} else if q.Action == "restoreDNS" {
 		j.Point, j.Target, j.Overwrite, j.DNS = q.ID, q.Target, q.Overwrite, q.DNS
+	} else if q.Action == "downloadArchive" {
+		j.Point, j.Path, j.Format = q.ID, q.Path, q.Format
 	} else if q.Action == "copy" || q.Action == "download" || q.Action == "restoreDatabase" || q.Action == "downloadDatabase" || q.Action == "previewFiles" || q.Action == "prepareMail" {
 		j.Path = q.Path
 		j.Point = q.ID
@@ -624,7 +636,7 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		return nil, t.restoreMail(ctx, j)
 	case "applyFiles", "undoFiles":
 		return nil, t.commitFiles(ctx, *j)
-	case "copy", "download", "restoreDatabase", "downloadDatabase", "previewFiles", "prepareMail":
+	case "copy", "download", "downloadArchive", "restoreDatabase", "downloadDatabase", "previewFiles", "prepareMail":
 		pts, err := r.snapshots(ctx)
 		if err != nil {
 			return nil, err
@@ -642,6 +654,16 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		}
 		defer os.Remove(tmp.Name())
 		defer tmp.Close()
+		if j.Action == "downloadArchive" {
+			j.Result, err = r.archiveTo(ctx, pt, j.Format, j.Path == "homedir", tmp)
+			if err != nil {
+				return nil, err
+			}
+			if err = tmp.Close(); err != nil {
+				return nil, err
+			}
+			return nil, os.Rename(tmp.Name(), filepath.Join(r.Work, "download-"+j.ID))
+		}
 		n, err := r.export(ctx, j.Point, j.Path, tmp)
 		if err != nil {
 			return nil, err
@@ -695,7 +717,7 @@ func (t *Tenant) download(id string, uid uint32, now time.Time) (*os.File, strin
 	}
 	state := t.view()
 	for _, j := range state.Jobs {
-		if j.ID == id && (j.Action == "download" || j.Action == "downloadDatabase" && t.databaseAccess(uid, state, dumpEngine(j.Path))) && j.State == "Completed" && uid == j.UID && now.Before(j.Finished.Add(lifetime)) {
+		if j.ID == id && (j.Action == "download" || j.Action == "downloadArchive" && t.allowsExport(uid, state, j.Action, j.Path) || j.Action == "downloadDatabase" && t.databaseAccess(uid, state, dumpEngine(j.Path))) && j.State == "Completed" && uid == j.UID && now.Before(j.Finished.Add(lifetime)) {
 			f, err := os.Open(filepath.Join(t.repo.Work, "download-"+id))
 			return f, j.Result, err
 		}

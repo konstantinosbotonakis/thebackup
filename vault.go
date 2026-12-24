@@ -18,6 +18,7 @@ import (
 // Allowlist the portable settings. A recovery must never requeue an
 // interrupted operation or inherit a download, preview or temporary login.
 type savedPolicy struct {
+	Format                                                    archiveFormat `json:",omitempty"`
 	ForwardRecovery, DomainForwardRecovery                    bool
 	Tags                                                      []string `json:",omitempty"`
 	QueuePolicy                                               QueuePolicy
@@ -51,7 +52,7 @@ type vaultManifest struct {
 }
 
 func portable(s State) savedPolicy {
-	p := savedPolicy{ForwardRecovery: s.ForwardRecovery, DomainForwardRecovery: s.DomainForwardRecovery, Tags: slices.Clone(s.Tags), QueuePolicy: s.QueuePolicy, HadPoints: len(s.Points) > 0, Calendar: s.Calendar, Schedule: s.Schedule, Retention: s.Retention, Notes: maps.Clone(s.Notes),
+	p := savedPolicy{Format: s.Format, ForwardRecovery: s.ForwardRecovery, DomainForwardRecovery: s.DomainForwardRecovery, Tags: slices.Clone(s.Tags), QueuePolicy: s.QueuePolicy, HadPoints: len(s.Points) > 0, Calendar: s.Calendar, Schedule: s.Schedule, Retention: s.Retention, Notes: maps.Clone(s.Notes),
 		OnDemand: s.OnDemand, OriginalRestore: s.OriginalRestore, DatabaseRecovery: s.DatabaseRecovery, PostgresRecovery: s.PostgresRecovery, MailRecovery: s.MailRecovery, AlertEmail: s.AlertEmail,
 		DNSRecovery: s.DNSRecovery, CronRecovery: s.CronRecovery, SSLRecovery: s.SSLRecovery, FTPRecovery: s.FTPRecovery, Plans: slices.Clone(s.Plans)}
 	for _, point := range s.Points {
@@ -72,7 +73,7 @@ func portable(s State) savedPolicy {
 }
 
 func (p savedPolicy) validate(a Account) error {
-	if len(p.Tags) > 64 || !validLabels(p.Tags) || a.Directory != "" && len(p.Tags) > 0 || !p.QueuePolicy.valid() || !p.Calendar.valid() || !p.Retention.valid() || !validRecipient(p.AlertEmail) {
+	if !p.Format.valid() || len(p.Tags) > 64 || !validLabels(p.Tags) || a.Directory != "" && len(p.Tags) > 0 || !p.QueuePolicy.valid() || !p.Calendar.valid() || !p.Retention.valid() || !validRecipient(p.AlertEmail) {
 		return invalid
 	}
 	if p.Schedule != "" {

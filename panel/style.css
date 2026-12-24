@@ -1475,3 +1475,55 @@ dialog select {
     width: 100%;
   }
 }
+.archive-format {
+  margin: 18px 0;
+  padding-block: 14px;
+  border-block: 1px solid var(--line);
+}
+.settings .archive-format label,
+.archive-options label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  font-weight: 600;
+}
+.archive-format select,
+.archive-options select {
+  width: 100%;
+  min-width: 0;
+  font-weight: 400;
+}
+.archive-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 20px;
+}
+.archive-options label:only-child {
+  grid-column: 1/-1;
+}
+.archive-details {
+  padding: 16px;
+  margin: 18px 0;
+  background: var(--bg);
+  border-radius: 10px;
+}
+.archive-details .bad {
+  color: var(--bad);
+}
+.archive-details strong,
+.archive-hash {
+  display: block;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.archive-hash {
+  margin-top: 3px;
+  user-select: all;
+}
+@media (max-width: 560px) {
+  .archive-options {
+    grid-template-columns: 1fr;
+  }
+}

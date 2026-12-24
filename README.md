@@ -34,6 +34,24 @@ Use **Add schedule** for each run time. A job without a schedule runs manually. 
 
 Each job has its own retention settings. A selection change starts a separate retention history. Removing a job leaves its recovery points in the repository. The account’s default expiry rules do not delete recovery points from named jobs. Review older histories when planning storage capacity.
 
+### Backup formats and downloads
+
+Choose **Backup format** in WHM **Settings** for the default job, or in the editor for an individual or shared job. Existing jobs keep their incremental format.
+
+| Format | What the repository stores | When to use it |
+| --- | --- | --- |
+| Incremental | Encrypted file snapshots with block reuse | Routine backups. Prepare a tar or gzip archive when needed. |
+| Archived (.tar) | A browsable snapshot and a verified tar file | Keep a ready-to-export package without gzip processing. |
+| Compressed (.tar.gz) | A browsable snapshot and a verified gzip-compressed tar file | Keep a smaller download for compressible data. |
+
+An archive uses the exact files in the filtered snapshot. The service streams it into encrypted storage and reads it back to check its size and SHA-256 digest. This costs additional storage, CPU and repository traffic. Already compressed content may gain little from gzip. The archive and file tree share a recovery point, pin and expiry. Changing the format starts a separate retention history.
+
+In **Recovery points**, an administrator can choose **Download archive** for a full account, a partial selection or a server directory. A stored archive shows its size and SHA-256 digest. Selecting a different format builds a new download from the file tree. Account users and authorised resellers can choose **Download home** for the home files saved in that recovery point. They cannot request the full account package.
+
+**Exported files are unencrypted.** Keep them private. Only the requesting operator can fetch a prepared download in **Activity**, for up to 30 minutes. Offline exports stay in the administrator’s private staging directory until removed.
+
+Archive creation rejects unsafe paths, absolute or escaping links, and unsupported file types. A rejected archive job does not publish a recovery point. Check the source and use incremental backups if you need to preserve such entries. If a previously stored archive goes missing, file recovery remains available. Check the repository before relying on its contents or rebuilding a primary.
+
 ### Shared jobs across cPanel accounts
 
 In WHM, choose **Backup jobs → New shared job**. One job can follow a hosting package or a reseller as customers move between plans. Only server administrators can manage shared jobs and tags. Server directories and accounts awaiting disaster recovery approval stay outside the selection.
@@ -175,6 +193,7 @@ Use Go 1.26.12 or newer, Bash, Perl, Node.js for the JavaScript syntax check, an
 ```sh
 go vet ./...
 node --check panel/app.js
+node --check panel/archives.js
 node --check panel/plans.js
 node --check panel/groups.js
 node --check panel/database-rules.js
@@ -190,9 +209,11 @@ bash packaging/build.sh
 bash packaging/restic.sh
 ```
 
-Set `TEST_PERFORMANCE=1` to include the 64 MiB storage test. Without `TEST_RESTIC`, Go skips repository integration tests. The build writes a Linux x86-64 archive under `dist/`. The restic executable is a separate dependency. The second script builds [restic 0.20.0](https://github.com/restic/restic/releases/tag/v0.20.0) with Go 1.27.5 and security updates to the SFTP, networking and crypto dependencies. It writes `dist/restic-linux-amd64`. The installer verifies that build's digest. The upstream release binary has a different digest. Restic and its dependencies retain their own licences.
+Set `TEST_PERFORMANCE=1` to include the 64 MiB storage test and a 16 MiB comparison of archive size, additional packed bytes and verification time. The comparison uses the same mix of repetitive and random data for each format. Without `TEST_RESTIC`, Go skips repository integration tests. The build writes a Linux x86-64 archive under `dist/`. The restic executable is a separate dependency. The second script builds [restic 0.20.0](https://github.com/restic/restic/releases/tag/v0.20.0) with Go 1.27.5 and security updates to the SFTP, networking and crypto dependencies. It writes `dist/restic-linux-amd64`. The installer verifies that build's digest. The upstream release binary has a different digest. Restic and its dependencies retain their own licences.
 
 For the isolated Linux tests, run `bash tests/linux.sh`. Set `TEST_RCLONE` to an absolute path to the Linux amd64 rclone 1.76.1 executable to include the authenticated, loopback-only S3 test. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, scoped jobs, account filters, repository recovery and the install scripts. The mail tests run Dovecot locally with synthetic messages and no network listeners. Test doubles stand in for cPanel registration, the cPanel address list, systemd and the account packager.
+
+The archive tests check extracted contents, SHA-256 digests, download permissions, failed builds, expiry and recovery with a disconnected primary. The two-host drill checks that the rebuilt archive matches the mirror byte for byte. The `restorepkg` test uses a local adapter. A licensed host still needs to confirm the package layout and restored account components.
 
 Run `bash tests/group-scale.sh` to time three membership previews on 1,000 synthetic accounts in an isolated Linux container. It checks all 100 expected names and verifies that the preview wrote no configuration or repositories.
 
@@ -286,7 +307,8 @@ Stop the service on the replacement host before importing. Import requires an em
 All imported accounts start on hold. The root CLI can read backup catalogues and stage data before customers get access.
 
 - Use `./thebackup points labuser` to list primary recovery points and `./thebackup recover labuser "$POINT"` to stage a verified package. The live account stays untouched.
-- If the primary is unavailable, use `./thebackup points labuser mirror` and `./thebackup recover labuser "$COPY_POINT" mirror`. Secondary identifiers can differ from primary identifiers.
+- Use `./thebackup archive labuser "$POINT"` to export the stored archive. For an incremental point, this produces a gzip-compressed tar. Append `--tar` or `--gzip` to select a format. A full account uses `cpmove-labuser.tar` or `cpmove-labuser.tar.gz`. A partial archive uses `partial-labuser` as its base name and cannot recreate an account.
+- If the primary is unavailable, use `./thebackup points labuser mirror` and `./thebackup recover labuser "$COPY_POINT" mirror`. Use `./thebackup archive labuser "$COPY_POINT" mirror` for the portable file. Secondary identifiers can differ from primary identifiers.
 - To rebuild a lost primary while the account is still on hold, use `./thebackup recovery rebuild labuser mirror --confirm-new-primary`. Allow room for the entire secondary repository under `/var/lib/thebackup/repositories`. The command copies ready recovery points into a fresh local repository, checks the data and compares the snapshot trees and original identifiers before updating the configuration. The old primary stays untouched. The account stays on hold.
 
 After restoring the hosting accounts and checking ownership, start the service and open **Recovery review** in WHM. Confirm each account individually. A changed identity needs an explicit rebind. Stale reseller grants are dropped. Activation checks the primary, refreshes the catalogue and resumes future schedules. It never replays jobs from the outage.
@@ -295,17 +317,17 @@ For offline activation, run `./thebackup recovery status` with the service stopp
 
 Automatic expiry stays suspended after activation. In WHM, review each account’s retention and protected recovery points, especially any changes since the vault backup. Match missing protections to current copies before releasing the hold. Link the vault again on the replacement server and capture its updated configuration.
 
-The experimental `restore-missing` command delegates account creation to cPanel's [restricted restore](https://docs.cpanel.net/whm/scripts/the-restorepkg-script/). It refuses an existing account and requires an explicit creation flag. Restricted restore may skip components, including addon domains. Review the cPanel report and verify files, databases, mail, DNS, access and account ownership separately. Do not treat process exit as proof of recovery.
+The experimental `restore-missing` command delegates account creation to cPanel's [restricted restore](https://docs.cpanel.net/whm/scripts/the-restorepkg-script/). It refuses an existing account and requires an explicit creation flag. It passes the verified archive to cPanel for an archive job, or the verified package directory for an incremental point. Restricted restore may skip components, including addon domains. Review the cPanel report and verify files, databases, mail, DNS, access and account ownership separately. Do not treat process exit as proof of recovery.
 
 The included uninstall script removes the plugin and service. It retains keys, state and repositories.
 
 ## Compatibility and release status
 
-The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and available integration types. The `manageBackupJob` and `manageAccountFilter` help entries describe OR within a filter row and AND between rows. TheBackup stores the rules with each shared job. This is an independent implementation. It does not read JetBackup's private storage format.
+The comparison baseline is the WHM/cPanel JetBackup 5.4.3.6 CLI help and available integration types. The `manageBackupJob` and `manageAccountFilter` help entries describe OR within a filter row and AND between rows. TheBackup stores the rules with each shared job. The `manageBackupJob` and `listBackups` help entries list incremental, archived and compressed structures. TheBackup uses standard tar and gzip archives alongside its own file snapshots. This is an independent implementation. It does not read JetBackup's private storage format.
 
 | Area | Current coverage | Still to verify or implement |
 | --- | --- | --- |
-| Account backup | Named jobs, selected components, database name and size filters, file rules, multiple schedules, independent retention, encrypted snapshots and directory jobs | Real cPanel package coverage and archive formats |
+| Account backup | Named jobs, selected components, database name and size filters, file rules, multiple schedules, independent retention, encrypted snapshots, directory jobs, tar and gzip archives | Licensed cpmove package and restore compatibility |
 | Shared jobs | Live account filters, grouped alternatives and conditions, tag management, automatic enrolment, per-account scheduling receipts and paused recovery | Licensed quota and suspension behaviour, reusable filter libraries, delegated management and encryption-state filters |
 | Destinations | Local disk, SFTP, local S3 protocol tests and secondary copies | Cloud backend acceptance, destination management, immutable storage and capacity controls |
 | Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, address and domain forwarders, MySQL, MariaDB and PostgreSQL recovery to new databases, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging | Real account recovery, in-place component restores, email account settings, catch-alls and filters, database users and grants, licensed mail, database, DNS, cron, SSL and FTP acceptance |

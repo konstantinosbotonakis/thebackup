@@ -80,7 +80,8 @@ func (s State) retentionNotes(now time.Time) map[string]Annotation {
 }
 
 func (r Repository) retain(ctx context.Context, s State) ([]Point, error) {
-	return r.retainPlan(ctx, s, BackupPlan{Retention: s.Retention})
+	plan, _ := s.plan("")
+	return r.retainPlan(ctx, s, plan)
 }
 
 func (r Repository) retainPlan(ctx context.Context, s State, p BackupPlan) ([]Point, error) {
@@ -111,8 +112,15 @@ func (r Repository) retainRun(ctx context.Context, s State, p BackupPlan, runID 
 		}
 	}
 	var owned []Point
+	payloads := map[string]string{}
 	for _, pt := range pts {
 		if pt.Group == group {
+			if pt.Archive != nil {
+				if !digest.MatchString(pt.Archive.Snapshot) {
+					return pts, archiveIncomplete
+				}
+				payloads[pt.ID] = pt.Archive.Snapshot
+			}
 			owned = append(owned, pt)
 		}
 	}
@@ -126,8 +134,14 @@ func (r Repository) retainRun(ctx context.Context, s State, p BackupPlan, runID 
 		return pts, err
 	}
 	for len(ids) > 0 {
-		n := min(100, len(ids))
-		args := append([]string{"forget"}, ids[:n]...)
+		n := min(50, len(ids))
+		args := []string{"forget"}
+		for _, id := range ids[:n] {
+			args = append(args, id)
+			if payload := payloads[id]; payload != "" {
+				args = append(args, payload)
+			}
+		}
 		if err = r.run(ctx, r.Work, nil, args...); err != nil {
 			return nil, err
 		}

@@ -427,6 +427,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		state.RecoveredFrom = ""
 		state.ExpiryHold = false
 		state.Plans = nil
+		state.Format = ""
 		state.GroupSlots, state.Tags = nil, nil
 		state.QueuePolicy = QueuePolicy{}
 		state.NextSchedule = ""
@@ -501,6 +502,9 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, 
 		if uid != 0 {
 			j.PlanID, j.PlanName, j.GroupVersion = "", "", ""
 			j.CleanupUser = ""
+			if j.UID != uid {
+				j.Format = ""
+			}
 		}
 		if uid != 0 && (j.UID != uid || ((j.Action == "prepareMail" || j.Action == "restoreMail") && !state.MailRecovery) || dbDenied) {
 			j.Target, j.Folder, j.Messages, j.Reused, j.MessageKey, j.Merge = "", "", 0, false, "", false

@@ -55,3 +55,53 @@ func TestStoragePerformance(t *testing.T) {
 	}
 	t.Logf("64 MiB, 1024 files. Initial %v (%d packed bytes), one change %v (%d packed bytes), verified recovery %v", full, points[1].Added, delta, points[0].Added, elapsed)
 }
+
+func TestArchiveCost(t *testing.T) {
+	if os.Getenv("TEST_PERFORMANCE") != "1" {
+		t.Skip("opt in with TEST_PERFORMANCE=1")
+	}
+	r, dir := archiveFixture(t)
+	rng := rand.NewChaCha8([32]byte{42})
+	random := make([]byte, 64<<10)
+	text := bytes.Repeat([]byte("retail catalogue"), 4096)
+	for i := range 256 {
+		var data []byte
+		if i%2 == 0 {
+			_, err := rng.Read(random)
+			must(t, err)
+			data = random
+		} else {
+			data = text
+		}
+		must(t, os.WriteFile(filepath.Join(dir, "homedir", fmt.Sprint(i)), data, 0600))
+	}
+	for _, format := range []archiveFormat{"", plainTar, gzipTar} {
+		start := time.Now()
+		must(t, r.storeRun(t.Context(), dir, "account", BackupPlan{Scope: CaptureScope{Format: format}}, token()))
+		elapsed := time.Since(start)
+		pts, err := r.snapshots(t.Context())
+		must(t, err)
+		p := pts[0]
+		if p.Archive == nil {
+			if format != "" {
+				t.Fatal("missing archive")
+			}
+			t.Logf("Initial incremental snapshot, %d bytes in %s, %d bytes packed", p.Bytes, elapsed, p.Added)
+			continue
+		}
+		start = time.Now()
+		dest, err := r.exportArchive(t.Context(), p, format)
+		must(t, err)
+		exportTime := time.Since(start)
+		files := archiveMembers(t, dest)
+		for i := range 256 {
+			key := fmt.Sprint(i)
+			b, err := os.ReadFile(filepath.Join(dir, "homedir", key))
+			must(t, err)
+			if files["cpmove-alice/homedir/"+key] != string(b) {
+				t.Fatal("archive data differs", key)
+			}
+		}
+		t.Logf("Same tree + %s archive %d bytes in %s, %d extra packed bytes, export %s", format, p.Archive.Bytes, elapsed, p.Added, exportTime)
+	}
+}

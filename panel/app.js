@@ -83,6 +83,7 @@ const labels = {
   applyFiles: "Restore to original location",
   undoFiles: "Undo file restore",
   download: "Prepare download",
+  downloadArchive: "Prepare archive",
   downloadDatabase: "Download database dump",
   restoreDatabase: "Restore database copy",
   prepareMail: "Read mailbox backup",
@@ -126,7 +127,9 @@ async function api(Action, data = {}, Account = active?.Name) {
   });
   if (!response.ok) {
     const reason = await response.text();
-    throw new Error(reason.length < 150 ? reason : "Request failed. Refresh the page to try again.");
+    const error = new Error(reason.length < 150 ? reason : "Request failed. Refresh the page to try again.");
+    error.status = response.status;
+    throw error;
   }
   return response.json();
 }
@@ -141,7 +144,16 @@ function report(err) {
   if ($("dialog").open) $("dialog").close();
   $("view").setAttribute("aria-busy", "false");
   notice(err.message || "Unable to reach the backup service.", true);
-  $("notice").append(btn("Refresh", () => load(), "link"));
+  $("notice").append(
+    btn(
+      "Refresh",
+      () => {
+        notice();
+        return load();
+      },
+      "link",
+    ),
+  );
 }
 async function load(name = active?.Name, next = tab) {
   clearTimeout(timer);
@@ -151,10 +163,32 @@ async function load(name = active?.Name, next = tab) {
     $("nav").inert = true;
   }
   $("view").setAttribute("aria-busy", "true");
-  const list = (await api("list")).Accounts || [];
-  if (seq !== revision) return;
-  const chosen = list.find((a) => a.Name === name) || list[0];
-  const detail = chosen ? await api("status", {}, chosen.Name) : null;
+  let list, chosen, detail;
+  try {
+    list = (await api("list")).Accounts || [];
+    if (seq !== revision) return;
+    chosen = list.find((a) => a.Name === name) || list[0];
+    detail = chosen ? await api("status", {}, chosen.Name) : null;
+  } catch (error) {
+    if (seq !== revision) return;
+    if (error.status === 403 || error.status === 401) {
+      // A revoked reseller grant must also clear the prior account's
+      // visible history and any still-open recovery details.
+      browseID++;
+      accounts = [];
+      active = undefined;
+      state = {};
+      tab = filterName = "";
+      filterState = "all";
+      selected.clear();
+      $("dialog").close();
+      for (const id of ["body", "view", "nav", "role", "account"]) $(id).replaceChildren();
+      $("account").hidden = true;
+      document.title = "Access denied · TheBackup";
+      error.message = "Account access is no longer available. Refresh to check your permissions.";
+    }
+    throw error;
+  }
   if (seq !== revision) return;
   accounts = list;
   state = detail?.State || { Recovery: detail?.Recovery };
@@ -326,6 +360,9 @@ function points() {
                   state.Notes?.[p.ID]?.Pinned ? "lock" : "",
                 ),
               ]
+            : []),
+          ...(isAdmin() || pointFiles(p)
+            ? [btn(isAdmin() ? "Download archive" : "Download home", () => archiveDownload(p), "", "down")]
             : []),
           ...(pointFiles(p)
             ? [btn("Browse files", () => browse(p, active.Directory ? "" : "homedir"), "", "folder")]
@@ -735,13 +772,20 @@ function jobs() {
     if (j.CanCancel && inProgress(j)) tools.append(btn("Cancel", () => confirmTask("cancel", { ID: j.ID })));
     if (
       j.CanFetch &&
-      ["download", "downloadDatabase"].includes(j.Action) &&
+      ["download", "downloadArchive", "downloadDatabase"].includes(j.Action) &&
       j.State === "Completed" &&
       Date.now() - Date.parse(j.Finished) < 1800000
     ) {
       tools.append(btn("Download", () => download(j.ID), "primary", "down"));
     }
-    const msg = j.Action === "copy" && j.Result ? " · ~/" + j.Result : j.Path ? " · " + j.Path : "";
+    const msg =
+      j.Action === "downloadArchive" && j.Result
+        ? " · " + j.Result
+        : j.Action === "copy" && j.Result
+          ? " · ~/" + j.Result
+          : j.Path
+            ? " · " + j.Path
+            : "";
     rows.append(
       div(
         "row",
@@ -1028,6 +1072,7 @@ function annotate(p) {
 function settings() {
   head("Settings", active.Name + " · backup policy");
   const schedule = calendarEditor(state.Schedule, state.Calendar);
+  const format = formatEditor(state.Format);
   const retention = retentionEditor(state.Retention);
   const email = el("input", "");
   email.type = "email";
@@ -1075,6 +1120,7 @@ function settings() {
     if (!email.reportValidity()) return;
     const data = {
       Schedule: At,
+      Format: format.box.value,
       OnDemand: allowed.checked,
       DatabaseRecovery: databaseRecovery.checked,
       PostgresRecovery: postgresRecovery.checked,
@@ -1103,6 +1149,7 @@ function settings() {
       "panel settings",
       el("h2", "", "Default backup schedule"),
       schedule.element,
+      format.element,
       ...(active.Directory
         ? []
         : [
@@ -1242,9 +1289,10 @@ function confirmTask(action, data = {}, point) {
   const details = {
     backup: [
       "Back up " + active.Name + "?",
-      active.Directory
+      (active.Directory
         ? "This saves the configured server directory."
-        : "This queues a full account capture. Only new blocks are added to storage.",
+        : "This queues a full account capture.") +
+        (isAdmin() ? " Format · " + backupFormat(state.Format) : ""),
       "Start backup",
     ],
     sync: [
