@@ -3,10 +3,23 @@ set -euo pipefail
 [[ $EUID = 0 ]]
 cpanel=/usr/local/cpanel
 bin=/usr/local/thebackup
+manifest=$bin/installed.sha256
+refuse(){
+ echo "Removal stopped. Check the installed files against the original package and WHM registration." >&2
+ exit 1
+}
+# Check the complete installation before stopping the service. A symlink
+# could point to a different plugin even if the contents happen to match.
+[[ ! -L $bin && ! -L $cpanel/base/frontend/jupiter/thebackup && -f $manifest && ! -L $manifest && -O $manifest ]] || refuse
+[[ $(stat -c '%a' "$manifest") = 600 && $(wc -l <"$manifest") = 9 ]] || refuse
+while read -r hash path;do
+ [[ -f $path && ! -L $path ]] || refuse
+done <"$manifest"
+sha256sum --check --strict --status "$manifest" || refuse
 systemctl disable --now thebackup.service
 "$cpanel/scripts/uninstall_plugin" "$bin/plugin.tar.gz" --theme=jupiter
 rm -f -- "$cpanel/whostmgr/docroot/cgi/addon_thebackup.cgi" "$cpanel/whostmgr/docroot/addon_plugins/thebackup.png" "$cpanel/base/frontend/jupiter/thebackup/index.live.pl" /etc/systemd/system/thebackup.service
-rm -f -- "$bin/thebackup" "$bin/restic" "$bin/thebackup.conf" "$bin/plugin.tar.gz"
+rm -f -- "$manifest" "$bin/thebackup" "$bin/restic" "$bin/thebackup.conf" "$bin/plugin.tar.gz"
 "$cpanel/bin/unregister_appconfig" /var/cpanel/apps/thebackup.conf
 rmdir -- "$bin" "$cpanel/base/frontend/jupiter/thebackup"
 systemctl daemon-reload
