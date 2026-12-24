@@ -81,6 +81,20 @@ func listFolders(ctx context.Context, base string) ([]string, error) {
 	return names, nil
 }
 
+// failedReturn finds an account that never reached cPanel. It stays on hold
+// with its backup, and the same request may try again.
+func (s *Service) failedReturn(name, repo string) *Tenant {
+	t := s.registry()[name]
+	if t == nil || t.repo.Held == nil || t.repo.Repo != repo || t.repo.vacant() != nil {
+		return nil
+	}
+	jobs := t.view().Jobs
+	if len(jobs) == 0 || !jobs[0].Return || jobs[0].Unconfirmed || jobs[0].State != "Failed" && jobs[0].State != "Cancelled" && jobs[0].State != "Interrupted" {
+		return nil
+	}
+	return t
+}
+
 func (s *Service) findAccounts(ctx context.Context, base string) ([]foundAccount, error) {
 	folders, err := listFolders(ctx, base)
 	if err != nil {
@@ -89,7 +103,7 @@ func (s *Service) findAccounts(ctx context.Context, base string) ([]foundAccount
 	found := []foundAccount{}
 	for _, folder := range folders {
 		if name, ok := foundName(folder); ok {
-			present := s.registry()[name] != nil || (Account{Identity: Identity{Name: name, UID: 1, Home: "/home/" + name}}).vacant() != nil
+			present := s.failedReturn(name, base+"/"+folder) == nil && (s.registry()[name] != nil || (Account{Identity: Identity{Name: name, UID: 1, Home: "/home/" + name}}).vacant() != nil)
 			found = append(found, foundAccount{Folder: folder, Name: name, Present: present})
 		}
 	}
@@ -196,10 +210,14 @@ func (s *Service) bringBack(ctx context.Context, base string, q Request) error {
 	if !ok || name != q.Account || !digest.MatchString(q.ID) {
 		return invalid
 	}
+	repo := base + "/" + q.Path
+	if t := s.failedReturn(name, repo); t != nil {
+		return s.createReturned(ctx, t, q.ID)
+	}
 	if s.registry()[name] != nil {
 		return accountPresent
 	}
-	r, done, err := foundRepository(base+"/"+q.Path, q.Key)
+	r, done, err := foundRepository(repo, q.Key)
 	if err != nil {
 		return err
 	}
@@ -256,8 +274,24 @@ func (s *Service) bringBack(ctx context.Context, base string, q Request) error {
 	if err = s.reloadTenant(name); err != nil {
 		return err
 	}
-	t := s.registry()[name]
-	create := Request{Action: "restoreMissing", Account: name, ID: pt.ID, Confirmation: name, Approval: t.repo.sourceApproval(pt, ""), comingBack: true}
+	return s.createReturned(ctx, s.registry()[name], pt.ID)
+}
+
+func (s *Service) createReturned(ctx context.Context, t *Tenant, id string) error {
+	points, err := t.repo.snapshots(ctx)
+	if err != nil {
+		return err
+	}
+	pt, ok := findPoint(points, id)
+	if !ok {
+		return missing
+	}
+	previous := ""
+	if jobs := t.view().Jobs; len(jobs) > 0 {
+		previous = jobs[0].ID
+	}
+	name := t.repo.Name
+	create := Request{Action: "restoreMissing", Account: name, ID: id, Confirmation: name, Approval: t.repo.sourceApproval(pt, previous), comingBack: true}
 	for {
 		_, err = s.accountRecovery(ctx, t, create)
 		if !errors.Is(err, busy) || !pause(ctx) {

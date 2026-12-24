@@ -25,7 +25,8 @@ echo 'mail message' >"$dest/homedir/mail/message"
 echo 'private config' >"$dest/cp/alice"
 echo 'SELECT 42;' >"$dest/mysql/alice_shop.sql"
 ln -s public_html "$dest/homedir/www"
-if test -f /lab/unsafe;then ln -s /etc/passwd "$dest/homedir/escape";fi
+ln -s /etc/apache2/logs/domlogs/alice "$dest/homedir/access-logs"
+if test -f /lab/unsafe;then ln -s /etc/passwd "$dest/cp/escape";fi
 SCRIPT
 cat >/usr/local/cpanel/scripts/restorepkg <<'SCRIPT'
 #!/bin/bash

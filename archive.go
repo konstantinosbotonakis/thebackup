@@ -99,6 +99,13 @@ func streamArchive(write func(io.Writer) error, read func(io.Reader) error) erro
 	return errors.Join(err, <-done)
 }
 
+// A home folder can link anywhere. Every cPanel account links to its logs
+// outside the home. A link is only dangerous when something is written through
+// it, so callers refuse any entry below one instead of judging where it leads.
+func validLink(dest string) bool {
+	return dest != "" && len(dest) <= 4096 && utf8.ValidString(dest) && !strings.ContainsAny(dest, "\x00\r\n")
+}
+
 // A portable package is built from the immutable, already filtered tree.
 // Never follow a symlink or accept an archive path from the browser.
 func packageTar(reader io.Reader, output io.Writer, root string, pt Point, format archiveFormat, home bool) error {
@@ -117,6 +124,7 @@ func packageTar(reader io.Reader, output io.Writer, root string, pt Point, forma
 	tr := tar.NewReader(reader)
 	var files, total int64
 	foundHome := false
+	links := map[string]bool{}
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
@@ -142,6 +150,11 @@ func packageTar(reader io.Reader, output io.Writer, root string, pt Point, forma
 				return archiveUnsafe
 			}
 		}
+		for p := name; p != "."; p = path.Dir(p) {
+			if links[p] {
+				return archiveUnsafe
+			}
+		}
 		h.Name = root + "/" + name
 		switch h.Typeflag {
 		case tar.TypeReg:
@@ -153,17 +166,11 @@ func packageTar(reader io.Reader, output io.Writer, root string, pt Point, forma
 		case tar.TypeDir:
 			h.Name += "/"
 		case tar.TypeSymlink:
-			// Refuse absolute links and links walking above the package root.
-			dest := path.Join(path.Dir(name), h.Linkname)
-			// A later ".." after a symbolic path component could climb
-			// above the root even when the lexical path looks contained.
-			target := h.Linkname
-			for strings.HasPrefix(target, "../") {
-				target = target[3:]
-			}
-			if target == ".." || strings.Contains("/"+target+"/", "/../") || h.Linkname == "" || path.IsAbs(h.Linkname) || strings.ContainsAny(h.Linkname, "\\\x00\r\n") || !utf8.ValidString(h.Linkname) || dest == ".." || strings.HasPrefix(dest, "../") {
+			// cPanel reads the parts beside the home folder as root.
+			if !validLink(h.Linkname) || pt.Account && !home && !strings.HasPrefix(name, "homedir/") {
 				return archiveUnsafe
 			}
+			links[name] = true
 		default:
 			return archiveUnsafe
 		}

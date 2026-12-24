@@ -31,6 +31,7 @@ mkdir -p "$dest"/{homedir/public_html,homedir/mail,mysql,cp}
 cp /home/alice/index.php "$dest/homedir/public_html/"
 if test -d /home/alice/payload;then cp -R /home/alice/payload "$dest/homedir/public_html/";fi
 cp /home/alice/message "$dest/homedir/mail/"
+ln -s /etc/apache2/logs/domlogs/alice "$dest/homedir/access-logs"
 cp /var/cpanel/users/alice "$dest/cp/alice"
 echo 'SELECT 42;' >"$dest/mysql/alice_shop.sql"
 SCRIPT

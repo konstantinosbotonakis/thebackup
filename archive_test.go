@@ -231,7 +231,7 @@ func TestArchivePathAndStreamSafety(t *testing.T) {
 		kind       byte
 	}{
 		{"../escape", "", tar.TypeReg}, {"/root", "", tar.TypeReg}, {"homedir/.//file", "", tar.TypeReg},
-		{"homedir/link", "../../outside", tar.TypeSymlink}, {"homedir/link", "/outside", tar.TypeSymlink}, {"homedir/a/link", "dir/../../secret", tar.TypeSymlink}, {"homedir/fifo", "", tar.TypeFifo}, {"other", "", tar.TypeReg},
+		{"homedir/link", "", tar.TypeSymlink}, {"homedir/link", "two\nlines", tar.TypeSymlink}, {"homedir/fifo", "", tar.TypeFifo}, {"other", "", tar.TypeReg},
 	} {
 		var b bytes.Buffer
 		tw := tar.NewWriter(&b)
@@ -249,6 +249,40 @@ func TestArchivePathAndStreamSafety(t *testing.T) {
 	}
 	if err := packageTar(bytes.NewReader(nil), io.Discard, "cpmove-alice", Point{Account: true}, gzipTar, false); err != archiveIncomplete {
 		t.Fatal("missing home accepted")
+	}
+}
+
+func TestArchiveLinks(t *testing.T) {
+	type entry struct{ name, link string }
+	build := func(account bool, entries ...entry) error {
+		var b bytes.Buffer
+		tw := tar.NewWriter(&b)
+		files := int64(0)
+		must(t, tw.WriteHeader(&tar.Header{Name: "homedir/", Typeflag: tar.TypeDir}))
+		for _, e := range entries {
+			h := &tar.Header{Name: e.name, Linkname: e.link, Typeflag: tar.TypeSymlink}
+			if e.link == "" {
+				h.Typeflag = tar.TypeReg
+				files++
+			}
+			must(t, tw.WriteHeader(h))
+		}
+		must(t, tw.Close())
+		return packageTar(&b, io.Discard, "cpmove-alice", Point{Account: account, Files: files}, plainTar, false)
+	}
+	// Links like the ones in every real home folder.
+	must(t, build(true, entry{"homedir/access-logs", "/etc/apache2/logs/domlogs/alice"}, entry{"homedir/www", "public_html"}, entry{"homedir/up", "../../elsewhere"}, entry{"homedir/www2", ""}))
+	must(t, build(false, entry{"current", "/srv/releases/9"}))
+	for _, bad := range [][]entry{
+		{{"homedir/out", "/etc"}, {"homedir/out/passwd", ""}},
+		{{"homedir/out", "/etc"}, {"homedir/out/a/b", ""}},
+		{{"homedir/out", "/etc"}, {"homedir/out", ""}},
+		{{"cp", "/etc"}},
+		{{"cp/alice", "/etc/shadow"}},
+	} {
+		if err := build(true, bad...); err != archiveUnsafe {
+			t.Fatal(bad, err)
+		}
 	}
 }
 

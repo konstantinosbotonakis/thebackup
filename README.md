@@ -95,7 +95,7 @@ In **Recovery points**, an administrator can choose **Download archive** for a f
 
 **Exported files are unencrypted.** Keep them private. Only the requesting operator can fetch a prepared download in **Activity**, for up to 30 minutes. Offline exports stay in the administrator’s private staging directory until removed.
 
-Archive creation rejects unsafe paths, absolute or escaping links, and unsupported file types. A rejected archive job does not publish a recovery point. Check the source and use incremental backups if you need to preserve such entries. If a previously stored archive goes missing, file recovery remains available. Check the repository before relying on its contents or rebuilding a primary.
+Links inside a home folder are kept as they are, also when they lead outside it, such as cPanel’s own `access-logs`. Archive creation rejects unsafe paths, files placed below a link, links in the other parts of an account package, and unsupported file types. A rejected archive job does not publish a recovery point. Check the source and use incremental backups if you need to preserve such entries. If a previously stored archive goes missing, file recovery remains available. Check the repository before relying on its contents or rebuilding a primary.
 
 ### Encryption
 

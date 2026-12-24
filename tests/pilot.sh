@@ -17,6 +17,7 @@ set -eu
 case "$2" in pilot|second);;*)exit 1;;esac
 mkdir -p "$3/cpmove-$2"/{homedir/site,cp}
 cp "/var/cpanel/users/$2" "$3/cpmove-$2/cp/$2"
+ln -s "/etc/apache2/logs/domlogs/$2" "$3/cpmove-$2/homedir/access-logs"
 echo "original $2" >"$3/cpmove-$2/homedir/site/file.txt"
 SCRIPT
 cat >/usr/local/cpanel/scripts/restorepkg <<'SCRIPT'

@@ -15,7 +15,7 @@ set -eu
 name="${@: -2:1}" dest="${!#}/cpmove-${@: -2:1}"
 mkdir -p "$dest"/{homedir,mysql,cp}
 cp -a "/home/$name/." "$dest/homedir/"
-chown "$name:$name" "$dest/homedir"
+ln -sfn "/etc/apache2/logs/domlogs/$name" "$dest/homedir/access-logs"
 cp "/var/cpanel/users/$name" "$dest/cp/$name"
 echo "SELECT '$name';" >"$dest/mysql/${name}_shop.sql"
 SCRIPT
@@ -109,6 +109,14 @@ active(){ ctl "{\"Action\":\"status\",\"Account\":\"$1\"}"|field '$d->{Recovery}
 wait_for(){ for i in $(seq 240);do if [[ $(active "$1") = 1 ]];then return;fi;sleep .25;done;ctl "{\"Action\":\"status\",\"Account\":\"$1\"}";exit 1; }
 if [[ $mode = return ]];then
 test "$(ctl "$(look alice)"|field 'scalar @{$d->{Found}[0]{Points}}')" = 2
+# A first attempt that stops before cPanel can be repeated from the same window.
+exec 8>>/var/lib/thebackup/restorepkg.lock;flock 8
+ctl "$(back alice "$(point alice 0)")" >/dev/null
+last(){ ctl '{"Action":"status","Account":"alice"}'|field '$d->{Recovery}{LastCreation}{State}'; }
+for i in $(seq 200);do if [[ $(last) = Failed ]];then break;fi;sleep .2;done
+test "$(last)" = Failed && test ! -e /lab/calls
+flock -u 8;exec 8>&-
+test "$(ctl '{"Action":"findAccounts","Destination":"storagebox"}'|field 'join(" ",map {$_->{Name}.($_->{Present}?"!":"")} @{$d->{Found}})')" = 'alice bob!'
 # The older of two dates. Hold the configuration lock, so the restart falls
 # between the new hosting account and its activation.
 ctl "$(back alice "$(point alice 1)")" >/dev/null
@@ -121,6 +129,7 @@ flock -u 9;exec 9>&-
 start
 wait_for alice
 test "$(cat /home/alice/index.html)" = 'site of alice'
+test "$(readlink /home/alice/access-logs)" = /etc/apache2/logs/domlogs/alice
 test "$(grep -c alice /lab/calls)" = 1
 state=$(ctl '{"Action":"status","Account":"alice"}')
 printf %s "$state"|field '$d->{State}{Schedule} eq "04:00"&&$d->{State}{Calendar}{Zone} eq "Europe/Athens"&&$d->{State}{ExpiryHold}&&@{$d->{State}{Points}}==2&&!@{$d->{State}{Jobs}||[]}?1:0'|grep -qx 1
@@ -151,6 +160,7 @@ ctl '{"Action":"status","Account":"broken"}'|field '$d->{Recovery}{LastCreation}
 stop
 start
 sleep 1
+refuse 'still exists' "$(back broken "$own")"
 test "$(active broken)" = 0 && test "$(grep -c broken /lab/calls)" = 1
 if grep -rqF "$secret" /etc/thebackup /var/lib/thebackup /tmp/service.log||grep -qF "$key" /tmp/service.log;then echo 'secret was stored';exit 1;fi
 echo 'PASS: encrypted account came back with its key, a rejected one stays on hold and is never repeated'
