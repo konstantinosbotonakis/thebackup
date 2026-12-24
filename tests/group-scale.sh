@@ -60,4 +60,36 @@ for run in 1 2 3;do
 done
 test -z "$(ls -A /etc/thebackup)"
 test ! -e /var/lib/thebackup/repositories
+thebackup ctl <<<'{"Action":"saveAccountFilter","SavedFilter":{"Name":"Managed sites","Filter":{"Status":"active","Rows":[[{"Field":"regex","Values":["^site[0-9]+$"]}],[{"Field":"owner","Values":["partner"]}]]}}}' >/tmp/filter
+for i in $(seq 10);do
+ I=$i perl -MJSON::PP -0777 -ne '
+ my $d=decode_json($_)->{Filters}[0];
+ my $link={Field=>"saved",Values=>[$d->{ID}],Version=>$d->{Version}};
+ print encode_json({Action=>"saveGroup",Group=>{Plan=>{Name=>"Managed ".$ENV{I},Disabled=>JSON::PP::true,Scope=>{Parts=>["home"]}},Enrol=>"local",Filter=>{Status=>"active",Rows=>[[$link],[{Field=>"package",Values=>["premium"]}]]}}});' /tmp/filter | thebackup ctl >/dev/null
+done
+thebackup ctl <<<'{"Action":"accountFilters"}'|perl -MJSON::PP -0777 -ne '
+ my $d=decode_json($_)->{Filters}[0];die unless @{$d->{UsedBy}}==10;
+ delete $d->{UsedBy};$d->{Filter}{Rows}[1][0]{Values}=["root"];
+ print encode_json({Action=>"previewAccountFilter",SavedFilter=>$d});' >/tmp/change
+before=$(sha256sum /etc/thebackup/account-groups)
+for run in 1 2 3;do
+ start=$(date +%s%3N)
+ thebackup ctl </tmp/change >/tmp/impact
+ elapsed=$(( $(date +%s%3N)-start ))
+ perl -MJSON::PP -0777 -ne '
+ my $d=decode_json($_)->{FilterImpact};die unless @{$d->{Jobs}}==10 && $d->{RulesChanged};
+ my @sites=map {"site".$_} (1..1000);
+ my @even=sort grep {/[02468]$/} @sites;
+ my @add=grep {/0$/} @even;
+ my @drop=sort grep {/5$/} @sites;
+ die unless join(",",map {die unless $_->{New};$_->{Name}} @{$d->{Selection}{Members}}) eq join(",",@even);
+ for my $j (@{$d->{Jobs}}){
+  die unless $j->{Paused} && $j->{Before}==100 && $j->{After}==100;
+  die unless join(",",@{$j->{Added}}) eq join(",",@add) && join(",",@{$j->{New}}) eq join(",",@add);
+  die unless join(",",@{$j->{Removed}}) eq join(",",@drop);
+ }' /tmp/impact
+ echo "PASS: $run | 10 linked jobs across 1000 accounts, 100 joining and 100 leaving per job in $elapsed ms"
+done
+test "$before" = "$(sha256sum /etc/thebackup/account-groups)"
+test ! -e /var/lib/thebackup/repositories
 LAB

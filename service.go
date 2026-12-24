@@ -31,6 +31,8 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	Filters           []libraryEntry    `json:",omitempty"`
+	FilterImpact      *filterImpact     `json:",omitempty"`
 	SecurityEnabled   bool              `json:",omitempty"`
 	SessionExpires    *time.Time        `json:",omitempty"`
 	DBUndo            []dbGrantChange   `json:",omitempty"`
@@ -112,6 +114,8 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		return s.conditions.manage(q, uid)
 	case "copyPoints", "storage", "saveStorage", "removeStorage", "attachStorage", "checkStorage":
 		return s.storageAction(ctx, q, uid)
+	case "accountFilters", "saveAccountFilter", "removeAccountFilter", "previewAccountFilter":
+		return s.filterAction(ctx, q, uid)
 	case "groupProfiles", "groupJobs", "saveGroup", "removeGroup", "previewGroup", "runGroup":
 		return s.groupAction(ctx, q, uid)
 	}
@@ -777,9 +781,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
+		case invalid, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
-		case dbUsersChanged, ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
+		case filterChanged, filterInUse, dbUsersChanged, ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)
 		default:
 			http.Error(w, "Operation unavailable. Check the service log.", 500)
@@ -836,10 +840,11 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return errors.New("invalid or unreadable restore conditions")
 	}
-	svc.groups.jobs, err = loadGroups(configDir)
+	book, err := loadGroups(configDir)
 	if err != nil {
 		return err
 	}
+	svc.groups.jobs, svc.groups.filters = book.Jobs, book.Filters
 	svc.groups.wake = make(chan struct{}, 1)
 	files, err := filepath.Glob(configDir + "/*.json")
 	if err != nil {

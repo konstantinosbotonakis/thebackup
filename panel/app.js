@@ -133,6 +133,7 @@ const working = () =>
     (j) =>
       j.State === "Running" || j.Hooks?.some((run) => run.Status === "Running" || run.Status === "Waiting"),
   ) || state?.Jobs?.find(inProgress);
+const setupTabs = ["accounts", "plans", "storage"];
 const adminTabs = ["policy", "plans", "vault", "queue", "storage"];
 async function api(Action, data = {}, Account = active?.Name) {
   const response = await fetch(location.pathname, {
@@ -242,7 +243,8 @@ async function load(name = active?.Name, next = tab) {
   $("nav").inert = false;
   tab = next || (accounts.length > 1 ? "accounts" : "history");
   if (active?.Held && !["accounts", "vault", "queue", "storage"].includes(tab)) tab = "history";
-  if (adminTabs.includes(tab) && !isAdmin() && !(tab === "storage" && !active)) tab = "history";
+  if (!active && !setupTabs.includes(tab)) tab = "accounts";
+  if (active && adminTabs.includes(tab) && !isAdmin()) tab = "history";
   $("account").hidden = !active;
   $("account").replaceChildren(...list.map((a) => new Option(a.Name, a.Name, false, a === chosen)));
   $("role").textContent = active?.Role || "Administrator";
@@ -258,10 +260,10 @@ function render() {
   $("view").setAttribute("aria-busy", "false");
   $("nav").replaceChildren();
   for (const [key, title] of Object.entries(tabs)) {
-    if (!active && key !== "storage") continue;
+    if (!active && !setupTabs.includes(key)) continue;
     if (active && adminTabs.includes(key) && !isAdmin()) continue;
     if (active?.Held && !["accounts", "history", "vault", "queue", "storage"].includes(key)) continue;
-    if (key === "accounts" && accounts.length < 2 && !isAdmin()) continue;
+    if (key === "accounts" && active && accounts.length < 2 && !isAdmin()) continue;
     const b = btn(
       active?.Held && key === "history" ? "Recovery review" : title,
       () => {
@@ -283,23 +285,36 @@ function render() {
     storageView().catch(report);
     return;
   }
+  if (!active && tab === "plans") return sharedPlanList();
   if (!active) {
-    empty(
-      "Enrol your first account",
-      "Choose a cPanel account and a storage destination. TheBackup creates a separate encrypted repository for the account.",
-    );
-    $("view")
-      .querySelector(".empty")
-      .append(
+    $("view").append(
+      div(
+        "panel empty setup",
+        icon("accounts"),
+        el("h1", "", "Enrol your first account"),
+        el(
+          "p",
+          "",
+          "Choose a cPanel account or create a shared job to enrol matching accounts on its first run. Each account gets a separate encrypted repository.",
+        ),
         div(
           "actions",
-          hookButton(),
-          resellerButton(),
-          noticesButton(),
-          restoreConditionsButton(),
           btn("Enrol account", enrol, "primary", "plus"),
+          btn(
+            "New shared job",
+            () => {
+              tab = "plans";
+              render();
+              return newSharedJob();
+            },
+            "",
+            "plans",
+          ),
         ),
-      );
+      ),
+      el("h2", "subhead", "Server settings"),
+      div("setup-settings", resellerButton(), noticesButton(), restoreConditionsButton(), hookButton()),
+    );
     return;
   }
   if (tab === "vault") {
@@ -1426,7 +1441,7 @@ $("dialog").onclose = () => {
   if (
     !$("dialog").open &&
     $("body").querySelector(
-      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private,.notices-private,.db-user-private,.factor-private",
+      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private,.notices-private,.db-user-private,.factor-private,.filter-private",
     )
   )
     $("body").replaceChildren();

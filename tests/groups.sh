@@ -22,6 +22,7 @@ my $p=decode_json(do { local $/; <STDIN> });
 my ($user,$module,$fn)=@$p{qw(cpanel.user cpanel.module cpanel.function)};
 my $data;
 if ($module eq 'Quota' && $fn eq 'get_local_quota_info'){
+ if (-e "/tmp/quota-reads") { open my $log, ">>", "/tmp/quota-reads" or die;print $log "$user\n";close $log or die; }
  $data={bytes_used=>($user eq 'alice' ? 10000 : 10001),inodes_used=>($user eq 'bob' ? 0 : 7)};
 } elsif ($module eq 'Mysql' && $fn eq 'get_restrictions'){
  $data={prefix=>$user.'_'};
@@ -81,6 +82,7 @@ run_request(){
 start
 ctl root '{"Action":"accountTags","Account":"carol","Tags":["vip"]}' >/dev/null
 # Browser fixture ready
+if [[ "${1:-}" = filters ]];then source /tests/filter-lab.sh;exit;fi
 deny alice '{"Action":"accountTags","Account":"alice","Tags":["vip"]}'
 deny partner '{"Action":"groupJobs"}'
 deny alice '{"Action":"previewGroup","Group":{"Filter":{"Status":"active","All":true}}}'

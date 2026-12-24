@@ -16,6 +16,8 @@ var groupChanged = errors.New("the group job or its matching accounts changed. R
 var missingAttribute = errors.New("account information unavailable")
 
 type AccountRule struct {
+	Version string `json:",omitempty"`
+	linked  *GroupFilter
 	Field   string
 	Exclude bool
 	Values  []string
@@ -47,12 +49,19 @@ func validLabels(values []string) bool {
 	return true
 }
 
-func (f *GroupFilter) prepare() error {
+func (f *GroupFilter) prepare() error { return f.bind(nil) }
+func (f *GroupFilter) bind(library []savedFilter) error {
 	if f.Status != "active" && f.Status != "suspended" && f.Status != "any" || f.All != (len(f.Rows) == 0) {
 		return invalid
 	}
+	if f.All {
+		f.Rows = nil
+	}
 	count := 0
-	for _, row := range f.Rows {
+	f.Rows = slices.Clone(f.Rows)
+	for n, row := range f.Rows {
+		row = slices.Clone(row)
+		f.Rows[n] = row
 		count += len(row)
 		if len(row) == 0 || count > 64 {
 			return invalid
@@ -60,6 +69,21 @@ func (f *GroupFilter) prepare() error {
 		for i := range row {
 			r := &row[i]
 			if len(r.Values) == 0 {
+				return invalid
+			}
+			r.linked = nil
+			if r.Field == "saved" {
+				if len(r.Values) != 1 || !digest.MatchString(r.Values[0]) || !digest.MatchString(r.Version) {
+					return invalid
+				}
+				idx := slices.IndexFunc(library, func(f savedFilter) bool { return f.ID == r.Values[0] && f.Version == r.Version })
+				if idx < 0 {
+					return filterChanged
+				}
+				r.linked = &library[idx].Filter
+				continue
+			}
+			if r.Version != "" {
 				return invalid
 			}
 			if r.Field == "regex" {
@@ -111,6 +135,15 @@ type accountUsage struct {
 func (r AccountRule) matches(m groupMember, usage func() accountUsage) (bool, error) {
 	var matched bool
 	switch r.Field {
+	case "saved":
+		if r.linked == nil {
+			return false, filterChanged
+		}
+		ok, err := r.linked.matches(m, usage)
+		if err != nil {
+			return false, err
+		}
+		matched = ok
 	case "account":
 		matched = slices.Contains(r.Values, m.Name)
 	case "owner":
@@ -189,15 +222,24 @@ func (t *Tenant) matchGroup(ctx context.Context, f GroupFilter) (groupMember, bo
 }
 
 func (f GroupFilter) evaluate(ctx context.Context, name string, t *Tenant) (groupMember, bool, error) {
+	m, usage, err := sampleAccount(ctx, name, t)
+	if err != nil || usage == nil {
+		return m, false, err
+	}
+	match, err := f.matches(m, usage)
+	return m, match, err
+}
+
+func sampleAccount(ctx context.Context, name string, t *Tenant) (groupMember, func() accountUsage, error) {
 	if t != nil && (t.repo.Directory != "" || t.repo.Held != nil) {
-		return groupMember{}, false, nil
+		return groupMember{}, nil, nil
 	}
 	who, details, err := accountMetadata(name)
 	if err != nil || t != nil && who != t.repo.Identity {
-		return groupMember{}, false, missingAttribute
+		return groupMember{Name: name, New: t == nil}, nil, missingAttribute
 	}
 	if t == nil && details.Suspended {
-		return groupMember{}, false, nil
+		return groupMember{}, nil, nil
 	}
 	m := groupMember{identity: who, Name: name, accountDetails: details, New: t == nil}
 	if t != nil {
@@ -206,7 +248,7 @@ func (f GroupFilter) evaluate(ctx context.Context, name string, t *Tenant) (grou
 	a := Account{Identity: who}
 	var usage accountUsage
 	loaded := false
-	match, err := f.matches(m, func() accountUsage {
+	return m, func() accountUsage {
 		if !loaded {
 			loaded = true
 			read, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -216,6 +258,5 @@ func (f GroupFilter) evaluate(ctx context.Context, name string, t *Tenant) (grou
 			}
 		}
 		return usage
-	})
-	return m, match, err
+	}, nil
 }

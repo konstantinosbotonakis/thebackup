@@ -76,7 +76,9 @@ if [[ $1 = source ]];then
  test "$(wc -l </tmp/captures)" = 2
  ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Databases","Disabled":true,"Scope":{"Parts":["mysql","postgres"],"MySQL":{"Mode":"only","Names":["alice_shop"],"MaxMiB":1024},"Postgres":{"Mode":"except","Names":["alice_logs"]}}}}' >/dev/null
  ctl root '{"Action":"accountTags","Account":"alice","Tags":["priority"]}' >/dev/null
- ctl root '{"Action":"saveGroup","Group":{"Filter":{"Status":"active","Rows":[[{"Field":"tag","Values":["priority"]}]]},"Plan":{"Name":"Shared web","Scope":{"Parts":["home"]}}}}' >/dev/null
+ ref=$(ctl root '{"Action":"saveAccountFilter","SavedFilter":{"Name":"Priority accounts","Filter":{"Status":"active","Rows":[[{"Field":"tag","Values":["priority"]}]]}}}' | perl -MJSON::PP -0777 -ne '
+ my $d=decode_json($_)->{Filters}[0];print encode_json({Field=>"saved",Version=>$d->{Version},Values=>[$d->{ID}]});')
+ ctl root "$(printf '{"Action":"saveGroup","Group":{"Filter":{"Status":"active","Rows":[[%s]]},"Plan":{"Name":"Shared web","Scope":{"Parts":["home"]}}}}' "$ref")" >/dev/null
  ctl root '{"Action":"saveCondition","Condition":{"Text":"Verify recovery from the intended host."}}' >/dev/null
  ctl root '{"Action":"saveMonitorDelivery","Delivery":{"Email":"recovery@example.invalid","Frequency":"daily","HourUTC":8}}' >/dev/null
  source /tests/hook-lab.sh
@@ -313,11 +315,13 @@ printf %s "$status" | perl -MJSON::PP -0777 -ne '
  die unless grep {$_->{Pinned} && $_->{Note} eq "keep for audit"} values %{$s->{Notes}};
 '
 ctl root '{"Action":"groupJobs"}' | perl -MJSON::PP -0777 -ne '
- my $g=decode_json($_)->{Groups}[0];
- die unless $g->{Plan}{Disabled} && $g->{Plan}{Name} eq "Shared web" && $g->{Filter}{Rows}[0][0]{Values}[0] eq "priority" && !$g->{Report};'
+ my $book=decode_json($_);my $g=$book->{Groups}[0];my $f=$book->{Filters}[0];
+ die unless $g->{Plan}{Disabled} && $g->{Plan}{Name} eq "Shared web" && !$g->{Report};
+ die unless $f->{Name} eq "Priority accounts" && $f->{UsedBy}[0] eq "Shared web" && $f->{Filter}{Rows}[0][0]{Values}[0] eq "priority";
+ my $link=$g->{Filter}{Rows}[0][0];die unless $link->{Field} eq "saved" && $link->{Values}[0] eq $f->{ID} && $link->{Version} eq $f->{Version};'
 printf %s "$status" | perl -MJSON::PP -0777 -ne 'die unless decode_json($_)->{State}{Tags}[0] eq "priority"'
 deny ctl alice '{"Action":"groupJobs"}'
-echo 'PASS: shared rules and private tags recovered with all group jobs paused'
+echo 'PASS: reusable filters, shared rules and private tags recovered with all group jobs paused'
 echo 'PASS: mail routing and database permissions, paused selections, name rules and size limit restored across hosts'
 test ! -e /tmp/captures
 ctl alice '{"Action":"list"}' | grep -q '"Count":2'

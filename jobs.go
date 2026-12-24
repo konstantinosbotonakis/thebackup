@@ -18,6 +18,7 @@ import (
 )
 
 type Request struct {
+	SavedFilter                                 *savedFilter `json:",omitempty"`
 	Session                                     string       `json:",omitempty"`
 	Auth                                        *factorInput `json:",omitempty"`
 	DBUser                                      *dbUserSelection

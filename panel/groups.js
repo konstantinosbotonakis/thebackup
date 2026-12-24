@@ -53,7 +53,7 @@ async function editTags() {
   );
 }
 
-function showMembers(preview) {
+function showMembers(preview, library = false) {
   const list = div("group-members");
   const count = preview.Members?.length || 0;
   list.append(el("strong", "", count + " matching " + (count === 1 ? "account" : "accounts")));
@@ -65,22 +65,50 @@ function showMembers(preview) {
         "Could not verify " + preview.Unavailable.join(", ") + ". These accounts will be skipped.",
       ),
     );
-  for (const m of preview.Members || []) {
-    list.append(
-      div(
-        "row",
+  let cursor = 0;
+  function more() {
+    const end = Math.min(cursor + 60, count);
+    for (; cursor < end; cursor++) {
+      const m = preview.Members[cursor];
+      list.append(
         div(
-          "grow",
-          el("strong", "", m.Name + (m.New ? " · New repository" : m.Suspended ? " · Suspended" : "")),
-          el("small", "", [m.Domain, m.Owner, m.Package, ...(m.Tags || [])].filter(Boolean).join(" · ")),
+          "row",
+          div(
+            "grow",
+            el(
+              "strong",
+              "",
+              m.Name +
+                (m.New
+                  ? library
+                    ? " · Not enrolled"
+                    : " · New repository"
+                  : m.Suspended
+                    ? " · Suspended"
+                    : ""),
+            ),
+            el("small", "", [m.Domain, m.Owner, m.Package, ...(m.Tags || [])].filter(Boolean).join(" · ")),
+          ),
         ),
-      ),
-    );
+      );
+    }
+    if (cursor < count) {
+      const next = btn(
+        "Show more accounts",
+        () => {
+          next.remove();
+          more();
+        },
+        "link",
+      );
+      list.append(next);
+    }
   }
+  more();
   return list;
 }
 
-function filterEditor(group) {
+function filterEditor(group, library = [], definition = false) {
   const initial = group.Filter;
   const destination = el("select", "");
   destination.append(new Option("Only enrolled accounts", ""));
@@ -89,24 +117,25 @@ function filterEditor(group) {
   let profiles = {};
   if (group.Enrol) destination.append(new Option(group.Enrol, group.Enrol, true, true));
   destination.disabled = true;
-  api("groupProfiles")
-    .then(({ GroupProfiles }) => {
-      profiles = GroupProfiles;
-      destination.replaceChildren(new Option("Only enrolled accounts", ""));
-      for (const label of Object.keys(profiles).sort())
-        destination.append(new Option("Enrol automatically · " + label, label));
-      if (group.Enrol && profiles[group.Enrol] !== group.Profile) {
-        destination.append(new Option("Choose a destination again", "stale-profile"));
-        destination.value = "stale-profile";
-      } else destination.value = group.Enrol || "";
-      destination.disabled = false;
-      changed();
-    })
-    .catch(() => {
-      warning.textContent =
-        "Storage profiles unavailable. " +
-        (group.Enrol ? "Refresh before changing automatic enrolment." : "New accounts will stay excluded.");
-    });
+  if (!definition)
+    api("groupProfiles")
+      .then(({ GroupProfiles }) => {
+        profiles = GroupProfiles;
+        destination.replaceChildren(new Option("Only enrolled accounts", ""));
+        for (const label of Object.keys(profiles).sort())
+          destination.append(new Option("Enrol automatically · " + label, label));
+        if (group.Enrol && profiles[group.Enrol] !== group.Profile) {
+          destination.append(new Option("Choose a destination again", "stale-profile"));
+          destination.value = "stale-profile";
+        } else destination.value = group.Enrol || "";
+        destination.disabled = false;
+        changed();
+      })
+      .catch(() => {
+        warning.textContent =
+          "Storage profiles unavailable. " +
+          (group.Enrol ? "Refresh before changing automatic enrolment." : "New accounts will stay excluded.");
+      });
   const status = groupSelect(groupStatuses, initial?.Status || "active");
   const all = el("input", "");
   all.type = "checkbox";
@@ -119,7 +148,7 @@ function filterEditor(group) {
   function changed() {
     generation++;
     info.replaceChildren();
-    enrol.hidden = status.value === "suspended";
+    enrol.hidden = definition || status.value === "suspended";
     if (!destination.disabled)
       warning.textContent =
         destination.value === "stale-profile"
@@ -144,7 +173,10 @@ function filterEditor(group) {
     rows.append(row);
     function rule(data) {
       const field = groupSelect(
-        Object.fromEntries(Object.entries(groupFields).map(([k, v]) => [k, v[0]])),
+        {
+          ...Object.fromEntries(Object.entries(groupFields).map(([k, v]) => [k, v[0]])),
+          ...(!definition && library.length ? { saved: "Saved filter" } : {}),
+        },
         data.Field || "owner",
       );
       const action = groupSelect(
@@ -156,7 +188,27 @@ function filterEditor(group) {
       value.value = data.Values?.join(", ") || "";
       value.spellcheck = false;
       const hint = el("small", "muted");
+      const saved = el("select", "");
+      saved.append(new Option("Choose a filter", ""));
+      for (const f of library) saved.append(new Option(f.Name, f.ID));
+      if (data.Field === "saved") saved.value = data.Values[0];
+      saved.required = true;
+      const textInput = el("label", "", "Value", value);
+      const linkedInput = el("label", "", "Saved selection", saved);
+      saved.onchange = sync;
       function sync() {
+        const linked = field.value === "saved";
+        textInput.hidden = linked;
+        linkedInput.hidden = !linked;
+        if (linked) {
+          action.options[0].textContent = "Include";
+          action.options[1].textContent = "Exclude";
+          const entry = library.find((f) => f.ID === saved.value);
+          hint.textContent = entry
+            ? describeGroup(entry.Filter)
+            : "Choose a filter from the account library.";
+          return;
+        }
         const count = ["disk", "inodes"].includes(field.value);
         action.options[0].textContent = count ? "At most" : "Include";
         action.options[1].textContent = count ? "More than" : "Exclude";
@@ -196,7 +248,8 @@ function filterEditor(group) {
         "group-rule",
         el("label", "", "Filter", field),
         el("label", "", "Condition", action),
-        el("label", "", "Value", value),
+        textInput,
+        linkedInput,
         remove,
         hint,
       );
@@ -204,6 +257,11 @@ function filterEditor(group) {
       options.set(line, {
         remove,
         read() {
+          if (field.value === "saved") {
+            const entry = library.find((f) => f.ID === saved.value);
+            if (!saved.reportValidity() || !entry) return;
+            return { ...savedRule(entry), Exclude: action.value === "exclude" };
+          }
           const Values = field.value === "regex" ? [value.value] : splitValues(value.value);
           value.setCustomValidity(
             !Values.length || Values.some((v) => !v.trim()) ? "Enter a value for this rule." : "",
@@ -259,13 +317,34 @@ function filterEditor(group) {
     },
     "primary",
   );
+  function saveSelection() {
+    const selection = read();
+    if (!selection) return;
+    if (selection.Rows.some((row) => row.some((r) => r.Field === "saved"))) {
+      info.replaceChildren(
+        el("p", "bad", "This selection already uses a saved filter. Edit it in Account filters."),
+      );
+      return;
+    }
+    saveInlineFilter(selection, (added, allFilters) => {
+      if (!element.isConnected) return;
+      library = allFilters;
+      rows.replaceChildren();
+      rules.clear();
+      all.checked = false;
+      add([savedRule(added)]);
+      changed();
+    });
+  }
   const element = div(
     "panel group-editor",
-    el("h2", "", "Which accounts to back up"),
+    el("h2", "", definition ? "Account selection" : "Which accounts to back up"),
     el(
       "p",
       "muted",
-      "Each run checks current cPanel records. Accounts already enrolled keep their existing storage.",
+      definition
+        ? "This selection can be reused across shared jobs. Rules on the same row are alternatives. Every group must match."
+        : "Each run checks current cPanel records. The account status applies alongside any saved filters.",
     ),
     div(
       "group-status",
@@ -274,7 +353,7 @@ function filterEditor(group) {
     ),
     enrol,
     rows,
-    div("actions", addRow, preview),
+    div("actions", addRow, ...(definition ? [] : [btn("Save as filter", saveSelection), preview])),
     info,
   );
   element.oninput = element.onchange = changed;
@@ -285,7 +364,7 @@ function filterEditor(group) {
 async function saveGroup(Group) {
   await api("saveGroup", { Group: { ...Group, Report: undefined } });
   $("dialog").close();
-  await load(active.Name, "plans");
+  await load(active?.Name, "plans");
   notice("Shared job saved.");
 }
 
@@ -319,7 +398,7 @@ async function reviewGroup(g) {
             ...failed.map((item) => el("p", "bad", item.Account + " · " + item.Reason)),
             btn("View queue", async () => {
               $("dialog").close();
-              await load(active.Name, "queue");
+              await load(active?.Name, "queue");
             }),
           );
         },
@@ -365,7 +444,7 @@ function removeGroup(g) {
         async () => {
           await api("removeGroup", { Group: { Plan: { ID: g.Plan.ID }, Version: g.Version } });
           $("dialog").close();
-          await load(active.Name, "plans");
+          await load(active?.Name, "plans");
           notice("Shared job removed.");
         },
         "bad",
@@ -374,10 +453,14 @@ function removeGroup(g) {
   );
 }
 
-function describeGroup(filter) {
+function describeGroup(filter, library = []) {
   if (filter.All) return groupStatuses[filter.Status] + " · No additional filters";
   const rows = filter.Rows.map((row) => {
     const choices = row.map((rule) => {
+      if (rule.Field === "saved") {
+        const entry = library.find((f) => f.ID === rule.Values[0]);
+        return (rule.Exclude ? "Exclude " : "Include ") + (entry?.Name || "unavailable filter");
+      }
       const comparison = ["disk", "inodes"].includes(rule.Field)
         ? rule.Exclude
           ? " > "
@@ -393,7 +476,7 @@ function describeGroup(filter) {
 }
 
 async function sharedJobs(container) {
-  const { Groups = [] } = await api("groupJobs");
+  const { Groups = [], Filters = [] } = await api("groupJobs");
   if (!container.isConnected) return;
   container.replaceChildren();
   if (!Groups.length)
@@ -408,7 +491,7 @@ async function sharedJobs(container) {
     const details = div(
       "grow",
       el("strong", "", p.Name),
-      el("small", "", describeGroup(f)),
+      el("small", "", describeGroup(f, Filters)),
       el("small", "", describeScope(p)),
       el("small", "", p.Times?.map(describeTime).join(" · ") || "Manual only"),
     );
@@ -438,7 +521,8 @@ async function sharedJobs(container) {
         div(
           "actions",
           btn(p.Disabled ? "Preview accounts" : "Review and run", () => reviewGroup(g)),
-          btn("Edit", () => editPlan(p, g)),
+          btn("Edit", () => editPlan(p, g, Filters)),
+          btn("Duplicate", () => duplicatePlan(p, g, Filters)),
           btn(p.Disabled ? "Resume" : "Pause", () => {
             const save = () => saveGroup({ ...g, Plan: { ...p, Disabled: !p.Disabled } });
             return p.Disabled ? saveWithRetention(p.Retention, p.Name, save, true) : save();

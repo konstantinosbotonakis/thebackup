@@ -7,7 +7,7 @@ function describeDatabaseRule(rule) {
 }
 
 function databaseRules(engine, initial, shared = false) {
-  const account = active.Name;
+  const account = active?.Name;
   const title = partLabels[engine];
   const mode = el("select", "");
   mode.append(

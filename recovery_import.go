@@ -248,13 +248,13 @@ func installVault(dir string, accounts []Account) error {
 	}
 	defer os.RemoveAll(stage)
 	// Shared schedules need a fresh membership review on the new host.
-	groups, err := loadGroups(dir)
+	book, err := loadGroups(dir)
 	if err != nil {
 		return err
 	}
-	if len(groups) > 0 {
-		for i := range groups {
-			g := &groups[i]
+	if len(book.Jobs) > 0 || len(book.Filters) > 0 {
+		for i := range book.Jobs {
+			g := &book.Jobs[i]
 			g.Plan.Disabled = true
 			g.Plan.MonitorSince = time.Time{}
 			for n := range g.Plan.Times {
@@ -263,7 +263,7 @@ func installVault(dir string, accounts []Account) error {
 			g.Report = nil
 			g.Version = token()
 		}
-		if err = writeJSON(filepath.Join(stage, groupsFile), groups); err != nil {
+		if err = book.write(stage); err != nil {
 			return err
 		}
 	}

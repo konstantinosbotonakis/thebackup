@@ -487,7 +487,7 @@ function planList() {
               ? saveWithRetention(p.Retention, p.Name, () => storePlan({ ...p, Disabled: false }))
               : storePlan({ ...p, Disabled: true }),
           ),
-          btn("Duplicate", () => editPlan({ ...p, ID: "", Name: p.Name + " copy", Disabled: true })),
+          btn("Duplicate", () => duplicatePlan(p)),
           ...(accounts.some((a) => a.Name !== active.Name && a.Directory === active.Directory)
             ? [btn("Copy to…", () => copyPlan(p))]
             : []),
@@ -505,16 +505,23 @@ function planList() {
         btn("Edit tags", editTags, "link"),
       ),
     );
+  sharedPlanList();
+}
+function sharedPlanList() {
   const shared = div("panel plan-rows", div("row", "Loading shared jobs…"));
   $("view").append(
     div(
       "head",
       div(
         "",
-        el("h2", "", "Shared jobs"),
+        el(active ? "h2" : "h1", "", "Shared jobs"),
         el("p", "", "Apply one schedule to matching cPanel accounts on this server."),
       ),
-      btn("New shared job", () => editPlan({}, {}), "", "plus"),
+      div(
+        "actions",
+        btn("Account filters", () => filterLibrary(), "", "policy"),
+        btn("New shared job", () => newSharedJob(), "", "plus"),
+      ),
     ),
     shared,
   );
@@ -522,15 +529,33 @@ function planList() {
     if (shared.isConnected) shared.replaceChildren(div("row", el("p", "bad", e.message)));
   });
 }
-function editPlan(p = {}, group = null) {
+function duplicatePlan(p, group = null, library = []) {
+  const copy = { ...p, ID: "", Name: Array.from(p.Name).slice(0, 75).join("") + " copy", Disabled: true };
+  const selection = group && { Filter: group.Filter, Enrol: group.Enrol, Profile: group.Profile };
+  editPlan(copy, selection, library);
+  notice(
+    group
+      ? "This copy starts paused. Editing a saved filter still affects every job linked to it."
+      : "This copy starts paused. Review the settings before enabling it.",
+  );
+}
+function editPlan(p = {}, group = null, library = []) {
   clearTimeout(timer);
   $("view").replaceChildren();
   notice();
   const directory = !group && active.Directory;
-  const filter = group ? filterEditor(group) : null;
+  const filter = group ? filterEditor(group, library) : null;
+  const title = group
+    ? p.ID
+      ? "Edit shared job"
+      : "New shared job"
+    : p.ID
+      ? "Edit backup job"
+      : "New backup job";
+  document.title = title + " · TheBackup";
   head(
-    group ? (p.ID ? "Edit shared job" : "New shared job") : p.ID ? "Edit backup job" : "New backup job",
-    group ? "Server-wide · Enrolled cPanel accounts" : active.Name + " · " + active.Destination,
+    title,
+    group ? "Server-wide · cPanel accounts" : active.Name + " · " + active.Destination,
     btn("Cancel", render),
   );
   const name = el("input", "");

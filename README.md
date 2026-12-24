@@ -74,7 +74,7 @@ Archive creation rejects unsafe paths, absolute or escaping links, and unsupport
 
 ### Shared jobs across cPanel accounts
 
-In WHM, choose **Backup jobs → New shared job**. One job can follow a hosting package or a reseller as customers move between plans. Only server administrators can manage shared jobs and tags. Server directories and accounts awaiting disaster recovery approval stay outside the selection.
+In WHM, choose **Backup jobs → New shared job**. One job can follow a hosting package or a reseller as customers move between plans. You can create a job before enrolling the first account. Only server administrators can manage shared jobs, saved filters and tags. Server directories and accounts awaiting disaster recovery approval stay outside the selection.
 
 1. Choose active accounts, suspended accounts or both. To select all enrolled accounts with that status, tick **Include every account with this status**.
 2. Otherwise add rules. For example, choose **Owner** and enter `partner`. Use **Or add a rule** to include the `vip` tag as an alternative. Then choose **Add AND group** and set **Hosting package** to `shop`. This selects accounts on `shop` that belong to `partner` or have the `vip` tag. Use **Edit tags** on each account to assign tags.
@@ -87,7 +87,19 @@ Names, owners, packages and tags match exact values. Primary domains ignore case
 
 Each account runs through its own queue. Check **Activity** for the result. A job edit, pause or membership change can cancel a waiting capture. The worker checks membership again before publishing the point and before applying retention. Removing a job leaves its backups in place. Selecting suspended accounts allows an administrator to back them up without enabling login. Components that require cPanel user APIs may be unavailable during suspension.
 
-After a vault import, shared jobs start paused. Review the current members, destination and retention before resuming each job. A due schedule can start immediately after you resume it.
+**Duplicate** opens a paused copy with the same rules, storage profile and schedule. Give the copy a unique name. Each job has its own run history and retention. Both jobs still use any saved filters they share.
+
+#### Reuse a selection
+
+Open **Backup jobs → Account filters → New filter**. Name the selection, add rules and choose **Review filter**. The preview includes eligible accounts that have yet to enrol. Save the filter and choose **Use in job**, or choose **Saved filter** when adding a rule to an existing job. The job’s own account status still applies.
+
+While editing a job, **Save as filter** saves its selection and replaces the rules in the editor with a link. Save the job to keep that link. A filter can contain several groups of rules. Only jobs can link to saved filters.
+
+Search the library by filter or job name. Before you save a change, check who will join or leave each linked job, including paused jobs. The review also identifies new repositories that the next run could create. The service checks the selection again when you save. A changed review requires a fresh confirmation.
+
+Changing rules clears the last match report and invalidates queued captures made under the old rules. A capture still packaging files must pass another check before publishing a recovery point. The schedule keeps its last run time. Renaming a filter leaves pending work and reports intact. To remove a filter, first unlink it from every job.
+
+Update the recovery vault after making changes. A vault import restores the library and its links with all shared jobs paused. Review the current members, destination and retention before resuming each job. A due schedule can start immediately after you resume it.
 
 ### Storage in WHM
 
@@ -417,7 +429,7 @@ The mail exclusion test checks both recovered files and a gzip archive for unwan
 
 The archive tests check extracted contents, SHA-256 digests, download permissions, failed builds, expiry and recovery with a disconnected primary. The two-host drill checks that the rebuilt archive matches the mirror byte for byte. The `restorepkg` test uses a local adapter. A licensed host still needs to confirm the package layout and restored account components.
 
-Run `bash tests/group-scale.sh` to time three membership previews on 1,000 synthetic accounts in an isolated Linux container. It checks all 100 expected names, times owner verification for 500 customers of one reseller and checks that neither preview wrote configuration or repositories.
+Run `bash tests/group-scale.sh` to time three membership previews on 1,000 synthetic accounts in an isolated Linux container. The test checks all 100 expected names and verifies the owner of 500 customers. It then links ten jobs to one filter and checks the exact 100 accounts joining and 100 leaving each job. Previews must leave job settings and repositories unchanged.
 
 The forwarding test calls Exim in address-testing mode (`-bt`) to verify routing before restore, after restore and after undo. It sends no messages. A simulated cPanel API reads and changes the same private routing tables. Confirm feature identifiers, UAPI responses, domain ownership and Exim routing on a licensed lab host before release.
 
@@ -568,12 +580,12 @@ The [JetBackup privacy settings](https://docs.jetbackup.com/v5.4/api/Settings/ma
 
 JetBackup’s [job API](https://docs.jetbackup.com/v5.4/api/BackupJobs/manageBackupJob.html) specifies day-based thresholds for missing backups and excessive runtime. Its [monitor settings](https://docs.jetbackup.com/v5.4/adminpanel/backupJobs.html) classify these alerts as critical. TheBackup also supports shorter thresholds and queue wait alerts.
 
-The `manageBackupJob` and `manageAccountFilter` help entries describe OR within a filter row and AND between rows. TheBackup stores the rules with each shared job. The `manageBackupJob` and `listBackups` help entries list incremental, archived and compressed structures. TheBackup uses standard tar and gzip archives alongside its own file snapshots. The `manageDestination` help entry covers read-only and disabled modes, disk limits, connection settings and provider object lock. This is an independent implementation. It does not read JetBackup's private storage format.
+The `manageBackupJob` and `manageAccountFilter` help entries describe OR within a filter row and AND between rows. The [account filter API](https://docs.jetbackup.com/v5.4/api/AccountFilters/accountfilters.html) lists filter types, owners and the number of jobs using each filter. TheBackup supports both job-specific rules and a server-wide library with a preview of membership changes. The `manageBackupJob` and `listBackups` help entries list incremental, archived and compressed structures. TheBackup uses standard tar and gzip archives alongside its own file snapshots. The `manageDestination` help entry covers read-only and disabled modes, disk limits, connection settings and provider object lock. This is an independent implementation. It does not read JetBackup's private storage format.
 
 | Area | Current coverage | Still to verify or implement |
 | --- | --- | --- |
 | Account backup | Named jobs, selected components, database name and size filters, file rules, mail folder exclusions, multiple schedules, independent retention, encrypted snapshots, directory jobs, tar and gzip archives | Licensed cpmove package and restore compatibility |
-| Shared jobs | Live account filters, grouped alternatives and conditions, tag management, automatic enrolment, per-account scheduling receipts and paused recovery | Licensed quota and suspension behaviour, reusable filter libraries, delegated management and encryption-state filters |
+| Shared jobs | Saved and inline filters, per-job change previews, job duplication, tags, automatic enrolment, schedule tracking and paused recovery | Licensed quota and suspension behaviour, delegated management and encryption-state filters |
 | Destinations | WHM profiles, connection limits, local disk thresholds, read-only and disabled modes, repository identity checks, online secondary setup, local, SFTP and loopback S3 recovery | Hosted provider acceptance, remote capacity reporting, object lock, cloning, and delegated destination permissions |
 | Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, missing mailbox creation, quota recovery and undo, address and domain forwarders, MySQL, MariaDB and PostgreSQL recovery to new databases, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging and queued creation of missing accounts from primary or secondary storage | Licensed account recovery, multiple historical identities per username, in-place component restores, restricted mailbox creation, catch-alls and filters, licensed mail, database, DNS, cron, SSL and FTP acceptance |
 | Database users | Separate MySQL, MariaDB and PostgreSQL inventories, login creation, selected grants, restored copies, JSON export and guarded undo | Licensed UAPI behaviour, credential portability, nonstandard role and object permissions |

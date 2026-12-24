@@ -398,7 +398,7 @@ dialog p,
   text-align: center;
   padding: 50px 18px;
 }
-.empty svg {
+.empty > svg {
   width: 38px;
   height: 38px;
   color: var(--blue);
@@ -407,6 +407,36 @@ dialog p,
 .empty p {
   max-width: 48ch;
   margin: 8px auto 16px;
+}
+.setup {
+  margin-top: 24px;
+  padding: clamp(24px, 5vw, 56px) 18px;
+}
+.setup h1 {
+  font-size: clamp(22px, 3vw, 30px);
+  letter-spacing: -0.75px;
+}
+.setup .actions,
+.head > .actions {
+  flex-wrap: wrap;
+}
+.setup .actions {
+  justify-content: center;
+  margin-top: 22px;
+}
+.setup-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+  gap: 10px;
+}
+.setup-settings button {
+  justify-content: flex-start;
+  min-height: 48px;
+}
+@media (max-width: 480px) {
+  .setup .actions button {
+    width: 100%;
+  }
 }
 #notice:not(:empty) {
   border-radius: 10px;
@@ -1490,6 +1520,56 @@ dialog select {
 .group-tags {
   margin: 10px 0;
 }
+.filter-library .panel {
+  margin-top: 16px;
+}
+.filter-library .grow,
+.filter-impact,
+.group-rule small {
+  overflow-wrap: anywhere;
+}
+.filter-library .grow small,
+.filter-library .grow strong {
+  display: block;
+}
+.filter-library .grow small {
+  margin-top: 5px;
+}
+.filter-library .row {
+  flex-wrap: wrap;
+}
+.filter-library .grow {
+  flex-basis: 260px;
+}
+.filter-library .actions {
+  margin: 0;
+  flex-wrap: wrap;
+}
+.filter-name {
+  max-width: 32rem;
+  margin: 0 0 22px;
+}
+.filter-name input {
+  width: 100%;
+  min-width: 0;
+}
+.filter-impact {
+  border-top: 1px solid var(--line);
+  margin: 18px 0;
+  padding-top: 14px;
+}
+.filter-impact p {
+  margin-top: 5px;
+}
+@media (max-width: 680px) {
+  .filter-library .actions {
+    width: 100%;
+    gap: 8px;
+  }
+  .filter-library .row .actions button {
+    flex: 1 0 auto;
+  }
+}
 .group-editor {
   padding: 22px;
   margin-bottom: 18px;
@@ -1576,7 +1656,7 @@ dialog select {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 10px;
   }
-  .group-rule label:last-of-type,
+  .group-rule label:nth-of-type(n + 3),
   .group-rule small {
     grid-column: 1/-1;
   }

@@ -5,10 +5,7 @@ import (
 	"errors"
 	"log"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 )
@@ -41,9 +38,10 @@ type groupPreview struct {
 // Group definitions are immutable after publication. An account stores
 // only its queue receipt and the version that authorised the request.
 type groupStore struct {
-	mu   sync.Mutex
-	jobs []GroupJob
-	wake chan struct{}
+	filters []savedFilter
+	mu      sync.Mutex
+	jobs    []GroupJob
+	wake    chan struct{}
 }
 
 func (gs *groupStore) snapshot() []GroupJob {
@@ -61,50 +59,15 @@ func findGroup(jobs []GroupJob, id string) (GroupJob, error) {
 	return GroupJob{}, missing
 }
 
-func loadGroups(dir string) ([]GroupJob, error) {
-	path := filepath.Join(dir, groupsFile)
-	if err := private(path, false); errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	} else if err != nil {
-		return nil, err
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	var jobs []GroupJob
-	if err = readJSON(f, &jobs); err != nil || jobs == nil {
-		return nil, invalid
-	}
-	seen := map[string]bool{}
-	for i := range jobs {
-		g := &jobs[i]
-		id := g.Plan.ID
-		name := strings.ToLower(g.Plan.Name)
-		if g.Enrol != "" && (!username.MatchString(g.Enrol) || !digest.MatchString(g.Profile) || g.Filter.Status == "suspended") || g.Enrol == "" && g.Profile != "" {
-			return nil, invalid
-		}
-		if !digest.MatchString(id) || !digest.MatchString(g.Version) || seen[id] || seen["name/"+name] || g.Filter.prepare() != nil {
-			return nil, invalid
-		}
-		if _, err = (State{Plans: []BackupPlan{g.Plan}}).changePlan(Request{Plan: &g.Plan, PlanID: id}, false); err != nil {
-			return nil, invalid
-		}
-		seen[id], seen["name/"+name] = true, true
-	}
-	return jobs, nil
-}
-
 func (gs *groupStore) publish(jobs []GroupJob) error {
-	if err := writeJSON(filepath.Join(configDir, groupsFile), jobs); err != nil {
+	if err := (groupBook{1, gs.filters, jobs}).write(configDir); err != nil {
 		return err
 	}
 	gs.jobs = jobs
 	return nil
 }
 
-func changeGroup(jobs []GroupJob, g GroupJob, remove bool) ([]GroupJob, error) {
+func changeGroup(jobs []GroupJob, g GroupJob, remove bool, library ...savedFilter) ([]GroupJob, error) {
 	var state State
 	for _, item := range jobs {
 		state.Plans = append(state.Plans, item.Plan)
@@ -119,7 +82,7 @@ func changeGroup(jobs []GroupJob, g GroupJob, remove bool) ([]GroupJob, error) {
 		}
 		return slices.Delete(slices.Clone(jobs), idx, idx+1), nil
 	}
-	if err := g.Filter.prepare(); err != nil {
+	if err := g.Filter.bind(library); err != nil {
 		return nil, err
 	}
 	next, err := state.changePlan(Request{Plan: &g.Plan, PlanID: g.Plan.ID}, false)
@@ -151,7 +114,7 @@ func (gs *groupStore) update(g GroupJob, remove bool) error {
 			}
 		}
 	}
-	jobs, err := changeGroup(gs.jobs, g, remove)
+	jobs, err := changeGroup(gs.jobs, g, remove, gs.filters...)
 	if err != nil {
 		return err
 	}
@@ -188,7 +151,9 @@ func (s *Service) groupAction(ctx context.Context, q Request, uid uint32) (Resul
 		return res, nil
 	}
 	if q.Action == "groupJobs" {
-		res.Groups = s.groups.snapshot()
+		book := s.groups.book()
+		res.Groups = book.Jobs
+		res.Filters = book.entries()
 		return res, nil
 	}
 	if q.Group == nil {
@@ -211,7 +176,7 @@ func (s *Service) groupAction(ctx context.Context, q Request, uid uint32) (Resul
 		if err := g.bindProfile(); err != nil {
 			return res, err
 		}
-		if err := g.Filter.prepare(); err != nil {
+		if err := g.Filter.bind(s.groups.book().Filters); err != nil {
 			return res, err
 		}
 	default:
@@ -239,47 +204,84 @@ func (s *Service) groupAction(ctx context.Context, q Request, uid uint32) (Resul
 	return res, err
 }
 
-func matchAccounts(ctx context.Context, tenants map[string]*Tenant, g GroupJob) (groupPreview, error) {
-	var preview groupPreview
-	names, err := groupNames(tenants, g.Enrol != "")
+type matchState uint8
+
+const (
+	noMatch matchState = iota
+	matched
+	unknown
+)
+
+type accountCheck struct {
+	member  groupMember
+	results []matchState
+}
+
+// Keep cPanel reads bounded and ordered. Reuse the same account metadata
+// and lazy quota reading across every before/after pair in an edit.
+func scanFilters(ctx context.Context, tenants map[string]*Tenant, filters []GroupFilter, discover bool) ([]accountCheck, error) {
+	names, err := groupNames(tenants, discover)
 	if err != nil {
-		return preview, err
+		return nil, err
 	}
-	// Bound slow quota calls independently of the capture worker pool.
-	type match struct {
-		member groupMember
-		ok     bool
-		err    error
-	}
-	results := make([]match, len(names))
+	rows := make([]accountCheck, len(names))
 	var wg sync.WaitGroup
-	n := min(4, len(names))
-	for start := range n {
+	workers := min(4, len(names))
+	for start := range workers {
 		wg.Go(func() {
-			for i := start; i < len(names) && ctx.Err() == nil; i += n {
-				r := &results[i]
-				r.member, r.ok, r.err = g.Filter.evaluate(ctx, names[i], tenants[names[i]])
+			for i := start; i < len(names) && ctx.Err() == nil; i += workers {
+				m, usage, e := sampleAccount(ctx, names[i], tenants[names[i]])
+				row := accountCheck{member: m, results: make([]matchState, len(filters))}
+				for n, f := range filters {
+					if e != nil {
+						row.results[n] = unknown
+						continue
+					}
+					if usage == nil {
+						continue
+					}
+					match, err := f.matches(m, usage)
+					if err != nil {
+						row.results[n] = unknown
+					} else if match {
+						row.results[n] = matched
+					}
+				}
+				rows[i] = row
 			}
 		})
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+func matchAccounts(ctx context.Context, tenants map[string]*Tenant, g GroupJob) (groupPreview, error) {
+	var preview groupPreview
+	rows, err := scanFilters(ctx, tenants, []GroupFilter{g.Filter}, g.Enrol != "")
+	if err != nil {
 		return preview, err
 	}
-	for i, r := range results {
-		if r.err != nil {
-			preview.Unavailable = append(preview.Unavailable, names[i])
-		} else if r.ok {
-			if r.member.New {
+	var identities []Identity
+	for _, row := range rows {
+		m := row.member
+		switch row.results[0] {
+		case unknown:
+			preview.Unavailable = append(preview.Unavailable, m.Name)
+		case matched:
+			if m.New {
 				if preview.newAccounts == nil {
 					preview.newAccounts = make(map[string]Identity)
 				}
-				preview.newAccounts[names[i]] = r.member.identity
+				preview.newAccounts[m.Name] = m.identity
 			}
-			preview.Members = append(preview.Members, r.member)
+			identities = append(identities, m.identity)
+			preview.Members = append(preview.Members, m)
 		}
 	}
-	preview.Approval = reviewDigest([]any{g.Plan.ID, g.Version, g.Filter, g.Enrol, g.Profile, preview.newAccounts, preview.Members, preview.Unavailable})
+	preview.Approval = reviewDigest([]any{g.Plan.ID, g.Version, g.Filter, g.Enrol, g.Profile, identities, preview.Members, preview.Unavailable})
 	return preview, nil
 }
 
@@ -427,7 +429,9 @@ func (t *Tenant) liveGroup(ctx context.Context, j Job) (BackupPlan, error) {
 	if err != nil {
 		return BackupPlan{}, err
 	}
-	if !match {
+	// A quota query can overlap an edit or a pause.
+	latest, err := findGroup(t.groups.snapshot(), j.PlanID)
+	if !match || err != nil || latest.Plan.Disabled || latest.Version != g.Version {
 		return BackupPlan{}, groupChanged
 	}
 	return g.Plan, nil
