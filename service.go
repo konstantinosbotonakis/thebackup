@@ -33,6 +33,7 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	HistoryRows       []historyRow      `json:",omitempty"`
 	GroupRuns         []groupRun        `json:",omitempty"`
 	Histories         *historyView      `json:",omitempty"`
 	HistoryPoints     []Point           `json:",omitempty"`
@@ -115,6 +116,8 @@ func (t *Tenant) beginRead(ctx context.Context, action string) bool {
 func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result Result, issue error) {
 	var res Result
 	switch q.Action {
+	case "historyCandidates", "historyDates", "holdHistories", "activateHistories":
+		return s.historyBatch(ctx, q, uid)
 	case "histories", "separateHistory", "selectHistory", "historyPoints", "historyBrowse":
 		return s.historyAction(ctx, q, uid)
 	case "resellerDefaults", "resellerPermissions", "saveResellerDefaults", "saveReseller", "revokeReseller":
@@ -815,7 +818,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if auth == nil && lease != nil && q.Auth != nil {
 		defer s.factors.end(lease)
 	}
-	q.Auth, q.Session = nil, ""
+	q.Auth, q.Session, q.lease = nil, "", lease
 	if err == nil && auth != nil {
 		w.Header().Set("Content-Type", "application/json")
 		if auth.challenge {

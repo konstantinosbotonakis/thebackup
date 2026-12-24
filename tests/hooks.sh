@@ -51,6 +51,7 @@ waitjob(){
 job(){ ctl root "$(printf '{"Account":"alice","Action":"%s"}' "$1")" >/dev/null; }
 start
 # Browser fixture ready
+if [[ "${1:-}" = history-batch ]];then source /tests/history-batch.sh;exit;fi
 if [[ "${1:-}" = whole ]];then source /tests/job-hooks.sh;exit;fi
 if [[ "${1:-}" = linked ]];then source /tests/linked-jobs.sh;exit;fi
 rules='{"Action":"hooks"}'

@@ -2594,3 +2594,48 @@ dialog .condition-empty {
   width: 100%;
   font-weight: 400;
 }
+.reassign-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: flex-start;
+  gap: 12px 28px;
+}
+.reassign-detail summary {
+  font-size: 13px;
+  margin-top: 6px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.reassign [role="status"]:not(:empty) {
+  margin: 12px 0;
+}
+.reassign-source {
+  min-width: 0;
+}
+.reassign-source select {
+  min-width: 0;
+  width: 100%;
+}
+.reassign .row {
+  overflow-wrap: anywhere;
+}
+.reassign-detail small:first-child,
+.reassign .condition-check {
+  margin-top: 10px;
+}
+.reassign-actions {
+  gap: 8px;
+  margin: 18px 0;
+  flex-wrap: wrap;
+}
+.reassign-actions .primary {
+  margin-left: auto;
+}
+@media (max-width: 620px) {
+  .reassign-actions button {
+    flex: 1 1 160px;
+  }
+  .reassign-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

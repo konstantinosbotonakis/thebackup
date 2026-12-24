@@ -698,6 +698,9 @@ function overview() {
     btn("Refresh", () => load()),
     ...(isAdmin()
       ? [
+          ...(accounts.some(reassignable)
+            ? [btn("Reassign histories", () => reassignHistories(), "", "history")]
+            : []),
           resellerButton(),
           noticesButton(),
           restoreConditionsButton(),

@@ -457,6 +457,15 @@ func activateAccount(ctx context.Context, name, flag, approval string) error {
 	if err = writeJSON(path, s); err != nil {
 		return err
 	}
+	// A large catalogue can take time to persist. The account is still
+	// held here, so cancellation or a changed owner can safely stop the grant.
+	final, _ := a.reviewRecovery()
+	if !final.Ready || final.Approval != approval {
+		return ownershipChanged
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
 	bound.Held = nil
 	if err = writeJSON(filepath.Join(configDir, name+".json"), bound); err != nil {
 		return err

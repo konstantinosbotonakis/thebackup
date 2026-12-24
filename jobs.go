@@ -18,6 +18,8 @@ import (
 )
 
 type Request struct {
+	Choices                                     []historyChoice `json:",omitempty"`
+	lease                                       *factorSession
 	HistoryID                                   string          `json:",omitempty"`
 	MailRules                                   routeFlags      `json:",omitzero"`
 	Routing                                     *routeSelection `json:",omitempty"`
