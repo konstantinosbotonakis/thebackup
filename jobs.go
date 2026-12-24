@@ -18,6 +18,8 @@ import (
 )
 
 type Request struct {
+	Session                                     string       `json:",omitempty"`
+	Auth                                        *factorInput `json:",omitempty"`
 	DBUser                                      *dbUserSelection
 	MySQLUsers, PostgresUsers                   bool
 	Confirmation, Reviewed                      string
@@ -170,6 +172,7 @@ type Tenant struct {
 	previewWaiting    atomic.Bool
 }
 type Service struct {
+	factors    *mfaStore
 	notices    noticeStore
 	resellers  resellerStore
 	monitors   monitorService

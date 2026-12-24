@@ -20,6 +20,9 @@ var css string
 //go:embed panel/app.js
 var javascript string
 
+//go:embed panel/security.js
+var securityScript string
+
 //go:embed panel/privacy.js
 var privacyScript string
 
@@ -84,7 +87,7 @@ var storageScript string
 var icon []byte
 
 func page(nonce string) string {
-	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{javascript, privacyScript, resellerScript, planScript, accountRecoveryScript, recoveryScript, conditionScript, hookScript, monitorScript, queueScript, dnsScript, cronScript, sslScript, ftpScript, mailboxScript, databaseScript, databaseUsersScript, groupsScript, forwardScript, archiveScript, storageScript}, "\n")).Replace(layout)
+	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{javascript, securityScript, privacyScript, resellerScript, planScript, accountRecoveryScript, recoveryScript, conditionScript, hookScript, monitorScript, queueScript, dnsScript, cronScript, sslScript, ftpScript, mailboxScript, databaseScript, databaseUsersScript, groupsScript, forwardScript, archiveScript, storageScript}, "\n")).Replace(layout)
 }
 
 func panel(w http.ResponseWriter, r *http.Request) {
@@ -117,13 +120,16 @@ func panel(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid form", 400)
 			return
 		}
-		b, _ := json.Marshal(Request{Action: "fetch", Account: r.PostForm.Get("account"), ID: r.PostForm.Get("id")})
+		b, _ := json.Marshal(Request{Action: "fetch", Account: r.PostForm.Get("account"), ID: r.PostForm.Get("id"), Session: r.PostForm.Get("session")})
 		body = bytes.NewReader(b)
 	default:
 		http.Error(w, "Invalid content type", 415)
 		return
 	}
-	resp, err := call(r.Context(), body)
+	// Only a digest of the CGI host and authenticated path reaches the
+	// daemon. Never forward a browser-supplied transport identifier.
+	panelID := reviewDigest([]string{r.Host, r.URL.Path})
+	resp, err := call(r.Context(), body, panelID)
 	if err != nil {
 		http.Error(w, "The backup service is unavailable.", 503)
 		return

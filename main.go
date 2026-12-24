@@ -33,7 +33,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: thebackup version | panel | ctl | serve | enrol USER REPOSITORY [--reseller] | enrol-directory NAME PATH REPOSITORY | add-copy USER LABEL REPOSITORY | points USER [LABEL] | recover USER SNAPSHOT [LABEL] | archive USER SNAPSHOT [LABEL] [--tar|--gzip] | restore-missing USER SNAPSHOT [LABEL] --confirm-new-account [--accept-conditions REVIEW] | vault init|backup|points|inspect|recover|import REPO PASSWORD_FILE [SNAPSHOT] [--confirm-empty-host] | vault schedule REPO PASSWORD_FILE HH:MM|off | vault status | recovery status | recovery rebuild NAME LABEL --confirm-new-primary | recovery activate NAME --confirm-resume|--confirm-rebind REVIEW")
+		return errors.New("usage: thebackup version | panel | ctl [--verify|--code-fd 3] | serve | reset-root-mfa --confirm-lost-device | enrol USER REPOSITORY [--reseller] | enrol-directory NAME PATH REPOSITORY | add-copy USER LABEL REPOSITORY | points USER [LABEL] | recover USER SNAPSHOT [LABEL] | archive USER SNAPSHOT [LABEL] [--tar|--gzip] | restore-missing USER SNAPSHOT [LABEL] --confirm-new-account [--accept-conditions REVIEW] | vault init|backup|points|inspect|recover|import REPO PASSWORD_FILE [SNAPSHOT] [--confirm-empty-host] | vault schedule REPO PASSWORD_FILE HH:MM|off | vault status | recovery status | recovery rebuild NAME LABEL --confirm-new-primary | recovery activate NAME --confirm-resume|--confirm-rebind REVIEW")
 	}
 	switch args[0] {
 	case "version":
@@ -53,7 +53,11 @@ func run(args []string) error {
 		}
 		return extract(os.Stdin, args[1], args[2], args[3])
 	case "ctl":
-		resp, err := call(context.Background(), os.Stdin)
+		body, err := controlBody(args[1:])
+		if err != nil {
+			return err
+		}
+		resp, err := call(context.Background(), body, "")
 		if err != nil {
 			return err
 		}
@@ -78,6 +82,11 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	switch args[0] {
+	case "reset-root-mfa":
+		if len(args) != 2 || args[1] != "--confirm-lost-device" {
+			return invalid
+		}
+		return resetRootFactor()
 	case "serve", "enrol", "enrol-directory", "add-copy":
 		lockName := "enrol.lock"
 		if args[0] == "serve" {
@@ -209,7 +218,7 @@ func run(args []string) error {
 	return invalid
 }
 
-func call(ctx context.Context, body io.Reader) (*http.Response, error) {
+func call(ctx context.Context, body io.Reader, panelID string) (*http.Response, error) {
 	data, err := io.ReadAll(io.LimitReader(body, 16385))
 	if err != nil || len(data) > 16384 {
 		return nil, invalid
@@ -217,6 +226,9 @@ func call(ctx context.Context, body io.Reader) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, "POST", "http://localhost/", bytes.NewReader(data))
 	if err != nil {
 		return nil, err
+	}
+	if panelID != "" {
+		req.Header.Set("X-TheBackup-Panel", panelID)
 	}
 	tr := http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", socket)

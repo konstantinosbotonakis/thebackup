@@ -117,6 +117,8 @@ const tabs = {
   policy: "Settings",
   vault: "Recovery vault",
 };
+let sessionToken = "",
+  sessionTimer;
 let accounts = [],
   active,
   state,
@@ -136,10 +138,16 @@ async function api(Action, data = {}, Account = active?.Name) {
   const response = await fetch(location.pathname, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-TheBackup": "1" },
-    body: JSON.stringify({ Action, Account, ...data }),
+    body: JSON.stringify({ Action, Account, ...data, Session: sessionToken || undefined }),
   });
   if (response.status === 428) {
     const required = await response.json();
+    if (required.Security) {
+      requestFactor(required.Security);
+      const error = new Error("Verification required.");
+      error.locked = true;
+      throw error;
+    }
     if (required.Privacy) {
       const error = new Error("Review the current user notices to continue.");
       error.privacy = required.Privacy;
@@ -173,12 +181,13 @@ function clearAccount(err) {
   filterState = "all";
   selected.clear();
   $("dialog").close();
-  for (const id of ["body", "view", "nav", "role", "account"]) $(id).replaceChildren();
+  for (const id of ["body", "view", "nav", "security", "role", "account"]) $(id).replaceChildren();
   $("account").hidden = true;
   document.title = "Access denied · TheBackup";
   if (err) err.message = "Account access is no longer available. Refresh to check your permissions.";
 }
 function report(err) {
+  if (err.locked) return;
   if (err.privacy) return requestNotices(err.privacy);
   if (active?.Role === "Reseller" && [401, 403].includes(err.status)) clearAccount(err);
   $("view").inert = false;
@@ -206,9 +215,10 @@ async function load(name = active?.Name, next = tab) {
     $("nav").inert = true;
   }
   $("view").setAttribute("aria-busy", "true");
-  let list, chosen, detail;
+  let list, chosen, detail, secure;
   try {
     const summary = await api("list");
+    secure = summary.SecurityEnabled;
     list = summary.Accounts || [];
     if (seq !== revision) return;
     chosen = list.find((a) => a.Name === name) || list[0];
@@ -236,6 +246,7 @@ async function load(name = active?.Name, next = tab) {
   $("account").hidden = !active;
   $("account").replaceChildren(...list.map((a) => new Option(a.Name, a.Name, false, a === chosen)));
   $("role").textContent = active?.Role || "Administrator";
+  securityControls(secure);
   render();
 }
 $("account").onchange = () => {
@@ -1415,7 +1426,7 @@ $("dialog").onclose = () => {
   if (
     !$("dialog").open &&
     $("body").querySelector(
-      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private,.notices-private,.db-user-private",
+      ".cron-private,.forward-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private,.notices-private,.db-user-private,.factor-private",
     )
   )
     $("body").replaceChildren();
@@ -1915,7 +1926,7 @@ function download(id) {
   const form = el("form", "");
   form.method = "post";
   form.action = location.pathname;
-  for (const [name, value] of Object.entries({ id, account: active.Name })) {
+  for (const [name, value] of Object.entries({ id, account: active.Name, session: sessionToken })) {
     const input = el("input", "");
     input.type = "hidden";
     input.name = name;
@@ -1926,4 +1937,18 @@ function download(id) {
   form.submit();
   form.remove();
 }
+window.addEventListener("pagehide", () => {
+  if (sessionToken)
+    fetch(location.pathname, {
+      method: "POST",
+      keepalive: true,
+      headers: { "Content-Type": "application/json", "X-TheBackup": "1" },
+      body: JSON.stringify({ Action: "mfaLock", Session: sessionToken }),
+    }).catch(() => {});
+  rememberSession();
+  clearAccount();
+});
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) load().catch(report);
+});
 load().catch(report);

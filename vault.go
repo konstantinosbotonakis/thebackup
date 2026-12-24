@@ -302,6 +302,9 @@ func readVault(dir string) (vaultManifest, []Account, error) {
 	if count != len(m.Files) || len(accounts) != len(m.Policies) {
 		return m, nil, invalid
 	}
+	if _, err = loadFactors(dir); err != nil {
+		return m, nil, errors.New("invalid two-factor policy")
+	}
 	if _, err = loadNotices(dir); err != nil {
 		return m, nil, errors.New("invalid privacy notices")
 	}

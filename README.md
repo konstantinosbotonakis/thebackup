@@ -160,6 +160,54 @@ The server allows 32 hooks. Within each phase, hooks run in registration order. 
 
 Programs receive one JSON object on standard input. The mandatory fields are `Event`, `When`, `Account`, `JobID`, `Action`, `Attempt` and `Status`. Optional fields are `PlanID`, `PointID`, UTC `Started` and `Finished` times, and the recovery point’s `Bytes` and `Files` counts. Fields without a value are omitted. The service discards standard output and error. The program can still use the network and files available to its Linux identity. Only install reviewed programs that run in the foreground.
 
+### Two-step verification
+
+TheBackup adds a verification step after the hosting panel signs you in. It starts off. Keep the server clock synchronised. Use an authenticator app that supports six-digit TOTP codes with a 30-second period.
+
+In WHM, open **Security → Set up administrator**. Scan the QR code or choose **Enter the key manually**. Enter the current code, then save the eight single-use recovery codes somewhere private and off the server. Never include a QR image, key, setup code, recovery code or session token in tickets, screenshots or logs.
+
+This first setup protects the administrator and enables optional enrolment for other accounts. It also protects `thebackup ctl` for root. Check any automation that uses this command before you begin. **Security → Server settings** has three modes.
+
+| Mode | Who must verify |
+| --- | --- |
+| Off | Nobody needs a code for backup access. Previously configured devices stay registered. Re-enabling protection requires administrator verification. |
+| Optional | The administrator and every user with a connected device or pending setup. |
+| Required | The administrator, all customers and all linked resellers. Users without a device need an administrator-issued setup code. |
+
+To enrol a customer or reseller, verify their identity, then open **Security → Manage users**. Choose the login and **Issue setup code**. Deliver it privately. It can start one setup within ten minutes. An invitation immediately requires verification, even in optional mode. A customer who already has the panel open can select **Security** or refresh the page. A reseller enrols once for all linked accounts. Their customers use separate devices.
+
+Use **Lock** when you finish. The browser keeps the session in page memory. A reload requires verification again. Sessions last 15 minutes by default, configurable from 5 to 60 minutes. The service allows up to eight sessions per login and requires verification within the last five minutes for security changes. Five failed login attempts block further attempts for five minutes. A restart ends sessions and pending setup codes. It preserves device registrations, used-code tracking and the failed-attempt limit.
+
+**Manage users → End all sessions** blocks further access from existing sessions, including active download streams. Data already sent cannot be recalled. A job already admitted to the queue can still finish. Changing server settings invalidates other sessions and outstanding setup codes. Refresh the recovery vault after changing the policy or device registrations.
+
+#### CLI access
+
+For a single interactive request, pass the JSON request on standard input. The prompt reads the authenticator or recovery code from the terminal with echo disabled.
+
+```sh
+printf '%s' '{"Action":"list"}' | ./thebackup ctl --verify
+```
+
+An automation client can instead pass one fresh code over a private pipe on file descriptor 3 and use `ctl --code-fd 3`. Close the pipe after writing the code. These options verify one ordinary request and return no reusable token. To keep existing root automation working, an administrator can clear **Require verification for the root CLI**. This exception applies only to ordinary root API operations. Security changes still require verification. Customer and reseller requests always follow their panel policy.
+
+For multiple requests, a client can send `mfaUnlock` with `Auth.Code` over standard input, then include the returned `Security.Session` as `Session` on each request. Keep the token in memory and end it with `mfaLock`. A response with status 428 and a `Security` object means verification or setup is required. Privacy notices and restore conditions can still apply afterwards. A browser session cannot be reused by `ctl`.
+
+The service relies on the Linux peer identity. Any process running as the same user shares that identity. Protect the hosting account itself and never expose an active token to an application. Root can manage the host, access repository keys and run offline recovery commands outside the panel. This verification step cannot protect a compromised server administrator.
+
+#### Lost device or replacement host
+
+Use **Use a recovery code** to sign in, then replace the device. **New recovery codes** invalidates all older codes and signs out other sessions. If a customer has no codes left, verify their identity before issuing a replacement. This disconnects the old device immediately. If they cancel setup or let the code expire, issue another code. In optional mode, the administrator can remove a pending setup requirement.
+
+If the administrator loses both the device and the recovery codes, use a trusted root shell. Wait for running work to finish before stopping the service. In the disposable lab, run the following from `/usr/local/thebackup`.
+
+```sh
+systemctl stop thebackup
+./thebackup reset-root-mfa --confirm-lost-device
+systemctl start thebackup
+```
+
+Connect a fresh administrator device in WHM. The reset leaves customer and reseller requirements in place and restores root CLI verification. Device records are encrypted under `/var/lib/thebackup` with a separate root-only key. A vault restore carries the server policy and enrolment requirements to the new host. It leaves out authenticator secrets, session tokens and recovery codes. Set up the administrator again, review root automation and issue new setup codes to affected users after activating their accounts.
+
 ### User notices
 
 In WHM, open **Accounts → User notices**. Enter a user agreement, a privacy policy or both. Each field takes up to 6,000 bytes of plain text. Review what users will see before saving. Leave a field blank to hide it. Both notices start off.
@@ -334,6 +382,7 @@ node --check panel/queue.js
 node --check panel/hooks.js
 node --check panel/monitor.js
 node --check panel/conditions.js
+node --check panel/security.js
 node --check panel/storage.js
 node --check panel/dns.js
 node --check panel/cron.js
@@ -349,6 +398,8 @@ bash packaging/restic.sh
 Set `TEST_PERFORMANCE=1` to include the 64 MiB storage test and a 16 MiB comparison of archive size, additional packed bytes and verification time. The comparison uses the same mix of repetitive and random data for each format. Without `TEST_RESTIC`, Go skips repository integration tests. The build writes a Linux x86-64 archive under `dist/`. The restic executable is a separate dependency. The second script builds [restic 0.20.0](https://github.com/restic/restic/releases/tag/v0.20.0) with Go 1.27.5 and security updates to the SFTP, networking and crypto dependencies. It writes `dist/restic-linux-amd64`. The installer verifies that build's digest. The upstream release binary has a different digest. Restic and its dependencies retain their own licences.
 
 For the isolated Linux tests, run `bash tests/linux.sh`. Set `TEST_RCLONE` to an absolute path to the Linux amd64 rclone 1.76.1 executable to include the authenticated, loopback-only S3 test. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, scoped jobs, account filters, repository recovery and the install scripts. Test doubles stand in for cPanel registration, UAPI, systemd and the account packager.
+
+The two-step verification test runs the service, CGI and CLI with separate Linux identities. It checks enrolment, login-code replay, concurrent recovery-code use, restart, sign-out, privileged reset, protected downloads, CLI exceptions and fresh setup after vault import.
 
 The monitoring test holds a synthetic backup in the packager for at least a minute, queues a second job and lets a third become overdue. It captures mail locally, checks the counts and restarts the service before clearing the last alert. With `TEST_PERFORMANCE=1` the Go tests also time 1,000 monitors over 100,000 catalogue entries.
 
@@ -418,7 +469,7 @@ For command-line setup of a secondary, run `./thebackup add-copy labuser mirror 
 
 An absolute local directory works for testing. Enrolment creates a new key and initialises a repository. It does not import an existing backup set. Add `--reseller` only if you intend to give the current reseller access. Restarting interrupts active work, so enrol accounts before scheduling jobs.
 
-Keep `/etc/thebackup` and `/var/lib/thebackup` root-owned with mode 0700. Preserve credentials and keys separately from the account data. Never share them in an issue. The service identifies local callers by Linux UID. **Any process running as the enrolled user can use that user's recovery permissions**, including applications hosted by the account. Hiding a menu item does not revoke those permissions.
+Keep `/etc/thebackup` and `/var/lib/thebackup` root-owned with mode 0700. Preserve credentials and keys separately from the account data. Never share them in an issue. The service identifies local callers by Linux UID. Without two-step verification, any process running as the enrolled user can use that user's recovery permissions, including hosted applications. Hiding a menu item does not revoke those permissions.
 
 A capture uses cPanel's `pkgacct --incremental` in a fresh private directory. Plan space for the full source package on every run. Restic deduplicates stored blocks. Preflight checks use the last known size, so allow for growth and the initial capture. Keep extra free space for exports and restores.
 
@@ -511,6 +562,8 @@ JetBackup treats databases and users as separate backup items. TheBackup uses cP
 
 The [access guide](https://docs.jetbackup.com/v5.4/adminpanel/gettingStarted.html) describes reseller access scoped to owned accounts and the additional administrative access a panel can delegate. The [permissions guide](https://docs.jetbackup.com/v5.4/adminpanel/permissions.html) distinguishes server defaults from individual overrides. TheBackup requires an explicit link to the current account owner. The [restore conditions API](https://docs.jetbackup.com/v5.4/api/RestoreConditions/manageRestoreCondition.html) lets providers define statements that users must accept before restoring. The [hooks API](https://docs.jetbackup.com/v5.4/api/Hooks/manageHook.html) covers scripts before or after backup, restore, download, reindex and cloning operations. JetBackup describes [job](https://docs.jetbackup.com/v5.4/adminpanel/Hooks/backupHook.html) and [account](https://docs.jetbackup.com/v5.4/adminpanel/Hooks/backupAccountHook.html) callbacks. TheBackup uses its own JSON format. These are comparison criteria. TheBackup’s current permissions and remaining gaps are listed below.
 
+JetBackup's [MFA configuration](https://docs.jetbackup.com/v5.4/adminpanel/settings.html) documents global enablement, mandatory enrolment and CLI verification. TheBackup uses its own device setup and session format. The CLI exception is limited to root because a hosted application can use the same local API as its account.
+
 The [JetBackup privacy settings](https://docs.jetbackup.com/v5.4/api/Settings/manageSettingsPrivacy.html) also describe optional encryption selection and a termination-based erasure period. TheBackup keeps repository encryption on. User notices do not trigger account deletion or change retention.
 
 JetBackup’s [job API](https://docs.jetbackup.com/v5.4/api/BackupJobs/manageBackupJob.html) specifies day-based thresholds for missing backups and excessive runtime. Its [monitor settings](https://docs.jetbackup.com/v5.4/adminpanel/backupJobs.html) classify these alerts as critical. TheBackup also supports shorter thresholds and queue wait alerts.
@@ -524,7 +577,8 @@ The `manageBackupJob` and `manageAccountFilter` help entries describe OR within 
 | Destinations | WHM profiles, connection limits, local disk thresholds, read-only and disabled modes, repository identity checks, online secondary setup, local, SFTP and loopback S3 recovery | Hosted provider acceptance, remote capacity reporting, object lock, cloning, and delegated destination permissions |
 | Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, missing mailbox creation, quota recovery and undo, address and domain forwarders, MySQL, MariaDB and PostgreSQL recovery to new databases, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging and queued creation of missing accounts from primary or secondary storage | Licensed account recovery, multiple historical identities per username, in-place component restores, restricted mailbox creation, catch-alls and filters, licensed mail, database, DNS, cron, SSL and FTP acceptance |
 | Database users | Separate MySQL, MariaDB and PostgreSQL inventories, login creation, selected grants, restored copies, JSON export and guarded undo | Licensed UAPI behaviour, credential portability, nonstandard role and object permissions |
-| Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, per-job monitoring, queue wait and backup age warnings, immediate and daily email alerts, notes, provider-defined restore conditions, per-account hooks, protection, retention and integrity checks | Aggregate shared-job and clone hooks, additional notification providers, MFA and advanced permissions |
+| Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, per-job monitoring, queue wait and backup age warnings, immediate and daily email alerts, notes, provider-defined restore conditions, per-account hooks, protection, retention and integrity checks | Aggregate shared-job and clone hooks, additional notification providers and advanced permissions |
+| Two-step verification | Authenticator setup, server policy, one-use recovery codes, protected CLI and downloads, revocation and replacement-host enrolment | Licensed WHM and cPanel session behaviour, interaction with native panel MFA |
 | Privacy | Provider agreements and privacy policies, per-user acknowledgements, fresh approval after changes or server replacement | Termination and orphan retention policies, dated log and alert expiry, user-managed encryption options |
 | Disaster recovery | Scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs, cloning and full server rebuild |
 | Reseller access | Explicit owner links, 19 permissions, server defaults, locked denials, account overrides and revocation | Delegated administration, licensed WHM access controls and session tests |

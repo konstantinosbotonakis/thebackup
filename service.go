@@ -31,6 +31,8 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	SecurityEnabled   bool              `json:",omitempty"`
+	SessionExpires    *time.Time        `json:",omitempty"`
 	DBUndo            []dbGrantChange   `json:",omitempty"`
 	DBUsers           dbLogins          `json:",omitempty"`
 	DBReview          *dbUserReview     `json:",omitempty"`
@@ -693,8 +695,32 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid request", 400)
 		return
 	}
-	// Both the CGI and ctl enter here, including download forms.
-	res, err := s.privacyAccess(q, uid)
+	// Authentication covers both transports, notices and download forms.
+	client := "cli"
+	if id := r.Header.Get("X-TheBackup-Panel"); id != "" {
+		if !digest.MatchString(id) {
+			http.Error(w, "Invalid client", 400)
+			return
+		}
+		client = id
+	}
+	auth, lease, err := s.factorAccess(q, uid, client, time.Now())
+	if auth == nil && lease != nil && q.Auth != nil {
+		defer s.factors.end(lease)
+	}
+	q.Auth, q.Session = nil, ""
+	if err == nil && auth != nil {
+		w.Header().Set("Content-Type", "application/json")
+		if auth.challenge {
+			w.WriteHeader(http.StatusPreconditionRequired)
+		}
+		json.NewEncoder(w).Encode(struct{ Security *factorView }{auth})
+		return
+	}
+	var res Result
+	if err == nil {
+		res, err = s.privacyAccess(q, uid)
+	}
 	if err == nil && res.Privacy == nil && q.Action == "fetch" {
 		t := s.registry()[q.Account]
 		if t == nil || t.storageRepo().role(uid) == "" {
@@ -718,6 +744,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if grant != "" {
 			payload = &resellerReader{source: file, tenant: t, uid: uid, stamp: grant}
 		}
+		if lease != nil {
+			payload = protectedStream{source: payload, lease: lease}
+		}
 		if _, err := io.Copy(w, payload); err != nil {
 			log.Print("download interrupted")
 		}
@@ -725,6 +754,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil && res.Privacy == nil {
 		res, err = s.dispatch(r.Context(), q, uid)
+	}
+	if lease != nil && !lease.live(time.Now()) {
+		http.Error(w, "Session ended. Refresh to continue.", 403)
+		return
 	}
 	if err != nil {
 		if review, ok := err.(*conditionReview); ok {
@@ -734,6 +767,14 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		switch err {
+		case factorInvalid, factorSetupInvalid:
+			http.Error(w, err.Error(), http.StatusUnauthorized)
+		case factorLimited:
+			http.Error(w, err.Error(), http.StatusTooManyRequests)
+		case factorStale:
+			http.Error(w, err.Error(), http.StatusConflict)
+		case factorUnavailable:
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		case denied:
 			http.Error(w, err.Error(), 403)
 		case invalid, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
@@ -747,6 +788,14 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if lease != nil {
+		res.SessionExpires = &lease.expires
+	}
+	if q.Action == "list" && s.factors != nil {
+		s.factors.mu.Lock()
+		res.SecurityEnabled = s.factors.policy.Mode != "off"
+		s.factors.mu.Unlock()
+	}
 	if res.Privacy != nil && q.Action != "acceptPrivacy" && q.Action != "privacy" && q.Action != "savePrivacy" {
 		w.WriteHeader(http.StatusPreconditionRequired)
 	}
@@ -759,6 +808,11 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	svc := Service{limits: limits, vaultWake: make(chan struct{}, 1), tenants: map[string]*Tenant{}, wake: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
+	policy, err := loadFactors(configDir)
+	if err != nil {
+		return errors.New("invalid or unreadable two-factor policy")
+	}
+	svc.factors = newMFAStore(policy)
 	notices, err := loadNotices(configDir)
 	if err != nil {
 		return errors.New("invalid or unreadable privacy notices")

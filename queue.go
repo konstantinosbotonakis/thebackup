@@ -374,6 +374,7 @@ func (s *Service) work(ctx context.Context) {
 		tenants := s.registry()
 		sweep := !now.Before(nextSweep)
 		if sweep {
+			s.factors.expire(now)
 			nextSweep = now.Add(time.Minute)
 		}
 		for _, t := range tenants {

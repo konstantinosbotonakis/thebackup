@@ -115,6 +115,7 @@ async function viewNotices() {
 
 function requestNotices(p) {
   clearAccount();
+  if (sessionToken) $("security").append(btn("Lock", lockPanel, "", "lock"));
   notice();
   document.title = "Privacy and terms · TheBackup";
   $("view").inert = false;

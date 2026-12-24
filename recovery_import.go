@@ -273,6 +273,15 @@ func installVault(dir string, accounts []Account) error {
 	if err = importHooks(dir, stage); err != nil {
 		return err
 	}
+	policy, err := loadFactors(dir)
+	if err != nil {
+		return err
+	}
+	if policy.Version != "" {
+		if err = writeJSON(filepath.Join(stage, factorFile), policy.restored()); err != nil {
+			return err
+		}
+	}
 	notices, err := loadNotices(dir)
 	if err != nil {
 		return err
