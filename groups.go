@@ -310,7 +310,7 @@ func matchAccounts(ctx context.Context, tenants map[string]*Tenant, g GroupJob) 
 func (t *Tenant) queueGroup(g GroupJob, member groupMember, slot string, now time.Time) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.repo.Held != nil || t.repo.Directory != "" || g.Plan.Disabled {
+	if t.retired || t.switching || t.repo.Held != nil || t.repo.Directory != "" || g.Plan.Disabled {
 		return denied
 	}
 	s := t.state

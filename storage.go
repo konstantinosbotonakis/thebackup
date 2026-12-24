@@ -123,26 +123,38 @@ func (s *Service) storageView(book storageBook) storageView {
 			book.profiles[g.Enrol] = p
 		}
 	}
-	add := func(r Repository, label string) {
-		row := storageBindingView{Account: r.Name, Label: label, Type: backend(r.Repo), Pinned: r.expectedID() != "", Held: r.Held != nil}
-		row.Limits = effectiveLimits(matchesStorage(book.rules, r.Repo))
-		row.Version = r.capacityVersion(row.Limits)
+	location := func(repo string) string {
+		destination := ""
 		longest := 0
 		for name, p := range book.profiles {
-			if p.base != "" && inside(p.base, r.Repo) {
+			if p.base != "" && inside(p.base, repo) {
 				p.Accounts++
 				book.profiles[name] = p
 				if len(p.base) > longest {
-					row.Destination = name
+					destination = name
 					longest = len(p.base)
 				}
 			}
 		}
+		return destination
+	}
+	add := func(r Repository, label string) {
+		row := storageBindingView{Account: r.Name, Label: label, Type: backend(r.Repo), Pinned: r.expectedID() != "", Held: r.Held != nil, Destination: location(r.Repo)}
+		row.Limits = effectiveLimits(matchesStorage(book.rules, r.Repo))
+		row.Version = r.capacityVersion(row.Limits)
 		v.Repositories = append(v.Repositories, row)
 	}
 	tenants := s.registry()
 	for _, name := range slices.Sorted(maps.Keys(tenants)) {
 		r := tenants[name].storageRepo()
+		// Retired repositories still use their storage profile. Never detach
+		// its limits just because it has no active account.
+		for _, old := range r.History {
+			location(old.Repo)
+			for _, cp := range old.Copies {
+				location(cp.Repo)
+			}
+		}
 		add(r, "")
 		for _, cp := range r.Copies {
 			add(r.secondary(cp), cp.Label)
@@ -335,7 +347,7 @@ func (s *Service) storageAction(ctx context.Context, q Request, uid uint32) (Res
 			return result, denied
 		}
 		t.mu.Lock()
-		if t.managing || t.cancel != nil || q.Action == "attachStorage" && t.state.active() {
+		if t.retired || t.managing || t.cancel != nil || q.Action == "attachStorage" && t.state.active() {
 			t.mu.Unlock()
 			return result, busy
 		}

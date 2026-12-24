@@ -239,6 +239,14 @@ func matchesStorage(rules map[string]storageRule, repo string) []storageRule {
 }
 
 func (r Repository) storageArgs(ctx context.Context, args []string) ([]string, error) {
+	if r.historyOnly {
+		if len(args) == 0 || !slices.Contains([]string{"cat", "snapshots", "ls", "dump"}, args[0]) {
+			return nil, storageProtected
+		}
+		if !slices.Contains(args, "--no-lock") {
+			args = slices.Insert(args, 1, "--no-lock")
+		}
+	}
 	if filepath.Dir(r.Key) != configDir || r.ID == "thebackup-config" {
 		return args, nil
 	}

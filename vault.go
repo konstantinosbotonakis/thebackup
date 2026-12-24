@@ -341,21 +341,20 @@ func readVault(dir string) (vaultManifest, []Account, error) {
 		if !ok || p.validate(a) != nil {
 			return m, nil, invalid
 		}
-		if _, err = (Repository{Account: a}).environment(dir); err != nil {
-			return m, nil, errors.New("invalid storage environment")
-		}
-		keys := []string{a.ID}
-		for _, cp := range a.Copies {
-			keys = append(keys, cp.KeyID)
-		}
-		for _, id := range keys {
-			name := id + ".key"
-			if ids[id] || m.Files[name] == "" {
-				return m, nil, errors.New("missing or repeated repository key")
+		for _, generation := range a.generations() {
+			if _, err = (Repository{Account: generation}).environment(dir); err != nil {
+				return m, nil, errors.New("invalid storage environment")
 			}
-			ids[id] = true
-			if st, err := os.Stat(filepath.Join(dir, name)); err != nil || st.Size() < 32 {
-				return m, nil, errors.New("invalid repository key")
+			keys := generation.keyIDs()
+			for _, id := range keys {
+				name := id + ".key"
+				if ids[id] || m.Files[name] == "" {
+					return m, nil, errors.New("missing or repeated repository key")
+				}
+				ids[id] = true
+				if st, err := os.Stat(filepath.Join(dir, name)); err != nil || st.Size() < 32 {
+					return m, nil, errors.New("invalid repository key")
+				}
 			}
 		}
 	}

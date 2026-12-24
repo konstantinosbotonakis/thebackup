@@ -1018,6 +1018,69 @@ dialog select {
 .plan-rows .actions {
   margin: 0;
 }
+.history-workspace h1:focus {
+  outline: none;
+}
+.history-identity {
+  margin-top: 20px;
+  padding: 18px 22px;
+  overflow-wrap: anywhere;
+}
+.history-identity p {
+  margin: 6px 0;
+}
+.history-identity button {
+  margin-top: 12px;
+}
+.history-rows .row,
+.history-points .row {
+  flex-wrap: wrap;
+}
+.history-rows .grow {
+  flex: 1 1 200px;
+}
+.history-stats {
+  flex: 1 1 210px;
+}
+.history-id,
+.history-path {
+  display: block;
+  margin: 6px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.history-private {
+  overflow-wrap: anywhere;
+}
+.history-private p {
+  margin: 6px 0;
+}
+.history-points {
+  overflow: auto;
+  max-height: 44dvh;
+  margin-top: 14px;
+}
+.history-points .row {
+  padding: 14px 0;
+}
+.history-points .actions {
+  margin: 0;
+}
+.history-path + input {
+  width: 100%;
+}
+@media (max-width: 540px) {
+  .history-identity {
+    padding: 14px;
+  }
+  .history-rows .actions button,
+  .history-points .actions button {
+    flex-basis: max-content;
+  }
+  .history-points .row > .grow {
+    flex-basis: 100%;
+  }
+}
 .recovery-review {
   margin-top: 20px;
 }

@@ -7,6 +7,7 @@ function recoveryReview(info) {
     "Recovery on hold",
     info.Name + " · " + active.Destination,
     btn("Refresh checks", () => load()),
+    ...(info.HistoryCount || info.IdentityChanged ? [historyAccessButton()] : []),
   );
   $("view").append(
     div(
@@ -21,6 +22,8 @@ function recoveryReview(info) {
     el("h2", "", info.Directory ? "Check the directory" : "Check the hosting account"),
     el("p", "", "Scheduled backups, customer access and automatic expiry are suspended."),
   );
+  if (info.Origin) content.append(...historyOriginLine(info.Origin));
+  if (info.PreviousDomain) content.append(el("p", "", "Saved domain · " + info.PreviousDomain));
   if (info.Rebuilt)
     content.append(
       el(
@@ -139,7 +142,9 @@ function confirmRecovery(info) {
   progress.setAttribute("role", "status");
   const checked = el("input", "");
   checked.type = "checkbox";
-  const verify = info.LastCreation && (info.LastCreation.Unconfirmed || info.LastCreation.State === "Review");
+  const transfer =
+    info.LastCreation && (info.LastCreation.Unconfirmed || info.LastCreation.State === "Review");
+  const verify = transfer || info.IdentityChanged || info.Origin;
   const activate = btn(
     info.IdentityChanged ? "Bind account and activate" : "Activate",
     async () => {
@@ -173,13 +178,44 @@ function confirmRecovery(info) {
         ? "Confirm this is the intended directory on this server."
         : "Only continue if the current owner should have access to this backup history.",
     ),
+    ...historyOriginLine(info.Origin),
+    ...(info.IdentityChanged
+      ? [
+          div(
+            "history-private",
+            el(
+              "p",
+              "",
+              "Saved · " +
+                (info.PreviousDomain || info.Name) +
+                " · UID " +
+                info.PreviousUID +
+                " · " +
+                creationDate(info.PreviousCreated),
+            ),
+            el(
+              "p",
+              "",
+              "Current · " +
+                (info.Domain || info.Name) +
+                " · UID " +
+                info.CurrentUID +
+                " · " +
+                creationDate(info.CurrentCreated),
+            ),
+            el("p", "bad", "Current WHM owner · " + info.CurrentOwner),
+          ),
+        ]
+      : []),
     ...(verify
       ? [
           el(
             "label",
             "condition-check",
             checked,
-            "I checked the cPanel transfer report, account ownership and recovered data.",
+            transfer
+              ? "I checked the cPanel transfer report, account ownership and recovered data."
+              : "I verified that the current account may access the previous backups.",
           ),
         ]
       : []),

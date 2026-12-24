@@ -32,6 +32,9 @@ var resellerScript string
 //go:embed panel/plans.js
 var planScript string
 
+//go:embed panel/account-history.js
+var accountHistoryScript string
+
 //go:embed panel/account-recovery.js
 var accountRecoveryScript string
 
@@ -99,7 +102,7 @@ var storageScript string
 var icon []byte
 
 func page(nonce string) string {
-	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{javascript, securityScript, privacyScript, resellerScript, planScript, accountRecoveryScript, recoveryScript, conditionScript, hookScript, monitorScript, queueScript, dnsScript, cronScript, sslScript, ftpScript, mailboxScript, databaseScript, databaseUsersScript, databaseSwitchScript, filtersScript, groupsScript, cloneScript, mailRuleScript, forwardScript, archiveScript, storageScript}, "\n")).Replace(layout)
+	return strings.NewReplacer("@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{javascript, securityScript, privacyScript, resellerScript, planScript, accountHistoryScript, accountRecoveryScript, recoveryScript, conditionScript, hookScript, monitorScript, queueScript, dnsScript, cronScript, sslScript, ftpScript, mailboxScript, databaseScript, databaseUsersScript, databaseSwitchScript, filtersScript, groupsScript, cloneScript, mailRuleScript, forwardScript, archiveScript, storageScript}, "\n")).Replace(layout)
 }
 
 func panel(w http.ResponseWriter, r *http.Request) {
@@ -132,7 +135,11 @@ func panel(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid form", 400)
 			return
 		}
-		b, _ := json.Marshal(Request{Action: "fetch", Account: r.PostForm.Get("account"), ID: r.PostForm.Get("id"), Session: r.PostForm.Get("session")})
+		q := Request{Action: "fetch", Account: r.PostForm.Get("account"), ID: r.PostForm.Get("id"), Session: r.PostForm.Get("session")}
+		if h := r.PostForm.Get("history"); h != "" {
+			q.Action, q.HistoryID, q.Target, q.Approval, q.Path = "historyDownload", h, r.PostForm.Get("copy"), r.PostForm.Get("approval"), r.PostForm.Get("path")
+		}
+		b, _ := json.Marshal(q)
 		body = bytes.NewReader(b)
 	default:
 		http.Error(w, "Invalid content type", 415)

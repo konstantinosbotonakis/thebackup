@@ -537,6 +537,8 @@ node --check panel/database-rules.js
 node --check panel/database-switch.js
 node --check panel/database-users.js
 node --check panel/reseller.js
+node --check panel/account-history.js
+node --check panel/account-recovery.js
 node --check panel/recovery.js
 node --check panel/queue.js
 node --check panel/hooks.js
@@ -614,6 +616,8 @@ The Linux suite exercises WHM account creation from an incremental point and a c
 
 The account scale test times a compressed capture and a restore with the primary offline. It verifies checksums and ownership for 4,096 sample pages and a 64 MiB file of random data. The times include queue polling and a local cPanel adapter. They do not predict hosted transfer speeds.
 
+The history drill in `tests/recovery.sh history` creates three synthetic accounts in succession under one username and Unix ID. It verifies private browsing, CGI downloads, unchanged repository checksums, isolated enrolment, stale approvals and recovery from an earlier secondary on a clean host. The Linux suite also measures the WHM list against 1,000 synthetic accounts and checks that a change between requests is visible.
+
 A separate drill uses two containers. Only the test repositories and a separately mounted vault key survive between hosts. The replacement host rebuilds a lost primary, recreates an account from the read-only mirror and verifies that the new user stays locked out until review. It checks the recovered protections and expiry hold. Neither test runs a licensed cPanel transfer.
 
 ## Lab setup
@@ -651,6 +655,28 @@ Automatic expiry starts disabled. Once enabled, the next successful backup can r
 ## Recovery
 
 Record each repository location, the SSH access needed to reach it, and the recovery password outside the host. Losing a repository key can make all of its backups unreadable.
+
+### Recover an earlier account with the same username
+
+TheBackup checks the cPanel creation time, Unix user and group IDs and home directory. A newly created account can have the same username and Unix ID as a former customer. It starts without access to the former customer’s backup history.
+
+In WHM **Accounts**, filter by **Reused usernames**, **Missing accounts** or **Multiple histories**. Choose **Review** or **Histories**. When you are already viewing an account, choose **Account histories**. Only server administrators can inspect, download or select previous histories.
+
+**Check the customer before assigning any history.** Compare the saved domain, creation date, user ID and repository identifier. Where a history has already been reassigned, WHM also shows its original account. The same username alone cannot establish that the current customer owns the data.
+
+| Situation | What to do |
+| --- | --- |
+| A new customer has the old username | Choose **Start separate history**, select storage, check the new account and type the username. This creates a repository with a new key. The previous customer’s history stays private. Review schedules, shared job filters and permissions for the new account. |
+| You only need to inspect or recover files privately | Choose **Inspect backups** and pick the primary or a named secondary. **Browse** lets you download individual files or folders. **Archive** exports the selected recovery point. These reads leave the active account and its permissions unchanged. Keep downloaded data private. |
+| The current hosting account already has an earlier history | Find **Matches current account**. Select that history and verify it before activation. WHM does not offer a second empty repository for an identity it already recognises. |
+| You need to restore a missing account | Choose **Select for recovery** beside the correct history. Then follow the missing-account procedure below, starting with the backup source. |
+| The original customer returned with a newly created account | Choose **Select for recovery**. Review the current owner and saved permissions. Only use **Bind account and activate** if the current account should receive access to all the selected backups. You can then recover individual components, including from partial backups. |
+
+**Select and hold** sets the previous selection aside and suspends customer access, reseller access, schedules and expiry for that username. The account itself keeps running. Finish or cancel pending work before switching. While on hold, you can select a different history if you chose the wrong one. Resolve any outstanding cPanel transfer first.
+
+Activation checks the repository again. It rebuilds the catalogue without transferring old queue entries, download links or undo permissions. Previously configured jobs can run again on their next schedule. The former reseller grant stays off. Review the saved policy and any alert destination before enabling access. Automatic expiry stays suspended until a separate review.
+
+Previous histories retain their keys, destination settings and named copies. When a history is set aside, its root-only storage environment, if configured, is preserved under `/etc/thebackup/REPOSITORY_ID.env`. The original `USERNAME.env` stays in place for fresh enrolments. Update the recovery vault after each change. Vault import verifies historical keys and keeps previous histories inactive on the replacement server. TheBackup does not automatically delete orphaned backups.
 
 ### Recreate a missing account in WHM
 
@@ -727,7 +753,7 @@ The included uninstall script removes the plugin and service. It retains keys, s
 
 The comparison uses WHM/cPanel JetBackup 5.4.3.6 CLI help and the JetBackup 5.4 [backup job](https://docs.jetbackup.com/v5.4/adminpanel/backupJobs.html), [administrator restore](https://docs.jetbackup.com/v5.4/adminpanel/restoreAndDownload.html) and [user restore](https://docs.jetbackup.com/v5.4/userpanel/restoreAndDownload.html) guides. The guides distinguish mailbox structure from content, list database users separately from databases and describe permission-based full account restores and live-data merge. They do not establish how JetBackup handles an individual mailbox’s password, restrictions or quota during recovery.
 
-JetBackup's [orphan account guide](https://docs.jetbackup.com/v5.4/adminpanel/accounts.html) distinguishes backup histories for reused usernames. Its [FAQ](https://docs.jetbackup.com/v5.4/adminpanel/faq.html) describes manual account creation and component recovery when the backup lacks panel configuration. TheBackup binds one enrolled identity per username to its repository and checks ownership again before activation.
+JetBackup's [orphan account guide](https://docs.jetbackup.com/v5.4/adminpanel/accounts.html) distinguishes backup histories for reused usernames. Its [FAQ](https://docs.jetbackup.com/v5.4/adminpanel/faq.html) describes manual account creation and component recovery when the backup lacks panel configuration. TheBackup keeps one selected repository per username and stores earlier histories separately. It requires a server administrator to select a history and verify the current account before activating it. The [JetBackup reassignment API](https://docs.jetbackup.com/v5.4/api/Accounts/reassignAccount.html) identifies the intended record individually. Bulk reassignment and orphan deletion schedules remain separate compatibility items.
 
 JetBackup’s [clone jobs](https://docs.jetbackup.com/v5.4/adminpanel/cloneJobs.html) and [clone API](https://docs.jetbackup.com/v5.4/api/CloneJobs/manageCloneJob.html) describe live account transfers, component selection, destination defaults, filtering, scheduling and monitoring. JetBackup uses rsync and its own restore tools. TheBackup uses a dedicated receiver, changed blocks over SSH and cPanel’s native restore tools. The [per-account clone hook](https://docs.jetbackup.com/v5.4/adminpanel/Hooks/cloneAccountHook.html) and [whole-job hook](https://docs.jetbackup.com/v5.4/adminpanel/Hooks/cloneHook.html) are separate comparison criteria.
 
@@ -753,7 +779,8 @@ The `manageBackupJob` and `manageAccountFilter` help entries describe OR within 
 | Shared jobs | Saved and inline filters, per-job change previews, job duplication, tags, automatic enrolment, schedule tracking and paused recovery | Licensed quota and suspension behaviour, delegated management and encryption-state filters |
 | Destinations | WHM profiles, connection limits, local and SFTP capacity checks, S3 object measurements and budgets, Compliance Object Lock, recovery from protected versions, read-only and disabled modes, repository identity checks, secondary setup and recovery | Hosted provider and lifecycle acceptance, provider-specific quotas, additional destination types and delegated permissions |
 | Account cloning | Paired SSH receivers, account filters, scheduled and manual runs, component and path exclusions, encrypted block reuse after interruption, guarded refresh, suspension, owner and package overrides, monitoring and per-account hooks | Licensed cPanel transfer and refresh, separate database user selection, delegated management, multiple receivers per job, after-job triggers and whole-job hooks |
-| Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, guarded mailbox creation, restriction recovery, quota recovery and undo, address and domain forwarders, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging and queued creation of missing accounts from primary or secondary storage | Licensed account recovery, multiple historical identities per username, in-place component restores, licensed mail, database, DNS, cron, SSL and FTP acceptance |
+| Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, guarded mailbox creation, restriction recovery, quota recovery and undo, address and domain forwarders, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging and queued creation of missing accounts from primary or secondary storage | Licensed account recovery, in-place component restores, licensed mail, database, DNS, cron, SSL and FTP acceptance |
+| Previous accounts | Multiple histories per username, separate enrolment, administrator inspection and downloads, controlled reassignment, historical secondary copies and vault recovery | Licensed identity and transfer checks, bulk reassignment, orphan retention policies |
 | Mail rules | Default addresses, global and per-mailbox filter selection, separate grants, order checks, Exim lab tests and guarded undo | Licensed feature keys, delivery behaviour and global deletion selector, additional filter types and disabled rules |
 | Databases | MySQL, MariaDB and PostgreSQL copies, reviewed replacement and undo with the previous data retained | Licensed cPanel database mappings and grants, remote servers and additional schema layouts |
 | Database users | Separate MySQL, MariaDB and PostgreSQL inventories, login creation, selected grants, restored copies, JSON export and guarded undo | Licensed UAPI behaviour, credential portability, nonstandard role and object permissions |

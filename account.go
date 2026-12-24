@@ -41,6 +41,10 @@ type Identity struct {
 }
 
 type Account struct {
+	Origin          *historyOrigin    `json:",omitempty"`
+	History         []priorAccount    `json:",omitempty"`
+	SeparateEnv     bool              `json:",omitempty"`
+	Domain          string            `json:",omitempty"`
 	ResellerRules   resellerRules     `json:",omitempty"`
 	ResellerVersion string            `json:",omitempty"`
 	RepositoryIDs   map[string]string `json:",omitempty"`
@@ -247,7 +251,7 @@ func readAccount(dir, name string) (Account, error) {
 	} else if a.UID == 0 {
 		return a, invalid
 	}
-	if !a.validReseller() || a.Name != name || name == "root" || !digest.MatchString(a.ID) || !validRepo(a.Repo) {
+	if !a.validHistory() || !a.validReseller() || a.Name != name || name == "root" || !digest.MatchString(a.ID) || !validRepo(a.Repo) {
 		return a, invalid
 	}
 	if a.Held != nil && (a.Held.LocalState != "" && !digest.MatchString(a.Held.LocalState) || !digest.MatchString(a.Held.Snapshot) || a.Held.Policy.validate(a) != nil) {

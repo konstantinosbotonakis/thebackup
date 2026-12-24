@@ -18,6 +18,7 @@ import (
 )
 
 type Request struct {
+	HistoryID                                   string          `json:",omitempty"`
 	MailRules                                   routeFlags      `json:",omitzero"`
 	Routing                                     *routeSelection `json:",omitempty"`
 	MySQLReplace, PostgresReplace, PrepareSwap  bool
@@ -183,20 +184,20 @@ type State struct {
 	LastRequest, Checked, Indexed          time.Time
 }
 type Tenant struct {
-	resellers         *resellerStore
-	monitors          *monitorService
-	hooks             *hookStore
-	conditions        *conditionStore
-	tickets           map[string]conditionTicket
-	storage           atomic.Pointer[Account]
-	managing, retired bool
-	groups            *groupStore
-	repo              Repository
-	mu                sync.Mutex
-	state             State
-	cancel            context.CancelFunc
-	browsing          chan struct{}
-	previewWaiting    atomic.Bool
+	resellers                    *resellerStore
+	monitors                     *monitorService
+	hooks                        *hookStore
+	conditions                   *conditionStore
+	tickets                      map[string]conditionTicket
+	storage                      atomic.Pointer[Account]
+	managing, switching, retired bool
+	groups                       *groupStore
+	repo                         Repository
+	mu                           sync.Mutex
+	state                        State
+	cancel                       context.CancelFunc
+	browsing                     chan struct{}
+	previewWaiting               atomic.Bool
 }
 type Service struct {
 	mailPages  mailboxCache
@@ -378,7 +379,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	s := t.state
-	if t.retired || t.managing && q.Action != "scheduled" {
+	if t.retired || t.switching || t.managing && q.Action != "scheduled" {
 		return busy
 	}
 	if role == "" || role == "Reseller" && (q.grant == "" || q.grant != t.grantStamp(uid) || t.storageRepo().role(uid) != "Reseller") {
@@ -1093,11 +1094,12 @@ func enrollment(name, repo string, allowReseller bool) (Account, error) {
 	if !validRepo(repo) {
 		return Account{}, invalid
 	}
-	who, owner, err := identify(name)
+	who, details, err := inspectAccount(name)
 	if err != nil {
 		return Account{}, err
 	}
-	a := Account{Identity: who, Repo: repo, ID: token()}
+	owner := details.Owner
+	a := Account{Identity: who, Repo: repo, ID: token(), Domain: details.Domain}
 	if allowReseller {
 		if owner == "root" || owner == name {
 			return Account{}, errors.New("no reseller owns this account")
@@ -1119,7 +1121,18 @@ func initialise(ctx context.Context, a Account) error {
 	if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("account already configured or inaccessible")
 	}
-	r, err := repository(a)
+	if err := initRepository(ctx, &a); err != nil {
+		return err
+	}
+	if err := writeJSON(p, a); err != nil {
+		return err
+	}
+	fmt.Println("Enrolled", a.Name+". Preserve the private configuration and key off site before scheduling backups.")
+	return nil
+}
+
+func initRepository(ctx context.Context, a *Account) error {
+	r, err := repository(*a)
 	if err != nil {
 		return err
 	}
@@ -1134,10 +1147,6 @@ func initialise(ctx context.Context, a Account) error {
 		return fmt.Errorf("repository initialisation failed, key retained in %s: %w", r.Key, err)
 	}
 	a.RepositoryIDs = map[string]string{a.ID: id}
-	if err = writeJSON(p, a); err != nil {
-		return err
-	}
-	fmt.Println("Enrolled", a.Name+". Preserve the private configuration and key off site before scheduling backups.")
 	return nil
 }
 

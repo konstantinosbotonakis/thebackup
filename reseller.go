@@ -336,7 +336,7 @@ func (s *Service) resellerAction(q Request, uid uint32) (Result, error) {
 
 // Recheck configuration on every chunk and the live cPanel ownership at
 // least once per second during a transfer. Sent bytes cannot be recalled.
-type resellerReader struct {
+type accountReader struct {
 	source *os.File
 	tenant *Tenant
 	uid    uint32
@@ -344,12 +344,16 @@ type resellerReader struct {
 	next   time.Time
 }
 
-func (r *resellerReader) Read(b []byte) (int, error) {
-	if r.tenant.grantStamp(r.uid) != r.stamp {
+func (r *accountReader) Read(b []byte) (int, error) {
+	r.tenant.mu.Lock()
+	retired := r.tenant.retired
+	r.tenant.mu.Unlock()
+	if retired || r.tenant.grantStamp(r.uid) != r.stamp {
 		return 0, denied
 	}
 	if now := time.Now(); !now.Before(r.next) {
-		if r.tenant.storageRepo().role(r.uid) != "Reseller" {
+		role := r.tenant.storageRepo().role(r.uid)
+		if role == "" || (role == "Reseller") != (r.stamp != "") {
 			return 0, denied
 		}
 		r.next = now.Add(time.Second)

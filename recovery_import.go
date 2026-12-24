@@ -21,6 +21,9 @@ var ownershipChanged = errors.New("The recovery review has changed. Refresh and 
 var occupied = errors.New("recovery requires an empty configuration directory and no existing state for the imported accounts")
 
 type recoverySummary struct {
+	Origin                                          *historyOrigin `json:",omitempty"`
+	HistoryCount                                    int            `json:",omitempty"`
+	PreviousDomain                                  string         `json:",omitempty"`
 	Missing                                         bool
 	Copies                                          []string
 	LastCreation                                    *Job     `json:",omitempty"`
@@ -44,7 +47,7 @@ func (a Account) reviewRecovery() (recoverySummary, Account) {
 }
 
 func (a Account) reviewRecoveryAt(dir string) (recoverySummary, Account) {
-	report := recoverySummary{Name: a.Name, Directory: a.Directory != "", PreviousUID: a.UID}
+	report := recoverySummary{Origin: a.Origin, HistoryCount: len(a.History), PreviousDomain: a.Domain, Name: a.Name, Directory: a.Directory != "", PreviousUID: a.UID}
 	if a.Held == nil {
 		return report, a
 	}
@@ -147,7 +150,11 @@ func (a Account) reviewRecoveryAt(dir string) (recoverySummary, Account) {
 		report.Domain = details.Domain
 		report.CurrentOwner = details.Owner
 		report.IdentityChanged = current != a.Identity
+		if report.IdentityChanged && a.Origin == nil {
+			a.Origin = &historyOrigin{a.UID, a.Created, a.Domain}
+		}
 		a.Identity = current
+		a.Domain = details.Domain
 		if a.Reseller != nil {
 			who, _, err := identify(details.Owner)
 			if err == nil && *a.Reseller == who && !report.IdentityChanged {
@@ -214,6 +221,11 @@ func (r Repository) useVault(ctx context.Context, id string, install bool) error
 	for i := range accounts {
 		a := &accounts[i]
 		a.Held = &recoveryHold{Snapshot: id, Policy: m.Policies[a.ID]}
+		// Activity, local staging and recovery journals never cross hosts.
+		for n := range a.History {
+			a.History[n].Hold.LocalState = ""
+			a.History[n].Hold.Snapshot = reviewDigest([]string{"import", id, a.History[n].ID})
+		}
 		summary, _ := a.reviewRecoveryAt(dir)
 		report = append(report, summary)
 	}
@@ -317,15 +329,17 @@ func installVault(dir string, accounts []Account) error {
 		if a.Held == nil {
 			return invalid
 		}
-		if _, e := os.Lstat(filepath.Join(dataDir, a.ID)); !errors.Is(e, os.ErrNotExist) {
-			return occupied
+		for _, generation := range a.generations() {
+			if _, e := os.Lstat(filepath.Join(dataDir, generation.ID)); !errors.Is(e, os.ErrNotExist) {
+				return occupied
+			}
+			files = append(files, generation.envFile())
+			for _, key := range generation.keyIDs() {
+				files = append(files, key+".key")
+			}
 		}
 		if err = writeJSON(filepath.Join(stage, a.Name+".json"), a); err != nil {
 			return err
-		}
-		files = append(files, a.ID+".key", a.Name+".env")
-		for _, cp := range a.Copies {
-			files = append(files, cp.KeyID+".key")
 		}
 	}
 	for _, name := range files {

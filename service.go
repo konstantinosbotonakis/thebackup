@@ -20,6 +20,8 @@ import (
 
 type peerKey struct{}
 type Overview struct {
+	Changed                 bool `json:",omitempty"`
+	HistoryCount            int  `json:",omitempty"`
 	Missing                 bool `json:",omitempty"`
 	Held                    bool `json:",omitempty"`
 	ExpiryHold              bool `json:",omitempty"`
@@ -31,6 +33,8 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	Histories         *historyView      `json:",omitempty"`
+	HistoryPoints     []Point           `json:",omitempty"`
 	Routing           *routeReview      `json:",omitempty"`
 	ClonePeers        []cloneChoice     `json:",omitempty"`
 	Swap              *swapReview       `json:",omitempty"`
@@ -109,6 +113,8 @@ func (t *Tenant) beginRead(ctx context.Context, action string) bool {
 func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result Result, issue error) {
 	var res Result
 	switch q.Action {
+	case "histories", "separateHistory", "selectHistory", "historyPoints", "historyBrowse":
+		return s.historyAction(ctx, q, uid)
 	case "resellerDefaults", "resellerPermissions", "saveResellerDefaults", "saveReseller", "revokeReseller":
 		return s.resellerAction(q, uid)
 	case "monitoring", "saveMonitorDelivery":
@@ -174,6 +180,8 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 			if uid == 0 {
 				item.Held = t.repo.Held != nil
 				item.Missing = t.repo.missingAccount()
+				item.HistoryCount = len(r.History)
+				item.Changed = !item.Missing && r.changedIdentity()
 				item.ExpiryHold = state.ExpiryHold
 				for _, cp := range t.storageRepo().Copies {
 					item.Copies = append(item.Copies, cp.Label)
@@ -203,6 +211,13 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 	role := t.storageRepo().role(uid)
 	if role == "" {
 		return res, denied
+	}
+	if uid != 0 {
+		defer func() {
+			if s.registry()[q.Account] != t || t.storageRepo().role(uid) != role {
+				result, issue = Result{}, denied
+			}
+		}()
 	}
 	if role == "Reseller" {
 		q.grant = t.grantStamp(uid)
@@ -810,14 +825,24 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		res, err = s.privacyAccess(q, uid)
 	}
-	if err == nil && res.Privacy == nil && q.Action == "fetch" {
+	if err == nil && res.Privacy == nil && (q.Action == "fetch" || q.Action == "historyDownload") {
 		t := s.registry()[q.Account]
 		if t == nil || t.storageRepo().role(uid) == "" {
 			http.Error(w, "Access denied", 403)
 			return
 		}
 		grant := t.grantStamp(uid)
-		file, name, err := t.download(q.ID, uid, time.Now())
+		var file *os.File
+		var name string
+		if q.Action == "historyDownload" {
+			if uid != 0 {
+				http.Error(w, "Access denied", 403)
+				return
+			}
+			_, file, name, err = s.historyRead(r.Context(), t, q, uid)
+		} else {
+			file, name, err = t.download(q.ID, uid, time.Now())
+		}
 		if err != nil {
 			http.Error(w, "Download unavailable", 404)
 			return
@@ -830,8 +855,8 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Length", fmt.Sprint(info.Size()))
 		}
 		var payload io.Reader = file
-		if grant != "" {
-			payload = &resellerReader{source: file, tenant: t, uid: uid, stamp: grant}
+		if uid != 0 {
+			payload = &accountReader{source: file, tenant: t, uid: uid, stamp: grant}
 		}
 		if lease != nil {
 			payload = protectedStream{source: payload, lease: lease}
@@ -944,10 +969,14 @@ func serve(ctx context.Context) error {
 		if err := private(keyPath(a), false); err != nil {
 			return err
 		}
-		if ids[a.ID] {
-			return errors.New("duplicate repository identity")
+		for _, generation := range a.generations() {
+			for _, id := range generation.keyIDs() {
+				if ids[id] {
+					return errors.New("duplicate repository identity")
+				}
+				ids[id] = true
+			}
 		}
-		ids[a.ID] = true
 		r, err := repository(a)
 		if err != nil {
 			return err

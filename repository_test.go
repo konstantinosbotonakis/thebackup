@@ -81,7 +81,7 @@ func TestResticRoundTrip(t *testing.T) {
 		}
 		a.Repo = repo + a.ID
 	}
-	r := Repository{a, bin, filepath.Join(dir, "key"), dir, nil}
+	r := Repository{Account: a, Restic: bin, Key: filepath.Join(dir, "key"), Work: dir}
 	if os.Getenv("TEST_S3") == "1" {
 		if _, err := os.Stat("/.dockerenv"); err != nil {
 			t.Fatal("requires the isolated S3 test container")

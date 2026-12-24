@@ -62,7 +62,7 @@ func (r Repository) recoveryJournal() string {
 }
 
 func openHeld(r Repository) (*Tenant, error) {
-	t := &Tenant{repo: r}
+	t := &Tenant{repo: r, browsing: make(chan struct{}, 1)}
 	path := r.recoveryJournal()
 	if err := private(path, false); errors.Is(err, os.ErrNotExist) {
 		return t, nil
@@ -133,24 +133,15 @@ func (s *Service) holdMissing(t *Tenant, q Request) error {
 	if err = a.vacant(); err != nil {
 		return err
 	}
-	h := &recoveryHold{Snapshot: token(), Policy: portable(t.state)}
-	if err = h.Policy.validate(a); err != nil {
-		return err
-	}
-	path := filepath.Join(r.Work, "state.json")
-	if err = private(path, false); err == nil {
-		h.LocalState, err = fileDigest(path)
-		if err != nil {
-			return err
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	h, err := holdFor(r, t.state)
+	if err != nil {
 		return err
 	}
 	// A reseller grant belongs to the previous account generation.
 	a.Reseller = nil
 	a.ResellerRules = nil
 	a.ResellerVersion = ""
-	a.Held = h
+	a.Held = &h
 	r.Account = a
 	held, err := s.managedTenant(r)
 	if err != nil {

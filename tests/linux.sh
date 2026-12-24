@@ -13,7 +13,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o "$temp/suite" .
 docker build --platform linux/amd64 -t thebackup-test:local - < tests/Dockerfile
 docker run --rm --platform linux/amd64 --network none -v "$temp/suite:/suite:ro" \
   thebackup-test:local /suite -test.v -test.run '^TestVaultFileIntegrity$|^TestStoragePolicyFile$|^TestHookVaultImport$'
-for suite in install panels mfa conditions hooks monitor reseller account-recovery account-incremental account-powerloss account-scale files plans archives groups filter-library storage storage-capacity object-lock queue dns cron ssl ftp forwarders mail-rules sftp mail-filter mail-restrictions mail-pages; do
+for suite in install panels mfa conditions hooks monitor reseller history-scale account-recovery account-incremental account-powerloss account-scale files plans archives groups filter-library storage storage-capacity object-lock queue dns cron ssl ftp forwarders mail-rules sftp mail-filter mail-restrictions mail-pages; do
  extra=()
  mode=()
  case "$suite" in
@@ -43,6 +43,7 @@ if [[ ${TEST_ALMA_CRON:-} = 1 ]]; then
    -v "$PWD/tests:/tests:ro" thebackup-alma-cron:local bash /tests/cron.sh
 fi
 TEST_LINUX_RESTIC="$TEST_LINUX_RESTIC" TEST_THEBACKUP="$temp/thebackup-0.1.0/thebackup" bash tests/recovery.sh
+TEST_LINUX_RESTIC="$TEST_LINUX_RESTIC" TEST_THEBACKUP="$temp/thebackup-0.1.0/thebackup" bash tests/recovery.sh history
 for format in maildir mdbox; do
  docker run --rm --platform linux/amd64 --network none \
   --memory=768m --hostname lab.example.test --add-host lab.example.test:127.0.0.1 -e RECEIPT_FORMAT="$format" \

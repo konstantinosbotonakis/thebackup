@@ -248,7 +248,8 @@ async function load(name = active?.Name, next = tab) {
   $("view").inert = false;
   $("nav").inert = false;
   tab = next || (accounts.length > 1 ? "accounts" : "history");
-  if (active?.Held && !["accounts", "vault", "queue", "storage"].includes(tab)) tab = "history";
+  if ((active?.Held || active?.Changed) && !["accounts", "vault", "queue", "storage"].includes(tab))
+    tab = "history";
   if (!active && !setupTabs.includes(tab)) tab = "accounts";
   if (active && adminTabs.includes(tab) && !isAdmin()) tab = "history";
   $("account").hidden = !active;
@@ -268,10 +269,18 @@ function render() {
   for (const [key, title] of Object.entries(tabs)) {
     if (!active && !setupTabs.includes(key)) continue;
     if (active && adminTabs.includes(key) && !isAdmin()) continue;
-    if (active?.Held && !["accounts", "history", "vault", "queue", "storage"].includes(key)) continue;
+    if (
+      (active?.Held || active?.Changed) &&
+      !["accounts", "history", "vault", "queue", "storage"].includes(key)
+    )
+      continue;
     if (key === "accounts" && active && accounts.length < 2 && !isAdmin()) continue;
     const b = btn(
-      active?.Held && key === "history" ? "Recovery review" : title,
+      active?.Held && key === "history"
+        ? "Recovery review"
+        : active?.Changed && key === "history"
+          ? "Account histories"
+          : title,
       () => {
         notice();
         if (tab === "queue" && key !== tab) return load(active.Name, key);
@@ -335,6 +344,10 @@ function render() {
     recoveryReview(state.Recovery);
     return;
   }
+  if (isAdmin() && active.Changed && tab === "history") {
+    accountHistories().catch(report);
+    return;
+  }
   if (isAdmin() && state.ExpiryHold && tab !== "accounts") $("view").append(expiryNotice());
   ({ history: points, activity: jobs, accounts: overview, plans: planList, policy: settings })[tab]();
   if (
@@ -365,6 +378,7 @@ function points() {
   const list = state.Points || [],
     last = list[0];
   const actions = [btn("Refresh", () => load())];
+  if (isAdmin() && active.HistoryCount) actions.push(historyAccessButton());
   const liveAccount = !active.Directory && !active.HoldApproval;
   if (active.PrivacyEnabled) actions.push(btn("Privacy and terms", viewNotices, "", "lock"));
   const files = resellerCan("browse") ? list.filter(pointFiles) : [];
@@ -702,7 +716,14 @@ function overview() {
   for (const [key, text] of Object.entries({
     all: "All accounts",
     ...(isAdmin()
-      ? { missing: "Missing accounts", held: "Recovery on hold", expiry: "Expiry suspended" }
+      ? {
+          disconnected: "Disconnected histories",
+          changed: "Reused usernames",
+          previous: "Multiple histories",
+          missing: "Missing accounts",
+          held: "Recovery on hold",
+          expiry: "Expiry suspended",
+        }
       : {}),
     empty: "No backup",
     partial: "Partial backups only",
@@ -713,10 +734,10 @@ function overview() {
     filter.append(new Option(text, key, false, key === filterState));
   }
   const chosen = () =>
-    accounts.filter((a) => !a.Held && !a.Missing && selected.has(a.Name)).map((a) => a.Name);
+    accounts.filter((a) => !a.Held && !a.Missing && !a.Changed && selected.has(a.Name)).map((a) => a.Name);
   const action = btn("Manage selected", () => batch(chosen()), "primary");
   const pick = btn("Select visible", () => {
-    const targets = visible().filter((a) => !a.Active && !a.Held && !a.Missing);
+    const targets = visible().filter((a) => !a.Active && !a.Held && !a.Missing && !a.Changed);
     if (targets.length > 200) {
       notice("Narrow the list to 200 accounts or fewer.", true);
       return;
@@ -736,6 +757,9 @@ function overview() {
         a.Name.includes(filterName.toLowerCase().trim()) &&
         {
           all: true,
+          disconnected: a.Missing || a.Changed || a.HistoryCount,
+          changed: a.Changed,
+          previous: a.HistoryCount > 0,
           missing: a.Missing,
           held: a.Held,
           expiry: a.ExpiryHold,
@@ -754,8 +778,8 @@ function overview() {
     for (const a of list) {
       const check = el("input", "");
       check.type = "checkbox";
-      check.disabled = !!(a.Held || a.Missing);
-      check.checked = !a.Held && !a.Missing && selected.has(a.Name);
+      check.disabled = !!(a.Held || a.Missing || a.Changed);
+      check.checked = !a.Held && !a.Missing && !a.Changed && selected.has(a.Name);
       check.setAttribute("aria-label", "Select " + a.Name);
       check.onchange = () => {
         if (check.checked) selected.add(a.Name);
@@ -778,31 +802,59 @@ function overview() {
                 (a.Held
                   ? "Review required"
                   : a.Count + (a.Count === 1 ? " recovery point" : " recovery points")) +
-                (a.ExpiryHold ? " · Expiry suspended" : ""),
+                (a.ExpiryHold ? " · Expiry suspended" : "") +
+                (a.HistoryCount ? " · " + (a.HistoryCount + 1) + " histories" : ""),
             ),
           ),
           div(
             "stamp",
             el(
               "strong",
-              a.Failed || a.Held || a.Missing ? "bad" : "",
-              a.Missing && !a.Held
-                ? "Account missing"
-                : a.Held
-                  ? "Recovery on hold"
-                  : a.Active
-                    ? "In progress"
-                    : a.Failed
-                      ? "Last operation failed"
-                      : a.Full
-                        ? "Last full backup"
-                        : a.Latest
-                          ? "Partial backups only"
-                          : "No backup",
+              a.Failed || a.Held || a.Missing || a.Changed ? "bad" : "",
+              a.Changed && !a.Held
+                ? "Username reused"
+                : a.Missing && !a.Held
+                  ? "Account missing"
+                  : a.Held
+                    ? "Recovery on hold"
+                    : a.Active
+                      ? "In progress"
+                      : a.Failed
+                        ? "Last operation failed"
+                        : a.Full
+                          ? "Last full backup"
+                          : a.Latest
+                            ? "Partial backups only"
+                            : "No backup",
             ),
-            el("small", "", a.Held ? "Customer access suspended" : when(a.Full?.Time || a.Latest?.Time)),
+            el(
+              "small",
+              "",
+              a.Held || a.Changed ? "Customer access suspended" : when(a.Full?.Time || a.Latest?.Time),
+            ),
           ),
-          btn(a.Held || a.Missing ? "Review" : "Open", () => load(a.Name, "history"), "", "arrow"),
+          div(
+            "actions",
+            ...(a.HistoryCount && (!a.Changed || a.Held)
+              ? [
+                  btn(
+                    "Histories",
+                    async () => {
+                      await load(a.Name, "history");
+                      if (active?.Name === a.Name) return accountHistories();
+                    },
+                    "",
+                    "history",
+                  ),
+                ]
+              : []),
+            btn(
+              a.Held || a.Missing || a.Changed ? "Review" : "Open",
+              () => load(a.Name, "history"),
+              "",
+              "arrow",
+            ),
+          ),
         ),
       );
     }
@@ -1516,7 +1568,7 @@ $("dialog").onclose = () => {
   if (
     !$("dialog").open &&
     $("body").querySelector(
-      ".cron-private,.forward-private,.routing-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private,.notices-private,.db-user-private,.db-switch-private,.clone-private,.factor-private,.filter-private,.lock-private",
+      ".history-private,.cron-private,.forward-private,.routing-private,.mailbox-private,.conditions-private,.hooks-private,.monitor-private,.grant-private,.notices-private,.db-user-private,.db-switch-private,.clone-private,.factor-private,.filter-private,.lock-private",
     )
   )
     $("body").replaceChildren();
@@ -2015,11 +2067,11 @@ async function browse(point, path) {
   draw();
   modal("Browse files", el("p", "", when(point.Time) + " · " + active.Name), trail, search, files);
 }
-function download(id) {
+function download(id, extra = {}) {
   const form = el("form", "");
   form.method = "post";
   form.action = location.pathname;
-  for (const [name, value] of Object.entries({ id, account: active.Name, session: sessionToken })) {
+  for (const [name, value] of Object.entries({ id, account: active.Name, session: sessionToken, ...extra })) {
     const input = el("input", "");
     input.type = "hidden";
     input.name = name;

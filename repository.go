@@ -21,6 +21,7 @@ import (
 )
 
 type Repository struct {
+	historyOnly bool
 	Account
 	Restic, Key, Work string
 	Env               []string
@@ -56,7 +57,7 @@ var missing = errors.New("item unavailable")
 var tooLarge = errors.New("result too large")
 
 func repository(a Account) (Repository, error) {
-	r := Repository{a, resticBin, keyPath(a), filepath.Join(dataDir, a.ID), nil}
+	r := Repository{Account: a, Restic: resticBin, Key: keyPath(a), Work: filepath.Join(dataDir, a.ID)}
 	if err := os.MkdirAll(r.Work, 0700); err != nil {
 		return r, err
 	}
@@ -67,7 +68,7 @@ func repository(a Account) (Repository, error) {
 }
 
 func (r Repository) environment(dir string) (Repository, error) {
-	p := filepath.Join(dir, r.Name+".env")
+	p := filepath.Join(dir, r.envFile())
 	if err := private(p, false); errors.Is(err, os.ErrNotExist) {
 		return r, nil
 	} else if err != nil {
