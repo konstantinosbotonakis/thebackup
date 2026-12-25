@@ -109,6 +109,11 @@ func Vault(ctx context.Context, args []string) error {
 	case "init":
 		return r.Run(ctx, system.DataDir, nil, "init")
 	case "backup":
+		lock, err := waitLock(ctx, "vault.lock")
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
 		return backupVault(ctx, r)
 	case "inspect":
 		if len(args) != 4 {

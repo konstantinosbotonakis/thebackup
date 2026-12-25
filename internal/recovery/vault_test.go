@@ -68,3 +68,15 @@ func TestRebuildIdentity(t *testing.T) {
 		t.Fatal("bad inventory accepted")
 	}
 }
+
+func TestVaultAfterWrongClock(t *testing.T) {
+	now := time.Date(2026, 12, 24, 6, 30, 0, 0, time.UTC)
+	cfg := VaultSchedule{LastSlot: "2031-01-01", VaultStatus: VaultStatus{Configured: true, Schedule: "02:30"}}
+	if !cfg.Due(now) {
+		t.Fatal("a corrected clock stops the vault for years")
+	}
+	cfg.LastSlot = now.Format(time.DateOnly)
+	if cfg.Due(now) {
+		t.Fatal("second backup on the same day")
+	}
+}

@@ -79,8 +79,9 @@ func scheduleVault(ctx context.Context, r storage.Repository, at string) error {
 	return system.WriteJSON(SchedulePath, s)
 }
 
+// Any other day is due. The last one can lie ahead when the clock was wrong.
 func (v VaultSchedule) Due(now time.Time) bool {
-	return v.Configured && (v.Status == "Queued" || v.Schedule != "" && now.UTC().Format("15:04") >= v.Schedule && now.UTC().Format(time.DateOnly) > v.LastSlot)
+	return v.Configured && (v.Status == "Queued" || v.Schedule != "" && now.UTC().Format("15:04") >= v.Schedule && now.UTC().Format(time.DateOnly) != v.LastSlot)
 }
 
 func RunVault(ctx context.Context) error {

@@ -62,11 +62,40 @@ func policyFor(a account.Account) (account.SavedPolicy, error) {
 	return p, p.Validate(a)
 }
 
+// Somebody who saves a setting holds a lock for a moment. That must not cost
+// the vault its only backup of the day.
+func waitLock(ctx context.Context, name string) (*os.File, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	for {
+		lock, err := system.Acquire(name)
+		if !errors.Is(err, refuse.Busy) || !system.Pause(ctx) {
+			return lock, err
+		}
+	}
+}
+
+// The caller holds vault.lock.
+func backupVault(ctx context.Context, r storage.Repository) error {
+	stage, err := os.MkdirTemp(system.ConfigDir, viewPrefix)
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	if err = viewSettings(ctx, r, stage); err != nil {
+		return err
+	}
+	// The view is complete, so nobody has to wait for the upload.
+	return r.Store(ctx, stage, "configuration")
+}
+
+const viewPrefix = ".vault-view-"
+
 // Build a private hard-linked view. No second plaintext copy of a key
 // is written, and an atomic replacement of a source file cannot change
 // the version already included in this capture.
-func backupVault(ctx context.Context, r storage.Repository) error {
-	lock, err := system.Acquire("enrol.lock")
+func viewSettings(ctx context.Context, r storage.Repository, stage string) error {
+	lock, err := waitLock(ctx, "enrol.lock")
 	if err != nil {
 		return err
 	}
@@ -75,11 +104,6 @@ func backupVault(ctx context.Context, r storage.Repository) error {
 	if err != nil {
 		return err
 	}
-	stage, err := os.MkdirTemp(system.ConfigDir, ".vault-view-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(stage)
 	m := VaultManifest{Schema: 1, Created: time.Now().UTC(), Policies: map[string]account.SavedPolicy{}, Files: map[string]string{}}
 	err = filepath.WalkDir(system.ConfigDir, func(src string, entry os.DirEntry, e error) error {
 		if e != nil {
@@ -92,7 +116,13 @@ func backupVault(ctx context.Context, r storage.Repository) error {
 		if e != nil {
 			return e
 		}
-		if entry.IsDir() && strings.HasPrefix(name, ".vault-view-") {
+		if entry.IsDir() && strings.HasPrefix(name, viewPrefix) {
+			// An interrupted backup leaves its links to the keys behind.
+			if src != stage {
+				if err := os.RemoveAll(src); err != nil {
+					return err
+				}
+			}
 			return filepath.SkipDir
 		}
 		if name == ManifestName {
@@ -136,10 +166,8 @@ func backupVault(ctx context.Context, r storage.Repository) error {
 	if err = system.WriteJSON(filepath.Join(stage, ManifestName), m); err != nil {
 		return err
 	}
-	if _, _, err = ReadVault(stage); err != nil {
-		return err
-	}
-	return r.Store(ctx, stage, "configuration")
+	_, _, err = ReadVault(stage)
+	return err
 }
 
 // Verify the whole restored tree before importing even one account.
@@ -158,7 +186,7 @@ func ReadVault(dir string) (VaultManifest, []account.Account, error) {
 		return m, nil, err
 	}
 	defer f.Close()
-	if err = system.ReadJSON(f, &m); err != nil || m.Schema != 1 || m.Created.IsZero() || len(m.Policies) == 0 {
+	if err = system.ReadJSON(f, &m); err != nil || m.Schema != 1 || m.Created.IsZero() || len(m.Files) == 0 {
 		return m, nil, refuse.Invalid
 	}
 	count := 0

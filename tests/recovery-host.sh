@@ -103,6 +103,21 @@ if [[ $1 = source ]];then
  ln /root/reused.key /etc/thebackup/hard-link
  deny thebackup vault backup /storage/vault /root/reused.key
  rm /etc/thebackup/hard-link
+ # A setting that is being saved delays the vault, an interrupted vault backup
+ # leaves nothing behind, and nobody waits while the vault uploads.
+ mkdir -m 700 /etc/thebackup/.vault-view-old
+ ln /etc/thebackup/alice.json /etc/thebackup/.vault-view-old/alice.json
+ mv /usr/local/thebackup/restic /usr/local/thebackup/engine
+ printf '#!/bin/sh\nif [ "$1" = backup ] && flock -n /var/lib/thebackup/enrol.lock true;then touch /tmp/not-blocked;fi\nexec /usr/local/thebackup/engine "$@"\n' >/usr/local/thebackup/restic
+ chmod 700 /usr/local/thebackup/restic
+ thebackup vault init /tmp/other-vault /separate/vault.key
+ flock /var/lib/thebackup/enrol.lock sleep 3 &
+ sleep 1
+ thebackup vault backup /tmp/other-vault /separate/vault.key
+ test -e /tmp/not-blocked
+ test ! -e /etc/thebackup/.vault-view-old
+ mv /usr/local/thebackup/engine /usr/local/thebackup/restic
+ echo 'PASS: a vault backup waits for a setting and blocks none while it uploads'
  vault schedule off
  deny ctl alice '{"Action":"vaultStatus"}'
  deny ctl partner '{"Action":"vaultBackup"}'
