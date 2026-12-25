@@ -19,11 +19,14 @@ fi
 if [[ $1 = forget && $RESTIC_REPOSITORY = /storage/first && -e /lab/defer-primary ]];then exit 1;fi
 if [[ $1 = forget ]];then
  ids=("${@:2}")
- if [[ "${ids[0]}" = -o ]];then
-  test "${ids[1]}" = sftp.connections=2
-  touch /lab/sftp-option
+ while [[ "${ids[0]}" = -o ]];do
+  case ${ids[1]} in
+   sftp.connections=2) touch /lab/sftp-option;;
+   'sftp.args=-oServerAliveInterval=20 -oServerAliveCountMax=3') ;;
+   *) exit 1;;
+  esac
   ids=("${ids[@]:2}")
- fi
+ done
  test "${#ids[@]}" -gt 0
  for id in "${ids[@]}";do [[ $id =~ ^[0-9a-f]{64}$ ]];done
  echo "${#ids[@]}" >>/lab/forgot
