@@ -23,6 +23,7 @@ const maxZoneRecords = 4096
 const maxZoneBytes = 2 << 20
 
 var BadZone = refuse.New(http.StatusBadRequest, "DNS zone cannot be safely interpreted")
+var Alias = refuse.New(http.StatusBadRequest, "A name with a CNAME record cannot have other records. Choose all changes of this name together.")
 var dnsLabel = regexp.MustCompile(`^[a-z0-9_-]{1,63}$`)
 
 type dnsRecord struct {
@@ -33,11 +34,18 @@ type dnsRecord struct {
 	Line *uint32  `json:"line_index,omitempty"`
 }
 
+func (r dnsRecord) key() recordKey { return recordKey{r.Name, r.Kind} }
+
+type recordKey struct{ Name, Kind string }
+
 type Zone struct {
 	Serial    uint32
 	Authority string
 	Records   []dnsRecord
 	Protected []string
+	// Sets with a value that cannot be shown and written back exactly, such as
+	// a text in an old encoding. They are protected as a whole.
+	Unusual []recordKey `json:",omitempty"`
 }
 
 // UAPI encodes each field separately, including TXT chunks. []byte causes
@@ -49,31 +57,36 @@ type dnsLine struct {
 	Kind  string  `json:"record_type"`
 	TTL   *uint32
 	Data  [][]byte `json:"data_b64"`
+	Text  []byte   `json:"text_b64,omitempty"`
 }
 
-func dnsName(name, zone string) string {
-	if name == "@" {
-		return zone + "."
-	}
-	if name == "" {
+// absolute completes a short name with the origin that applies to it. Without
+// a known origin a short name has no meaning.
+func absolute(name, origin string) string {
+	switch {
+	case name == "" || !strings.HasSuffix(name, ".") && origin == "":
 		return ""
-	}
-	if !strings.HasSuffix(name, ".") {
-		name += "." + zone + "."
-	}
-	if name == "." {
-		return name
+	case name == "@":
+		name = origin + "."
+	case !strings.HasSuffix(name, "."):
+		name += "." + origin + "."
 	}
 	if len(name) > 254 {
 		return ""
 	}
-	name = strings.ToLower(name)
+	return strings.ToLower(name)
+}
+
+func plainName(name string) bool {
+	if name == "." {
+		return true
+	}
 	for i, label := range strings.Split(strings.TrimSuffix(name, "."), ".") {
 		if !(i == 0 && label == "*") && !dnsLabel.MatchString(label) {
-			return ""
+			return false
 		}
 	}
-	return name
+	return true
 }
 
 func inZone(name, zone string) bool {
@@ -88,12 +101,13 @@ func editableDNS(kind string) bool {
 	return false
 }
 
-func (r *dnsRecord) normalize(zone string) bool {
-	if !inZone(r.Name, zone) || r.TTL > 2147483647 || len(r.Data) == 0 {
+// normalize tells if the record can be compared, shown and written back exactly.
+func (r *dnsRecord) normalize(zone, origin string) bool {
+	if !plainName(r.Name) || r.TTL > 2147483647 || len(r.Data) == 0 {
 		return false
 	}
 	for _, v := range r.Data {
-		if !utf8.ValidString(v) || strings.IndexFunc(v, unicode.IsControl) >= 0 {
+		if !utf8.ValidString(v) || strings.IndexFunc(v, func(c rune) bool { return c != '\t' && unicode.IsControl(c) }) >= 0 {
 			return false
 		}
 	}
@@ -106,8 +120,8 @@ func (r *dnsRecord) normalize(zone string) bool {
 		return true
 	}
 	host := func(i int) bool {
-		r.Data[i] = dnsName(r.Data[i], zone)
-		return r.Data[i] != "" && !strings.Contains(r.Data[i], "*")
+		r.Data[i] = absolute(r.Data[i], origin)
+		return r.Data[i] != "" && plainName(r.Data[i]) && !strings.Contains(r.Data[i], "*")
 	}
 	switch r.Kind {
 	case "A", "AAAA":
@@ -181,7 +195,7 @@ func archivedZone(zone string, raw []byte) (Zone, error) {
 	soa := false
 	for rr, ok := parser.Next(); ok; rr, ok = parser.Next() {
 		h := rr.Header()
-		name := dnsName(h.Name, zone)
+		name := absolute(h.Name, zone)
 		if !inZone(name, zone) || h.Class != dns.ClassINET || len(z.Records)+len(z.Protected) >= maxZoneRecords {
 			return z, BadZone
 		}
@@ -197,7 +211,8 @@ func archivedZone(zone string, raw []byte) (Zone, error) {
 		case *dns.A:
 			record.Data = []string{v.A.String()}
 		case *dns.AAAA:
-			record.Data = []string{v.AAAA.String()}
+			// The usual text form of net.IP drops the prefix of a mapped address.
+			record.Data = []string{netip.AddrFrom16([16]byte(v.AAAA.To16())).String()}
 		case *dns.CNAME:
 			record.Data = []string{v.Target}
 		case *dns.PTR:
@@ -219,30 +234,44 @@ func archivedZone(zone string, raw []byte) (Zone, error) {
 			z.Protected = append(z.Protected, name)
 			continue
 		}
-		if !record.normalize(zone) {
-			return z, BadZone
+		if !record.normalize(zone, zone) {
+			z.Unusual = append(z.Unusual, recordKey{name, record.Kind})
 		}
 		z.Records = append(z.Records, record)
 	}
 	if !soa || parser.Err() != nil {
 		return z, BadZone
 	}
-	return z, z.validate()
+	z.settle(func(r dnsRecord) string { return r.Name })
+	// Name servers merge a record that appears twice.
+	z.Records = slices.CompactFunc(z.Records, func(a, b dnsRecord) bool { return a.key() == b.key() && slices.Equal(a.Data, b.Data) })
+	return z, nil
 }
 
 func currentZone(zone string, lines []dnsLine) (Zone, error) {
 	var z Zone
-	used := map[uint32]bool{}
+	sealed := map[uint32]string{} // What stands for the record of a line when it is protected.
 	soa := false
+	origin := zone
 	for _, l := range lines {
 		if l.Type == "comment" || l.Type == "control" {
+			// cPanel gives names as they stand in the file. Only full names
+			// are certain below the origin of another name.
+			if field := strings.Fields(string(l.Text)); l.Type == "control" && len(field) > 1 && strings.EqualFold(field[0], "$ORIGIN") {
+				origin = zone
+				if !strings.EqualFold(field[1], zone+".") {
+					origin = ""
+				}
+			}
 			continue
 		}
-		name := dnsName(string(l.Owner), zone)
-		if l.Type != "record" || !inZone(name, zone) || l.Index == nil || used[*l.Index] || l.TTL == nil || len(l.Data) == 0 || len(used) >= maxZoneRecords {
+		name := absolute(string(l.Owner), origin)
+		if l.Type != "record" || !inZone(name, zone) || l.Index == nil || sealed[*l.Index] != "" || l.TTL == nil || len(l.Data) == 0 || len(sealed) >= maxZoneRecords {
 			return z, BadZone
 		}
-		used[*l.Index] = true
+		index := l.Index
+		l.Index = nil
+		sealed[*index] = name + " " + system.ReviewDigest(l)
 		if l.Kind == "SOA" {
 			if soa || name != zone+"." || len(l.Data) != 7 {
 				return z, BadZone
@@ -252,7 +281,6 @@ func currentZone(zone string, lines []dnsLine) (Zone, error) {
 				return z, BadZone
 			}
 			z.Serial = uint32(serial)
-			l.Index = nil
 			l.Data = slices.Clone(l.Data)
 			l.Data[2] = nil
 			z.Authority = system.ReviewDigest(l)
@@ -263,51 +291,64 @@ func currentZone(zone string, lines []dnsLine) (Zone, error) {
 			return z, BadZone
 		}
 		if !editableDNS(l.Kind) {
-			l.Index = nil
-			z.Protected = append(z.Protected, name+" "+system.ReviewDigest(l))
+			z.Protected = append(z.Protected, sealed[*index])
 			continue
 		}
-		record := dnsRecord{Name: name, Kind: l.Kind, TTL: *l.TTL, Line: l.Index}
+		record := dnsRecord{Name: name, Kind: l.Kind, TTL: *l.TTL, Line: index}
 		for _, v := range l.Data {
 			record.Data = append(record.Data, string(v))
 		}
-		if !record.normalize(zone) {
-			return z, BadZone
+		if !record.normalize(zone, origin) {
+			z.Unusual = append(z.Unusual, record.key())
 		}
 		z.Records = append(z.Records, record)
 	}
 	if !soa {
 		return z, BadZone
 	}
-	return z, z.validate()
+	z.settle(func(r dnsRecord) string { return sealed[*r.Line] })
+	return z, nil
+}
+
+func (k recordKey) compare(other recordKey) int {
+	return cmp.Or(cmp.Compare(k.Name, other.Name), cmp.Compare(k.Kind, other.Kind))
 }
 
 func recordOrder(a, b dnsRecord) int {
-	if n := cmp.Compare(a.Name, b.Name); n != 0 {
-		return n
-	}
-	if n := cmp.Compare(a.Kind, b.Kind); n != 0 {
-		return n
-	}
-	return slices.Compare(a.Data, b.Data)
+	return cmp.Or(a.key().compare(b.key()), slices.Compare(a.Data, b.Data), cmp.Compare(a.TTL, b.TTL))
 }
 
-func (z *Zone) validate() error {
+// settle moves the sets with unusual values to the protected records and puts
+// everything in a fixed order.
+func (z *Zone) settle(protect func(dnsRecord) string) {
+	slices.SortFunc(z.Unusual, recordKey.compare)
+	z.Unusual = slices.Compact(z.Unusual)
+	z.Records = slices.DeleteFunc(z.Records, func(r dnsRecord) bool {
+		unusual := z.unusual(r.key())
+		if unusual {
+			z.Protected = append(z.Protected, protect(r))
+		}
+		return unusual
+	})
 	slices.Sort(z.Protected)
 	slices.SortFunc(z.Records, recordOrder)
-	for i, r := range z.Records {
-		if i > 0 {
-			prev := z.Records[i-1]
-			if prev.Name == r.Name && (r.Kind == "CNAME" || prev.Kind == "CNAME" || prev.Kind == r.Kind && (prev.TTL != r.TTL || slices.Equal(prev.Data, r.Data))) {
-				return BadZone
-			}
-		}
-		if r.Kind == "CNAME" {
-			i, _ := slices.BinarySearch(z.Protected, r.Name)
-			if i < len(z.Protected) && (z.Protected[i] == r.Name || strings.HasPrefix(z.Protected[i], r.Name+" ")) {
-				return BadZone
-			}
-		}
+}
+
+func (z Zone) unusual(key recordKey) bool {
+	_, found := slices.BinarySearchFunc(z.Unusual, key, recordKey.compare)
+	return found
+}
+
+// aliasConflict finds a changed name that has a CNAME beside anything else.
+func (z Zone) aliasConflict(changes []Change) bool {
+	alias, total := map[string]bool{}, map[string]int{}
+	for _, r := range z.Records {
+		total[r.Name]++
+		alias[r.Name] = alias[r.Name] || r.Kind == "CNAME"
 	}
-	return nil
+	for _, p := range z.Protected {
+		name, _, _ := strings.Cut(p, " ")
+		total[name]++
+	}
+	return slices.ContainsFunc(changes, func(c Change) bool { return alias[c.Name] && total[c.Name] > 1 })
 }

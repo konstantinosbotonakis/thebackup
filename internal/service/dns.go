@@ -27,6 +27,13 @@ func (t *Tenant) authorizeDNS(ctx context.Context, uid uint32) error {
 	return nil
 }
 
+func (t *Tenant) authorizeZone(ctx context.Context, uid uint32, zone string) error {
+	return system.Together(
+		func() error { return t.authorizeDNS(ctx, uid) },
+		func() error { return dns.Owned(ctx, t.repo.Account, zone) },
+	)
+}
+
 func (t *Tenant) dnsPreview(ctx context.Context, uid uint32, point, zone string) (dns.Review, dns.Zone, error) {
 	var empty dns.Review
 	s := t.view()
@@ -34,15 +41,14 @@ func (t *Tenant) dnsPreview(ctx context.Context, uid uint32, point, zone string)
 	if !plan.ZoneName(zone) || !ok || !p.Supports("dns") {
 		return empty, dns.Zone{}, refuse.Denied
 	}
-	if err := t.authorizeDNS(ctx, uid); err != nil {
+	if err := t.authorizeZone(ctx, uid, zone); err != nil {
 		return empty, dns.Zone{}, err
 	}
-	backup, err := dns.BackupZone(ctx, t.repo, point, zone)
-	if err != nil {
-		return empty, dns.Zone{}, err
-	}
-	live, err := dns.LiveZone(ctx, t.repo.Account, zone)
-	if err != nil {
+	var backup, live dns.Zone
+	if err := system.Together(
+		func() (err error) { backup, err = dns.BackupZone(ctx, t.repo, point, zone); return },
+		func() (err error) { live, err = dns.LiveZone(ctx, t.repo.Account, zone); return },
+	); err != nil {
 		return empty, dns.Zone{}, err
 	}
 	review := dns.CompareZones(zone, live, backup)
@@ -115,7 +121,7 @@ func (t *Tenant) restoreDNS(ctx context.Context, j *job.Job) error {
 			return err
 		}
 	}
-	if err = t.authorizeDNS(ctx, j.UID); err != nil {
+	if err = t.authorizeZone(ctx, j.UID, zone); err != nil {
 		return err
 	}
 	// No automatic retries. Once cPanel starts the write, finish the

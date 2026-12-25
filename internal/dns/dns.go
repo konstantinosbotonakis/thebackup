@@ -33,6 +33,7 @@ type Review struct {
 	Zone, Revision       string
 	Serial               uint32
 	Protected, Identical int
+	Skipped              int `json:",omitempty"` // Sets with unusual values, not offered.
 	Changes              []Change
 }
 
@@ -83,46 +84,46 @@ func Files(ctx context.Context, r storage.Repository, point string) (map[string]
 	return files, nil
 }
 
+// BackupZone reads the saved zone. The caller has checked who owns the domain.
 func BackupZone(ctx context.Context, r storage.Repository, point, zone string) (Zone, error) {
-	files, err := Files(ctx, r, point)
+	file := "dnszones/" + zone + ".db"
+	node, _, err := r.Browse(ctx, point, file)
 	if err != nil {
 		return Zone{}, err
 	}
-	size, ok := files[zone]
-	if !ok {
+	if node.Type != "file" || node.Size <= 0 {
 		return Zone{}, refuse.Denied
 	}
-	if size > maxZoneBytes {
+	if node.Size > maxZoneBytes {
 		return Zone{}, refuse.TooLarge
 	}
 	var buf system.Bounded
-	if err = r.Run(ctx, r.Work, &buf, "dump", point, "/dnszones/"+zone+".db"); err != nil {
+	if err = r.Run(ctx, r.Work, &buf, "dump", point, "/"+file); err != nil {
 		return Zone{}, err
 	}
-	if int64(buf.Len()) != size {
+	if int64(buf.Len()) != node.Size {
 		return Zone{}, BadZone
 	}
 	return archivedZone(zone, buf.Bytes())
 }
 
-func LiveZone(ctx context.Context, a account.Account, zone string) (Zone, error) {
+// Owned refuses a zone of somebody else.
+func Owned(ctx context.Context, a account.Account, zone string) error {
 	domains, err := Domains(ctx, a)
-	if err != nil {
-		return Zone{}, err
+	if err == nil && !domains[zone] {
+		return refuse.Denied
 	}
-	if !domains[zone] {
-		return Zone{}, refuse.Denied
-	}
+	return err
+}
+
+// LiveZone reads the zone in cPanel. The caller has checked who owns the domain.
+func LiveZone(ctx context.Context, a account.Account, zone string) (Zone, error) {
 	var lines []dnsLine
-	if err = a.UAPI(ctx, "DNS", "parse_zone", map[string]string{"zone": zone}, &lines); err != nil {
+	if err := a.UAPI(ctx, "DNS", "parse_zone", map[string]string{"zone": zone}, &lines); err != nil {
 		return Zone{}, err
 	}
 	return currentZone(zone, lines)
 }
-
-type recordKey struct{ Name, Kind string }
-
-func (r dnsRecord) key() recordKey { return recordKey{r.Name, r.Kind} }
 
 // Compare complete record sets so a round-robin server or a second MX
 // value cannot disappear as a side effect of selecting one address.
@@ -143,8 +144,14 @@ func CompareZones(zone string, live, backup Zone) Review {
 		c := group(r)
 		c.Backup = append(c.Backup, r)
 	}
-	review := Review{Zone: zone, Serial: live.Serial, Protected: len(live.Protected) + 1}
-	for _, c := range sets {
+	review := Review{Zone: zone, Serial: live.Serial, Protected: len(live.Protected) + 1, Skipped: len(backup.Unusual)}
+	for key, c := range sets {
+		if live.unusual(key) || backup.unusual(key) {
+			if !backup.unusual(key) {
+				review.Skipped++
+			}
+			continue
+		}
 		if slices.EqualFunc(c.Current, c.Backup, func(a, b dnsRecord) bool { return a.TTL == b.TTL && slices.Equal(a.Data, b.Data) }) {
 			review.Identical++
 		} else {
@@ -152,10 +159,7 @@ func CompareZones(zone string, live, backup Zone) Review {
 		}
 	}
 	slices.SortFunc(review.Changes, func(a, b Change) int {
-		if a.Name != b.Name {
-			return strings.Compare(a.Name, b.Name)
-		}
-		return strings.Compare(a.Kind, b.Kind)
+		return recordKey{a.Name, a.Kind}.compare(recordKey{b.Name, b.Kind})
 	})
 	return review
 }
@@ -186,7 +190,7 @@ func (r Review) Selected(pick *job.DNSSelection, overwrite bool) ([]Change, erro
 // Use one serial-guarded request for the entire selection. Only use
 // zero-based line numbers from the newest UAPI read, never the browser.
 func ZoneUpdate(zone string, live Zone, changes []Change) (map[string]any, Zone, error) {
-	expected := Zone{Authority: live.Authority, Protected: slices.Clone(live.Protected)}
+	expected := Zone{Authority: live.Authority, Protected: live.Protected, Unusual: live.Unusual}
 	replace := map[recordKey]bool{}
 	var add []string
 	var remove []uint32
@@ -216,9 +220,10 @@ func ZoneUpdate(zone string, live Zone, changes []Change) (map[string]any, Zone,
 	if len(add)+len(remove) == 0 || len(expected.Records)+len(expected.Protected) >= maxZoneRecords {
 		return nil, Zone{}, refuse.Invalid
 	}
-	if err := expected.validate(); err != nil {
-		return nil, Zone{}, err
+	if expected.aliasConflict(changes) {
+		return nil, Zone{}, Alias
 	}
+	slices.SortFunc(expected.Records, recordOrder)
 	params := map[string]any{"zone": zone, "serial": strconv.FormatUint(uint64(live.Serial), 10)}
 	if len(remove) > 0 {
 		slices.Sort(remove)

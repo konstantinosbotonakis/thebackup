@@ -27,8 +27,17 @@ ns1 IN A 192.0.2.9
 mail IN A 192.0.2.7
 www IN A 192.0.2.5
     IN A 192.0.2.6
+; Name servers accept all of these. They must not block the other records.
+mixed 300 IN TXT "first"
+mixed 900 IN TXT "second"
+mixed 900 IN TXT "second"
+tab IN TXT "a	b"
+long IN TXT "LONG" "LONG"
+latin IN TXT "caf\233"
+xn--mxac IN A 192.0.2.8
 _dmarc 900 IN TXT "v=DMARC1; " "p=none"
 ZONE
+sed -i "s/LONG/$(printf 'k%.0s' $(seq 255))/g" "$dest/dnszones/example.test.db"
 named-checkzone -q example.test "$dest/dnszones/example.test.db"
 cp "$dest/dnszones/example.test.db" "$dest/dnszones/sibling.test.db"
 ln -s example.test.db "$dest/dnszones/addon.test.db"
@@ -43,6 +52,8 @@ www.example.test. 300 IN A 192.0.2.11
 www.example.test. 300 IN A 192.0.2.12
 mail.example.test. 3600 IN A 192.0.2.7
 new.example.test. 300 IN TXT "preserve new text"
+latin.example.test. 300 IN TXT "other"
+kept.example.test. 300 IN TXT "caf\233"
 ZONE
 zone=/tmp/example.test.db
 named-checkzone -q example.test "$zone"
@@ -90,9 +101,9 @@ ctl alice "$zones" | perl -MJSON::PP -0777 -ne 'die unless join(",",@{decode_jso
 selection(){
  ctl alice "$review" | POINT="$point" perl -MJSON::PP -0777 -ne '
  my $d=decode_json($_)->{DNS};
- die unless $d->{Protected}==2 && $d->{Identical}==2;
+ die unless $d->{Protected}==3 && $d->{Identical}==2 && $d->{Skipped}==1;
  my @groups=grep {$d->{Changes}[$_]{Name} ne "new.example.test."} 0..$#{$d->{Changes}};
- die unless @groups==3;
+ die unless @groups==7;
  print encode_json({Account=>"alice",Action=>"restoreDNS",ID=>$ENV{POINT},Target=>"example.test",Overwrite=>JSON::PP::true,DNS=>{Revision=>$d->{Revision},Groups=>\@groups}});'
 }
 jobid(){ printf %s "$status" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Jobs}[0]{ID}'; }
@@ -125,6 +136,13 @@ test "$(wc -l </tmp/writes)" = 1
 grep -q 'preserve new text' "$zone"
 grep -q 'MX 10 mail.example.test.' "$zone"
 grep -q 'TXT "v=DMARC1; " "p=none"' "$zone"
+grep -q '^mixed.example.test. 300 IN TXT "first"$' "$zone"
+grep -c '^mixed.example.test. 900 IN TXT "second"$' "$zone" | grep -qx 1
+grep -q '^tab.example.test. 3600 IN TXT "a	b"$' "$zone"
+grep -Eq '^long.example.test. 3600 IN TXT "k{255}" "k{255}"$' "$zone"
+grep -q '^xn--mxac.example.test. 3600 IN A 192.0.2.8$' "$zone"
+grep -qx 'latin.example.test. 300 IN TXT "other"' "$zone"
+grep -qx 'kept.example.test. 300 IN TXT "caf\\233"' "$zone"
 grep -q '192.0.2.5$' "$zone"
 grep -q '192.0.2.6$' "$zone"
 if grep -q '192.0.2.1[23]$' "$zone";then exit 1;fi

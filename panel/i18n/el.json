@@ -628,6 +628,7 @@
   "dns_is_not_changed": "Οι ιστοσελίδες ανοίγουν από εδώ μόλις αλλάξετε το DNS τους",
   "dns_records_match": "Οι εγγραφές DNS είναι ίδιες",
   "dns_recovery": "Ανάκτηση DNS",
+  "dns_sets_skipped": "Δεν εμφανίζονται: {records} με ασυνήθιστες τιμές. Ελέγξτε τα στον Zone Editor του cPanel.",
   "dns_ssl_cron_and_ftp": "DNS, SSL, cron και FTP",
   "dns_zones": "Ζώνες DNS",
   "domain": "Domain",

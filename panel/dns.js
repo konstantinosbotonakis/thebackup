@@ -56,7 +56,8 @@ function dnsChoice(point, dns) {
       " · " +
       t("managed_records_kept", { protected: dns.Protected }) +
       " · " +
-      t("current_serial", { serial: String(dns.Serial) }),
+      t("current_serial", { serial: String(dns.Serial) }) +
+      (dns.Skipped ? " · " + t("dns_sets_skipped", { records: dnsCount(dns.Skipped) }) : ""),
   );
   if (!changes.length) {
     modal(

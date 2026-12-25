@@ -114,6 +114,7 @@
   "DNS zone changed since review": "η ζώνη DNS άλλαξε μετά τον έλεγχο",
   "DNS update could not be verified": "η ενημέρωση DNS δεν επαληθεύτηκε",
   "DNS zone cannot be safely interpreted": "η ζώνη DNS δεν μπορεί να διαβαστεί με ασφάλεια",
+  "A name with a CNAME record cannot have other records. Choose all changes of this name together.": "Ένα όνομα με εγγραφή CNAME δεν μπορεί να έχει άλλες εγγραφές. Επιλέξτε μαζί όλες τις αλλαγές αυτού του ονόματος.",
   "mail recovery folder already contains different messages": "ο φάκελος ανάκτησης email έχει ήδη διαφορετικά μηνύματα",
   "snapshot publication could not be confirmed": "η δημοσίευση του αντιγράφου δεν επιβεβαιώθηκε",
   "Primary backup saved. A secondary copy reached its object storage budget. Check Storage and run Sync copies.": "Το κύριο αντίγραφο αποθηκεύτηκε. Ένα επιπλέον αντίγραφο έφτασε το όριο χώρου S3. Δείτε την Αποθήκευση και εκτελέστε την «Ενημέρωση αντιγράφων».",

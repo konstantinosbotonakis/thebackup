@@ -628,6 +628,7 @@
   "dns_is_not_changed": "Websites open from here once you change their DNS",
   "dns_records_match": "DNS records match",
   "dns_recovery": "DNS recovery",
+  "dns_sets_skipped": "Not shown: {records} with unusual values. Check them in the cPanel Zone Editor.",
   "dns_ssl_cron_and_ftp": "DNS, SSL, cron and FTP",
   "dns_zones": "DNS zones",
   "domain": "Domain",

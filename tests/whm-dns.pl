@@ -36,6 +36,7 @@ for my $i (0..$#lines) {
  my ($name,$ttl,$class,$type,$data)=split / /,$line,5;
  die unless $class eq 'IN';
  my @fields=$type eq 'TXT' ? $data=~/"([^"]*)"/g : split(/ /,$data);
+ s/\\(\d{3})/chr $1/ge for @fields;
  $serial=$fields[2] if $type eq 'SOA';
  push @rows,{type=>'record',dname_b64=>encode_base64($name,''),record_type=>$type,ttl=>0+$ttl,line_index=>$i,data_b64=>[map {encode_base64($_,'')} @fields]};
 }
