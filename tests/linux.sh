@@ -23,7 +23,7 @@ all=(mail-rules deleted orphan-retention recovery-history database-users mail-md
 options=(--pull=never)
 lab(){
  docker run --rm --platform linux/amd64 --network none "${options[@]}" \
-  -v "$TEST_LINUX_RESTIC:/restic:ro" -v "$TEST_THEBACKUP:/thebackup:ro" -v "$TEST_WORK/suite:/suite:ro" \
+  -v "$TEST_LINUX_RESTIC:/restic:ro" -v "$TEST_THEBACKUP:/thebackup:ro" -v "$TEST_WORK/suites:/suites:ro" \
   -v "$TEST_BUNDLE:/bundle:ro" -v "$PWD/packaging:/packaging:ro" -v "$PWD/tests:/tests:ro" "${image:-thebackup-test:local}" "$@"
 }
 suite(){ lab bash "/tests/$1.sh" "${@:2}"; }
@@ -58,7 +58,7 @@ run(){
   history-batch) suite hooks history-batch;;
   job-hooks) suite hooks whole;;
   linked-jobs) suite hooks linked;;
-  root-files) lab /suite -test.v -test.run '^TestVaultFileIntegrity$|^TestStoragePolicyFile$|^TestHookVaultImport$|^TestOrphanClaim$';;
+  root-files) for t in 'service TestVaultFileIntegrity' 'service TestHookVaultImport' 'service TestOrphanClaim' 'storage TestStoragePolicyFile';do suite go ${t/ */} ${t/* /};done;;
   *) suite "$1";;
  esac
 }
@@ -97,7 +97,8 @@ mkdir -p dist/test-logs
 TEST_WORK=$(mktemp -d "$PWD/dist/.tests.XXXXXX")
 trap 'rm -rf -- "$TEST_WORK"' EXIT
 version=$(go run . version)
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o "$TEST_WORK/suite" . &
+mkdir "$TEST_WORK/suites"
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o "$TEST_WORK/suites/" ./internal/{service,storage,job} &
 bash packaging/build.sh
 wait $!
 tar -xzf "dist/thebackup-$version-linux-amd64.tar.gz" -C "$TEST_WORK"

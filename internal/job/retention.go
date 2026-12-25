@@ -1,0 +1,150 @@
+package job
+
+import (
+	"context"
+	"maps"
+	"time"
+
+	"thebackup/internal/plan"
+	"thebackup/internal/refuse"
+	"thebackup/internal/storage"
+	"thebackup/internal/system"
+)
+
+// The server owns the clock. A note-only edit may keep the existing
+// deadline, but a client cannot supply an arbitrary expiry timestamp.
+// update checks a new mark against the one that the page showed before. Days
+// count from now.
+func Update(a plan.Annotation, next plan.Annotation, old *plan.Annotation, days int, now time.Time) (plan.Annotation, error) {
+	current := a.At(now)
+	if old != nil {
+		if old.Note != current.Note || old.Pinned != current.Pinned || !old.Until.Equal(current.Until) {
+			return a, plan.MarkChanged
+		}
+	} else if !current.Until.IsZero() {
+		return a, plan.MarkChanged
+	}
+	if !next.Valid() || days < 0 || days > 36500 || days > 0 && !next.Pinned {
+		return a, refuse.Invalid
+	}
+	if !next.Until.IsZero() {
+		if days != 0 || !next.Until.Equal(current.Until) {
+			return a, refuse.Invalid
+		}
+		next.Until = current.Until
+	} else if days > 0 {
+		next.Until = now.UTC().AddDate(0, 0, days)
+	}
+	return next, nil
+}
+
+func (s State) EffectiveNotes(now time.Time) map[string]plan.Annotation {
+	notes := maps.Clone(s.Notes)
+	for id, note := range notes {
+		notes[id] = note.At(now)
+	}
+	return notes
+}
+
+// A queued restore and an unexpired preview both depend on their source.
+// Add temporary protection without changing the administrator's pins.
+func (s State) RetentionNotes(now time.Time) map[string]plan.Annotation {
+	notes := s.EffectiveNotes(now)
+	if notes == nil {
+		notes = make(map[string]plan.Annotation)
+	}
+	for _, j := range s.Jobs {
+		preview := j.State == "Completed" && (j.Action == "previewFiles" || j.Action == "prepareMail") && now.Before(j.Finished.Add(Lifetime))
+		if j.Point != "" && (j.Active() || preview) {
+			notes[j.Point] = plan.Annotation{Pinned: true}
+		}
+	}
+	return notes
+}
+
+func Retain(ctx context.Context, r storage.Repository, s State) ([]storage.Point, error) {
+	plan, _ := s.Plan("")
+	return RetainPlan(ctx, r, s, plan)
+}
+
+func RetainPlan(ctx context.Context, r storage.Repository, s State, p plan.BackupPlan) ([]storage.Point, error) {
+	return RetainRun(ctx, r, s, p, "")
+}
+
+func RetainRun(ctx context.Context, r storage.Repository, s State, p plan.BackupPlan, runID string) ([]storage.Point, error) {
+	pts, err := r.Snapshots(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if s.ExpiryHold {
+		return pts, nil
+	}
+	group := p.Group()
+	if p.Scope.FilteredDB() && runID != "" {
+		group = ""
+		for _, pt := range pts {
+			if pt.RunID == runID && pt.PlanID == p.ID && pt.SelectedDatabases > 0 {
+				if group != "" {
+					return pts, refuse.Invalid
+				}
+				group = pt.Group
+			}
+		}
+		if group == "" {
+			return pts, refuse.Missing
+		}
+	}
+	var owned []storage.Point
+	payloads := map[string]string{}
+	for _, pt := range pts {
+		if pt.Group == group {
+			if pt.Archive != nil {
+				if !system.Digest.MatchString(pt.Archive.Snapshot) {
+					return pts, storage.ArchiveIncomplete
+				}
+				payloads[pt.ID] = pt.Archive.Snapshot
+			}
+			owned = append(owned, pt)
+		}
+	}
+	now := time.Now()
+	notes := s.RetentionNotes(now)
+	limits, err := r.ObjectLimits()
+	if err != nil {
+		return pts, err
+	}
+	if limits.LockDays > 0 {
+		for _, pt := range owned {
+			if now.Before(pt.Time.UTC().AddDate(0, 0, max(limits.LockDays, pt.LockDays))) {
+				notes[pt.ID] = plan.Annotation{Pinned: true}
+			}
+		}
+	}
+	ids := storage.Expired(p.Retention, owned, notes)
+	if len(ids) == 0 {
+		return pts, nil
+	}
+	// Only pass full identifiers to forget. Never let a partial or empty list
+	// select other backups by policy. Compaction is a separate operation.
+	if err = r.CheckWrite(ctx, "forget"); err != nil {
+		return pts, err
+	}
+	if err = r.Run(ctx, r.Work, nil, "check"); err != nil {
+		return pts, err
+	}
+	for len(ids) > 0 {
+		n := min(50, len(ids))
+		args := []string{"forget"}
+		for _, id := range ids[:n] {
+			args = append(args, id)
+			if payload := payloads[id]; payload != "" {
+				args = append(args, payload)
+			}
+		}
+		if err = r.Run(ctx, r.Work, nil, args...); err != nil {
+			return nil, err
+		}
+		ids = ids[n:]
+	}
+	return r.Snapshots(ctx)
+}

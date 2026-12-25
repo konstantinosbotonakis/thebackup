@@ -1,0 +1,305 @@
+package mail
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"unicode"
+
+	"thebackup/internal/job"
+	"thebackup/internal/refuse"
+	"thebackup/internal/storage"
+	"thebackup/internal/system"
+)
+
+const Doveadm = "/usr/bin/doveadm"
+
+var Conflict = errors.New("mail recovery folder already contains different messages")
+
+type Message struct {
+	Folder, UID string
+	Key         [32]byte
+}
+type Index struct {
+	Messages   []Message
+	Count      int
+	byFolder   map[string]Folder
+	signatures map[[32]byte]int
+}
+
+func (m Index) folders() []Folder {
+	var list []Folder
+	for _, name := range slices.Sorted(maps.Keys(m.byFolder)) {
+		list = append(list, m.byFolder[name])
+	}
+	return list
+}
+
+func SafeFolder(name string) bool {
+	return system.ValidPath(name) && len(name) <= 1024 && !strings.HasPrefix(name, "-") && !strings.ContainsAny(name, "*%?\\") && strings.IndexFunc(name, unicode.IsControl) < 0
+}
+
+type DoveMessage struct {
+	Mailbox, GUID, UID, Flags string
+	Size                      string `json:"size.virtual"`
+	Received                  string `json:"date.received.unixtime"`
+	Subject                   string `json:"hdr.subject"`
+	From                      string `json:"hdr.from"`
+}
+
+const maxMessageRow = 4 << 20
+
+func EachMessage(cmd *exec.Cmd, visit func(DoveMessage) error) error {
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err = cmd.Start(); err != nil {
+		return errors.New("could not run Dovecot")
+	}
+	// Senders choose the headers. Limit what one message can make us hold.
+	rows := &io.LimitedReader{R: pipe, N: maxMessageRow}
+	d := json.NewDecoder(rows)
+	start, err := d.Token()
+	if err == nil && start != json.Delim('[') {
+		err = refuse.Invalid
+	}
+	for err == nil && d.More() {
+		var row DoveMessage
+		rows.N = maxMessageRow
+		if err = d.Decode(&row); err == nil {
+			err = visit(row)
+		}
+	}
+	if err == nil {
+		end, e := d.Token()
+		if e != nil || end != json.Delim(']') || d.Decode(new(any)) != io.EOF {
+			err = refuse.Invalid
+		}
+	}
+	if err != nil {
+		pipe.Close()
+	}
+	if e := cmd.Wait(); e != nil || err != nil {
+		return errors.New("could not read Dovecot message inventory")
+	}
+	return nil
+}
+
+func (row DoveMessage) Signature(folder, sep string) [32]byte {
+	return sha256.Sum256([]byte(strings.ReplaceAll(folder, sep, "/") + "\x00" + row.GUID + "\x00" + row.Size))
+}
+
+func (m Message) Selector() string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s:%s:%x", m.Folder, m.UID, m.Key))))
+}
+
+// Compare identities per folder. The normal verification pass never
+// retrieves message headers or bodies.
+func readMailIndex(cmd *exec.Cmd, root, separator string, collect bool) (Index, error) {
+	result := Index{byFolder: map[string]Folder{}, signatures: map[[32]byte]int{}}
+	err := EachMessage(cmd, func(row DoveMessage) error {
+		folder, ok := strings.CutPrefix(row.Mailbox, root)
+		if row.Mailbox == "INBOX" && root == "INBOX"+separator {
+			folder, ok = "INBOX", true
+		}
+		size, e := strconv.ParseInt(row.Size, 10, 64)
+		if !ok || !SafeFolder(folder) || e != nil || size < 0 || row.GUID == "" {
+			return refuse.Invalid
+		}
+		f := result.byFolder[folder]
+		f.Name = folder
+		f.Messages++
+		f.Bytes += size
+		result.byFolder[folder] = f
+		key := row.Signature(folder, separator)
+		result.signatures[key]++
+		if collect {
+			uid, e := strconv.ParseUint(row.UID, 10, 32)
+			if e != nil || uid == 0 {
+				return refuse.Invalid
+			}
+			result.Messages = append(result.Messages, Message{folder, row.UID, key})
+		}
+		result.Count++
+		return nil
+	})
+	return result, err
+}
+
+func Command(ctx context.Context, bin string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = "/"
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8"}
+	cmd.SysProcAttr = system.AccountProcess(nil)
+	system.Isolate(cmd)
+	return cmd
+}
+
+func mailValue(ctx context.Context, bin string, args ...string) (string, error) {
+	var buf system.Bounded
+	cmd := Command(ctx, bin, args...)
+	cmd.Stdout = &buf
+	if err := cmd.Run(); err != nil {
+		return "", errors.New("Dovecot lookup failed")
+	}
+	return strings.TrimSpace(buf.String()), nil
+}
+
+func LayoutFor(format string) string {
+	if format == "mdbox" {
+		return "fs"
+	}
+	return "maildir++"
+}
+
+func FetchMail(ctx context.Context, r storage.Repository, dir, format, folder, fields string) (*exec.Cmd, string, error) {
+	if r.UID == 0 || r.GID == 0 {
+		return nil, "", refuse.Denied
+	}
+	args := []string{"-O", "-o", "mail_driver=" + format, "-o", "mail_path=" + dir, "-o", "mail_home=" + dir, "-o", "mailbox_list_layout=" + LayoutFor(format), "-f", "json", "fetch", "--no-userdb-lookup", fields}
+	if folder != "" {
+		if !SafeFolder(folder) {
+			return nil, "", refuse.Invalid
+		}
+		args = append(args, "mailbox", folder)
+	} else {
+		args = append(args, "all")
+	}
+	cmd := Command(ctx, Doveadm, args...)
+	cmd.Env = append(cmd.Env, "USER="+r.Name, "HOME="+dir)
+	cmd.SysProcAttr.Credential = &syscall.Credential{Uid: r.UID, Gid: r.GID, Groups: []uint32{}}
+	sep := "."
+	if format == "mdbox" {
+		sep = "/"
+	}
+	return cmd, sep, nil
+}
+
+func InspectMail(ctx context.Context, r storage.Repository, dir, format, folder string, collect bool) (Index, error) {
+	cmd, sep, err := FetchMail(ctx, r, dir, format, folder, "mailbox uid guid size.virtual")
+	if err != nil {
+		return Index{}, err
+	}
+	return readMailIndex(cmd, "", sep, collect)
+}
+
+func Destination(ctx context.Context, r storage.Repository, j job.Job) (string, string, error) {
+	targets, err := Targets(ctx, r.Account)
+	if err != nil || !ValidMailbox(j.Target) || !slices.Contains(targets, j.Target) {
+		return "", "", refuse.Denied
+	}
+	uid, err := mailValue(ctx, Doveadm, "user", "-f", "uid", j.Target)
+	if err != nil || uid != strconv.FormatUint(uint64(r.UID), 10) {
+		return "", "", refuse.Denied
+	}
+	prefix, err := mailValue(ctx, "/usr/bin/doveconf", "-h", "namespace/inbox/prefix")
+	if err != nil {
+		return "", "", err
+	}
+	sep, err := mailValue(ctx, "/usr/bin/doveconf", "-h", "namespace/inbox/separator")
+	if err != nil || (sep != "." && sep != "/") || (prefix != "" && prefix != "INBOX"+sep) {
+		return "", "", errors.New("unsupported Dovecot namespace")
+	}
+	if j.Merge {
+		return prefix, sep, nil
+	}
+	keyData := j.Point + "\x00" + j.Path + "\x00" + j.Folder
+	if j.MessageKey != "" {
+		keyData += "\x00" + j.MessageKey
+	}
+	key := sha256.Sum256([]byte(keyData))
+	return fmt.Sprintf("%sTheBackup-%x", prefix, key[:8]), sep, nil
+}
+
+func CheckImported(ctx context.Context, target, parent, sep string, want Index) (bool, error) {
+	raw, err := mailValue(ctx, Doveadm, "-f", "json", "mailbox", "list", "-u", target, parent+"*")
+	if err != nil {
+		return false, err
+	}
+	var folders []struct{ Mailbox string }
+	if err = json.Unmarshal([]byte(raw), &folders); err != nil {
+		return false, refuse.Invalid
+	}
+	found := slices.ContainsFunc(folders, func(f struct{ Mailbox string }) bool {
+		return f.Mailbox == parent || strings.HasPrefix(f.Mailbox, parent+sep)
+	})
+	if !found {
+		return false, nil
+	}
+	cmd := Command(ctx, Doveadm, "-f", "json", "fetch", "-u", target, "mailbox guid size.virtual", "mailbox", parent+"*")
+	got, err := readMailIndex(cmd, parent+sep, sep, false)
+	if err != nil {
+		return false, err
+	}
+	if got.Count != want.Count || !maps.Equal(got.signatures, want.signatures) {
+		return false, Conflict
+	}
+	return true, nil
+}
+
+func missingMail(source, live Index) map[string][]string {
+	missing := map[string][]string{}
+	seen := maps.Clone(live.signatures)
+	for _, m := range source.Messages {
+		if seen[m.Key] > 0 {
+			seen[m.Key]--
+			continue
+		}
+		missing[m.Folder] = append(missing[m.Folder], m.UID)
+	}
+	return missing
+}
+
+// Import only the missing source UIDs. Keep newer deliveries, flags,
+// subscriptions and duplicate messages that already exist in the account.
+func MergeMail(ctx context.Context, j *job.Job, source Index, dir, format, prefix, sep string) error {
+	current := func() (Index, error) {
+		cmd := Command(ctx, Doveadm, "-f", "json", "fetch", "-u", j.Target, "mailbox guid size.virtual", "all")
+		return readMailIndex(cmd, prefix, sep, false)
+	}
+	live, err := current()
+	if err != nil {
+		return err
+	}
+	missing := missingMail(source, live)
+	if len(missing) == 0 {
+		j.Reused = true
+		return nil
+	}
+	for _, folder := range slices.Sorted(maps.Keys(missing)) {
+		parent := ""
+		if folder != "INBOX" {
+			parent = strings.TrimSuffix(prefix, sep)
+		}
+		ids := missing[folder]
+		for len(ids) > 0 {
+			n := min(len(ids), 500)
+			cmd := Command(ctx, Doveadm, "import", "-u", j.Target, "-p", "mailbox_list_layout="+LayoutFor(format), format+":"+dir, parent, "mailbox", folder, "UID", strings.Join(ids[:n], ","))
+			if err = cmd.Run(); err != nil {
+				return errors.New("could not merge recovered messages")
+			}
+			j.Messages += n
+			ids = ids[n:]
+		}
+	}
+	after, err := current()
+	if err != nil {
+		return err
+	}
+	for key, count := range source.signatures {
+		if after.signatures[key] < count {
+			return errors.New("incomplete mail merge")
+		}
+	}
+	return nil
+}

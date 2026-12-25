@@ -1,0 +1,494 @@
+package service
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"log"
+	"maps"
+	"os"
+	"slices"
+	"sync"
+	"time"
+
+	"thebackup/internal/hooks"
+	"thebackup/internal/job"
+	"thebackup/internal/plan"
+	"thebackup/internal/refuse"
+	"thebackup/internal/system"
+)
+
+func committing(j job.Job) bool {
+	return j.Stage == "applyRouting" || j.Stage == "applyClone" || j.Stage == "applyDatabase" || j.Stage == "applyDBUser" || j.Stage == "applyAccount" || j.Stage == "applyDNS" || j.Stage == "applyCron" || j.Stage == "applySSL" || j.Stage == "applyFTP" || j.Stage == "applyMailbox" || j.Stage == "applyForwarders"
+}
+func ready(j job.Job, now time.Time) bool { return j.Pending() && !j.Paused && !j.RetryAt.After(now) }
+func active(s job.State) bool             { return slices.ContainsFunc(s.Jobs, job.Job.Active) }
+func lastFailed(s job.State) bool {
+	var last job.Job
+	for _, j := range s.Jobs {
+		if !j.Active() && j.Finished.After(last.Finished) {
+			last = j
+		}
+	}
+	return last.State == "Failed" || last.State == "Partial" || last.State == "Interrupted"
+}
+
+func configure(j *job.Job, p plan.QueuePolicy, item plan.BackupPlan) {
+	switch j.Action {
+	case "backup", "scheduled", "clone":
+		j.LimitMinutes = item.Monitor.LimitMinutes
+		j.Priority = p.Backup
+		if item.Priority != "" {
+			j.Priority = item.Priority
+		}
+		j.RetryLimit = p.Retries
+		if j.Action == "clone" || item.NoRetry {
+			j.RetryLimit = 0
+		}
+	case "sync":
+		j.Priority = p.Maintenance
+		j.RetryLimit = p.Retries
+	case "check", "index", "compact":
+		j.Priority = p.Maintenance
+	case "download", "downloadArchive", "downloadDatabase", "prepareMail", "previewFiles":
+		j.Priority = p.Download
+	default:
+		j.Priority = p.Restore
+	}
+	if j.Priority == "" {
+		j.Priority = plan.Normal
+	}
+	if j.RetryLimit > 0 {
+		j.DelaySeconds = p.DelaySeconds
+		if j.DelaySeconds == 0 {
+			j.DelaySeconds = 60
+		}
+	}
+}
+
+func sameWork(j job.Job, other job.Job) bool {
+	if j.Capture() {
+		return other.Capture() && other.PlanID == j.PlanID
+	}
+	return j.Action == other.Action && j.RouteKind == other.RouteKind && j.Point == other.Point && j.Path == other.Path && j.Parent == other.Parent &&
+		j.LockSet == other.LockSet && j.Target == other.Target && j.Folder == other.Folder && j.MessageKey == other.MessageKey
+}
+
+// Never evict active jobs or the previews they depend on. Keep 100
+// history rows and refuse excess work when every row is reserved.
+func enqueue(s *job.State, j job.Job, allowWaiting bool) error {
+	reserved := map[string]bool{}
+	for _, other := range s.Jobs {
+		if other.PinnedRun() {
+			reserved[other.ID] = true
+		}
+		if !other.Active() {
+			continue
+		}
+		if !allowWaiting || sameWork(j, other) {
+			return refuse.Busy
+		}
+		if j.UID != 0 && other.UID == j.UID && other.Pending() {
+			return refuse.Busy
+		}
+		if j.Point != "" && other.State == "Running" && other.Stage == "retention" {
+			return refuse.Busy
+		}
+		reserved[other.ID] = true
+		if other.Parent != "" {
+			reserved[other.Parent] = true
+		}
+	}
+	if j.Parent != "" {
+		reserved[j.Parent] = true
+	}
+	jobs := slices.Clone(s.Jobs)
+	if len(jobs) >= 100 {
+		i := len(jobs) - 1
+		for i >= 0 && reserved[jobs[i].ID] {
+			i--
+		}
+		if i < 0 {
+			return refuse.Busy
+		}
+		jobs = slices.Delete(jobs, i, i+1)
+	}
+	s.Jobs = append([]job.Job{j}, jobs...)
+	return nil
+}
+
+// Called with the tenant lock held. Cancelling a waiting job must not
+// interrupt a different operation already running for the account.
+func (t *Tenant) changeJob(s job.State, q Request, uid uint32, now time.Time) error {
+	i := s.JobIndex(q.ID)
+	if i < 0 || !s.Jobs[i].Active() {
+		return refuse.Missing
+	}
+	s.Jobs = slices.Clone(s.Jobs)
+	j := &s.Jobs[i]
+	if uid != 0 && (q.Action != "cancel" || !t.ownsJob(uid, *j)) {
+		return refuse.Denied
+	}
+	if q.Action == "cancel" {
+		if j.State == "Running" {
+			if t.cancel == nil || committing(*j) {
+				return refuse.Busy
+			}
+			t.cancel()
+			return nil
+		}
+		j.State = "Cancelled"
+		j.DBUser = nil
+		j.Finished = now
+		j.Paused = false
+		j.RetryAt = time.Time{}
+	} else {
+		if !j.Pending() {
+			return refuse.Busy
+		}
+		switch q.Action {
+		case "priority":
+			if !q.Priority.Valid() || q.Priority == "" {
+				return refuse.Invalid
+			}
+			j.Priority = q.Priority
+		case "pauseJob":
+			j.Paused = true
+		case "resumeJob":
+			j.Paused = false
+		case "retryNow":
+			if j.State != "Retrying" || j.Paused {
+				return refuse.Invalid
+			}
+			j.RetryAt = now
+		default:
+			return refuse.Invalid
+		}
+	}
+	return t.save(s)
+}
+
+// Each 15 minutes spent waiting raises a job one level. Once at high
+// priority, the oldest ready job wins, irrespective of its initial class.
+func rank(j job.Job, now time.Time) int {
+	level := 1
+	if j.Priority == plan.High {
+		level = 2
+	} else if j.Priority == plan.Low {
+		level = 0
+	}
+	since := j.Created
+	if j.RetryAt.After(since) {
+		since = j.RetryAt
+	}
+	return min(2, level+max(0, int(now.Sub(since)/(15*time.Minute))))
+}
+
+const queuePath = system.DataDir + "/queue.json"
+
+func loadLimits() (plan.QueueLimits, error) {
+	var l plan.QueueLimits
+	if err := system.Private(queuePath, false); errors.Is(err, os.ErrNotExist) {
+		return plan.QueueLimits{Workers: 2, BackupWorkers: 2}, nil
+	} else if err != nil {
+		return l, err
+	}
+	f, err := os.Open(queuePath)
+	if err != nil {
+		return l, err
+	}
+	defer f.Close()
+	if err = system.ReadJSON(f, &l); err != nil || !l.Valid() {
+		return l, refuse.Invalid
+	}
+	return l, nil
+}
+
+type queueItem struct {
+	Account string
+	Job     job.Job
+	Slow    bool
+	uid     uint32
+}
+type queueView struct {
+	Critical int
+	Limits   plan.QueueLimits
+	Items    []queueItem
+	Warnings []queueWarning
+}
+
+type queueWarning struct {
+	Account  string
+	LastFull time.Time
+	Hours    int
+}
+
+func queueWarnings(tenants map[string]*Tenant, now time.Time) []queueWarning {
+	var warnings []queueWarning
+	for name, t := range tenants {
+		if t.repo.Held != nil {
+			continue
+		}
+		state := t.view()
+		hours := state.QueuePolicy.StaleHours
+		if hours <= 0 {
+			continue
+		}
+		var latest time.Time
+		for _, pt := range state.Points {
+			if !pt.Partial && pt.Time.After(latest) {
+				latest = pt.Time
+			}
+		}
+		if latest.IsZero() || now.Sub(latest) >= time.Duration(hours)*time.Hour {
+			warnings = append(warnings, queueWarning{name, latest, hours})
+		}
+	}
+	slices.SortFunc(warnings, func(a, b queueWarning) int { return cmp.Compare(a.Account, b.Account) })
+	return warnings
+}
+
+func queueItems(tenants map[string]*Tenant, now time.Time) []queueItem {
+	var rows []queueItem
+	for name, t := range tenants {
+		state := t.view()
+		for _, j := range state.Jobs {
+			if j.Pending() && !released(j) {
+				j.Stage = "sharedStart"
+			}
+			if hooks.AfterPending(j) {
+				// The operation is finished, but its worker slot is still occupied.
+				j.State, j.Stage = "Running", "afterHook"
+			}
+			if !j.Active() {
+				continue
+			}
+			uid := j.UID
+			j.UID = 0
+			j.Grant = ""
+			j.DBStamp = ""
+			j.CloneBinding = ""
+			j.LockSet = ""
+			j.DNS = nil
+			j.Cron = nil
+			j.SSL, j.SSLUndoHash = nil, ""
+			j.DBUser = nil
+			j.FTP, j.FTPUndoHash = nil, ""
+			j.Mailbox = nil
+			j.Routing = nil
+			j.Forward, j.ForwardKinds = nil, job.ForwardGrants{}
+			j.DNSUndoHash = ""
+			if j.Action != "clone" {
+				j.Target = ""
+			}
+			j.Path, j.Folder, j.Result, j.MessageKey, j.CleanupUser = "", "", "", "", ""
+			rows = append(rows, queueItem{Account: name, Job: j, Slow: j.Slow(state.QueuePolicy, now), uid: uid})
+		}
+	}
+	slices.SortFunc(rows, func(a, b queueItem) int {
+		x, y := a.Job, b.Job
+		order := func(j job.Job) int {
+			switch {
+			case j.State == "Running":
+				return 0
+			case j.Paused:
+				return 5
+			case !ready(j, now):
+				return 4
+			default:
+				return 3 - rank(j, now)
+			}
+		}
+		if n := cmp.Compare(order(x), order(y)); n != 0 {
+			return n
+		}
+		if order(x) == 4 {
+			if n := x.RetryAt.Compare(y.RetryAt); n != 0 {
+				return n
+			}
+		}
+		if n := x.Created.Compare(y.Created); n != 0 {
+			return n
+		}
+		return cmp.Compare(x.ID, y.ID)
+	})
+	return rows
+}
+
+func (s *Service) queueAction(q Request, uid uint32) (Result, error) {
+	if uid != 0 {
+		return Result{}, refuse.Denied
+	}
+	critical := s.monitorView(time.Now()).Critical
+	s.queueMu.Lock()
+	defer s.queueMu.Unlock()
+	if q.Action == "queueLimits" {
+		if !q.Limits.Valid() {
+			return Result{}, refuse.Invalid
+		}
+		if err := system.WriteJSON(queuePath, q.Limits); err != nil {
+			return Result{}, err
+		}
+		s.limits = q.Limits
+		s.signal()
+		if !q.Limits.Paused {
+			s.orphans.signal()
+		}
+	}
+	tenants, now := s.registry(), time.Now()
+	return Result{Queue: &queueView{Critical: critical, Limits: s.limits, Items: queueItems(tenants, now), Warnings: queueWarnings(tenants, now)}}, nil
+}
+
+func (s *Service) work(ctx context.Context) {
+	var workers sync.WaitGroup
+	defer workers.Wait()
+	running := make(map[*Tenant]runningJob)
+	var wholeWorker string
+	done := make(chan *Tenant, plan.MaxWorkers)
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	var nextSweep time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.wake:
+		case t := <-done:
+			if t == nil {
+				wholeWorker = ""
+			} else {
+				delete(running, t)
+			}
+		case <-timer.C:
+		}
+		now := time.Now()
+		tenants := s.registry()
+		sweep := !now.Before(nextSweep)
+		if sweep {
+			s.factors.expire(now)
+			nextSweep = now.Add(time.Minute)
+		}
+		for _, t := range tenants {
+			if t.repo.Held != nil {
+				continue
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			if sweep {
+				t.expire(now)
+			}
+			if err := t.request(Request{Action: "scheduled", Enqueue: true}, 0, "Administrator", now); err != nil && !errors.Is(err, refuse.Busy) {
+				log.Printf("schedule: %v", err)
+			}
+		}
+		s.queueMu.Lock()
+		limits := s.limits
+		next := nextSweep
+		captures := 0
+		creating := false
+		for tenant, job := range running {
+			creating = creating || tenant.repo.Held != nil
+			if job.capture {
+				captures++
+			}
+		}
+		used := len(running)
+		if wholeWorker != "" {
+			used++
+		}
+		if id, run := s.advanceRuns(ctx, now, wholeWorker, used < limits.Workers, limits.Paused); run != nil {
+			wholeWorker = id
+			used++
+			workers.Go(func() {
+				survive("shared job", run)
+				select {
+				case done <- nil:
+				case <-ctx.Done():
+				}
+			})
+		}
+		for _, row := range queueItems(tenants, now) {
+			t, j := tenants[row.Account], row.Job
+			if limits.Paused || used >= limits.Workers || ctx.Err() != nil {
+				break
+			}
+			if _, exists := running[t]; exists || j.Paused || !j.Pending() {
+				continue
+			}
+			if j.RetryAt.After(now) {
+				if j.RetryAt.Before(next) {
+					next = j.RetryAt
+				}
+				continue
+			}
+			if creating && t.repo.Held != nil {
+				continue
+			}
+			if j.UsesBackupWorker() && captures >= limits.BackupWorkers || !guestMayRun(row.uid, limits.Workers, running) {
+				continue
+			}
+			run, err := t.claim(ctx, j.ID, now)
+			if err != nil {
+				log.Printf("queue admission: %v", err)
+				continue
+			}
+			if run == nil {
+				continue
+			}
+			creating = creating || t.repo.Held != nil
+			running[t] = runningJob{j.UsesBackupWorker(), row.uid}
+			used++
+			if j.UsesBackupWorker() {
+				captures++
+			}
+			workers.Go(func() {
+				survive("job "+j.ID, run)
+				select {
+				case done <- t:
+				case <-ctx.Done():
+				}
+			})
+		}
+		for _, t := range tenants {
+			if _, exists := running[t]; exists || limits.Paused || used >= limits.Workers || !t.comingBack() {
+				continue
+			}
+			running[t] = runningJob{}
+			used++
+			workers.Go(func() {
+				survive("return of "+t.repo.Name, func() { s.finishReturn(ctx, t) })
+				select {
+				case done <- t:
+				case <-ctx.Done():
+				}
+			})
+		}
+		s.queueMu.Unlock()
+		timer.Reset(time.Until(next))
+	}
+}
+
+func (t *Tenant) checkpoint(j job.Job) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if j.Grant != "" && !t.liveGrant(j) {
+		return refuse.Denied
+	}
+	state := t.state
+	i := state.JobIndex(j.ID)
+	if i < 0 || state.Jobs[i].State != "Running" {
+		return refuse.Denied
+	}
+	state.Jobs = slices.Clone(state.Jobs)
+	state.Jobs[i] = j
+	// Consume reviews even if a later undo recreates exactly the same rules.
+	if j.Stage == "applyRouting" {
+		state.RoutingEpoch = maps.Clone(state.RoutingEpoch)
+		if state.RoutingEpoch == nil {
+			state.RoutingEpoch = make(map[plan.RouteKind]string)
+		}
+		state.RoutingEpoch[j.RouteKind] = j.ID
+	}
+	return t.save(state)
+}

@@ -1,0 +1,202 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"thebackup/internal/access"
+	"thebackup/internal/account"
+	"thebackup/internal/refuse"
+	"thebackup/internal/storage"
+	"thebackup/internal/system"
+)
+
+type Candidate struct {
+	Name     string
+	Reseller string
+}
+type Destination struct {
+	Name, Type string
+}
+
+// Published maps are immutable. Enrolment replaces the map once, after
+// repository creation. Other accounts can continue serving requests.
+func (s *Service) registry() map[string]*Tenant {
+	s.registryMu.Lock()
+	defer s.registryMu.Unlock()
+	return s.tenants
+}
+
+func (s *Service) discover() (Result, error) {
+	var res Result
+	dests, err := storage.Profiles()
+	if err != nil {
+		return res, err
+	}
+	res.GroupProfiles = make(map[string]string, len(dests))
+	for label, addr := range dests {
+		res.GroupProfiles[label] = system.ReviewDigest([]string{label, addr})
+		kind, _, _ := strings.Cut(addr, ":")
+		if filepath.IsAbs(addr) {
+			kind = "local"
+		}
+		res.Destinations = append(res.Destinations, Destination{label, strings.ToUpper(kind)})
+	}
+	files, err := os.ReadDir("/var/cpanel/users")
+	if err != nil {
+		return res, err
+	}
+	res.ResellerApprovals = make(map[string]string)
+	policy := s.resellers.snapshot()
+	res.Rights = policy.Rights(account.Account{}, false)
+	owners := make(map[string]account.Identity)
+	existing := s.registry()
+	for _, file := range files {
+		name := file.Name()
+		if !file.Type().IsRegular() || existing[name] != nil {
+			continue
+		}
+		who, owner, err := account.Identify(name)
+		if err != nil {
+			continue
+		}
+		if owner != "root" && owner != name {
+			reseller, known := owners[owner]
+			if !known {
+				reseller, _, _ = account.Identify(owner)
+				owners[owner] = reseller
+			}
+			if reseller.UID != 0 && reseller.UID != who.UID {
+				res.ResellerApprovals[name] = policy.EnrollmentApproval(who, reseller)
+			}
+		}
+		if res.ResellerApprovals[name] == "" {
+			owner = ""
+		}
+		res.Candidates = append(res.Candidates, Candidate{name, owner})
+	}
+	return res, nil
+}
+
+func (s *Service) provision(ctx context.Context, q Request) error {
+	if !system.Username.MatchString(q.Account) {
+		return refuse.Invalid
+	}
+	lock, err := system.Acquire("enrol.lock")
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if s.registry()[q.Account] != nil {
+		return refuse.Busy
+	}
+	dests, err := storage.Profiles()
+	if err != nil {
+		return err
+	}
+	base, ok := dests[q.Destination]
+	if !ok {
+		return refuse.Invalid
+	}
+	if q.Approval != "" && q.Approval != system.ReviewDigest([]string{q.Destination, base}) {
+		return refuse.StorageChanged
+	}
+	a, err := enrollment(q.Account, strings.TrimSuffix(base, "/")+"/"+q.Account, q.Reseller)
+	if err != nil {
+		return err
+	}
+	if a.Reseller != nil && q.ResellerApproval != s.resellers.snapshot().EnrollmentApproval(a.Identity, *a.Reseller) {
+		return access.ResellerChanged
+	}
+	if used, err := usedBefore(a.Name); err != nil {
+		return err
+	} else if used {
+		a.Repo += "-" + a.ID
+	}
+	a.Open = !q.Encrypted
+	if err = storage.PrepareStorage(base); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if err = storage.Initialise(ctx, a); err != nil {
+		return err
+	}
+	return s.reloadTenant(q.Account)
+}
+
+// Startup, enrolment and vault activation must attach the same server policies.
+func (s *Service) managedTenant(r storage.Repository) (*Tenant, error) {
+	t, err := openTenant(r)
+	if err != nil {
+		return nil, err
+	}
+	t.resellers = &s.resellers
+	t.groups = &s.groups
+	t.conditions = &s.conditions
+	t.hooks = &s.hooks
+	t.monitors = &s.monitors
+	return t, nil
+}
+
+func (s *Service) reloadTenant(name string) error {
+	a, err := account.LoadAccount(name)
+	if err != nil {
+		return err
+	}
+	r, err := storage.For(a)
+	if err != nil {
+		return err
+	}
+	t, err := s.managedTenant(r)
+	if err != nil {
+		return err
+	}
+	s.registryMu.Lock()
+	defer s.registryMu.Unlock()
+	updated := maps.Clone(s.tenants)
+	updated[name] = t
+	s.tenants = updated
+	s.newAccounts.signal()
+	return nil
+}
+
+func Enrol(ctx context.Context, name, repo string, allowReseller, encrypt bool) error {
+	a, err := enrollment(name, repo, allowReseller)
+	if err != nil {
+		return err
+	}
+	a.Open = !encrypt
+	return storage.Initialise(ctx, a)
+}
+
+func enrollment(name, repo string, allowReseller bool) (account.Account, error) {
+	if !system.ValidRepo(repo) {
+		return account.Account{}, refuse.Invalid
+	}
+	who, details, err := account.InspectAccount(name)
+	if err != nil {
+		return account.Account{}, err
+	}
+	owner := details.Owner
+	a := account.Account{Identity: who, Repo: repo, ID: system.Token(), Domain: details.Domain}
+	if allowReseller {
+		if owner == "root" || owner == name {
+			return account.Account{}, errors.New("no reseller owns this account")
+		}
+		res, _, err := account.Identify(owner)
+		if err != nil {
+			return account.Account{}, err
+		}
+		a.Reseller = &res
+	}
+	if !a.ValidReseller() {
+		return account.Account{}, refuse.Invalid
+	}
+	return a, nil
+}

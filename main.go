@@ -1,13 +1,13 @@
+// Command thebackup backs up and restores cPanel accounts. It is the service,
+// the program behind the pages and the command line in one.
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/cgi"
 	"os"
@@ -16,15 +16,25 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"time"
+
+	"thebackup/internal/account"
+	"thebackup/internal/clone"
+	"thebackup/internal/files"
+	"thebackup/internal/plan"
+	"thebackup/internal/recovery"
+	"thebackup/internal/refuse"
+	"thebackup/internal/service"
+	"thebackup/internal/storage"
+	"thebackup/internal/system"
+	"thebackup/internal/update"
 )
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		if errors.Is(err, changed) {
+		if errors.Is(err, files.Changed) {
 			os.Exit(4)
 		}
-		if errors.Is(err, omitted) {
+		if errors.Is(err, system.Omitted) {
 			os.Exit(3)
 		}
 		fmt.Fprintln(os.Stderr, err)
@@ -38,27 +48,27 @@ func run(args []string) error {
 	}
 	switch args[0] {
 	case "version":
-		fmt.Println(version)
+		fmt.Println(system.Version)
 		return nil
 	case "panel":
 		u, err := user.Current()
 		if err != nil || u.Username != os.Getenv("REMOTE_USER") {
-			return denied
+			return refuse.Denied
 		}
-		return cgi.Serve(http.HandlerFunc(panel))
+		return cgi.Serve(http.HandlerFunc(service.ServePanel))
 	case "file-worker":
-		return runFileWorker(args)
+		return files.RunFileWorker(args)
 	case "extract":
 		if os.Geteuid() == 0 || len(args) != 4 {
-			return denied
+			return refuse.Denied
 		}
-		return extract(os.Stdin, args[1], args[2], args[3])
+		return system.Extract(os.Stdin, args[1], args[2], args[3])
 	case "ctl":
-		body, err := controlBody(args[1:])
+		body, err := service.ControlBody(args[1:])
 		if err != nil {
 			return err
 		}
-		resp, err := call(context.Background(), body, "")
+		resp, err := service.Call(context.Background(), body, "")
 		if err != nil {
 			return err
 		}
@@ -72,11 +82,11 @@ func run(args []string) error {
 		return nil
 	}
 	if os.Geteuid() != 0 {
-		return denied
+		return refuse.Denied
 	}
 	syscall.Umask(0077)
-	for _, p := range []string{configDir, dataDir} {
-		if err := private(p, true); err != nil {
+	for _, p := range []string{system.ConfigDir, system.DataDir} {
+		if err := system.Private(p, true); err != nil {
 			return err
 		}
 	}
@@ -84,36 +94,36 @@ func run(args []string) error {
 	defer stop()
 	switch args[0] {
 	case "update":
-		return updateCommand(ctx, args[1:])
+		return update.Command(ctx, args[1:])
 	case "clone-receive", "clone-allow", "clone-deny", "clone-add", "clone-disable", "clone-status", "clone-resolve":
-		return cloneCLI(ctx, args)
+		return clone.Command(ctx, args)
 	case "reset-root-mfa":
 		if len(args) != 2 || args[1] != "--confirm-lost-device" {
-			return invalid
+			return refuse.Invalid
 		}
-		return resetRootFactor()
+		return service.ResetRootFactor()
 	case "serve", "enrol", "enrol-directory", "add-copy":
 		lockName := "enrol.lock"
 		if args[0] == "serve" {
 			lockName = "serve.lock"
 		}
-		lock, err := acquire(lockName)
+		lock, err := system.Acquire(lockName)
 		if err != nil {
 			return err
 		}
 		defer lock.Close()
 		if args[0] == "serve" {
 			if len(args) == 1 {
-				return serve(ctx, nil)
+				return service.Serve(ctx, nil)
 			}
 			outside := func(name string) bool {
 				name = strings.TrimPrefix(name, "+")
-				return name == "root" || !username.MatchString(name)
+				return name == "root" || !system.Username.MatchString(name)
 			}
 			if len(args) < 3 || args[1] != "--pilot" || slices.ContainsFunc(args[2:], outside) {
-				return invalid
+				return refuse.Invalid
 			}
-			return serve(ctx, args[2:])
+			return service.Serve(ctx, args[2:])
 		}
 		encrypt := args[len(args)-1] == "--encrypt"
 		if encrypt {
@@ -121,45 +131,45 @@ func run(args []string) error {
 		}
 		if args[0] == "add-copy" {
 			if len(args) != 4 {
-				return invalid
+				return refuse.Invalid
 			}
-			return addCopy(ctx, args[1], args[2], args[3], encrypt)
+			return storage.AddCopy(ctx, args[1], args[2], args[3], encrypt)
 		}
 		if args[0] == "enrol-directory" {
 			if len(args) != 4 {
-				return invalid
+				return refuse.Invalid
 			}
-			return enrolDirectory(ctx, args[1], args[2], args[3], encrypt)
+			return storage.EnrolDirectory(ctx, args[1], args[2], args[3], encrypt)
 		}
 		if len(args) != 3 && (len(args) != 4 || args[3] != "--reseller") {
-			return invalid
+			return refuse.Invalid
 		}
-		return enrol(ctx, args[1], args[2], len(args) == 4, encrypt)
+		return service.Enrol(ctx, args[1], args[2], len(args) == 4, encrypt)
 	case "recovery":
-		return recoveryCommand(ctx, args[1:])
+		return recovery.Command(ctx, args[1:])
 	case "vault":
-		return vault(ctx, args[1:])
+		return recovery.Vault(ctx, args[1:])
 	case "locked-sets", "locked-points", "recover-locked":
-		return protectedCommand(ctx, args)
+		return storage.ProtectedCommand(ctx, args)
 	case "points", "recover", "archive", "restore-missing":
 		if len(args) < 2 {
-			return invalid
+			return refuse.Invalid
 		}
-		a, err := loadAccount(args[1])
+		a, err := account.LoadAccount(args[1])
 		if err != nil {
 			return err
 		}
-		r, err := repository(a)
+		r, err := storage.For(a)
 		if err != nil {
 			return err
 		}
-		var format archiveFormat
+		var format plan.ArchiveFormat
 		if args[0] == "archive" && len(args) >= 4 {
 			switch args[len(args)-1] {
 			case "--tar":
-				format = plainTar
+				format = plan.PlainTar
 			case "--gzip":
-				format = gzipTar
+				format = plan.GzipTar
 			}
 			if format != "" {
 				args = args[:len(args)-1]
@@ -169,13 +179,13 @@ func run(args []string) error {
 		if args[0] == "restore-missing" {
 			if len(args) >= 6 && args[len(args)-2] == "--accept-conditions" {
 				accepted = args[len(args)-1]
-				if !digest.MatchString(accepted) {
-					return invalid
+				if !system.Digest.MatchString(accepted) {
+					return refuse.Invalid
 				}
 				args = args[:len(args)-2]
 			}
 			if a.Directory != "" || len(args) < 4 || len(args) > 5 || args[len(args)-1] != "--confirm-new-account" {
-				return invalid
+				return refuse.Invalid
 			}
 			args = args[:len(args)-1]
 		}
@@ -184,83 +194,57 @@ func run(args []string) error {
 			match := false
 			for _, cp := range a.Copies {
 				if cp.Label == label {
-					r = r.secondary(cp)
+					r = r.Secondary(cp)
 					match = true
 					break
 				}
 			}
 			if !match {
-				return missing
+				return refuse.Missing
 			}
 			args = args[:len(args)-1]
 		}
-		if err = private(r.Key, false); err != nil {
+		if err = system.Private(r.Key, false); err != nil {
 			return err
 		}
 		if args[0] == "points" {
 			if len(args) != 2 {
-				return invalid
+				return refuse.Invalid
 			}
-			pts, err := r.snapshots(ctx)
+			pts, err := r.Snapshots(ctx)
 			if err != nil {
 				return err
 			}
 			return json.NewEncoder(os.Stdout).Encode(pts)
 		}
 		if args[0] == "restore-missing" {
-			return r.restoreMissing(ctx, args[2], accepted)
+			return service.RestoreMissing(ctx, r, args[2], accepted)
 		}
 		if len(args) != 3 {
-			return invalid
+			return refuse.Invalid
 		}
 		if args[0] == "archive" {
-			pts, err := r.snapshots(ctx)
+			pts, err := r.Snapshots(ctx)
 			if err != nil {
 				return err
 			}
-			pt, ok := findPoint(pts, args[2])
+			pt, ok := storage.FindPoint(pts, args[2])
 			if !ok {
-				return missing
+				return refuse.Missing
 			}
-			dest, err := r.exportArchive(ctx, pt, format)
+			dest, err := r.ExportArchive(ctx, pt, format)
 			if err != nil {
 				return err
 			}
 			fmt.Println(dest)
 			return nil
 		}
-		dest, err := r.recover(ctx, args[2])
+		dest, err := r.Recover(ctx, args[2])
 		if err != nil {
 			return err
 		}
 		fmt.Println(dest)
 		return nil
 	}
-	return invalid
-}
-
-func call(ctx context.Context, body io.Reader, panelID string) (*http.Response, error) {
-	data, err := io.ReadAll(io.LimitReader(body, 16385))
-	if err != nil || len(data) > 16384 {
-		return nil, invalid
-	}
-	req, err := http.NewRequestWithContext(ctx, "POST", "http://localhost/", bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-	if panelID != "" {
-		req.Header.Set("X-TheBackup-Panel", panelID)
-	}
-	tr := http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		for {
-			c, err := new(net.Dialer).DialContext(ctx, "unix", socket)
-			// The waiting line is full. Somebody else may be flooding it.
-			if !errors.Is(err, syscall.EAGAIN) || !pauseFor(ctx, 5*time.Millisecond) {
-				return c, err
-			}
-		}
-	}}
-	return tr.RoundTrip(req)
+	return refuse.Invalid
 }

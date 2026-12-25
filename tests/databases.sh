@@ -10,8 +10,9 @@ for image in mariadb:10.11 mysql:8.0; do
  arch=$(docker image inspect "$image" --format '{{.Architecture}}')
  [[ $arch = amd64 || $arch = arm64 ]]
  export CGO_ENABLED=0 GOOS=linux GOARCH="$arch"
- go test -c -o "$temp/suite" .
- mounts=(-v "$temp/suite:/suite:ro" -v "$PWD/tests:/tests:ro")
+ mkdir -p "$temp/suites"
+ go test -c -o "$temp/suites/" ./internal/database
+ mounts=(-v "$temp/suites:/suites:ro" -v "$PWD/tests:/tests:ro")
  script=database-client
  if [[ "$image" = mariadb:* ]]; then
    script=database-queue

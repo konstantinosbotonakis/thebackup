@@ -88,17 +88,27 @@ A separate drill uses two containers. Only the test repositories and a separatel
 
 ## Find your way in the code
 
-Every request arrives in `http.go` and goes through one table in `actions.go`, which lists all actions and who may use them. `actions_test.go` repeats the list for customers, so no action opens to them by accident.
+`main.go` reads the command line. Everything else is in `internal`, one folder per topic. Go refuses to build when two folders need each other, so each one only uses folders above or beside it in this table.
 
-| File | What it holds |
+| Folder | What it holds |
 | --- | --- |
-| `request.go`, `result.go` | What a page sends and what it gets back |
-| `account_actions.go`, `account_status.go` | Actions of one account, and what each caller may see of it |
-| `queue.go`, `execution.go`, `fairness.go` | Which job runs next, how it runs, and limits between accounts |
-| `errors.go` | Errors that people can act on. Each one carries its own HTTP status |
-| `repository.go`, `storage*.go`, `archive.go` | The backup engine, storage places and packages |
-| `mail*.go`, `database*.go`, `dns*.go`, `cron*.go`, `ssl*.go`, `ftp*.go`, `forward*.go` | One topic each |
-| `panel/`, `packaging/`, `tests/` | The pages, the installer and the Linux test suites |
+| `refuse` | Errors that people can act on, each with its own HTTP status |
+| `system` | Private files, paths, free space, and work as another Linux user |
+| `plan` | What to back up, when, and how long to keep it |
+| `account` | The accounts of the server, and calls to cPanel |
+| `storage` | The backup engine, and storage on the server, over SFTP and on S3 |
+| `job` | The state of an account, its jobs, and which backups expire |
+| `files`, `cron`, `dns`, `ssl`, `ftp`, `mail`, `database` | Restoring one kind of data each |
+| `capture` | Collecting everything that belongs to a backup |
+| `groups` | Shared jobs, and the filters that choose their accounts |
+| `access`, `mfa` | Permissions, conditions, notices and two-step verification |
+| `clone`, `hooks`, `monitor`, `update` | The standby server, your own programs, warnings and new versions |
+| `history`, `recovery` | Earlier accounts with the same name, and moving to a new server |
+| `service` | Everything that runs: requests, permissions, the queue and the schedules |
+
+Outside `internal`, `panel` holds the pages with their texts, `packaging` the installer and `tests` the container tests.
+
+A request arrives in `internal/service/http.go` and goes through one table in `actions.go`, which lists all actions and who may use them. `actions_test.go` repeats the list for customers, so no action opens to them by accident. `queue.go`, `execution.go` and `fairness.go` decide which job runs next, how it runs, and the limits between accounts.
 
 ## Languages
 

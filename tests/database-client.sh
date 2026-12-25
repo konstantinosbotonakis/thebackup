@@ -37,7 +37,7 @@ GRANT ALTER,CREATE,CREATE TEMPORARY TABLES,DELETE,DROP,INDEX,INSERT,LOCK TABLES,
 SQL
 "$dump" -u root --skip-comments --single-transaction alice_live >/tmp/original.sql
 "$db" -u root -e "UPDATE alice_live.inventory SET name='modified' WHERE id=1"
-TEST_DATABASE_CLIENT=1 /suite -test.v -test.run '^TestSQLImport$'
+TEST_DATABASE_CLIENT=1 bash /tests/go.sh database TestSQLImport
 test "$("$db" -u root -N -e 'SELECT name FROM alice_live.inventory WHERE id=1')" = modified
 test "$("$db" -u root -N -e 'SHOW TABLES FROM bob_live')" = ''
 echo 'PASS: original and sibling databases unchanged'

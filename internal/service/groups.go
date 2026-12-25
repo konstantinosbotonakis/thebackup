@@ -1,0 +1,434 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"log"
+	"maps"
+	"slices"
+	"sync"
+	"time"
+
+	"thebackup/internal/account"
+	"thebackup/internal/clone"
+	"thebackup/internal/groups"
+	"thebackup/internal/job"
+	"thebackup/internal/plan"
+	"thebackup/internal/refuse"
+	"thebackup/internal/storage"
+	"thebackup/internal/system"
+)
+
+// Group definitions are immutable after publication. An account stores
+// only its queue receipt and the version that authorised the request.
+type groupStore struct {
+	filters []groups.SavedFilter
+	mu      sync.Mutex
+	jobs    []groups.GroupJob
+	wake    chan struct{}
+}
+
+func (gs *groupStore) snapshot() []groups.GroupJob {
+	gs.mu.Lock()
+	defer gs.mu.Unlock()
+	return gs.jobs
+}
+
+func (gs *groupStore) publish(jobs []groups.GroupJob) error {
+	if err := (groups.Book{Schema: 1, Filters: gs.filters, Jobs: jobs}).Save(system.ConfigDir); err != nil {
+		return err
+	}
+	gs.jobs = jobs
+	return nil
+}
+
+func (gs *groupStore) update(g groups.GroupJob, remove bool) error {
+	gs.mu.Lock()
+	defer gs.mu.Unlock()
+	if !remove {
+		// Pausing an existing job is always possible even if its storage
+		// profile is no longer available.
+		old, err := groups.FindGroup(gs.jobs, g.Plan.ID)
+		pausing := err == nil && g.Plan.Disabled && g.Enrol == old.Enrol && g.Profile == old.Profile && g.Filter.Status == old.Filter.Status
+		if !pausing {
+			if err = bindProfile(&g); err != nil {
+				return err
+			}
+		}
+	}
+	jobs, err := groups.ChangeGroup(gs.jobs, g, remove, gs.filters...)
+	if err != nil {
+		return err
+	}
+	// The vault takes the same lock while linking its configuration files.
+	lock, err := system.Acquire("enrol.lock")
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err = gs.publish(jobs); err != nil {
+		return err
+	}
+	select {
+	case gs.wake <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+func (s *Service) groupAction(ctx context.Context, q Request, uid uint32) (Result, error) {
+	var res Result
+	if uid != 0 {
+		return res, refuse.Denied
+	}
+	if q.Action == "groupRuns" {
+		res.GroupRuns = s.runHistory()
+		return res, nil
+	}
+	if q.Action == "groupProfiles" {
+		dests, err := storage.Profiles()
+		if err != nil {
+			return res, err
+		}
+		res.GroupProfiles = make(map[string]string, len(dests))
+		for name, path := range dests {
+			res.GroupProfiles[name] = system.ReviewDigest([]string{name, path})
+		}
+		return res, nil
+	}
+	if q.Action == "groupJobs" {
+		book := s.groups.book()
+		res.Groups = slices.Clone(book.Jobs)
+		for i, g := range res.Groups {
+			if g.Report != nil && g.Report.Time.IsZero() {
+				res.Groups[i].Report = nil
+			}
+		}
+		res.Filters = book.Entries()
+		return res, nil
+	}
+	if q.Group == nil {
+		return res, refuse.Invalid
+	}
+	g := *q.Group
+	switch q.Action {
+	case "saveGroup", "removeGroup":
+		if q.Action == "saveGroup" && g.Clone != nil && !g.Plan.Disabled {
+			if _, err := clone.Destination(g); err != nil {
+				return res, err
+			}
+			if q.Confirmation != g.Clone.Peer {
+				return res, groups.CloneInvalid
+			}
+		}
+		return res, s.groups.update(g, q.Action == "removeGroup")
+	case "runGroup":
+		saved, err := groups.FindGroup(s.groups.snapshot(), g.Plan.ID)
+		if err != nil || saved.Plan.Disabled || saved.Version != g.Version {
+			return res, refuse.GroupChanged
+		}
+		g = saved
+		if g.Clone != nil && q.Confirmation != g.Clone.Peer {
+			return res, groups.CloneInvalid
+		}
+		if err := bindProfile(&g); err != nil {
+			return res, err
+		}
+	case "previewGroup":
+		if g.Clone != nil {
+			saved, err := groups.FindGroup(s.groups.snapshot(), g.Plan.ID)
+			if err != nil || saved.Version != g.Version || saved.Clone == nil || system.ReviewDigest(saved.Clone) != system.ReviewDigest(g.Clone) {
+				return res, refuse.GroupChanged
+			}
+			g = saved
+		}
+		if err := bindProfile(&g); err != nil {
+			return res, err
+		}
+		if err := g.Filter.Bind(s.groups.book().Filters); err != nil {
+			return res, err
+		}
+	default:
+		return res, refuse.Invalid
+	}
+	select {
+	case s.reads <- struct{}{}:
+		defer func() { <-s.reads }()
+	default:
+		return res, refuse.Busy
+	}
+	tenants := s.registry()
+	preview, err := matchAccounts(ctx, tenants, g)
+	if err != nil {
+		return res, err
+	}
+	if q.Action == "previewGroup" {
+		res.GroupPreview = &preview
+		return res, nil
+	}
+	if preview.Approval != q.Approval || len(preview.Members) == 0 {
+		return res, refuse.GroupChanged
+	}
+	return s.dispatchGroup(ctx, tenants, g, preview, groupStart{}, time.Now())
+}
+
+// Keep cPanel reads bounded and ordered. Reuse the same account metadata
+// and lazy quota reading across every before/after pair in an edit.
+func scanFilters(ctx context.Context, tenants map[string]*Tenant, filters []groups.GroupFilter, discover bool) ([]groups.AccountCheck, error) {
+	names, err := groupNames(tenants, discover)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]groups.AccountCheck, len(names))
+	var wg sync.WaitGroup
+	workers := min(4, len(names))
+	for start := range workers {
+		wg.Go(func() {
+			for i := start; i < len(names) && ctx.Err() == nil; i += workers {
+				m, usage, e := sampleAccount(ctx, names[i], tenants[names[i]])
+				row := groups.AccountCheck{Member: m, Results: make([]groups.MatchState, len(filters))}
+				for n, f := range filters {
+					if e != nil {
+						row.Results[n] = groups.Unknown
+						continue
+					}
+					if usage == nil {
+						continue
+					}
+					match, err := f.Matches(m, usage)
+					if err != nil {
+						row.Results[n] = groups.Unknown
+					} else if match {
+						row.Results[n] = groups.Matched
+					}
+				}
+				rows[i] = row
+			}
+		})
+	}
+	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+func matchAccounts(ctx context.Context, tenants map[string]*Tenant, g groups.GroupJob) (groups.Preview, error) {
+	var preview groups.Preview
+	rows, err := scanFilters(ctx, tenants, []groups.GroupFilter{g.Filter}, g.Enrol != "")
+	if err != nil {
+		return preview, err
+	}
+	var identities []account.Identity
+	for _, row := range rows {
+		m := row.Member
+		switch row.Results[0] {
+		case groups.Unknown:
+			preview.Unavailable = append(preview.Unavailable, m.Name)
+		case groups.Matched:
+			if m.New {
+				if preview.NewAccounts == nil {
+					preview.NewAccounts = make(map[string]account.Identity)
+				}
+				preview.NewAccounts[m.Name] = m.Identity
+			}
+			identities = append(identities, m.Identity)
+			preview.Members = append(preview.Members, m)
+		}
+	}
+	preview.Approval = system.ReviewDigest([]any{g.Plan.ID, g.Version, g.Filter, g.Enrol, g.Profile, g.Clone, identities, preview.Members, preview.Unavailable})
+	return preview, nil
+}
+
+func (t *Tenant) queueGroup(g groups.GroupJob, member groups.Member, slot string, now time.Time, run groupRun) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.retired || t.switching || t.repo.Held != nil || t.repo.Directory != "" || g.Plan.Disabled {
+		return refuse.Denied
+	}
+	s := t.state
+	j := job.Job{ID: system.Token(), Action: "backup", Created: now, State: "Queued", PlanID: g.Plan.ID, PlanName: g.Plan.Name, GroupVersion: g.Version, GroupRun: run.ID, GroupGate: run.gate}
+	if slot != "" {
+		if s.GroupSlots[j.PlanID] == slot {
+			if run.ID != "" {
+				return refuse.Busy
+			}
+			return nil
+		}
+		s.GroupSlots = maps.Clone(s.GroupSlots)
+		if s.GroupSlots == nil {
+			s.GroupSlots = map[string]string{}
+		}
+		s.GroupSlots[j.PlanID] = slot
+		j.Action = "scheduled"
+	}
+	if g.Clone != nil {
+		j.Action = "clone"
+		j.Target = g.Clone.Peer
+		if member.Identity != t.repo.Identity {
+			return groups.CloneChanged
+		}
+		j.CloneBinding = system.ReviewDigest([]any{member.Identity, member.Details})
+	}
+	configure(&j, s.QueuePolicy, g.Plan)
+	if err := enqueue(&s, j, true); err != nil {
+		return err
+	}
+	return t.save(s)
+}
+
+// Reserve a scheduled slot before writing any account receipts. A crash
+// during admission aborts that invocation instead of repeating a hook.
+func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant, g groups.GroupJob, preview groups.Preview, start groupStart, now time.Time) (Result, error) {
+	slot := start.slot
+	if g.Clone != nil {
+		if _, err := clone.Destination(g); err != nil {
+			return Result{}, err
+		}
+	}
+	var enrolled []string
+	if len(preview.NewAccounts) > 0 {
+		tenants = maps.Clone(tenants)
+		for _, m := range preview.Members {
+			if !m.New {
+				continue
+			}
+			if ctx.Err() != nil {
+				return Result{}, ctx.Err()
+			}
+			t, err := s.enrolMember(ctx, g, preview.NewAccounts[m.Name], start.parent)
+			if err != nil {
+				continue
+			}
+			tenants[m.Name] = t
+			enrolled = append(enrolled, m.Name)
+		}
+	}
+	gs := &s.groups
+	gs.mu.Lock()
+	defer gs.mu.Unlock()
+	idx := slices.IndexFunc(gs.jobs, func(item groups.GroupJob) bool { return item.Plan.ID == g.Plan.ID && item.Version == g.Version })
+	if idx < 0 || gs.jobs[idx].Plan.Disabled || start.parent != nil && !start.parent.currentParent(gs.jobs) {
+		return Result{}, refuse.GroupChanged
+	}
+	// The vault takes the same lock while linking its configuration files.
+	lock, err := system.Acquire("enrol.lock")
+	if err != nil {
+		return Result{}, err
+	}
+	defer lock.Close()
+	if slot != "" && start.parent == nil {
+		if system.ReviewDigest(gs.jobs[idx].Plan.Times) == slot {
+			return Result{}, refuse.Busy
+		}
+		jobs := slices.Clone(gs.jobs)
+		jobs[idx].Plan.Times = g.Plan.Times
+		if err := gs.publish(jobs); err != nil {
+			return Result{}, err
+		}
+	}
+	run := s.newRun(g, preview, tenants, slot != "", now)
+	run.linkJobs(gs.jobs)
+	if start.parent != nil {
+		run.ParentRun = start.parent.ID
+	}
+	if err := s.runs.save(run); err != nil {
+		return Result{}, err
+	}
+	report := groups.GroupReport{RunID: run.ID, Members: monitorMembers(g, tenants, preview, now), Time: now, Enrolled: enrolled, Matched: len(preview.Members), Unavailable: preview.Unavailable}
+	var batch []BatchResult
+	defer s.signal()
+	defer func() {
+		if run.Phase == "Admitting" {
+			run.Phase, run.Status, run.Blocked = "Blocked", "Interrupted", true
+			run.Counts.Queued = report.Queued
+			s.saveRun(run)
+		}
+	}()
+	for _, m := range preview.Members {
+		if ctx.Err() != nil {
+			return Result{}, ctx.Err()
+		}
+		entry := BatchResult{Account: m.Name}
+		if tenants[m.Name] == nil {
+			entry.Reason = "Could not enrol account. Check the destination and current account details."
+			report.Busy = append(report.Busy, m.Name)
+		} else if err := tenants[m.Name].queueGroup(g, m, slot, now, run); err != nil {
+			entry.Reason = "Could not queue job"
+			if errors.Is(err, refuse.Busy) {
+				entry.Reason = "Already queued or running"
+			}
+			report.Busy = append(report.Busy, m.Name)
+		} else {
+			entry.Queued = true
+			report.Queued++
+		}
+		batch = append(batch, entry)
+	}
+	jobs := slices.Clone(gs.jobs)
+	jobs[idx].Report = &report
+	if err := gs.publish(jobs); err != nil {
+		return Result{}, err
+	}
+	ready := run
+	ready.Counts.Queued, ready.Phase = report.Queued, "Waiting"
+	if err := s.runs.save(ready); err != nil {
+		return Result{}, err
+	}
+	run = ready
+	return Result{RunID: run.ID, Batch: batch}, nil
+}
+
+func (s *Service) groupLoop(ctx context.Context) {
+	ticker := time.NewTimer(time.Minute)
+	defer ticker.Stop()
+	for {
+		for _, g := range s.groups.snapshot() {
+			if ctx.Err() != nil {
+				return
+			}
+			state := job.State{Plans: []plan.BackupPlan{g.Plan}}
+			now := time.Now()
+			if _, due := state.Due(now); !due {
+				continue
+			}
+			g.Plan = state.Plans[0]
+			slot := system.ReviewDigest(g.Plan.Times)
+			tenants := s.registry()
+			preview, err := matchAccounts(ctx, tenants, g)
+			if err == nil {
+				_, err = s.dispatchGroup(ctx, tenants, g, preview, groupStart{slot: slot}, now)
+			}
+			if err != nil && ctx.Err() == nil {
+				log.Printf("group schedule %s: %v", g.Plan.ID, err)
+			}
+		}
+		ticker.Reset(time.Until(s.followJobs(ctx, time.Now())))
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		case <-s.groups.wake:
+		}
+	}
+}
+
+func (t *Tenant) liveGroup(ctx context.Context, j job.Job) (plan.BackupPlan, error) {
+	if t.groups == nil {
+		return plan.BackupPlan{}, refuse.GroupChanged
+	}
+	g, err := groups.FindGroup(t.groups.snapshot(), j.PlanID)
+	if err != nil || g.Version != j.GroupVersion || g.Plan.Disabled {
+		return plan.BackupPlan{}, refuse.GroupChanged
+	}
+	_, match, err := t.matchGroup(ctx, g.Filter)
+	if err != nil {
+		return plan.BackupPlan{}, err
+	}
+	// A quota query can overlap an edit or a pause.
+	latest, err := groups.FindGroup(t.groups.snapshot(), j.PlanID)
+	if !match || err != nil || latest.Plan.Disabled || latest.Version != g.Version {
+		return plan.BackupPlan{}, refuse.GroupChanged
+	}
+	return g.Plan, nil
+}

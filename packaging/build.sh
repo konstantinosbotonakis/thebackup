@@ -12,7 +12,7 @@ cp packaging/restic.mod "$work/restic.mod"
 cp packaging/restic.sum "$work/restic.sum"
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o "$pkg/thebackup" .
 cp packaging/install.json "$work/ui/"
-cp brand/icon.svg "$work/ui/thebackup.svg"
+cp panel/icon.svg "$work/ui/thebackup.svg"
 if tar --version | grep -q bsdtar;then rootowned=(--no-xattrs --uid 0 --gid 0 --uname root --gname root);else rootowned=(--owner=root:0 --group=root:0);fi
 tar "${rootowned[@]}" -czf "$pkg/plugin.tar.gz" -C "$work/ui" install.json thebackup.svg
 for module in golang.org/x/sys golang.org/x/net golang.org/x/term golang.org/x/crypto golang.org/x/text; do

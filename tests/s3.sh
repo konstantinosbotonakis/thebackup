@@ -14,4 +14,4 @@ for n in $(seq 100); do
 done
 if ! kill -0 "$server" 2>/dev/null; then sed "s/$TEST_S3_SECRET/[redacted]/g" /tmp/server.log; exit 1;fi
 if wget -qO /dev/null http://127.0.0.1:19000/; then echo "Missing S3 authentication"; exit 1;fi
-TEST_S3=1 TEST_RESTIC=/restic /suite -test.v -test.run '^TestResticRoundTrip$'
+TEST_S3=1 TEST_RESTIC=/restic bash /tests/go.sh service TestResticRoundTrip

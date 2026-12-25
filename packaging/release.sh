@@ -1,5 +1,5 @@
 #!/bin/bash
-# Publish the version in account.go as a GitHub release. Run it on a clean,
+# Publish the version in internal/system/files.go as a GitHub release. Run it on a clean,
 # pushed main branch after the tests have passed.
 set -euo pipefail
 cd "$(dirname "$0")/.."

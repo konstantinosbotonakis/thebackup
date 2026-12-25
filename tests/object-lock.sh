@@ -3,7 +3,7 @@ set -euo pipefail
 test -e /.dockerenv
 test ! -e /usr/local/cpanel
 test ! -e /lab
-for binary in /thebackup /restic /suite /vgw;do test -x "$binary";done
+for binary in /thebackup /restic /suites/storage.test /suites/job.test /vgw;do test -x "$binary";done
 umask 077
 mkdir -p /lab/{s3,versions,iam} /etc/thebackup /var/lib/thebackup /run/thebackup /usr/local/{thebackup,cpanel/scripts} /var/cpanel/users
 chmod 700 /lab /etc/thebackup /var/lib/thebackup
@@ -16,7 +16,7 @@ trap 'if [[ -n ${pid:-} ]];then kill "$pid";wait "$pid";fi;kill "$server";wait "
 for i in $(seq 100);do if (echo >/dev/tcp/127.0.0.1/19011) 2>/dev/null;then break;fi;sleep .1;done
 kill -0 "$server"
 export TEST_LOCK_LAB=1
-/suite -test.run '^TestLockedProvider$' -test.v
+bash /tests/go.sh storage TestLockedProvider
 export PATH=/usr/local/thebackup:$PATH
 cp /thebackup /usr/local/thebackup/thebackup
 cp /restic /usr/local/thebackup/restic
@@ -85,7 +85,7 @@ setref(){
  thebackup locked-sets alice |perl -MJSON::PP -0777 -ne '
  my $d=decode_json($_);die unless $d->{Default}{Days}==1 && @{$d->{Sets}};print $d->{Sets}[0]{ID}'
 }
-/suite -test.run '^TestAbsentProtectedCapture$' -test.v
+bash /tests/go.sh job TestAbsentProtectedCapture
 original=$(setref)
 snap=$(thebackup locked-points alice "$original"|perl -MJSON::PP -0777 -ne '
  my $s=decode_json($_)->{Set};die unless $s->{Objects}>=5 && @{$s->{Points}}==1;print $s->{Points}[0]{ID}')
@@ -102,7 +102,7 @@ for n in 2 3;do
 done
 thebackup points alice|perl -MJSON::PP -0777 -ne 'die unless @{decode_json($_)}==3;'
 echo 'PASS: automatic expiry kept three protected points under a two-point policy'
-/suite -test.run '^TestHiddenVersions$' -test.v
+bash /tests/go.sh storage TestHiddenVersions
 thebackup locked-sets alice|ORIGINAL="$original" perl -MJSON::PP -0777 -ne '
  my $d=decode_json($_);die unless @{$d->{Sets}}==3 && grep {$_->{ID} eq $ENV{ORIGINAL}} @{$d->{Sets}};'
 
@@ -180,11 +180,11 @@ ctl root "$capture" >/dev/null
 waitjob Failed bob
 test "$(wc -l </lab/captures)" = "$before"
 ctl root "$(printf '{"Action":"attachStorage","Account":"bob","Target":"reserve","Destination":"safe","Approval":"%s"}' "$(revision)")" >/dev/null
-/suite -test.run '^TestLabGovernance$' -test.v
+bash /tests/go.sh storage TestLabGovernance
 ctl root "$capture" >/dev/null
 waitjob Failed bob
 test "$(wc -l </lab/captures)" = "$before"
-/suite -test.run '^TestLabCompliance$' -test.v
+bash /tests/go.sh storage TestLabCompliance
 echo 'PASS: job protection refused missing and downgraded destinations before reading source data'
 echo 'second account' >/lab/account
 ctl root "$capture" >/dev/null

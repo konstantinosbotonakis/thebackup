@@ -1,0 +1,201 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"thebackup/internal/account"
+	"thebackup/internal/job"
+	"thebackup/internal/plan"
+	"thebackup/internal/recovery"
+	"thebackup/internal/refuse"
+	"thebackup/internal/storage"
+	"thebackup/internal/system"
+	"thebackup/internal/testkit"
+)
+
+func TestQueueOrderAndWarnings(t *testing.T) {
+	now := time.Now()
+	task := func(id string, p plan.Priority, age time.Duration) job.Job {
+		return job.Job{ID: id, Priority: p, Created: now.Add(-age), State: "Queued", UID: 12, Path: "private", Target: "private", CleanupUser: "private"}
+	}
+	tenant := &Tenant{state: job.State{QueuePolicy: plan.QueuePolicy{SlowMinutes: 10, StaleHours: 2}, Jobs: []job.Job{
+		task("p", plan.High, time.Hour), task("f", plan.High, time.Hour), task("h", plan.High, time.Minute),
+		task("l", plan.Low, 30*time.Minute), task("n", plan.Normal, 5*time.Minute), task("a", plan.Normal, 5*time.Minute),
+		{ID: "r", State: "Running", Started: now.Add(-10 * time.Minute)}, {ID: "c", State: "Completed"},
+	}, Points: []storage.Point{{Partial: true, Time: now}, {Time: now.Add(-2 * time.Hour)}}}}
+	tenant.state.Jobs[0].Paused = true
+	tenant.state.Jobs[1].State = "Retrying"
+	tenant.state.Jobs[1].RetryAt = now.Add(time.Minute)
+	tenants := map[string]*Tenant{"first": tenant, "empty": {state: job.State{QueuePolicy: plan.QueuePolicy{StaleHours: 1}}}, "off": {}}
+	var order string
+	for _, item := range queueItems(tenants, now) {
+		j := item.Job
+		order += j.ID
+		if item.Slow != (j.ID == "r") || j.UID != 0 || j.Target+j.Path+j.CleanupUser != "" {
+			t.Fatal("incorrect queue detail")
+		}
+	}
+	if order != "rlhanfp" || tenant.state.Jobs[0].UID != 12 {
+		t.Fatal(order)
+	}
+	w := queueWarnings(tenants, now)
+	if len(w) != 2 || w[0].Account != "empty" || !w[0].LastFull.IsZero() || w[1].Account != "first" || !w[1].LastFull.Equal(now.Add(-2*time.Hour)) {
+		t.Fatal(w)
+	}
+	if len(queueWarnings(tenants, now.Add(-time.Second))) != 1 {
+		t.Fatal("premature warning")
+	}
+}
+
+func TestQueuePolicyAndRetries(t *testing.T) {
+	for _, p := range []plan.QueuePolicy{{Restore: "urgent"}, {Retries: 4}, {Retries: -1}, {DelaySeconds: 1}, {StaleHours: 8761}, {SlowMinutes: -1}} {
+		if p.Valid() {
+			t.Fatal(p)
+		}
+	}
+	for _, l := range []plan.QueueLimits{{}, {Workers: 17, BackupWorkers: 1}, {Workers: 1, BackupWorkers: 2}, {Workers: 1}} {
+		if l.Valid() {
+			t.Fatal(l)
+		}
+	}
+	policy := plan.QueuePolicy{Backup: plan.Low, Download: plan.High, Retries: 3, DelaySeconds: 10, StaleHours: 24}
+	if recovery.Resume(job.Portable(job.State{QueuePolicy: policy}), time.Now(), nil, system.Token()).QueuePolicy != policy {
+		t.Fatal("queue policy lost")
+	}
+	j := job.Job{Action: "backup", Stage: "capture", Attempt: 1}
+	configure(&j, policy, plan.BackupPlan{Priority: plan.High, NoRetry: true})
+	if j.Priority != plan.High || j.RetryLimit != 0 {
+		t.Fatal(j)
+	}
+	configure(&j, policy, plan.BackupPlan{})
+	failure := fmt.Errorf("private detail: %w", exec.Command("sh", "-c", "exit 1").Run())
+	now := time.Now()
+	for attempt := 1; attempt <= 4; attempt++ {
+		run := j
+		run.Attempt = attempt
+		outcome(&run, now, nil, failure)
+		if strings.Contains(run.Problem, "private") {
+			t.Fatal("private details exposed")
+		}
+		if attempt == 4 {
+			if run.State != "Failed" {
+				t.Fatal(run)
+			}
+		} else if run.State != "Retrying" || !run.Finished.IsZero() || run.RetryAt.Sub(now) != time.Duration(10<<(attempt-1))*time.Second {
+			t.Fatal(run)
+		}
+	}
+	for _, err := range []error{refuse.Denied, refuse.Invalid, refuse.Missing, refuse.LowSpace, context.DeadlineExceeded, errors.Join(failure, refuse.PublicationUnknown), errors.Join(failure, context.Canceled), exec.Command("sh", "-c", "exit 12").Run()} {
+		if j.Retryable(err) {
+			t.Fatal(err)
+		}
+	}
+	for _, action := range []string{"applyFiles", "restoreDatabase", "restoreMail", "copy", "compact", "check", "index", "download"} {
+		run := j
+		run.Action = action
+		if run.Retryable(failure) {
+			t.Fatal(action)
+		}
+	}
+	j.Stage = "retention"
+	outcome(&j, now, nil, failure)
+	if j.State != "Partial" {
+		t.Fatal("retention failure retried")
+	}
+	j.Stage = "replicate"
+	outcome(&j, now, context.Canceled, failure)
+	if j.State != "Cancelled" {
+		t.Fatal("cancelled copy retried")
+	}
+}
+
+func TestQueuedAdmissionAndRestart(t *testing.T) {
+	r := storage.Repository{Account: account.Account{Identity: account.Identity{UID: 10}}, Work: t.TempDir()}
+	tenant, err := openTenant(r)
+	testkit.Must(t, err)
+	now := time.Now()
+	running := job.Job{Action: "backup", ID: system.Token(), State: "Running"}
+	retry := job.Job{Action: "sync", ID: system.Token(), State: "Retrying", UID: 10, RetryAt: now.Add(time.Hour)}
+	s := job.State{Jobs: []job.Job{running}, Points: []storage.Point{{ID: system.Token()}}}
+	if enqueue(&s, job.Job{Action: "scheduled"}, true) != refuse.Busy {
+		t.Fatal("duplicate capture")
+	}
+	testkit.Must(t, enqueue(&s, retry, true))
+	testkit.Must(t, tenant.save(s))
+	running.Stage = "retention"
+	testkit.Must(t, tenant.checkpoint(running))
+	s = tenant.view()
+	if s.Jobs[0].ID != retry.ID || s.Jobs[1].Stage != "retention" {
+		t.Fatal("checkpoint overwrote queued job")
+	}
+	if enqueue(&s, job.Job{Action: "download", Point: system.Token()}, true) != refuse.Busy {
+		t.Fatal("accepted source during expiry")
+	}
+	tenant, err = openTenant(r)
+	testkit.Must(t, err)
+	s = tenant.view()
+	if !lastFailed(s) || s.Jobs[1].State != "Interrupted" || s.Jobs[0].State != "Retrying" {
+		t.Fatal(s.Jobs)
+	}
+	for _, action := range []string{"pauseJob", "priority", "resumeJob", "retryNow", "cancel"} {
+		if tenant.request(Request{ID: retry.ID, Action: action}, 11, "Account", now) != refuse.Denied {
+			t.Fatal(action)
+		}
+	}
+	testkit.Must(t, tenant.request(Request{ID: retry.ID, Action: "cancel"}, 10, "Account", now))
+	if active(tenant.view()) {
+		t.Fatal("retry not cancelled")
+	}
+	for i := range 4 {
+		err := tenant.request(Request{Action: "download", ID: s.Points[0].ID, Path: fmt.Sprintf("homedir/%d", i), Enqueue: true}, 0, "Administrator", now)
+		if i < 3 {
+			testkit.Must(t, err)
+		} else if err != exportLimit {
+			t.Fatal("waiting exports did not count")
+		}
+	}
+}
+
+func TestQueueRetentionAndHistory(t *testing.T) {
+	now := time.Now()
+	s := job.State{Notes: map[string]plan.Annotation{"old": {Note: "preserve"}}, Jobs: []job.Job{
+		{ID: "preview", Point: "old", State: "Completed", Action: "previewFiles", Finished: now},
+		{ID: "pending", Point: "pending", State: "Queued", Paused: true},
+	}}
+	notes := s.RetentionNotes(now)
+	if !notes["old"].Pinned || !notes["pending"].Pinned || s.Notes["old"].Pinned || s.RetentionNotes(now.Add(job.Lifetime))["old"].Pinned {
+		t.Fatal(notes)
+	}
+	for i := range 98 {
+		s.Jobs = append([]job.Job{{ID: fmt.Sprint(i), State: "Completed"}}, s.Jobs...)
+	}
+	testkit.Must(t, enqueue(&s, job.Job{ID: "apply", Parent: "preview", State: "Queued", Action: "applyFiles"}, true))
+	if len(s.Jobs) != 100 || s.JobIndex("preview") < 0 || s.JobIndex("pending") < 0 || s.JobIndex("0") >= 0 {
+		t.Fatal("lost reserved history")
+	}
+	for i := range s.Jobs {
+		s.Jobs[i].State = "Running"
+	}
+	if enqueue(&s, job.Job{Action: "backup"}, true) != refuse.Busy {
+		t.Fatal("evicted active work")
+	}
+}
+
+func TestQueueBusyPlanAndUserLimit(t *testing.T) {
+	now := time.Date(2026, 12, 24, 1, 0, 0, 0, time.UTC)
+	s := job.State{Schedule: "00:00", Jobs: []job.Job{{ID: system.Token(), Action: "backup", State: "Retrying", UID: 10}},
+		Plans: []plan.BackupPlan{{ID: "other", Times: []plan.Trigger{{At: "00:00"}}}}}
+	if id, due := s.Due(now); !due || id != "other" || s.LastScheduled != "" {
+		t.Fatal("busy backup hid an independent schedule")
+	}
+	if enqueue(&s, job.Job{ID: system.Token(), Action: "copy", UID: 10}, true) != refuse.Busy {
+		t.Fatal("account user filled the waiting queue")
+	}
+	testkit.Must(t, enqueue(&s, job.Job{ID: system.Token(), Action: "copy", UID: 11}, true))
+}

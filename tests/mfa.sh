@@ -23,4 +23,4 @@ chmod 755 /usr/local/cpanel/scripts/pkgacct
 thebackup enrol alice /lab/store --reseller
 thebackup enrol bob /lab/other
 # Browser fixture ready
-TEST_FACTOR_LAB=1 /suite -test.v -test.run '^TestFactorLinux$' -test.timeout=6m
+TEST_FACTOR_LAB=1 bash /tests/go.sh service TestFactorLinux -test.timeout=6m
