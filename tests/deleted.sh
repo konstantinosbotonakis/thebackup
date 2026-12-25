@@ -19,14 +19,11 @@ chmod 755 /usr/local/thebackup/restic
 rm -f /usr/sbin/sendmail
 cat >/usr/sbin/sendmail <<'MAIL'
 #!/bin/sh
-# cPanel's sendmail refuses to work outside the group that owns it.
-if [ "$(id -g)" != "$(stat -c %g /usr/sbin/sendmail)" ];then echo 'Not running with correct effective GID.' >&2;exit 1;fi
 test ! -e /lab/no-mail || { echo 'mail is off for this test' >&2;exit 1; }
 cat >>/lab/mail
 echo ===== >>/lab/mail
 MAIL
-chgrp 989 /usr/sbin/sendmail
-chmod 2755 /usr/sbin/sendmail
+chmod 755 /usr/sbin/sendmail
 : >/lab/mail
 echo 'CONTACTEMAIL root, admin@example.test' >/etc/wwwacct.conf
 export PATH=/usr/local/thebackup:$PATH

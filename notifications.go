@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -47,8 +46,6 @@ func composeNotice(to, key string, values ...string) string {
 		text(greek, "_body") + "\r\n\r\n--\r\n\r\n" + text(english, "_body") + "\r\n"
 }
 
-const mailProgram = "/usr/sbin/sendmail"
-
 func sendNotice(ctx context.Context, body string) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -61,13 +58,8 @@ func sendNotice(ctx context.Context, body string) error {
 	if err = os.Remove(report.Name()); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, mailProgram, "-i", "-t")
+	cmd := exec.CommandContext(ctx, "/usr/sbin/sendmail", "-i", "-t")
 	isolate(cmd)
-	// cPanel's sendmail only works in the group that owns it. Its setgid bit has
-	// no effect here, because the service runs with NoNewPrivileges.
-	if info, err := os.Stat(mailProgram); err == nil && info.Mode()&os.ModeSetgid != 0 {
-		cmd.SysProcAttr.Credential = &syscall.Credential{Uid: uint32(os.Geteuid()), Gid: info.Sys().(*syscall.Stat_t).Gid, NoSetGroups: true}
-	}
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/bin", "LANG=C"}
 	cmd.Stdin = strings.NewReader(body)
 	cmd.Stdout, cmd.Stderr = report, report
