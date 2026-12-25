@@ -8646,21 +8646,6 @@ notices {"Action":"queue","Account":"no body"}
 open page {"Action":"queue","Account":"no body"}
   root: 200 {Queue}
   alice partner bob stranger: 403 access denied
-open {"Action":"queue","Account":"/"}
-  root: 200 {Queue}
-  alice partner bob stranger: 403 access denied
-pilot {"Action":"queue","Account":"/"}
-  root alice partner bob stranger: 403 This pilot covers only its own accounts and a shorter list of actions.
-two-step {"Action":"queue","Account":"/"}
-  root alice partner bob: 428 {Security}
-  stranger: 403 access denied
-notices {"Action":"queue","Account":"/"}
-  root: 200 {Queue}
-  alice partner bob: 428 {Privacy}
-  stranger: 403 access denied
-open page {"Action":"queue","Account":"/"}
-  root: 200 {Queue}
-  alice partner bob stranger: 403 access denied
 open {"Action":"status","Account":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa... (9032 bytes)
   root alice partner bob stranger: 403 access denied
 pilot {"Action":"status","Account":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa... (9032 bytes)
@@ -8958,3 +8943,554 @@ notices {"Action":"copy","Account":"alice","ID":"<point>","Path":"homedir","Acce
 open page {"Action":"copy","Account":"alice","ID":"<point>","Path":"homedir","Acceptance":{"Ticket":"x","Accepted":[]}}
   root alice partner: 409 Restore conditions changed or the review expired. Review the restore again.
   bob stranger: 403 access denied
+open {"Action":"storage","Account":""}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":""}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":""}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":""}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":""}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":""}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"."}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"."}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"."}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"."}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"."}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"."}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":".."}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":".."}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":".."}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":".."}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":".."}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":".."}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"..."}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"..."}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"..."}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"..."}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"..."}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"..."}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"a/b"}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"a/b"}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"a/b"}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"a/b"}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"a/b"}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"a/b"}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"/a"}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"/a"}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"/a"}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"/a"}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"/a"}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"/a"}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"a/"}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"a/"}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"a/"}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"a/"}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"a/"}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"a/"}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"a//b"}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"a//b"}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"a//b"}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"a//b"}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"a//b"}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"a//b"}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"../queue"}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"../queue"}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"../queue"}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"../queue"}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"../queue"}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"../queue"}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"%2F"}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"%2F"}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"%2F"}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"%2F"}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"%2F"}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"%2F"}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"%2f.."}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"%2f.."}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"%2f.."}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"%2f.."}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"%2f.."}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"%2f.."}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"%"}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"%"}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"%"}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"%"}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"%"}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"%"}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"?x=1"}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"?x=1"}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"?x=1"}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"?x=1"}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"?x=1"}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"?x=1"}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"#x"}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"#x"}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"#x"}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"#x"}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"#x"}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"#x"}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"a b"}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"a b"}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"a b"}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"a b"}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"a b"}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"a b"}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"+"}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"+"}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"+"}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"+"}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"+"}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"+"}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":";"}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":";"}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":";"}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":";"}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":";"}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":";"}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"{account}"}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"{account}"}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"{account}"}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"{account}"}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"{account}"}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"{account}"}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"ALICE"}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"ALICE"}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"ALICE"}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"ALICE"}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"ALICE"}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"ALICE"}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"accounts"}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"accounts"}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"accounts"}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"accounts"}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"accounts"}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"accounts"}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"a\u0000b"}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"a\u0000b"}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"a\u0000b"}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"a\u0000b"}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"a\u0000b"}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"a\u0000b"}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"a\nb"}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"a\nb"}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"a\nb"}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"a\nb"}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"a\nb"}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"a\nb"}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"a\\b"}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"a\\b"}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"a\\b"}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"a\\b"}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"a\\b"}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"a\\b"}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"é"}
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"é"}
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"é"}
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"é"}
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"é"}
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"é"}
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaa... (532 bytes)
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"aaaaaaaaaaaaaaaaaaaaaaaaaaa... (534 bytes)
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"<random>... (529 bytes)
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaa... (532 bytes)
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"aaaaaaaaaaaaaaaaaaaaaaaaaaa... (534 bytes)
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaa... (532 bytes)
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaa... (534 bytes)
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"aaaaaaaaaaaaaaaaaaaaaaaaaaa... (536 bytes)
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"<random>... (531 bytes)
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaa... (534 bytes)
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"aaaaaaaaaaaaaaaaaaaaaaaaaaa... (536 bytes)
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaa... (534 bytes)
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"éééééééééééééé�... (1433 bytes)
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"ééééééééééééé�... (1435 bytes)
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"éééééééééééééééé... (1430 bytes)
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"éééééééééééééé�... (1433 bytes)
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"ééééééééééééé�... (1435 bytes)
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"éééééééééééééé�... (1433 bytes)
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"/////////////////////////////... (933 bytes)
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"///////////////////////////... (935 bytes)
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"////////////////////////////////... (930 bytes)
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"/////////////////////////////... (933 bytes)
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"///////////////////////////... (935 bytes)
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"/////////////////////////////... (933 bytes)
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied
+open {"Action":"storage","Account":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaa... (9033 bytes)
+  root: 200 {Storage}
+  alice partner bob stranger: 403 access denied
+open {"Action":"groupJobs","Account":"aaaaaaaaaaaaaaaaaaaaaaaaaaa... (9035 bytes)
+  root: 200 {}
+  alice partner bob stranger: 403 access denied
+open {"Action":"list","Account":"<random>... (9030 bytes)
+  root: 200 {Accounts Deleted Others}
+  alice partner bob: 200 {Accounts}
+  stranger: 403 access denied
+open {"Action":"privacy","Account":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaa... (9033 bytes)
+  root: 200 {Privacy}
+  alice partner bob stranger: 403 access denied
+open {"Action":"mfaStatus","Account":"aaaaaaaaaaaaaaaaaaaaaaaaaaa... (9035 bytes)
+  root: 200 {Security}
+  alice partner bob stranger: 403 access denied
+open {"Action":"unknown","Account":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaa... (9033 bytes)
+  root: 400 invalid request
+  alice partner bob stranger: 403 access denied

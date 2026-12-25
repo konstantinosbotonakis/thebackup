@@ -130,7 +130,7 @@ var oddRequests = []string{
 	`{"Action":"../list"}`, `{"Action":".."}`, `{"Action":"."}`, `{"Action":"accounts/alice/status"}`, `{"Action":"{action}"}`, `{"Action":"accounts"}`, `{"Action":"li\u0000st"}`,
 	`{"Action":"status","Account":"../alice"}`, `{"Action":"status","Account":".."}`, `{"Action":"status","Account":"."}`, `{"Action":"status","Account":"alice/"}`, `{"Action":"status","Account":"/alice"}`,
 	`{"Action":"status","Account":"alice%2f"}`, `{"Action":"status","Account":"Alice"}`, `{"Action":"status","Account":" alice"}`, `{"Action":"status","Account":"alice\u0000"}`, `{"Action":"status","Account":"αλίκη"}`,
-	`{"Action":"list","Account":"../alice"}`, `{"Action":"queue","Account":"no body"}`, `{"Action":"queue","Account":"/"}`,
+	`{"Action":"list","Account":"../alice"}`, `{"Action":"queue","Account":"no body"}`,
 	`{"Action":"status","Account":"` + strings.Repeat("a", 9000) + `"}`, `{"Action":"` + strings.Repeat("a", 9000) + `"}`, `{"Action":"list","Search":"` + strings.Repeat("a", 17000) + `"}`,
 	`{"Action":"list","Session":"$point"}`, `{"Action":"list","Session":"x\ny"}`, `{"Action":"list","Auth":{"Code":"123456"}}`, `{"Action":"list","Auth":{"Code":"123456"},"Session":"x"}`, `{"Action":"list","Auth":{"Bogus":1}}`,
 	`{"Action":"downloadArchive","Account":"alice","ID":"$point","LockSet":"$point","Format":"tar"}`, `{"Action":"download","Account":"alice","ID":"$point","Path":"homedir","LockSet":"$point"}`,
@@ -140,6 +140,10 @@ var oddRequests = []string{
 	`{"Action":"status","Account":"alice","HistoryID":"x"}`, `{"Action":"status","Account":"alice","Targets":["bob"]}`,
 	`{"Action":"copy","Account":"alice","ID":"$point","Path":"homedir","Acceptance":{"Ticket":"x","Accepted":[]}}`,
 }
+
+// The page names the open account for every action, also for one that concerns
+// the whole server. There the name has no meaning, whatever it is.
+var oddAccounts = []string{"", ".", "..", "...", "a/b", "/a", "a/", "a//b", "../queue", "%2F", "%2f..", "%", "?x=1", "#x", "a b", "+", ";", "{account}", "ALICE", "accounts", "a\\u0000b", "a\\nb", "a\\\\b", "é", strings.Repeat("a", 499), strings.Repeat("a", 501), strings.Repeat("é", 700), strings.Repeat("/", 900), strings.Repeat("a", 9000)}
 
 func label(name string) string { return system.ReviewDigest(name) }
 
@@ -528,6 +532,26 @@ func TestAnswers(t *testing.T) {
 			ask(mode, request, "")
 		}
 		ask("open", request, "page ")
+	}
+	for _, name := range oddAccounts {
+		for _, action := range []string{"storage", "groupJobs", "list", "privacy", "mfaStatus", "unknown"} {
+			ask("open", `{"Action":"`+action+`","Account":"`+name+`"}`, "")
+		}
+	}
+	// The only exception. An account named "/" cannot be a part of an address:
+	// Go does not match it with a route. No account has this name, so refusing it
+	// is safe. Before, an action for the whole server ignored it.
+	for _, name := range callers {
+		lab.prepare(t, "open")
+		caller = uids[name]
+		resp, err := sendTo(t, server.URL, `{"Action":"queue","Account":"/"}`, "")
+		testkit.Must(t, err)
+		body, err := io.ReadAll(resp.Body)
+		testkit.Must(t, err)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden || string(body) != "Access denied\n" {
+			t.Errorf("account / for %s: %d %s", name, resp.StatusCode, body)
+		}
 	}
 	if path := os.Getenv("TEST_ANSWERS_WRITE"); path != "" {
 		testkit.Must(t, os.WriteFile(path, []byte(out.String()), 0644))
