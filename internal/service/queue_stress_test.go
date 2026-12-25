@@ -222,3 +222,45 @@ func TestQueueAcrossRestarts(t *testing.T) {
 		t.Fatal("wrong ends", ends)
 	}
 }
+
+// One look at everything, as after each job and once a minute.
+func TestQueueScale(t *testing.T) {
+	if os.Getenv("TEST_PERFORMANCE") != "1" {
+		t.Skip("set TEST_PERFORMANCE=1")
+	}
+	now := time.Now()
+	s := &Service{tenants: map[string]*Tenant{}}
+	for i := range 1000 {
+		tenant := &Tenant{}
+		tenant.state.Schedule, tenant.state.LastScheduled = "02:00", "9999"
+		tenant.state.Calendar.Zone = "Europe/Athens"
+		tenant.state.Monitor.GapMinutes, tenant.state.MonitorSince = 3000, now
+		for range 100 {
+			tenant.state.Jobs = append(tenant.state.Jobs, job.Job{ID: system.Token(), Action: "scheduled", State: "Completed", Finished: now})
+		}
+		tenant.state.Points = make([]storage.Point, 60)
+		s.tenants[fmt.Sprintf("user%d", i)] = tenant
+	}
+	const rounds = 20
+	for name, look := range map[string]func(){
+		"schedules": func() {
+			for _, tenant := range s.tenants {
+				if tenant.due(now) {
+					t.Fatal("nothing is due")
+				}
+			}
+		},
+		"waiting jobs": func() {
+			if len(queueItems(s.tenants, now)) != 0 {
+				t.Fatal("nothing waits")
+			}
+		},
+		"monitors": func() { s.monitorView(now) },
+	} {
+		start := time.Now()
+		for range rounds {
+			look()
+		}
+		t.Logf("%s of 1,000 accounts with 100 jobs each: %s", name, time.Since(start)/rounds)
+	}
+}
