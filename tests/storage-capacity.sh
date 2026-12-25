@@ -8,12 +8,12 @@ volume(){
  printf '{"Action":"storageCapacity","Destination":"%s","Approval":"%s"}' "$1" "$(version "$1")"
 }
 measure(){
- local v
- v=$(storage |LABEL="$1" perl -MJSON::PP -0777 -ne '
- my ($r)=grep {$_->{Account} eq "alice" && $_->{Label} eq $ENV{LABEL}} @{decode_json($_)->{Storage}{Repositories}};
+ local v account=${2:-alice}
+ v=$(storage |LABEL="$1" ACCOUNT="$account" perl -MJSON::PP -0777 -ne '
+ my ($r)=grep {$_->{Account} eq $ENV{ACCOUNT} && $_->{Label} eq $ENV{LABEL}} @{decode_json($_)->{Storage}{Repositories}};
  die unless length($r->{Version})==64;
  print $r->{Version};')
- printf '{"Action":"storageCapacity","Account":"alice","Target":"%s","Approval":"%s"}' "$1" "$v"
+ printf '{"Action":"storageCapacity","Account":"%s","Target":"%s","Approval":"%s"}' "$account" "$1" "$v"
 }
 budget(){
  local request
@@ -101,16 +101,24 @@ mkdir "$cloud/extra" "$cloud-sibling"
 truncate -s 67108864 "$cloud-sibling/tenant-secret"
 perl -e 'for my $i (1..1005){open my $f,">","$ARGV[0]/extra/part-$i" or die;print $f "sample";close $f or die}' "$cloud"
 expected(){
- find "$cloud" -type f -print0 |xargs -0 stat -c '%s' |awk '{n++;s+=$1} END{print n,s}'
+ find "${1:-$cloud}" -type f -print0 |xargs -0 stat -c '%s' |awk '{n++;s+=$1} END{print n,s}'
+}
+# The test creates objects directly on disk. The emulator has to drop its
+# directory cache before it lists them, which takes a while on a busy computer.
+relist(){
+ local n
+ for n in {1..20};do
+  kill -HUP "$server"
+  sleep .4
+  ctl root "$(measure "$2" "${3:-alice}")" >/lab/objects
+  if grep -q "\"Used\":$1[,}]" /lab/objects;then return;fi
+ done
+ echo "expected $1 bytes: $(cat /lab/objects)"
 }
 check_objects(){
  local count total
- # The test creates objects directly on disk. Invalidate the emulator's
- # directory cache before comparing it with the S3 listing.
- kill -HUP "$server"
- sleep .4
  read -r count total < <(expected)
- ctl root "$(measure object)" >/lab/objects
+ relist "$total" object
  COUNT="$count" TOTAL="$total" LIMITED="$1" perl -MJSON::PP -0777 -ne '
  my $d=decode_json($_)->{Capacity};
  die "count $d->{Objects}/$ENV{COUNT} size $d->{Used}/$ENV{TOTAL} limit $d->{AtLimit}/$ENV{LIMITED}" unless $d->{Objects}==$ENV{COUNT} && $d->{Objects}>1000 && $d->{Used}==$ENV{TOTAL} && !$d->{Total} && !!$d->{AtLimit}==$ENV{LIMITED};
@@ -160,8 +168,7 @@ run backup Failed bob
 [[ $status = *'Could not verify storage usage'* ]]
 mv /lab/verified /root/.ssh/known_hosts
 truncate -s 3100000 /srv/cloud/thebackup/hosts/partner/test-budget
-kill -HUP "$server"
-sleep .4
+relist "$(expected /srv/cloud/thebackup/hosts/partner|cut -d' ' -f2)" '' partner
 run backup Failed partner
 [[ $status = *'object storage budget'* ]]
 test "$calls" = "$(wc -l </lab/captures)"

@@ -117,7 +117,8 @@ func TestSlowDownload(t *testing.T) {
 	}
 	slow := open()
 	defer slow.Close()
-	total, buf, start := 0, make([]byte, 128<<10), time.Now()
+	// Small pieces, because a fast computer has more waiting at each read.
+	total, buf, start := 0, make([]byte, 16<<10), time.Now()
 	for {
 		n, err := slow.Read(buf)
 		total += n
