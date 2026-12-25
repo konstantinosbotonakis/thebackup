@@ -63,7 +63,7 @@ run(){
   history-batch) suite hooks history-batch;;
   job-hooks) suite hooks whole;;
   linked-jobs) suite hooks linked;;
-  root-files) for t in 'service TestVaultFileIntegrity' 'service TestHookVaultImport' 'service TestOrphanClaim' 'service TestDamagedHistoryNeverExpires' 'storage TestStoragePolicyFile';do suite go ${t/ */} ${t/* /};done;;
+  root-files) for t in 'service TestVaultFileIntegrity' 'service TestHookVaultImport' 'service TestOrphanClaim' 'service TestNewsSurvivesRestart' 'service TestDamagedHistoryNeverExpires' 'storage TestStoragePolicyFile';do suite go ${t/ */} ${t/* /};done;;
   *) suite "$1";;
  esac
 }

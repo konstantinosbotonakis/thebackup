@@ -1110,6 +1110,8 @@
   "lost_your_device_and_codes_contact": "Lost your device and codes? Contact the server administrator.",
   "lost_your_device_and_codes_use": "Lost your device and codes? Use the administrator recovery command on the server.",
   "low": "Low",
+  "mail_damaged_body": "The backups of these accounts have stopped, because their saved files cannot be read:\n\n{accounts}\n\nTheir existing backups stay as they are, and all other accounts keep working. If you use a recovery vault, it is not updated until this is repaired.\n\nThe service log on the server names each file: journalctl -u thebackup\nRepair it and restart the service.",
+  "mail_damaged_subject": "TheBackup cannot read the files of some accounts",
   "mail_deleted_ask_body": "These accounts no longer exist in cPanel, but their backups are still here:\n\n{accounts}\n\nNothing is removed unless you ask for it. Open TheBackup in WHM and choose Keep or Delete in the list of accounts.",
   "mail_deleted_ask_subject": "What should happen to the backups of deleted accounts?",
   "mail_deleted_body": "These accounts no longer exist in cPanel. Their backups will be permanently removed on the date shown:\n\n{accounts}\n\nTo keep one, open TheBackup in WHM before that date and choose Keep in the list of accounts.",

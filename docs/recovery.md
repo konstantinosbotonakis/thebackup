@@ -108,7 +108,7 @@ Keep approved hook programs and their dependencies separately. The vault restore
 
 ## When the files of one account are damaged
 
-If the settings, key or job history of an account cannot be read, the service starts without it. All other accounts keep working. **Accounts** marks the account with **Its files cannot be read**, and the service log names the file. Show the log with `journalctl -u thebackup`.
+If the settings, key or job history of an account cannot be read, the service starts without it. All other accounts keep working. **Accounts** marks the account with **Its files cannot be read**, and the service log names the file. Show the log with `journalctl -u thebackup`. If monitor email is on, its address gets one message with the names, and another one only when the list changes.
 
 Nothing touches the account in this state. It cannot be enrolled or switched on again, it gets no new key, and no rule removes its backups. The recovery vault reports a failure instead of saving a copy without the account, and storage places cannot be removed. Repair the file, for example from the recovery vault, and run `systemctl restart thebackup`. The account continues with its backups.
 

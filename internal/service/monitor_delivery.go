@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"path/filepath"
 	"sync"
 	"time"
@@ -166,16 +165,6 @@ func (m *monitorService) record(file string, j monitor.Journal) error {
 		return fmt.Errorf("cannot save the monitor history: %w", err)
 	}
 	return nil
-}
-
-// steadyLog writes a problem once, not at every look while it lasts.
-type steadyLog struct{ last string }
-
-func (l *steadyLog) print(text string) {
-	if text != "" && text != l.last {
-		log.Print(text)
-	}
-	l.last = text
 }
 
 func (s *Service) monitorLoop(ctx context.Context) {

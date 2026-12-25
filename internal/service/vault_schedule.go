@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -86,59 +85,17 @@ func (s *Service) vaultProblem() string {
 	return strings.Replace(vaultIncomplete, "{}", names, 1)
 }
 
-// vaultNews tells somebody when the vault stops working, and once more when it
-// works again. A small file remembers the first message over a restart. It is
-// separate from the schedule, which earlier versions have to read as well.
-type vaultNews struct {
-	file  string
-	told  bool // Somebody knows about the present failures.
-	retry time.Time
-	send  func(context.Context, string) error
-}
-
-const vaultNewsFile = system.DataDir + "/vault-failure"
-
-func newVaultNews(file string, send func(context.Context, string) error) vaultNews {
-	_, err := os.Lstat(file)
-	return vaultNews{file: file, told: err == nil, send: send}
-}
-
-func (n *vaultNews) tell(ctx context.Context, to, status string, at, now time.Time) error {
-	text := "mail_vault_failed"
-	switch {
-	case status == "Failed" && !n.told && to != "":
-	case status == "Completed" && n.told:
-		text = "mail_vault_works"
-	default:
-		return nil
-	}
-	if to != "" {
-		if now.Before(n.retry) {
-			return nil
-		}
-		// No path, account or command output leaves the server.
-		if err := n.send(ctx, monitor.ComposeNotice(to, text, "{time}", at.UTC().Format(time.RFC3339))); err != nil {
-			n.retry = now.Add(5 * time.Minute)
-			return fmt.Errorf("cannot send mail about the recovery vault: %w", err)
-		}
-	}
-	// On a full disk the running service still remembers what it sent.
-	n.told = !n.told
-	if n.told {
-		return system.WriteJSON(n.file, now.UTC())
-	}
-	if err := os.Remove(n.file); !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
-}
-
 func (s *Service) vaultLoop(ctx context.Context) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
-	news := newVaultNews(vaultNewsFile, monitor.SendNotice)
+	news := openNews(newsFile, monitor.SendNotice)
+	damaged := slices.Sorted(maps.Keys(s.damaged))
 	var problems steadyLog
 	for ctx.Err() == nil {
+		// Before the vault, which can take hours.
+		if err := news.accounts(ctx, s.monitors.recipient(), damaged, time.Now()); err != nil {
+			log.Print(err)
+		}
 		s.vaultStuck.Store(false)
 		err := recovery.RunVault(ctx)
 		if ctx.Err() != nil {
@@ -149,11 +106,11 @@ func (s *Service) vaultLoop(ctx context.Context) {
 			status, at := cfg.Status, cfg.LastAttempt
 			if err = errors.Join(err, unread); err != nil && status != "Failed" {
 				// A full disk also keeps the failure out of the saved status.
-				status, at = "Failed", time.Now()
+				status, at = "Failed", time.Time{}
 				s.vaultStuck.Store(true)
 			}
 			problems.print(s.vaultReason(err))
-			if err = news.tell(ctx, s.monitors.recipient(), status, at, time.Now()); err != nil {
+			if err = news.vault(ctx, s.monitors.recipient(), status, at, time.Now()); err != nil {
 				log.Print(err)
 			}
 		}

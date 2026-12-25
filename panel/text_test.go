@@ -45,7 +45,7 @@ func TestTexts(t *testing.T) {
 			used[string(m[1])] = true
 		}
 	}
-	for _, key := range []string{"mail_failure", "mail_monitor", "mail_deleted", "mail_deleted_ask", "mail_vault_failed", "mail_vault_works"} {
+	for _, key := range []string{"mail_failure", "mail_monitor", "mail_deleted", "mail_deleted_ask", "mail_vault_failed", "mail_vault_works", "mail_damaged"} {
 		used[key+"_subject"], used[key+"_body"] = true, true
 	}
 	places := regexp.MustCompile(`\{\w+\}`)

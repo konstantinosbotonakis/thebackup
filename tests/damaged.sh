@@ -28,6 +28,9 @@ echo "$*" >>/lab/whm
 echo '{"metadata":{"result":1,"reason":"OK"},"data":{"accounts":[]}}'
 SCRIPT
 chmod 755 /usr/local/cpanel/scripts/pkgacct /usr/local/cpanel/bin/whmapi1
+rm -f /usr/sbin/sendmail
+printf '#!/bin/sh\ncat >>/lab/captured\n' >/usr/sbin/sendmail
+chmod 755 /usr/sbin/sendmail
 start(){
  rm -f /run/thebackup/panel.sock
  thebackup serve 2>>/lab/log &
@@ -36,6 +39,7 @@ start(){
  return 1
 }
 stop(){ kill "$pid";wait "$pid"||:;unset pid; }
+letters(){ for i in $(seq 50);do n=$(grep -c '^Subject: ' /lab/captured 2>/dev/null||:);if [[ ${n:-0} = "$1" ]];then return;fi;sleep .1;done;echo "${n:-0} letters, not $1";return 1; }
 trap 'echo "failed at line $LINENO: $BASH_COMMAND";tail -8 /lab/log' ERR
 trap 'if [[ -n ${pid:-} ]];then stop;fi' EXIT
 ctl(){ printf '%s' "$1"|thebackup ctl >/lab/reply||{ cat /lab/reply >&2;return 1; };cat /lab/reply; }
@@ -47,6 +51,7 @@ listed(){ ctl '{"Action":"list"}'|field 'join " ",map{$_->{Name}.($_->{Damaged}?
 tree(){ (cd /etc/thebackup && find . -type f ! -name destinations|sort|xargs sha256sum); }
 echo 'thebackup:TheBackup' >/usr/local/cpanel/whostmgr/addonfeatures/thebackup
 start
+ctl '{"Action":"saveMonitorDelivery","Delivery":{"Email":"ops@example.invalid","Frequency":"daily"}}' >/dev/null
 for u in "${names[@]}";do ctl "{\"Action\":\"enrol\",\"Account\":\"$u\",\"Destination\":\"local\"}" >/dev/null;done
 for u in "${names[@]}";do ctl "{\"Action\":\"backup\",\"Account\":\"$u\"}" >/dev/null;done
 for u in "${names[@]}";do finish "$u";done
@@ -72,7 +77,9 @@ test "$(listed)" = 'env:damaged good keyless:damaged settings:damaged state:dama
 for word in 'settings cannot be read.*its settings in /etc/thebackup/settings.json' 'keyless cannot be read.*its key' 'state cannot be read.*its job history' 'env cannot be read.*its storage settings in /etc/thebackup/env.env';do grep -q "the account $word" /lab/log;done
 ctl '{"Action":"backup","Account":"good"}' >/dev/null
 finish good
-echo 'PASS: four damaged accounts are named and the healthy one works'
+letters 1
+test "$(tr -d '\r' </lab/captured|grep -A5 'cannot be read:$'|xargs)" = 'The backups of these accounts have stopped, because their saved files cannot be read: env keyless settings state'
+echo 'PASS: four damaged accounts are named, also by mail, and the healthy one works'
 
 for u in settings keyless state env;do
  refuse 'cannot be read' "{\"Action\":\"enrol\",\"Account\":\"$u\",\"Destination\":\"local\"}"
@@ -108,6 +115,7 @@ ctl '{"Action":"vaultStatus"}'|grep -q 'The vault cannot be saved.*env, keyless,
 if vault backup >/lab/out 2>&1;then exit 1;fi
 test "$(copies)" = 1
 if grep -q Problem /var/lib/thebackup/vault-schedule.json;then exit 1;fi
+sleep 2;letters 1
 echo 'PASS: the vault reports the problem and saves no incomplete copy'
 
 # Repaired files work again after a restart, with the old backups and jobs.
@@ -119,7 +127,14 @@ cp -a /lab/state.json "/var/lib/thebackup/$(id state)/state.json"
 start
 test "$(listed)" = 'env good keyless settings state'
 for u in settings keyless state env;do test "$(ctl "{\"Action\":\"status\",\"Account\":\"$u\"}"|field 'scalar @{$d->{State}{Points}}')" = 1;done
-echo 'PASS: repaired accounts continue with their backups'
+sleep 2;letters 1
+stop
+(umask 077;echo 'this is not a setting' >/etc/thebackup/env.env)
+start
+letters 2
+test "$(tr -d '\r' </lab/captured|grep -A3 'cannot be read:$'|tail -n 2|xargs)" = env
+rm /etc/thebackup/env.env
+echo 'PASS: repaired accounts continue with their backups, and only a change brings another message'
 
 # Two accounts with one key could expire each other's backups.
 stop
