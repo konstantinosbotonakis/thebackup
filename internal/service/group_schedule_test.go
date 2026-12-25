@@ -63,7 +63,8 @@ func TestLinkedJobGraph(t *testing.T) {
 }
 
 func TestLinkedJobOutcomes(t *testing.T) {
-	now := time.Now()
+	// Away from the start of a minute, when the schedules are looked at anyway.
+	now := time.Now().Truncate(time.Minute).Add(30 * time.Second)
 	jobs := linkPair(t)
 	s := Service{}
 	preview := groups.Preview{Members: []groups.Member{{Name: "alice"}}}
