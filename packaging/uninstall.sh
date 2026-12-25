@@ -17,6 +17,13 @@ while read -r hash path;do
 done <"$manifest"
 sha256sum --check --strict --status "$manifest" || refuse
 systemctl disable --now thebackup.service
+# The icon follows one setting per account. Take back only what TheBackup set.
+for user in /var/cpanel/users/*;do
+ if grep -qx 'FEATURE-THEBACKUP=1' "$user";then
+  "$cpanel/bin/whmapi1" --output=json remove_override_features_for_user "user=${user##*/}" 'features=["thebackup"]' | grep -Eq '"result": ?1' ||
+   printf 'Could not remove the icon setting of %s. It has no effect without the plugin.\n' "${user##*/}" >&2
+ fi
+done
 "$cpanel/scripts/uninstall_plugin" "$bin/plugin.tar.gz" --theme=jupiter
 rm -f -- "$cpanel/whostmgr/docroot/cgi/addon_thebackup.cgi" "$cpanel/whostmgr/docroot/addon_plugins/thebackup.png" "$cpanel/base/frontend/jupiter/thebackup/index.live.pl" /etc/systemd/system/thebackup.service
 rm -f -- "$manifest" "$bin/thebackup" "$bin/restic" "$bin/thebackup.conf" "$bin/plugin.tar.gz"

@@ -129,6 +129,26 @@ To stop, open the same window and untick the account. TheBackup cancels its wait
 
 Accounts created later also start without backups. Tick **New accounts too** to switch them on automatically with the same settings. TheBackup looks for them every five minutes and compares the creation date that cPanel records, so an account transferred with an older date stays off. A failure appears beside the account in the same window.
 
+### What customers see in cPanel
+
+The TheBackup icon appears in cPanel under **Files** for accounts with backups. An account that was never switched on does not get the icon, and neither does one that went off before its first backup. After you switch an account off, its customer keeps the page and can still bring back older backups.
+
+The page asks one question at a time: what to bring back, from when, which mailbox or database, and how. Files go back to their original place after a comparison, into a separate folder or to the customer's computer. Email restores add only missing messages. A refresh continues at the same step.
+
+New accounts start with the permission to restore files, email messages and databases. To change it for one account, open **Settings → What the customer can do**.
+
+| Choice | The customer can |
+| --- | --- |
+| Look and download files | Browse, download and copy files to a new folder |
+| Also restore | Also restore files, email messages and databases in place |
+| Also back up and restore settings | Also make one backup an hour and restore DNS, SSL, cron and FTP |
+
+**Each permission separately** holds the individual permissions. They also apply to programs that run as the account, so a compromised website can use them.
+
+Replacing a database needs a quiet moment. Put the website in maintenance mode first. If the website writes to the database during the replacement, TheBackup stops and changes nothing. The previous data stays in a second database. Undo works for 24 hours, but only until something new is written.
+
+TheBackup sets the cPanel feature `thebackup` for the accounts that show the icon and checks it every five minutes. To hide the icon for one account, set this feature to off for that account in WHM. TheBackup keeps that choice. Uninstalling removes the settings it made.
+
 ### Shared jobs across cPanel accounts
 
 In WHM, choose **Settings → Backup jobs → New shared job**. One job can follow a hosting package or a reseller as customers move between plans. You can create a job before enrolling the first account. Only server administrators can manage shared jobs, saved filters and tags. Server directories and accounts awaiting disaster recovery approval stay outside the selection.

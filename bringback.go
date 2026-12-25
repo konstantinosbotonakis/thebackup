@@ -249,7 +249,11 @@ func (s *Service) bringBack(ctx context.Context, base string, q Request) error {
 		return err
 	}
 	a.RepositoryIDs = map[string]string{a.ID: id}
-	a.Held = &recoveryHold{Snapshot: token(), Policy: savedPolicy{HadPoints: true, Schedule: q.Schedule, Calendar: q.Calendar}}
+	var granted State
+	granted.allowCustomer()
+	policy := portable(granted)
+	policy.HadPoints, policy.Schedule, policy.Calendar = true, q.Schedule, q.Calendar
+	a.Held = &recoveryHold{Snapshot: token(), Policy: policy}
 	if err = a.Held.Policy.validate(a); err != nil {
 		return err
 	}

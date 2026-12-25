@@ -5,7 +5,7 @@ set -euo pipefail
 test -f /.dockerenv
 test ! -e /usr/local/cpanel
 cpanel=/usr/local/cpanel
-mkdir -p "$cpanel"/{scripts,bin,base/frontend/jupiter,whostmgr/docroot/{cgi,addon_plugins}} /etc/systemd/system /var/cpanel/apps
+mkdir -p "$cpanel"/{scripts,bin,base/frontend/jupiter,whostmgr/{addonfeatures,docroot/{cgi,addon_plugins}}} /etc/systemd/system /var/cpanel/apps
 cat >/usr/local/bin/systemctl <<'SH'
 #!/bin/sh
 set -eu
@@ -29,12 +29,29 @@ set -eu
 test "$1" = /var/cpanel/apps/thebackup.conf
 rm "$1"
 SH
+# cPanel keeps feature overrides in the account's own file.
+cat >"$cpanel/bin/whmapi1" <<'SH'
+#!/bin/sh
+set -eu
+file=/var/cpanel/users/${3#user=}
+test "$1" = --output=json && test -f "$file"
+sed -i '/^FEATURE-THEBACKUP=/d' "$file"
+case "$2 $4" in
+ 'add_override_features_for_user features={"thebackup":"1"}') echo FEATURE-THEBACKUP=1 >>"$file";;
+ 'remove_override_features_for_user features=["thebackup"]') ;;
+ *) exit 1;;
+esac
+echo "$2 $3" >>/tmp/icon-log
+echo '{"metadata":{"result":1,"reason":"OK"}}'
+SH
 cat >"$cpanel/scripts/install_plugin" <<'SH'
 #!/bin/sh
 set -eu
 test "$2" = --theme=jupiter
-tar -xOf "$1" install.json | perl -MJSON::PP -0777 -ne 'exit 1 unless decode_json($_)->[0]{uri} eq "thebackup/index.live.pl"'
+tar -xOf "$1" install.json | perl -MJSON::PP -0777 -ne 'my $l=decode_json($_)->[0];exit 1 unless $l->{uri} eq "thebackup/index.live.pl" && $l->{if} eq "\$CPDATA{\x27FEATURE-THEBACKUP\x27}"'
 tar -xOf "$1" thebackup.svg | grep -q '<svg'
+# The feature manager learns the name from the plugin.
+echo 'thebackup:TheBackup' >/usr/local/cpanel/whostmgr/addonfeatures/thebackup
 SH
 cp "$cpanel/scripts/"{install_plugin,uninstall_plugin}
 chmod +x /usr/local/bin/systemctl "$cpanel"/{bin,scripts}/*
@@ -147,12 +164,17 @@ intact
 kill "$pid"
 wait "$pid"
 trap - EXIT
+# Only the account with backups got the icon. The others were never touched.
+test "$(cat /tmp/icon-log)" = 'add_override_features_for_user user=tbdemo'
+grep -qx FEATURE-THEBACKUP=1 /var/cpanel/users/tbdemo
+! grep -q THEBACKUP /var/cpanel/users/bystander
 touch /etc/thebackup/keep /var/lib/thebackup/keep
 ./uninstall.sh
 test -f /etc/thebackup/keep && test -f /var/lib/thebackup/keep
 test ! -e /var/cpanel/apps/thebackup.conf
 test ! -e "$cpanel/whostmgr/docroot/cgi/addon_thebackup.cgi"
 test ! -e "$cpanel/base/frontend/jupiter/thebackup/index.live.pl"
+! grep -q THEBACKUP /var/cpanel/users/tbdemo
 intact
 test -s /etc/thebackup/tbdemo.json && test -s /srv/test-repo/config
 echo 'PASS: independent plugin and encrypted repository unchanged through install, backup, recovery and uninstall'

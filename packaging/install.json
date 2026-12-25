@@ -10,6 +10,7 @@
     "icon": "thebackup.svg",
     "featuremanager": 1,
     "feature": "thebackup",
+    "if": "$CPDATA{'FEATURE-THEBACKUP'}",
     "description": "Browse backups, download files and recover a copy."
   }
 ]

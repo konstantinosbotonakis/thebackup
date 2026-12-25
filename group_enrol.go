@@ -104,5 +104,13 @@ func (s *Service) enrolMember(ctx context.Context, g GroupJob, who Identity, par
 	if err = s.reloadTenant(who.Name); err != nil {
 		return nil, err
 	}
-	return s.registry()[who.Name], nil
+	t := s.registry()[who.Name]
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	state := t.state
+	state.allowCustomer()
+	if err = t.save(state); err != nil {
+		return nil, err
+	}
+	return t, nil
 }

@@ -101,6 +101,9 @@ async function reviewDatabaseSwitch(job, undo) {
   typed.spellcheck = false;
   const paused = el("input", "");
   paused.type = "checkbox";
+  // Undo covers a day. Customers confirm with one tick instead of typing a name.
+  const simple = isCustomer();
+  if (simple) typed.value = v.Live;
   const ready = () => typed.value === v.Live && paused.checked;
   const apply = btn(
     undo ? t("undo_replacement") : t("replace_database"),
@@ -150,20 +153,38 @@ async function reviewDatabaseSwitch(job, undo) {
           v.OnlyRestored,
         ),
       ),
-      el(
-        "p",
-        "",
-        undo
-          ? t("applications_using_will_see_the_previous", { live: v.Live, copy: v.Copy })
-          : t("applications_using_will_see_the_restored", { live: v.Live, copy: v.Copy }),
-      ),
-      el(
-        "p",
-        "muted",
-        undo ? t("both_databases_will_stay_on_this") : t("check_the_result_before_resuming_writes"),
-      ),
-      el("label", "db-switch-confirm", paused, el("span", "", t("ive_paused_writes_and_closed_connections"))),
-      el("label", "mail-field", t("type_to_confirm", { live: v.Live }), typed),
+      ...(simple
+        ? [
+            el("p", "", undo ? t("site_uses_previous_data") : t("site_uses_backup_data", { copy: v.Copy })),
+            ...(undo ? [] : [el("p", "muted", t("undo_until_something_is_written"))]),
+            el(
+              "label",
+              "db-switch-confirm",
+              paused,
+              el("span", "", undo ? t("i_want_the_previous_data") : t("i_know_newer_data_disappears")),
+            ),
+          ]
+        : [
+            el(
+              "p",
+              "",
+              undo
+                ? t("applications_using_will_see_the_previous", { live: v.Live, copy: v.Copy })
+                : t("applications_using_will_see_the_restored", { live: v.Live, copy: v.Copy }),
+            ),
+            el(
+              "p",
+              "muted",
+              undo ? t("both_databases_will_stay_on_this") : t("check_the_result_before_resuming_writes"),
+            ),
+            el(
+              "label",
+              "db-switch-confirm",
+              paused,
+              el("span", "", t("ive_paused_writes_and_closed_connections")),
+            ),
+          ]),
+      ...(simple ? [] : [el("label", "mail-field", t("type_to_confirm", { live: v.Live }), typed)]),
       div(
         "actions ftp-actions",
         btn(t("cancel"), () => $("dialog").close()),

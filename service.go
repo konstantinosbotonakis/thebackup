@@ -970,7 +970,7 @@ func serve(ctx context.Context, pilots []string) error {
 	if err != nil {
 		return err
 	}
-	svc := Service{limits: limits, vaultWake: make(chan struct{}, 1), tenants: map[string]*Tenant{}, wake: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
+	svc := Service{newAccounts: newAccountStore{wake: make(chan struct{}, 1)}, limits: limits, vaultWake: make(chan struct{}, 1), tenants: map[string]*Tenant{}, wake: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
 	policy, err := loadFactors(configDir)
 	if err != nil {
 		return errors.New("invalid or unreadable two-factor policy")

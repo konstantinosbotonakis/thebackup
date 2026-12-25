@@ -194,5 +194,6 @@ func (s *Service) reloadTenant(name string) error {
 	updated := maps.Clone(s.tenants)
 	updated[name] = t
 	s.tenants = updated
+	s.newAccounts.signal()
 	return nil
 }

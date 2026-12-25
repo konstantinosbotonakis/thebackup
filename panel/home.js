@@ -130,7 +130,7 @@ function accountMenu() {
   button.hidden = !active;
   if (!active) return;
   const single = accounts.length < 2 && !canOpen("accounts");
-  button.replaceChildren(active.Name, ...(single ? [] : [icon("chevron")]));
+  button.replaceChildren((single && active.Domain) || active.Name, ...(single ? [] : [icon("chevron")]));
   button.setAttribute("aria-label", t("account_2", { name: active.Name }));
   button.disabled = single;
   if (single) return;
@@ -350,12 +350,18 @@ const choiceGroups = {
 function restoreChoices(p) {
   const can = (flag) => isAdmin() || state[flag];
   const choices = [];
-  const add = (group, allowed, title, note, symbol, run) => {
-    if (allowed) choices.push({ group, title, note, symbol, run });
+  const add = (group, allowed, title, note, symbol, run, main = false) => {
+    if (allowed) choices.push({ group, title, note, symbol, run, main });
   };
   const files = canRecoverHome(p, "homedir") && pointFiles(p);
-  add("files", files, t("files"), t("the_home_folder_and_websites"), "folder", () =>
-    confirmTask("copy", { ID: p.ID, Path: "homedir" }, p),
+  add(
+    "files",
+    files,
+    t("files"),
+    t("the_home_folder_and_websites"),
+    "folder",
+    () => confirmTask("copy", { ID: p.ID, Path: "homedir" }, p),
+    true,
   );
   if (active.Directory || active.HoldApproval || active.Pilot) return choices;
   add(
@@ -365,6 +371,7 @@ function restoreChoices(p) {
     t("messages_in_each_mailbox"),
     "mail",
     () => mailboxes(p),
+    true,
   );
   add(
     "email",
@@ -394,6 +401,7 @@ function restoreChoices(p) {
       t("tables_and_data"),
       "database",
       () => databases(p, engine),
+      true,
     );
     add(
       "databases",

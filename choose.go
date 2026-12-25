@@ -46,6 +46,7 @@ type backupStart struct {
 	Retention             Retention
 }
 type newAccountStore struct {
+	wake     chan struct{}
 	mu       sync.Mutex
 	rule     *backupStart
 	problems map[string]string
@@ -116,7 +117,10 @@ func (s *Service) chooseAction(ctx context.Context, q Request, uid uint32) (Resu
 		if t == nil {
 			return res, missing
 		}
-		return res, t.switchOff(time.Now())
+		if err := t.switchOff(time.Now()); err != nil {
+			return res, err
+		}
+		n.signal()
 	case "newAccountsOn":
 		start, err := q.start()
 		if err != nil {
@@ -248,7 +252,15 @@ func (s *Service) switchOn(ctx context.Context, name string, start backupStart) 
 		return err
 	}
 	s.signal()
+	s.newAccounts.signal()
 	return nil
+}
+
+func (n *newAccountStore) signal() {
+	select {
+	case n.wake <- struct{}{}:
+	default:
+	}
 }
 
 // start queues the first backup at once. An account that comes back keeps its
@@ -270,6 +282,7 @@ func (t *Tenant) start(b backupStart, first bool, now time.Time) error {
 	s.Schedule, s.Calendar = b.Schedule, b.Calendar
 	if first {
 		s.Retention = b.Retention
+		s.allowCustomer()
 	}
 	// Today's time may have passed already. This backup covers it.
 	s.LastScheduled = max(s.LastScheduled, s.Calendar.slot(now, s.Schedule))
@@ -314,15 +327,17 @@ func (t *Tenant) switchOff(now time.Time) error {
 }
 
 // newAccountLoop switches on accounts that cPanel created after the
-// administrator asked for it. Older ones stay as they are.
+// administrator asked for it. Older ones stay as they are. The icons follow.
 func (s *Service) newAccountLoop(ctx context.Context) {
 	tick := time.NewTicker(5 * time.Minute)
 	defer tick.Stop()
 	for {
 		s.addNewAccounts(ctx)
+		s.updateIcons(ctx)
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.newAccounts.wake:
 		case <-tick.C:
 		}
 	}

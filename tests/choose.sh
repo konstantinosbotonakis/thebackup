@@ -3,7 +3,7 @@
 # accounts on and off, and decides what happens with accounts created later.
 set -Eeuo pipefail
 test -e /.dockerenv && test ! -e /usr/local/cpanel || exit 1
-mkdir -p /usr/local/thebackup /usr/local/cpanel/{scripts,bin} /run/thebackup /var/cpanel/{users,suspended}
+mkdir -p /usr/local/thebackup /usr/local/cpanel/{scripts,bin,whostmgr/addonfeatures} /run/thebackup /var/cpanel/{users,suspended}
 mkdir -m 700 /etc/thebackup /var/lib/thebackup
 cp /thebackup /usr/local/thebackup/thebackup
 cp /restic /usr/local/thebackup/restic
@@ -29,6 +29,15 @@ cp "/var/cpanel/users/$name" "$dest/cp/$name"
 SCRIPT
 cat >/usr/local/cpanel/bin/whmapi1 <<'SCRIPT'
 #!/bin/sh
+case "$2 $4" in
+ 'add_override_features_for_user features={"thebackup":"1"}'|'remove_override_features_for_user features=["thebackup"]')
+  file=/var/cpanel/users/${3#user=}
+  sed -i '/^FEATURE-THEBACKUP=/d' "$file"
+  case $2 in add*) echo FEATURE-THEBACKUP=1 >>"$file";;esac
+  echo "$2 $3" >>/tmp/icon-log
+  echo '{"metadata":{"result":1,"reason":"OK"}}'
+  exit;;
+esac
 test "$*" = "--output=json get_disk_usage" || exit 1
 echo '{"metadata":{"result":1,"reason":"OK"},"data":{"accounts":[{"user":"alice","blocks_used":2048},{"user":"bob","blocks_used":"4096"},{"user":"carol","blocks_used":null}]}}'
 SCRIPT
@@ -57,6 +66,9 @@ finish(){
 }
 choices(){ ctl '{"Action":"accountChoices"}'; }
 row(){ choices|field "do{my (\$a)=grep{\$_->{Name} eq '$1'}@{\$d->{Choices}{Accounts}};join '|',map{\$a->{\$_}//''}qw(Domain Bytes Count On Known Issue Problem)}"; }
+echo 'thebackup:TheBackup' >/usr/local/cpanel/whostmgr/addonfeatures/thebackup
+icon(){ sed -n 's/^FEATURE-THEBACKUP=//p' "/var/cpanel/users/$1"; }
+shows(){ for i in $(seq 50);do if test "$(icon "$1")" = "$2";then return;fi;sleep .1;done;echo "icon of $1: $(icon "$1")";exit 1; }
 start
 # Nothing is on, and the list holds accounts only.
 test "$(choices|field 'join " ",map{$_->{Name}}@{$d->{Choices}{Accounts}}')" = 'alice bob carol parked'
@@ -89,6 +101,10 @@ test "$(ctl '{"Action":"list"}'|field '$d->{Others}')" = 2
 test "$(ctl '{"Action":"status","Account":"alice"}'|field 'join "|",$d->{State}{Schedule},$d->{State}{Calendar}{Zone},$d->{State}{Retention}{Daily}')" = '04:00|Europe/Athens|7'
 # These backups open without a key, because nobody asked for encryption.
 RESTIC_CACHE_DIR=/tmp/c restic -r /var/lib/thebackup/repositories/alice --insecure-no-password snapshots >/dev/null
+# Their customers see the icon and may bring back files, email and databases.
+shows alice 1;shows bob 1
+test "$(icon carol)$(icon parked)" = ''
+test "$(printf '{"Action":"status","Account":"alice"}'|su -s /bin/sh alice -c 'thebackup ctl'|field 'join "",map{$d->{State}{$_}?1:0}qw(OriginalRestore MailRecovery DatabaseRecovery MySQLReplace PostgresRecovery PostgresReplace OnDemand DNSRecovery CronRecovery SSLRecovery FTPRecovery)')" = 11111100000
 echo 'PASS: accounts start without backups and the administrator switches them on'
 # Off stops a running backup, keeps the old ones and refuses new ones.
 touch /tmp/slow-alice
@@ -107,6 +123,11 @@ finish alice
 grep -qx 'site of alice' /home/alice/TheBackup-*/index.html
 stop;start
 [[ $(ctl '{"Action":"list"}'|field 'join " ",map{$_->{Off}?1:0}@{$d->{Accounts}}') = '1 0' ]]
+# Older backups keep the page in cPanel. A choice made in WHM wins.
+sleep 1;test "$(icon alice)" = 1
+sed -i 's/^FEATURE-THEBACKUP=1/FEATURE-THEBACKUP=0/' /var/cpanel/users/bob
+stop;start;sleep 1
+test "$(icon bob)" = 0
 # Back on: the old backups stay and so does the account's own retention.
 ctl "$(on alice "${nightly/\"Daily\":7/\"Daily\":0}")" >/dev/null
 finish alice
@@ -131,4 +152,13 @@ account finn "$(($(date +%s)+1))"
 stop;start;sleep 1
 test ! -e /etc/thebackup/finn.json
 test -z "$(choices|field '$d->{Choices}{New}')"
+# An account that goes off before its first backup loses the icon again.
+touch /tmp/slow-carol
+ctl "$(on carol)" >/dev/null
+shows carol 1
+ctl '{"Action":"switchOff","Account":"carol"}' >/dev/null
+rm /tmp/slow-carol
+shows carol ''
+test "$(grep -c . /tmp/icon-log)" -le 6
+! grep -q 'parked\|dora\|finn' /tmp/icon-log
 echo 'PASS: later accounts follow the choice of the administrator'

@@ -271,6 +271,7 @@ async function load(name = active?.Name ?? lastView().account, next = tab || las
     detail = chosen ? await api("status", {}, chosen.Name) : null;
   } catch (error) {
     if (seq !== revision) return;
+    if (error.status === 403 && !active && error.message === said("access denied")) return nothingHere();
     if (error.status === 403 || error.status === 401) {
       clearAccount(error);
     }
@@ -356,7 +357,13 @@ function render() {
     return;
   }
   if (isAdmin() && state.ExpiryHold && tab !== "accounts") $("view").append(expiryNotice());
-  ({ history: points, activity: jobs, accounts: overview, plans: planList, policy: settings })[tab]();
+  ({
+    history: isCustomer() ? customerPage : points,
+    activity: jobs,
+    accounts: overview,
+    plans: planList,
+    policy: settings,
+  })[tab]();
   if (
     (working() && tab !== "policy" && tab !== "plans") ||
     (tab === "accounts" && accounts.some((a) => a.Active))
@@ -366,7 +373,9 @@ function render() {
 }
 function renderLater() {
   timer = setTimeout(() => {
-    if ($("dialog").open || $("view").contains(document.activeElement)) renderLater();
+    const focus = document.activeElement;
+    // A heading that only received focus to be read out does not hold the page.
+    if ($("dialog").open || ($("view").contains(focus) && focus.tabIndex >= 0)) renderLater();
     else load().catch(report);
   }, 4000);
 }
@@ -1157,6 +1166,19 @@ function settings() {
     const same = Object.entries(Retention).every(([key, n]) => (state.Retention?.[key] || 0) === n);
     return same ? commit() : saveWithRetention(Retention, active.Name, commit);
   }
+  const levels = customerLevels({
+    restore: [originals, mailRecovery, databaseRecovery, mysqlReplace, postgresRecovery, postgresReplace],
+    extra: [allowed, dnsRecovery, cronRecovery, sslRecovery, ftpRecovery],
+    rest: [
+      mailboxRecovery,
+      restrictions,
+      forwardRecovery,
+      domainForwardRecovery,
+      mysqlUsers,
+      pgUsers,
+      ...mailRuleGrants.items.flatMap((item) => [...item.querySelectorAll("input")]),
+    ],
+  });
   const card = (title, ...items) => el("section", "panel settings card", el("h2", "", title), ...items);
   const more = (title, note, ...items) =>
     el("details", "settings", el("summary", "", el("strong", "", title), el("small", "", note)), ...items);
@@ -1177,6 +1199,7 @@ function settings() {
         el("small", "muted", t("at_most_one_email_an_hour")),
       ),
     ),
+    ...(active.Directory || active.Pilot ? [] : [card(t("what_the_customer_can_do"), ...levels.items)]),
     el("h2", "subhead", t("more_settings")),
     div(
       "panel more-settings",
@@ -1184,7 +1207,7 @@ function settings() {
         ? []
         : [
             more(
-              t("what_the_customer_can_do"),
+              t("each_permission_separately"),
               t("restore_and_download_permissions_in_cpanel"),
               el("p", "", t("these_apply_to_the_account_and")),
               el("label", "", allowed, t("allow_on_demand_backups_once_per")),
@@ -1242,7 +1265,10 @@ function settings() {
     bar.hidden = values() === before;
     nextRun.hidden = !next || !bar.hidden;
   };
-  form.oninput = form.onchange = check;
+  form.oninput = form.onchange = (event) => {
+    if (event.target.name !== "customerLevel") levels.sync();
+    check();
+  };
   check();
   $("view").append(
     form,
@@ -1393,17 +1419,19 @@ function confirmTask(action, data = {}, point) {
 async function submit(action, data) {
   const account = active.Name,
     seq = browseID;
+  let reply;
   try {
-    await api(action, { ...data, Enqueue: true }, account);
+    reply = await api(action, { ...data, Enqueue: true }, account);
   } catch (error) {
     if (!error.review || data.Acceptance) throw error;
-    if (seq !== browseID || !$("dialog").open || active?.Name !== account) return;
+    if (seq !== browseID || (!$("dialog").open && !isCustomer()) || active?.Name !== account) return;
     confirmConditions(account, action, data, error.review);
     return;
   }
   if (active?.Name !== account) return;
   $("dialog").close();
   notice();
+  if (isCustomer()) return follow(reply, action);
   await load(active.Name, action === "restoreMissing" ? "history" : "activity");
 }
 const messageCount = (n) =>
@@ -1702,8 +1730,9 @@ async function browse(point, path) {
   const parts = path ? path.split("/") : [];
   parts.forEach((s, i) => {
     if (i || isAdmin()) trail.append("/");
+    const name = isCustomer() && !i ? t("home_folder") : s;
     trail.append(
-      i === parts.length - 1 ? s : btn(s, () => browse(point, parts.slice(0, i + 1).join("/")), "link"),
+      i === parts.length - 1 ? name : btn(name, () => browse(point, parts.slice(0, i + 1).join("/")), "link"),
     );
   });
   const files = div("");
