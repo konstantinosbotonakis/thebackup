@@ -1850,6 +1850,11 @@ async function databases(point, Engine) {
     list,
   );
 }
+function entryNote(n) {
+  if (n.WholeFolder) return t("comes_back_with_its_folder");
+  if (n.Type === "dir") return t("folder");
+  return n.Type === "file" ? bytes(n.Size) : t("unsupported_item");
+}
 async function browse(point, path) {
   const seq = ++browseID;
   modal("folder", t("browse_files"), el("p", "", t("loading", { path })));
@@ -1887,7 +1892,7 @@ async function browse(point, path) {
           dir = n.Type === "dir",
           p = n.Path.slice(1);
         const tools = div("actions");
-        if (dir || n.Type === "file") {
+        if (!n.WholeFolder && (dir || n.Type === "file")) {
           for (const [action, label] of [
             ["download", t("download")],
             ["copy", t("restore")],
@@ -1906,10 +1911,10 @@ async function browse(point, path) {
             icon(dir ? "folder" : "file"),
             div(
               "grow",
-              dir
+              dir && !n.WholeFolder
                 ? btn(plainName(n.Name), () => browse(point, p), "link")
                 : el("strong", "", plainName(n.Name)),
-              el("small", "", n.Type === "file" ? bytes(n.Size) : dir ? t("folder") : t("unsupported_item")),
+              el("small", "", entryNote(n)),
             ),
             tools,
           ),

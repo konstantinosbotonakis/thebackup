@@ -434,6 +434,7 @@
   "clones_use_backup_worker_slots_a": "Clones use backup worker slots. A new run can reuse verified blocks after a disconnect. The service never retries a cPanel handoff automatically.",
   "close": "Close",
   "code": "Code {id}",
+  "comes_back_with_its_folder": "Its name has characters that cannot be read. It comes back when you restore the whole folder.",
   "compare": "Compare",
   "compare_access": "Compare access",
   "compare_backups": "Compare backups",

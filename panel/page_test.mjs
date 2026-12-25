@@ -323,6 +323,29 @@ test("names from the service stay text and show hidden characters", async () => 
   assert.match(text(p, "#files strong"), /^<img src=x onerror=alert\(1\)>\ufffdgpj\.exe$/);
 });
 
+both("a file that needs its whole folder says so and has no buttons", async (lang) => {
+  const entry = (Name, more) => ({ Name, Type: "file", Size: 1, Path: "/homedir/" + Name, ...more });
+  const Entries = [
+    entry("back\\slash"),
+    entry("\ufffd\ufffd.jpg", { WholeFolder: true }),
+    entry("\ufffd", { Type: "dir", WholeFolder: true }),
+  ];
+  const p = await start(lang, service(undefined, {}, { browse: () => ({ Entries }) }));
+  await p.run('load("cedarstore", "history")');
+  p.run('browse(state.Points[0], "homedir")');
+  await p.settle();
+  const rows = p.document.querySelectorAll("#files .row");
+  assert.deepEqual(
+    rows.map((row) => row.querySelectorAll("button").length),
+    [2, 0, 0],
+  );
+  const note = await say(p, "comes_back_with_its_folder");
+  assert.deepEqual(
+    rows.map((row) => row.textContent.includes(note)),
+    [false, true, true],
+  );
+});
+
 test("changed settings are not dropped without a word", async () => {
   const p = await start("en", service());
   await p.run('load("cedarstore", "policy")');
