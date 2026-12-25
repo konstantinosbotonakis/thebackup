@@ -51,7 +51,7 @@ A full account backup keeps the native package, which can contain credentials. I
 
 Use **Add schedule** for each run time. A job without a schedule runs manually. Enabled jobs can catch up a missed time on the same local day. If several schedules for one job are due at once, they produce one capture. Different jobs take turns when the previous operation finishes.
 
-**Copy to…** lets an administrator select other enrolled accounts by account name, domain, owner or hosting package. Each copy starts paused with its own storage and history. For named database rules, TheBackup substitutes the destination account’s cPanel prefix and checks that each resulting name exists. It skips accounts where it cannot confirm the match. Review paths, databases and retention before resuming each copy. Future edits to the source job do not change the copies.
+**More → Copy to…** lets an administrator select other enrolled accounts by account name, domain, owner or hosting package. Each copy starts paused with its own storage and history. For named database rules, TheBackup substitutes the destination account’s cPanel prefix and checks that each resulting name exists. It skips accounts where it cannot confirm the match. Review paths, databases and retention before resuming each copy. Future edits to the source job do not change the copies.
 
 **Partial** recovery points contain selected components or use file, database or mail exclusions. A partial backup never counts as a full backup on the account overview. Only the available recovery actions appear. A partial point can be staged for inspection, but cannot be used to recreate a missing account. Compare partial file sets only when the same job and path rules produced them.
 
@@ -74,7 +74,7 @@ Choose **View run** after starting a job to follow that backup or clone. **Setti
 
 Each account runs through its own queue. Check **Activity** for an individual result. A job edit, pause or membership change can cancel a waiting capture. The worker checks membership again before publishing the point and before applying retention. Removing a job leaves its backups in place. Selecting suspended accounts allows an administrator to back them up without enabling login. Components that require cPanel user APIs may be unavailable during suspension.
 
-**Duplicate** opens a paused copy with the same rules, storage profile and schedule. Give the copy a unique name. Each job has its own run history and retention. Both jobs still use any saved filters they share.
+**More → Duplicate** opens a paused copy with the same rules, storage profile and schedule. Give the copy a unique name. Each job has its own run history and retention. Both jobs still use any saved filters they share.
 
 ### Run after another job
 
