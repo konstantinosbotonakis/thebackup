@@ -258,7 +258,7 @@ async function addLocation({ copy = false, find = false, current } = {}) {
           place(
             {
               symbol: "check",
-              title: p.Name === "local" ? storageKind("local") : p.Name,
+              title: placeName(p),
               note: t("already_connected") + " · " + storageKind(p.Type),
             },
             () => {
@@ -266,7 +266,7 @@ async function addLocation({ copy = false, find = false, current } = {}) {
               picture.to({
                 symbol: locationKinds[type].symbol,
                 title: !find && type === "local" ? t("same_server") : storageTitle(),
-                note: p.Name === "local" ? storageKind("local") : p.Name,
+                note: placeName(p),
                 same: !find && type === "local",
               });
               connected = p.Name;

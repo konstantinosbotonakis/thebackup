@@ -251,7 +251,9 @@ async function chooseAccounts(name) {
     const list = [...off, ...on];
     for (const r of list) Object.assign(r, { step: "waiting", problem: "" });
     const box = div("return-list");
-    const note = el("p", "muted", t("keep_open_until_all_start"));
+    let sent = false;
+    const advice = () => (sent ? t("you_can_close_this_window") : t("keep_open_until_all_start"));
+    const note = el("p", "muted", advice());
     note.setAttribute("role", "status");
     const draw = () => box.replaceChildren(...list.map((r) => progressRow(r)));
     const watching = () => $("dialog").open && box.isConnected;
@@ -269,14 +271,18 @@ async function chooseAccounts(name) {
         if (!started.length) continue;
         try {
           const { Queue } = await api("queue");
-          const { Accounts } = await api("list");
+          // An empty queue arrives as null.
+          const jobOf = (r) =>
+            Queue.Items?.find((i) => i.Account === r.Name && i.Job.Action === "backup")?.Job;
+          const { Accounts } = started.every(jobOf) ? { Accounts: [] } : await api("list");
           for (const r of started) {
-            const job = Queue.Items.find((i) => i.Account === r.Name && i.Job.Action === "backup")?.Job;
+            const job = jobOf(r);
             const now = Accounts.find((a) => a.Name === r.Name);
             if (job) r.step = job.State === "Running" ? "copying" : "queued";
             else if (now?.Latest && !now.Failed) r.step = "ready";
             else Object.assign(r, { step: "failed", problem: t("the_last_job_needs_attention") });
           }
+          note.textContent = advice();
         } catch (error) {
           if (error.locked || error.privacy) throw error;
           // The service still works on it. Show the reason and ask again.
@@ -297,7 +303,8 @@ async function chooseAccounts(name) {
         Object.assign(r, { step: "failed", problem: error.message });
       }
     }
-    note.textContent = t("you_can_close_this_window");
+    sent = true;
+    note.textContent = advice();
     if (watching()) draw();
     await load();
     await following;

@@ -60,14 +60,18 @@ function btn(label, run, cls = "", symbol = "") {
   const b = el("button", cls, label);
   b.type = "button";
   if (symbol) b.prepend(icon(symbol));
+  // A second click waits for the first one. The button is not disabled for
+  // that, because a disabled button loses the keyboard.
   b.onclick = async () => {
-    b.disabled = true;
+    if (b.getAttribute("aria-disabled")) return;
+    b.setAttribute("aria-disabled", "true");
+    $("body").querySelector(".window-problem")?.remove();
     try {
       await run();
     } catch (e) {
       report(e);
     } finally {
-      b.disabled = false;
+      b.removeAttribute("aria-disabled");
     }
   };
   return b;
@@ -163,7 +167,13 @@ async function api(Action, data = {}, Account = active?.Name) {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-TheBackup": "1" },
     body: JSON.stringify({ Action, Account, ...data, Session: sessionToken || undefined }),
+  }).catch(() => {
+    throw Object.assign(new Error(t("no_connection")), { offline: true });
   });
+  const type = response.headers.get("Content-Type") || "";
+  // The service never sends a page. This one is the sign-in page of cPanel.
+  if (type.startsWith("text/html") && response.status < 500)
+    throw Object.assign(new Error(t("signed_out")), { signedOut: true, status: 401 });
   if (response.status === 428) {
     const required = await response.json();
     if (required.Security) {
@@ -183,9 +193,8 @@ async function api(Action, data = {}, Account = active?.Name) {
   }
   if (!response.ok) {
     // The service answers in plain text. Anything else is a page from cPanel.
-    const plain = response.headers.get("Content-Type")?.startsWith("text/plain");
     const error = new Error(
-      plain
+      type.startsWith("text/plain")
         ? said((await response.text()).trim())
         : t("request_failed_refresh_the_page_to", { status: response.status }),
     );
@@ -194,9 +203,12 @@ async function api(Action, data = {}, Account = active?.Name) {
   }
   return response.json();
 }
-function notice(text = "", bad = false) {
+function notice(text = "", bad = false, ...more) {
   $("notice").className = bad ? "bad" : "";
-  $("notice").replaceChildren(text);
+  if (!text) return $("notice").replaceChildren();
+  const close = btn("×", () => notice(), "close");
+  close.ariaLabel = t("close");
+  $("notice").replaceChildren(div("", text, ...more), close);
 }
 function clearAccount(err) {
   clearTimeout(timer);
@@ -208,30 +220,48 @@ function clearAccount(err) {
   state = {};
   tab = filterName = "";
   filterState = "all";
+  shownAccounts = listStep;
   selected.clear();
   $("dialog").close();
   for (const id of ["body", "view", "nav", "subnav", "security", "role", "account"]) $(id).replaceChildren();
   $("account").hidden = true;
   document.title = t("access_denied") + " · TheBackup";
-  if (err) err.message = t("account_access_is_no_longer_available");
+  if (err && !err.signedOut) err.message = t("account_access_is_no_longer_available");
 }
+let offline = false;
 function report(err) {
   if (err.locked) return;
   if (err.privacy) return requestNotices(err.privacy);
   if (active?.Role === "Reseller" && [401, 403].includes(err.status)) clearAccount(err);
   $("view").inert = false;
   $("nav").inert = false;
-  if ($("dialog").open) $("dialog").close();
   $("view").setAttribute("aria-busy", "false");
-  notice(err.message || t("unable_to_reach_the_backup_service"), true);
-  $("notice").append(
-    btn(
-      t("refresh"),
-      () => {
-        notice();
-        return load();
-      },
-      "link",
+  const signIn = btn(t("sign_in_again"), () => top.location.reload(), "link");
+  if ($("dialog").open) return windowProblem(err.message, ...(err.signedOut ? [signIn] : []));
+  offline = !!err.offline;
+  const again = btn(
+    t("refresh"),
+    () => {
+      notice();
+      return load();
+    },
+    "link",
+  );
+  notice(err.message, true, err.signedOut ? signIn : again);
+}
+// Say it in the window that is open. What somebody typed or chose stays there.
+function windowProblem(message, ...more) {
+  const main = $("body").querySelector(".modal-main"),
+    foot = $("body").querySelector(".modal-foot");
+  const problem = div("why window-problem", el("p", "", message), ...more);
+  problem.setAttribute("role", "alert");
+  if (main?.getAttribute("aria-busy")) main.replaceWith(problem);
+  else if (foot) return foot.before(problem);
+  else $("body").append(problem);
+  $("body").append(
+    div(
+      "modal-foot",
+      btn(t("close"), () => $("dialog").close()),
     ),
   );
 }
@@ -247,31 +277,51 @@ function lastView() {
   }
 }
 function rememberView() {
+  const view = { tab, account: active?.Name, ask: isCustomer() ? stepOf(ask) : undefined };
   try {
-    sessionStorage.setItem(viewKey, JSON.stringify({ tab, account: active?.Name }));
+    sessionStorage.setItem(viewKey, JSON.stringify(view));
   } catch {
     // Storage can be blocked. The page then opens at its usual start.
+  }
+  // Every page and every question is one step for the back button.
+  if (JSON.stringify(history.state) === JSON.stringify(view)) return;
+  if (history.state?.tab && !goingBack) history.pushState(view, "");
+  else history.replaceState(view, "");
+}
+let goingBack = false;
+async function goBack(view) {
+  if (!view?.tab || !active) return;
+  goingBack = true;
+  try {
+    $("dialog").close();
+    notice();
+    if (view.ask) saveAsk({ account: view.account, ...view.ask });
+    if (view.account !== active.Name || !canOpen(view.tab)) return await load(view.account, view.tab);
+    tab = view.tab;
+    render();
+  } finally {
+    goingBack = false;
   }
 }
 async function load(name = active?.Name ?? lastView().account, next = tab || lastView().tab) {
   clearTimeout(timer);
-  const seq = ++revision;
+  const seq = ++revision,
+    from = tab;
   if (active && name !== active.Name) {
     $("view").inert = true;
     $("nav").inert = true;
   }
   $("view").setAttribute("aria-busy", "true");
-  let list, chosen, detail, secure, unlisted, gone;
+  let summary, list, chosen, detail;
   try {
-    const summary = await api("list");
-    secure = summary.SecurityEnabled;
-    list = summary.Accounts || [];
-    unlisted = summary.Others || 0;
-    gone = summary.Deleted;
+    // The account is known on most visits, so ask for both at the same time.
+    const early = name && api("status", {}, name);
+    if (early) early.catch(() => {});
+    summary = await api("list");
     if (seq !== revision) return;
+    list = summary.Accounts || [];
     chosen = list.find((a) => a.Name === name) || list[0];
-    if (chosen) chosen.PrivacyEnabled = summary.PrivacyEnabled;
-    detail = chosen ? await api("status", {}, chosen.Name) : null;
+    if (chosen) detail = await (chosen.Name === name ? early : api("status", {}, chosen.Name));
   } catch (error) {
     if (seq !== revision) return;
     if (error.status === 403 && !active && error.message === said("access denied")) return nothingHere();
@@ -285,26 +335,57 @@ async function load(name = active?.Name ?? lastView().account, next = tab || las
   if (chosen?.Name !== active?.Name && !keepStory) openStory = undefined;
   keepStory = false;
   accounts = list;
-  others = unlisted;
-  departed = gone;
-  state = detail?.State || { Recovery: detail?.Recovery };
-  state.Protection = detail?.Protection;
-  if (chosen) chosen.HoldApproval = detail?.HoldApproval;
-  if (chosen) chosen.Rights = detail?.Rights;
-  if (chosen) chosen.Held = !!detail?.Recovery;
+  others = summary.Others || 0;
+  departed = summary.Deleted;
   active = chosen;
+  if (chosen) chosen.PrivacyEnabled = summary.PrivacyEnabled;
+  takeState(detail);
   $("view").inert = false;
   $("nav").inert = false;
-  tab = next || (accounts.length > 1 ? "accounts" : "history");
+  // On a slow connection somebody may be on another page by now.
+  if (tab === from) tab = next || (accounts.length > 1 ? "accounts" : "history");
+  else if (occupied()) return;
   if (!canOpen(tab)) tab = active ? "history" : "accounts";
   accountMenu();
   $("role").textContent = active?.Pilot ? t("pilot") : active?.Role === "Reseller" ? t("reseller") : "";
   if (active?.Pilot) $("security").replaceChildren();
-  else securityControls(secure);
+  else securityControls(summary.SecurityEnabled);
   render();
+}
+function takeState(detail) {
+  state = detail?.State || { Recovery: detail?.Recovery };
+  state.Protection = detail?.Protection;
+  if (!active) return;
+  active.HoldApproval = detail?.HoldApproval;
+  active.Rights = detail?.Rights;
+  active.Held = !!detail?.Recovery;
+}
+// Drawing a page again replaces the button that somebody just used. Put the
+// keyboard back on the same one.
+let held;
+const nameOf = (node) => node.ariaLabel || node.textContent;
+const namesakes = (place, tag, name) => [...$(place).querySelectorAll(tag)].filter((n) => nameOf(n) === name);
+function holdFocus() {
+  const node = document.activeElement,
+    place = node?.closest("#view, #nav, #subnav")?.id;
+  held = place && [place, node.tagName, nameOf(node)];
+  held?.push(namesakes(...held).indexOf(node));
+}
+function giveFocus() {
+  if (!held || document.activeElement !== document.body) return;
+  // A step of the customer's page is gone once it is answered. Go to the next one.
+  const next = namesakes(...held)[held[3]] || document.querySelector("#view .ask h2");
+  next?.focus({ preventScroll: true });
 }
 function render() {
   clearTimeout(timer);
+  holdFocus();
+  drawPage();
+  giveFocus();
+}
+function drawPage() {
+  if (offline) notice();
+  offline = false;
   rememberView();
   $("view").setAttribute("aria-busy", "false");
   renderMenu();
@@ -312,7 +393,7 @@ function render() {
     (active?.Held && tab === "history" ? t("recovery_review") : tabs[tab] || t("accounts")) + " · TheBackup";
   $("view").replaceChildren();
   if (tab === "storage") {
-    storageView().catch(report);
+    storageView().then(giveFocus).catch(report);
     return;
   }
   if (!active && tab === "plans") return sharedPlanList();
@@ -345,7 +426,7 @@ function render() {
     return;
   }
   if (tab === "vault") {
-    vaultView().catch(report);
+    vaultView().then(giveFocus).catch(report);
     return;
   }
   if (tab === "queue") {
@@ -375,13 +456,37 @@ function render() {
     renderLater();
   }
 }
+// Nothing is pulled away from somebody who types, chooses, marks a text or has
+// a window open. A page that nobody sees can wait as well, except the one of a
+// customer, which takes the next step on its own.
+const occupied = () =>
+  $("dialog").open ||
+  (document.hidden && !isCustomer()) ||
+  !getSelection().isCollapsed ||
+  !!document.querySelector(
+    "#view :is(input:not([type=checkbox]), select, textarea):focus, .menu:popover-open",
+  );
 function renderLater() {
+  clearTimeout(timer);
   timer = setTimeout(() => {
-    const focus = document.activeElement;
-    // A heading that only received focus to be read out does not hold the page.
-    if ($("dialog").open || ($("view").contains(focus) && focus.tabIndex >= 0)) renderLater();
-    else load().catch(report);
+    if (occupied()) return renderLater();
+    refresh().catch((error) => {
+      report(error);
+      if (error.offline) renderLater();
+    });
   }, 4000);
+}
+// While a job runs, only its account has news. The list of all accounts can be
+// long, so it follows at the end.
+async function refresh() {
+  if (tab === "accounts" || !working()) return load();
+  const seq = revision,
+    from = tab;
+  const detail = await api("status");
+  if (seq !== revision || tab !== from) return;
+  if (occupied()) return renderLater();
+  takeState(detail);
+  return working() ? render() : load();
 }
 function head(title, subtitle, ...actions) {
   $("view").append(
@@ -505,7 +610,10 @@ function compare(list) {
       .sort((a, b) => b.selectedIndex - a.selectedIndex)
       .map((i) => list[i.selectedIndex]);
     output.textContent = t("comparing_recovery_points");
-    const { Changes } = await api("compare", { Before: before.ID, ID: after.ID });
+    const { Changes } = await api("compare", { Before: before.ID, ID: after.ID }).catch((error) => {
+      output.replaceChildren();
+      throw error;
+    });
     const changes = Changes || [];
     output.replaceChildren(
       el(
@@ -560,17 +668,18 @@ function compare(list) {
     "history",
     t("compare_backups"),
     el("p", "", t("see_which_files_changed_between_two")),
-    div(
-      "actions",
-      el("label", "", t("first_backup") + " ", earlier),
-      el("label", "", t("second_backup") + " ", later),
-      btn(t("compare"), run, "primary"),
-    ),
+    el("label", "mail-field", t("first_backup"), earlier),
+    el("label", "mail-field", t("second_backup"), later),
+    btn(t("compare"), run, "primary"),
     output,
   );
 }
+const findable = (a) => (a.Name + " " + (a.Domain || "")).toLowerCase();
+// A long list of accounts appears in parts.
+const listStep = 100;
 let filterName = "",
-  filterState = "all";
+  filterState = "all",
+  shownAccounts = listStep;
 const selected = new Set();
 function overview() {
   head(
@@ -651,7 +760,7 @@ function overview() {
   function visible() {
     return accounts.filter(
       (a) =>
-        a.Name.includes(filterName.toLowerCase().trim()) &&
+        findable(a).includes(filterName.toLowerCase().trim()) &&
         {
           all: true,
           disconnected: a.Missing || a.Changed || a.HistoryCount,
@@ -672,7 +781,7 @@ function overview() {
     const list = visible();
     rows.replaceChildren();
     if (!list.length) rows.append(div("empty", t("no_matching_accounts")));
-    for (const a of list) {
+    for (const a of list.slice(0, shownAccounts)) {
       const check = el("input", "");
       check.type = "checkbox";
       check.disabled = !!(a.Held || a.Missing || a.Changed);
@@ -685,7 +794,7 @@ function overview() {
       };
       rows.append(
         div(
-          "row",
+          "row account-row",
           ...(isAdmin() ? [check] : []),
           div(
             "grow",
@@ -693,17 +802,20 @@ function overview() {
             el(
               "small",
               "",
-              [
-                a.Directory && t("server_folder"),
-                a.Held ? t("review_required") : t("backups_2", { count: a.Count }),
-                a.Copies?.length
-                  ? t("and_copies", { place: storageKind(a.Destination), count: a.Copies.length })
-                  : storageKind(a.Destination) + "",
-                a.ExpiryHold && t("expiry_suspended"),
-                a.HistoryCount && t("histories", { count: a.HistoryCount + 1 }),
-              ]
-                .filter(Boolean)
-                .join(" · "),
+              ...addressParts(
+                [
+                  a.Domain,
+                  a.Directory && t("server_folder"),
+                  a.Held ? t("review_required") : t("backups_2", { count: a.Count }),
+                  a.Copies?.length
+                    ? t("and_copies", { place: storageKind(a.Destination), count: a.Copies.length })
+                    : storageKind(a.Destination),
+                  a.ExpiryHold && t("expiry_suspended"),
+                  a.HistoryCount && t("histories", { count: a.HistoryCount + 1 }),
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+              ),
             ),
             ...(deletedItem(a)?.Issue ? [el("small", "bad", said(deletedItem(a).Issue))] : []),
           ),
@@ -712,6 +824,21 @@ function overview() {
         ),
       );
     }
+    if (list.length > shownAccounts)
+      rows.append(
+        div(
+          "row",
+          btn(
+            t("show_more_accounts_left", { count: list.length - shownAccounts }),
+            () => {
+              shownAccounts += listStep;
+              draw();
+              rows.children[shownAccounts - listStep].querySelector("button")?.focus({ preventScroll: true });
+            },
+            "link",
+          ),
+        ),
+      );
     if (others && isAdmin() && filterState === "all" && !filterName)
       rows.append(
         div(
@@ -727,12 +854,10 @@ function overview() {
     if (departed && filterState === "all" && !filterName) rows.append(deletedRuleRow());
     update();
   }
-  query.oninput = () => {
+  query.oninput = filter.onchange = () => {
     filterName = query.value;
-    draw();
-  };
-  filter.onchange = () => {
     filterState = filter.value;
+    shownAccounts = listStep;
     draw();
   };
   draw();
@@ -1000,12 +1125,9 @@ function annotate(p) {
       "link",
       "folder",
     ),
-    div(
-      "settings",
-      el("label", "", t("administrator_note"), note),
-      el("label", "", pin, t("protect_this_recovery_point_from_automatic")),
-      details,
-    ),
+    el("label", "mail-field", t("administrator_note"), note),
+    el("label", "restore-option", pin, t("protect_this_recovery_point_from_automatic")),
+    details,
     div(
       "actions",
       btn(t("cancel"), () => $("dialog").close()),
@@ -1456,7 +1578,7 @@ function mailResult(job) {
     ? job.Merge
       ? t("no_missing_messages")
       : t("verified_the_existing_copy")
-    : t("recovered", { messages: messageCount(job.Messages) });
+    : t("recovered", { messages: messageCount(job.Messages || 0) });
   return el("small", "ok", summary + " · " + path);
 }
 async function mailboxes(point) {
@@ -1576,7 +1698,7 @@ async function mailReview(job) {
                 "grow",
                 el("strong", "", title),
                 el("small", "", msg.From || t("unknown_sender")),
-                el("small", "", date + " · " + bytes(msg.Bytes)),
+                el("small", "", [date, bytes(msg.Bytes)].filter(Boolean).join(" · ")),
               ),
               pick,
             ),
@@ -1585,6 +1707,9 @@ async function mailReview(job) {
         if (!Page.Messages?.length) page.append(el("p", "", t("no_messages_match_your_search")));
         if (cursor) page.append(btn(t("newest"), () => read(0), "link"));
         if (Page.Next) page.append(btn(t("older_messages"), () => read(Page.Next), "link"));
+      } catch (error) {
+        page.replaceChildren();
+        throw error;
       } finally {
         loading = false;
         run.disabled = back.disabled = false;
@@ -1771,7 +1896,7 @@ async function browse(point, path) {
               dir
                 ? btn(plainName(n.Name), () => browse(point, p), "link")
                 : el("strong", "", plainName(n.Name)),
-              el("small", "", n.Type === "file" ? bytes(n.Size) : dir ? t("folder") : n.Type),
+              el("small", "", n.Type === "file" ? bytes(n.Size) : dir ? t("folder") : t("unsupported_item")),
             ),
             tools,
           ),
@@ -1833,4 +1958,5 @@ window.addEventListener("pagehide", () => {
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) load().catch(report);
 });
+window.addEventListener("popstate", (e) => goBack(e.state).catch(report));
 load().catch(report);

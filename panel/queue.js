@@ -236,14 +236,17 @@ async function queueView(again = false) {
   clearTimeout(timer);
   if (!again) finished = serverStory();
   const seq = ++revision;
-  $("view").setAttribute("aria-busy", "true");
+  if (!again) $("view").setAttribute("aria-busy", "true");
   const {
     Queue: { Items, Limits, Warnings, Critical },
   } = await api("queue");
   if (seq !== revision || tab !== "queue") return;
+  if (offline) notice();
+  offline = false;
   document.title = t("queue") + " · TheBackup";
   const rows = Items || [];
   const busy = new Set(rows.filter((r) => r.Job.State === "Running").map((r) => r.Account));
+  holdFocus();
   $("view").replaceChildren();
   $("view").setAttribute("aria-busy", "false");
   const more = moreMenu(
@@ -309,14 +312,19 @@ async function queueView(again = false) {
       ),
     );
   $("view").append(finished.element);
+  giveFocus();
   // Read the finished jobs again only when the queue has changed.
   const ids = rows.map((r) => r.Job.ID).join();
   if (!again || ids !== queueIDs) finished.read(0).catch(report);
   queueIDs = ids;
   function refresh() {
     if (tab !== "queue" || seq !== revision) return;
-    if ($("dialog").open || $("view").contains(document.activeElement)) timer = setTimeout(refresh, 5000);
-    else queueView(true).catch(report);
+    if (occupied()) timer = setTimeout(refresh, 5000);
+    else
+      queueView(true).catch((error) => {
+        report(error);
+        if (error.offline) timer = setTimeout(refresh, 5000);
+      });
   }
   timer = setTimeout(refresh, rows.length ? 5000 : 30000);
 }

@@ -1,8 +1,7 @@
 const storageModes = { active: t("active"), readonly: t("read_only"), disabled: t("disabled") };
 
-function storageLabel(p) {
-  return p.Name + " · " + p.Type.toUpperCase();
-}
+const placeName = (p) => (p.Name === "local" ? storageKind("local") : p.Name);
+const storageLabel = (p) => (p.Name === "local" ? placeName(p) : p.Name + " · " + storageKind(p.Type));
 function storageName(value = "") {
   const box = el("input", "");
   box.required = true;
@@ -125,9 +124,7 @@ function editStorage(profiles, current) {
   }
   modal(
     "storage",
-    current
-      ? t("limits_for", { name: current.Name === "local" ? storageKind("local") : current.Name })
-      : t("new_subfolder"),
+    current ? t("limits_for", { name: placeName(current) }) : t("new_subfolder"),
     el(
       "p",
       "",
@@ -205,7 +202,7 @@ function storageCapacity(p) {
     const percent = size ? (used / size) * 100 : 0;
     const full = AtLimit ?? (limit > 0 && percent >= limit);
     const description = object
-      ? (budget ? t("of", { bytes: bytes(used), bytes2: bytes(budget) }) : bytes(used) + "") +
+      ? (budget ? t("of", { bytes: bytes(used), bytes2: bytes(budget) }) : bytes(used)) +
         " · " +
         t("objects", { objects: Objects })
       : t("used", { count: Math.floor(percent) }) +
@@ -667,7 +664,7 @@ function storagePlaces(profiles) {
     const actions = div("actions");
     if (!p.Changed) {
       const edit = btn(t("place_limits"), () => editStorage(profiles, p));
-      edit.setAttribute("aria-label", t("edit_destination", { name: p.Name }));
+      edit.setAttribute("aria-label", t("place_limits") + " · " + placeName(p));
       const unused = !p.Accounts && !p.Groups && !p.LockDays;
       actions.append(
         edit,
@@ -684,12 +681,7 @@ function storagePlaces(profiles) {
       div(
         "row storage-row",
         el("span", "badge", icon({ local: "server", s3: "bucket" }[p.Type] || "box")),
-        div(
-          "grow",
-          el("strong", "", p.Name === "local" ? storageKind("local") : p.Name),
-          el("small", "", stats),
-          el("code", "address", p.Address),
-        ),
+        div("grow", el("strong", "", placeName(p)), el("small", "", stats), el("code", "address", p.Address)),
         storageCapacity(p),
         el("span", "tag " + (p.Available ? "ok" : "bad"), status),
         actions,

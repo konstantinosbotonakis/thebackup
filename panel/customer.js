@@ -17,6 +17,7 @@ function saveAsk(next) {
   }
 }
 const isCustomer = () => active?.Role === "Account";
+const stepOf = ({ part = "", point = "", item = null }) => ({ part, point, item });
 function answer(next) {
   saveAsk(next && { ...ask, ...next, account: active.Name });
   notice();
@@ -329,12 +330,14 @@ function askHow(box, point) {
 function follow(reply, action) {
   const job = reply.State?.Jobs?.find((j) => j.Action === action);
   saveAsk({ ...ask, account: active.Name, job: isBackup({ Action: action }) ? "" : job?.ID || ask.job });
-  return load(active.Name, "history");
+  return load(active.Name, "history").then(() => $("view").querySelector(".ask h2")?.focus());
 }
 const undoButtons = (j) => jobTools(j).filter((b) => !b.classList.contains("primary"));
 function followed(box, job) {
   const over = () => answer({ part: "", point: "", item: null, job: "", goal: "" });
-  const card = (symbol, tone, title, ...items) =>
+  const card = (symbol, tone, title, ...items) => {
+    // Screen readers hear about every new step, wherever the keyboard is.
+    if ($("spoken").textContent !== title) $("spoken").textContent = title;
     box.append(
       div(
         "panel ask-card",
@@ -342,6 +345,7 @@ function followed(box, job) {
         ...items,
       ),
     );
+  };
   const end = (label = t("done")) => btn(label, over);
   if (inProgress(job)) {
     card(
@@ -384,6 +388,14 @@ function followed(box, job) {
     restoreMailbox(job).catch(report);
     return;
   }
+  if (job.Action === "prepareMail" && !job.CanRestoreMail)
+    return card(
+      "mail",
+      "",
+      job.Messages ? t("messages_are_not_ready_any_more") : t("this_mailbox_was_empty"),
+      el("p", "muted", job.Messages ? t("they_stay_ready_for_30_minutes") : t("choose_another_day")),
+      div("actions", end(t("start_again"))),
+    );
   if (job.CanFetch && ask.goal === "fetch") {
     saveAsk({ ...ask, goal: "" });
     download(job.ID);

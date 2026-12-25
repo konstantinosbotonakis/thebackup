@@ -351,6 +351,7 @@ export function open(html, answer, { session = storage() } = {}) {
         state.value = structuredClone(value);
       },
     },
+    innerHeight: 900,
     getSelection: () => ({ isCollapsed: true }),
     addEventListener: (name, run) => (listeners[name] = run),
     setTimeout: (run, wait) => (timers.set(++ids, { run, wait }), ids),

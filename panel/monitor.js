@@ -221,7 +221,7 @@ async function monitorScreen() {
             "",
             row.Started || row.Queued
               ? t("since_2", { status: said(row.Status), date: when(row.Started || row.Queued) })
-              : said(row.Status) + "",
+              : said(row.Status),
           ),
         );
         if (row.Next) issues.append(el("small", "muted", t("next_threshold") + " · " + when(row.Next)));
@@ -315,7 +315,7 @@ async function monitorScreen() {
   async function poll() {
     if (seq !== revision || tab !== "queue") return;
     if (
-      !$("dialog").open &&
+      !occupied() &&
       !output.contains(document.activeElement) &&
       !delivery.contains(document.activeElement)
     ) {

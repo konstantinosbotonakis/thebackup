@@ -106,7 +106,7 @@ async function forwardReview(source, undo = false) {
               " · " +
               (row.Additional
                 ? t("and_more", { current: row.Current.join(", "), additional: row.Additional })
-                : row.Current.join(", ") + ""),
+                : row.Current.join(", ")),
           ),
         );
       const line = el("label", "forward-item", check, details);

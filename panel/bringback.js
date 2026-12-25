@@ -105,7 +105,9 @@ function pickAccounts(picture, place, found, again) {
   async function start() {
     const list = chosen();
     const box = div("return-list");
-    const note = el("p", "muted", t("keep_open_until_all_start"));
+    let sent = false;
+    const advice = () => (sent ? t("you_can_close_this_window") : t("keep_open_until_all_start"));
+    const note = el("p", "muted", advice());
     note.setAttribute("role", "status");
     for (const r of list) Object.assign(r, { step: "waiting", problem: "" });
     const draw = () =>
@@ -127,7 +129,6 @@ function pickAccounts(picture, place, found, again) {
     show(t("accounts_are_coming_back"), note, box);
     draw();
     const open = () => $("dialog").open && box.isConnected;
-    let sent = false;
     const follow = async () => {
       while (open() && !(sent && list.every(settled))) {
         await new Promise((next) => setTimeout(next, 2000));
@@ -135,6 +136,7 @@ function pickAccounts(picture, place, found, again) {
           if (r.step === "waiting" || r.step === "sending" || settled(r)) continue;
           try {
             Object.assign(r, returnStep((await api("status", {}, r.Name)).Recovery));
+            note.textContent = advice();
           } catch (error) {
             if (error.locked || error.privacy) throw error;
             // The service still works on it. Show the reason and ask again.
@@ -169,7 +171,7 @@ function pickAccounts(picture, place, found, again) {
       r.key = "";
     }
     sent = true;
-    note.textContent = t("you_can_close_this_window");
+    note.textContent = advice();
     await following;
   }
 

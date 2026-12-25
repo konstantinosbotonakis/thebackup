@@ -169,11 +169,16 @@ function separateHistory(h) {
         const p = h.Destinations[dest.selectedIndex];
         dest.disabled = true;
         info.textContent = t("initialising_and_verifying_storage");
-        await api(
-          "separateHistory",
-          { ID: current.ID, Approval: p.Approval, Confirmation: h.Name, Destination: p.Name },
-          h.Name,
-        );
+        try {
+          await api(
+            "separateHistory",
+            { ID: current.ID, Approval: p.Approval, Confirmation: h.Name, Destination: p.Name },
+            h.Name,
+          );
+        } finally {
+          dest.disabled = false;
+          info.textContent = "";
+        }
         $("dialog").close();
         selected.delete(h.Name);
         await load(h.Name, "history");

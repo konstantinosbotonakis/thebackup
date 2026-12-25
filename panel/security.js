@@ -412,7 +412,6 @@ async function manageFactors() {
       "lock",
       t("verification_for", { name }),
       el("p", "factor-private", t("issuing_a_code_immediately_disconnects_the")),
-      div("actions", btn(t("back"), manageFactors), invite),
       ...(entry.Enrolled
         ? [
             btn(t("end_all_sessions"), async () => {
@@ -433,6 +432,7 @@ async function manageFactors() {
             ),
           ]
         : []),
+      div("actions", btn(t("back"), manageFactors), invite),
     );
   }
   find.oninput = draw;

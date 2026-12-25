@@ -98,3 +98,227 @@ test("counts have the right form and the separators of the language", async () =
   assert.equal(await el.run('t("days", { lockDays: 1 })'), "1 ημέρα");
   assert.equal(await el.run("uidText(1044)"), "UID 1044");
 });
+
+const say = (page, key) => page.run(`t("${key}")`);
+const press = async (page, key, within) => {
+  const label = await say(page, key);
+  const button = page.button(label, within);
+  assert.ok(button, "no button " + label);
+  button.click();
+  await page.settle();
+};
+
+both(
+  "a lost connection is said in the language of the page, and the page goes on by itself",
+  async (lang) => {
+    let down = false;
+    const answer = service(undefined, { Jobs: [job()] });
+    const p = await start(lang, (request) => {
+      if (down) throw new TypeError("Failed to fetch");
+      return answer(request);
+    });
+    await p.run('load("cedarstore", "activity")');
+    down = true;
+    await p.wait();
+    assert.ok(text(p, "#notice").startsWith(await say(p, "no_connection")));
+    down = false;
+    await p.wait();
+    assert.equal(text(p, "#notice"), "");
+  },
+);
+
+for (const status of [200, 401, 403])
+  both("the sign-in page of cPanel is not an answer (" + status + ")", async (lang) => {
+    const p = await start(lang, service(undefined, {}, { backup: () => login(status) }));
+    await p.run('load("cedarstore", "history")');
+    p.run('confirmTask("backup")');
+    await press(p, "start_backup");
+    const box = p.document.querySelector("#dialog .window-problem");
+    assert.ok(box.textContent.startsWith(await say(p, "signed_out")));
+    await press(p, "sign_in_again", box);
+    assert.equal(p.page.reloaded, true);
+  });
+
+test("a refused request keeps the window and what somebody typed", async () => {
+  const p = await start("en", service(undefined, {}, { annotate: () => plain("the backup is busy", 409) }));
+  await p.run('load("cedarstore", "history")');
+  await p.run("annotate(state.Points[0])");
+  const note = p.document.querySelector("#body input");
+  note.value = "before the move";
+  await press(p, "save");
+  assert.equal(p.document.querySelector("#dialog").open, true);
+  assert.equal(p.document.querySelector("#body input").value, "before the move");
+  assert.match(text(p, "#body .window-problem"), /the backup is busy/);
+  assert.equal(p.button("Save").getAttribute("aria-disabled"), null);
+});
+
+test("a window that cannot load says why and can be closed", async () => {
+  const p = await start(
+    "en",
+    service(undefined, {}, { mailboxes: () => plain("the storage is unavailable", 503) }),
+  );
+  await p.run('load("cedarstore", "history")');
+  p.run("mailboxes(state.Points[0]).catch(report)");
+  await p.settle();
+  assert.match(text(p, "#body"), /the storage is unavailable/);
+  assert.equal(p.document.querySelector("#body .skeleton"), null);
+  await press(p, "close", p.document.querySelector("#body"));
+  assert.equal(p.document.querySelector("#dialog").open, false);
+});
+
+test("a double click sends one request", async () => {
+  const p = await start("en", service(undefined, {}, { backup: () => ({ State: { Jobs: [] } }) }));
+  await p.run('load("cedarstore", "history")');
+  await p.run('confirmTask("backup")');
+  const button = p.button("Start backup");
+  button.click();
+  button.click();
+  await p.settle();
+  assert.equal(p.requests.filter((r) => r.Action === "backup").length, 1);
+});
+
+test("a running job asks only for its own account, and not behind a hidden page", async () => {
+  const jobs = [job()];
+  const p = await start("en", service(undefined, { Jobs: jobs }));
+  await p.run('load("cedarstore", "history")');
+  p.requests.length = 0;
+  await p.wait();
+  assert.deepEqual(
+    p.requests.map((r) => r.Action),
+    ["status"],
+  );
+  p.document.hidden = true;
+  await p.wait();
+  assert.equal(p.requests.length, 1);
+  p.document.hidden = false;
+  jobs[0] = job({ State: "Completed", Finished: hours(0) });
+  await p.wait();
+  assert.deepEqual(
+    p.requests.map((r) => r.Action),
+    ["status", "status", "status", "list"],
+  );
+  assert.equal(p.timers.size, 0);
+});
+
+test("an answer that arrives late does not take somebody back", async () => {
+  let go;
+  let slow = false;
+  const answer = service();
+  const p = await start("en", async (request) => {
+    if (slow && request.Action === "list") await new Promise((next) => (go = next));
+    return answer(request);
+  });
+  await p.run('load("cedarstore", "activity")');
+  slow = true;
+  p.run("load().catch(report)");
+  await p.settle();
+  await press(p, "backups", p.document.querySelector("#nav"));
+  go();
+  await p.settle();
+  assert.equal(await p.run("tab"), "history");
+});
+
+test("a thousand accounts appear in parts, and their domain finds them", async () => {
+  const all = Array.from({ length: 1000 }, (_, i) =>
+    account("user" + i, { Domain: "shop-" + i + ".example" }),
+  );
+  const p = await start("en", service(all));
+  await p.run('load("user0", "accounts")');
+  assert.equal(p.document.querySelectorAll(".account-row").length, 100);
+  await p.run("(shownAccounts = 100, 0)");
+  p.button("Show more accounts (900)").click();
+  await p.settle();
+  assert.equal(p.document.querySelectorAll(".account-row").length, 200);
+  const find = p.document.querySelector("#view input");
+  find.value = "SHOP-777.";
+  find.oninput();
+  assert.deepEqual(
+    p.document.querySelectorAll(".account-row strong").map((n) => n.textContent)[0],
+    "user777",
+  );
+  assert.equal(p.document.querySelectorAll(".account-row").length, 1);
+});
+
+test("first backups are followed until the queue is empty", async () => {
+  let queue = [{ Account: "newshop", Job: job() }];
+  const accounts = [account("cedarstore")];
+  const p = await start(
+    "en",
+    service(
+      accounts,
+      {},
+      {
+        accountChoices: () => ({
+          GroupProfiles: { local: "p" },
+          Choices: { Accounts: [{ Name: "newshop", Domain: "newshop.example" }] },
+        }),
+        storage: () => ({
+          Storage: { Profiles: [{ Name: "local", Type: "local", Available: true }], Repositories: [] },
+        }),
+        switchOn: () => (accounts.push(account("newshop")), {}),
+        queue: () => ({ Queue: { Items: queue, Limits: {} } }),
+      },
+    ),
+  );
+  await p.run('load("cedarstore", "accounts")');
+  p.run('chooseAccounts("newshop").catch(report)');
+  await p.settle();
+  for (const key of ["continue", "continue", "begin"]) await press(p, key, p.document.querySelector("#body"));
+  await p.wait();
+  assert.match(text(p, "#body"), new RegExp(await say(p, "step_copying")));
+  queue = null;
+  await p.wait();
+  assert.match(text(p, "#body"), /2 accounts have backups/);
+});
+
+test("the back button goes one page or one question back", async () => {
+  const p = await start("en", service());
+  await p.run('load("cedarstore", "history")');
+  await press(p, "activity", p.document.querySelector("#nav"));
+  await p.back();
+  assert.equal(await p.run("tab"), "history");
+
+  const mine = service([account("cedarstore", { Role: "Account" })], { MailRecovery: true });
+  const c = await start("en", mine);
+  await c.run('answer({ part: "files" })');
+  await c.run("answer({ point: state.Points[0].ID })");
+  await c.back();
+  assert.equal(text(c, ".ask h2"), await say(c, "from_when"));
+  await c.back();
+  assert.equal(text(c, ".ask h2"), await say(c, "what_do_you_want_back"));
+});
+
+both("an empty mailbox is not offered as ready", async (lang) => {
+  const mine = [
+    job({
+      Action: "prepareMail",
+      State: "Completed",
+      Path: "homedir/mail/cedarstore.example/info",
+      Finished: hours(0),
+    }),
+  ];
+  const p = await start(
+    lang,
+    service([account("cedarstore", { Role: "Account" })], { MailRecovery: true, Jobs: mine }),
+  );
+  await p.run(
+    `(saveAsk({ account: "cedarstore", part: "email", job: "${id("1")}", goal: "merge" }), render())`,
+  );
+  assert.equal(text(p, ".ask h2"), await say(p, "this_mailbox_was_empty"));
+});
+
+test("names from the service stay text and show hidden characters", async () => {
+  const name = "<img src=x onerror=alert(1)>\u202egpj.exe";
+  const p = await start(
+    "en",
+    service(
+      undefined,
+      {},
+      { browse: () => ({ Entries: [{ Name: name, Type: "file", Size: 1, Path: "/homedir/x" }] }) },
+    ),
+  );
+  await p.run('load("cedarstore", "history")');
+  p.run('browse(state.Points[0], "homedir")');
+  await p.settle();
+  assert.match(text(p, "#files strong"), /^<img src=x onerror=alert\(1\)>\ufffdgpj\.exe$/);
+});

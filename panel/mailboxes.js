@@ -75,7 +75,9 @@ async function mailboxSettings(point) {
         }
       }
     } catch (error) {
-      if (open()) report(error);
+      if (!open()) return;
+      draw();
+      report(error);
     } finally {
       reading = false;
     }

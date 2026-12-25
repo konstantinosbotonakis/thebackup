@@ -205,7 +205,11 @@ function orphanEditor(history, entry) {
           "orphan-location",
           div(
             "grow",
-            el("strong", "", (l.Label ? t("copy") + " · " + l.Label : t("primary_2")) + " · " + l.Type),
+            el(
+              "strong",
+              "",
+              (l.Label ? t("copy") + " · " + l.Label : t("primary_2")) + " · " + storageKind(l.Type),
+            ),
             el(
               "small",
               "muted",

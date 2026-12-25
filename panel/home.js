@@ -55,13 +55,18 @@ function attachMenu(button, build) {
   box.onbeforetoggle = (event) => {
     if (event.newState !== "open") return;
     box.replaceChildren(...build());
-    const r = button.getBoundingClientRect();
-    box.style.top = r.bottom + 6 + "px";
+    // Open to the side of the button that has more room.
+    const r = button.getBoundingClientRect(),
+      below = innerHeight - r.bottom,
+      up = below < 300 && r.top > below;
+    box.style.top = up ? "auto" : r.bottom + 6 + "px";
+    box.style.bottom = up ? innerHeight - r.top + 6 + "px" : "auto";
+    box.style.maxHeight = Math.min(520, (up ? r.top : below) - 14) + "px";
     box.style.right = Math.max(8, document.documentElement.clientWidth - r.right) + "px";
   };
-  box.onclick = (event) => {
-    if (event.target.closest("button")) box.hidePopover();
-  };
+  // Close first. A window that the button opens then returns the keyboard to
+  // the menu's own button.
+  box.addEventListener("click", (event) => event.target.closest("button") && box.hidePopover(), true);
   return box;
 }
 function moreMenu(...items) {
@@ -141,7 +146,7 @@ function accountMenu() {
     find.placeholder = t("find_an_account");
     find.setAttribute("aria-label", find.placeholder);
     find.oninput = () => {
-      const match = accounts.filter((a) => a.Name.includes(find.value.toLowerCase().trim()));
+      const match = accounts.filter((a) => findable(a).includes(find.value.toLowerCase().trim()));
       rows.replaceChildren(
         ...match.slice(0, 40).map((a) => {
           const [mood, text] = accountHealth(a);

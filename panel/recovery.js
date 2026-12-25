@@ -130,16 +130,20 @@ function confirmRecovery(info) {
     info.IdentityChanged ? t("bind_account_and_activate") : t("activate"),
     async () => {
       progress.textContent = t("checking_the_repository_and_rebuilding_the");
-      await api(
-        "activateRecovery",
-        {
-          ID: name.value,
-          Approval: info.Approval,
-          Rebind: info.IdentityChanged,
-          Reviewed: info.LastCreation?.ID || "",
-        },
-        info.Name,
-      );
+      try {
+        await api(
+          "activateRecovery",
+          {
+            ID: name.value,
+            Approval: info.Approval,
+            Rebind: info.IdentityChanged,
+            Reviewed: info.LastCreation?.ID || "",
+          },
+          info.Name,
+        );
+      } finally {
+        progress.textContent = "";
+      }
       $("dialog").close();
       await load(info.Name, "history");
       notice(t("recovery_activated_automatic_expiry_remains_suspended"));
@@ -298,6 +302,7 @@ async function vaultView() {
   const running = ["Running", "Queued"].includes(v.Status);
   const clock = el("input", "");
   clock.type = "time";
+  clock.ariaLabel = t("vault_every_day");
   clock.value = v.Schedule;
   const run = btn(
     t("back_up_now"),
