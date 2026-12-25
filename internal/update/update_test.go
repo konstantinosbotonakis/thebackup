@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -54,5 +55,49 @@ func TestReleaseDownload(t *testing.T) {
 	}
 	if _, err = s.download(t.Context(), t.TempDir(), "9.9.9"); err == nil {
 		t.Fatal("accepted a missing package")
+	}
+}
+
+func TestReleaseTransport(t *testing.T) {
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "package") }))
+	defer plain.Close()
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/moved":
+			http.Redirect(w, r, "/file", http.StatusFound)
+		case "/plain":
+			http.Redirect(w, r, plain.URL, http.StatusFound)
+		case "/loop":
+			http.Redirect(w, r, "/loop", http.StatusFound)
+		case "/cut":
+			w.Header().Set("Content-Length", "100")
+			fmt.Fprint(w, "pack")
+		default:
+			fmt.Fprint(w, "package")
+		}
+	}))
+	defer secure.Close()
+	client.Transport = secure.Client().Transport
+	defer func() { client.Transport = nil }()
+	for path, want := range map[string]string{"/moved": "", "/plain": "refused a redirect", "/loop": "refused a redirect", "/cut": "cut off"} {
+		var out strings.Builder
+		err := fetch(t.Context(), secure.URL+path, 100, &out)
+		if want == "" && (err != nil || out.String() != "package") || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s: %v, %q", path, err, &out)
+		}
+	}
+}
+
+// Ctrl+C and a lost connection reach every process of the terminal session.
+func TestInstallerRunsOnItsOwn(t *testing.T) {
+	dir := t.TempDir()
+	lock, err := os.Create(filepath.Join(dir, "lock"))
+	testkit.Must(t, err)
+	defer lock.Close()
+	script := filepath.Join(dir, "install.sh")
+	testkit.Must(t, os.WriteFile(script, []byte("[[ $(ps -o pgid= -p $$ | tr -d ' ') = $$ && $1 = --now ]] && echo kept >&3\n"), 0600))
+	testkit.Must(t, install(script, lock, []string{"--now"}))
+	if data, err := os.ReadFile(lock.Name()); err != nil || string(data) != "kept\n" {
+		t.Fatalf("the installer lost the lock: %q %v", data, err)
 	}
 }

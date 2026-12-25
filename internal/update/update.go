@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"thebackup/internal/refuse"
@@ -34,6 +35,8 @@ var releases = releaseSource{
 
 const maxRelease = 300 << 20
 
+var environment = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/root", "LANG=C"}
+
 var versionTag = regexp.MustCompile(`^v([0-9]{1,5})\.([0-9]{1,5})\.([0-9]{1,5})$`)
 
 func compareVersions(a, b string) int {
@@ -49,13 +52,21 @@ func compareVersions(a, b string) int {
 	return 0
 }
 
+// GitHub sends downloads to other hosts. They have to stay encrypted.
+var client = http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 || via[0].URL.Scheme == "https" && req.URL.Scheme != "https" {
+		return errors.New("refused a redirect to " + req.URL.Host)
+	}
+	return nil
+}}
+
 func fetch(ctx context.Context, address string, limit int64, out io.Writer) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", address, nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("User-Agent", "TheBackup/"+system.Version)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -64,6 +75,9 @@ func fetch(ctx context.Context, address string, limit int64, out io.Writer) erro
 		return fmt.Errorf("%s answered %s", address, resp.Status)
 	}
 	n, err := io.Copy(out, io.LimitReader(resp.Body, limit+1))
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		return errors.New("the download was cut off. Nothing was changed. Try again")
+	}
 	if err == nil && n > limit {
 		err = fmt.Errorf("%s is larger than expected", address)
 	}
@@ -134,6 +148,23 @@ func Command(ctx context.Context, args []string) error {
 	if len(args) == 1 && args[0] == "--check" {
 		return nil
 	}
+	lock, err := system.Acquire("update.lock")
+	if errors.Is(err, refuse.Busy) {
+		return errors.New("another update is running")
+	} else if err != nil {
+		return err
+	}
+	defer lock.Close()
+	// A lost connection ends this command and leaves its folder behind.
+	old, err := filepath.Glob(system.DataDir + "/update-*")
+	if err != nil {
+		return err
+	}
+	for _, dir := range old {
+		if err = os.RemoveAll(dir); err != nil {
+			return err
+		}
+	}
 	dir, err := os.MkdirTemp(system.DataDir, "update-")
 	if err != nil {
 		return err
@@ -143,15 +174,22 @@ func Command(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	run := func(name string, args ...string) error {
-		cmd := exec.CommandContext(ctx, name, args...)
-		cmd.Dir = dir
-		cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/root", "LANG=C"}
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-		return cmd.Run()
-	}
-	if err = run("tar", "--no-same-owner", "-xzf", file); err != nil {
+	unpack := exec.CommandContext(ctx, "tar", "--no-same-owner", "-xzf", file)
+	unpack.Dir, unpack.Env, unpack.Stderr = dir, environment, os.Stderr
+	if err = unpack.Run(); err != nil {
 		return err
 	}
-	return run("bash", append([]string{filepath.Join(dir, "thebackup-"+newest, "install.sh")}, args...)...)
+	return install(filepath.Join(dir, "thebackup-"+newest, "install.sh"), lock, args)
+}
+
+// install lets the installer finish in a session of its own. Neither Ctrl+C nor
+// a lost connection reaches it halfway. It keeps the lock when this command
+// ends before it does.
+func install(script string, lock *os.File, args []string) error {
+	cmd := exec.Command("bash", append([]string{script}, args...)...)
+	cmd.Env = environment
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	cmd.ExtraFiles = []*os.File{lock}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	return cmd.Run()
 }
