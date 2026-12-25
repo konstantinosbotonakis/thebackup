@@ -142,6 +142,7 @@ func Serve(ctx context.Context, pilots []string) error {
 			return refuse.Denied
 		}
 	}
+	seen := lastSeen(seenPath)
 	ids := map[string]bool{}
 	for _, p := range files {
 		a, err := account.LoadAccount(strings.TrimSuffix(filepath.Base(p), ".json"))
@@ -171,6 +172,7 @@ func Serve(ctx context.Context, pilots []string) error {
 		if svc.pilot != nil && (who != (account.Identity{}) && (a.Identity != who || a.Held != nil) || a.Directory != "" || a.Reseller != nil || len(a.History) != 0 || len(t.state.Plans) != 0) {
 			return refuse.Denied
 		}
+		t.state.Seen = seen
 		svc.tenants[a.Name] = t
 	}
 	if err = svc.orphans.open(orphanFile); err != nil {
@@ -233,7 +235,7 @@ func Serve(ctx context.Context, pilots []string) error {
 	monitorDone := make(chan struct{})
 	go func() { svc.monitorLoop(run); close(monitorDone) }()
 	groupDone := make(chan struct{})
-	go func() { svc.groupLoop(run); close(groupDone) }()
+	go func() { svc.groupLoop(run, seen); close(groupDone) }()
 	go func() {
 		svc.vaultLoop(run)
 		close(vaultDone)

@@ -157,7 +157,7 @@ func (s *Service) dispatchNext(ctx context.Context, r groupRun, j scheduledJob, 
 // Only the shared scheduler delivers due triggers. A transient enrolment
 // lock can be retried until the child owns the receipt.
 func (s *Service) followJobs(ctx context.Context, now time.Time) time.Time {
-	next := now.Add(time.Minute)
+	next := nextMinute(now)
 	rows := s.runs.snapshot()
 	for i := len(rows) - 1; i >= 0; i-- {
 		r := rows[i]

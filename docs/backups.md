@@ -49,7 +49,7 @@ To save logins and privileges, select **MySQL / MariaDB users** or **PostgreSQL 
 
 A full account backup keeps the native package, which can contain credentials. It adds a separate user inventory when cPanel can supply it. If the inventory is unavailable, the full backup can still finish. Choose a dedicated user component when you need the job to fail on an unreadable inventory.
 
-Use **Add schedule** for each run time. A job without a schedule runs manually. Enabled jobs can catch up a missed time on the same local day. If several schedules for one job are due at once, they produce one capture. Different jobs take turns when the previous operation finishes.
+Use **Add schedule** for each run time. A job without a schedule runs manually. If a time passes while the server is off, the job runs once when the server is back, even days later. An enabled job also makes up for an earlier time of the same day. If several schedules for one job are due at once, they produce one capture. Different jobs take turns when the previous operation finishes.
 
 **More → Copy to…** lets an administrator select other enrolled accounts by account name, domain, owner or hosting package. Each copy starts paused with its own storage and history. For named database rules, TheBackup substitutes the destination account’s cPanel prefix and checks that each resulting name exists. It skips accounts where it cannot confirm the match. Review paths, databases and retention before resuming each copy. Future edits to the source job do not change the copies.
 

@@ -379,38 +379,49 @@ func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant,
 	return Result{RunID: run.ID, Batch: batch}, nil
 }
 
-func (s *Service) groupLoop(ctx context.Context) {
-	ticker := time.NewTimer(time.Minute)
-	defer ticker.Stop()
+func (s *Service) groupLoop(ctx context.Context, seen time.Time) {
+	timer := time.NewTimer(time.Minute)
+	defer timer.Stop()
+	owed := map[string]time.Time{} // Since when, for jobs that could not start.
 	for {
+		started := time.Now()
 		for _, g := range s.groups.snapshot() {
 			if ctx.Err() != nil {
 				return
 			}
-			state := job.State{Plans: []plan.BackupPlan{g.Plan}}
-			now := time.Now()
-			if _, due := state.Due(now); !due {
-				continue
+			since := seen
+			if at, ok := owed[g.Version]; ok {
+				since = at
 			}
-			g.Plan = state.Plans[0]
-			slot := system.ReviewDigest(g.Plan.Times)
-			tenants := s.registry()
-			preview, err := matchAccounts(ctx, tenants, g)
-			if err == nil {
-				_, err = s.dispatchGroup(ctx, tenants, g, preview, groupStart{slot: slot}, now)
-			}
-			if err != nil && ctx.Err() == nil {
+			delete(owed, g.Version)
+			if err := s.runDueGroup(ctx, g, since, time.Now()); err != nil && ctx.Err() == nil {
+				owed[g.Version] = since
 				log.Printf("group schedule %s: %v", g.Plan.ID, err)
 			}
 		}
-		ticker.Reset(time.Until(s.followJobs(ctx, time.Now())))
+		seen = started
+		timer.Reset(time.Until(s.followJobs(ctx, time.Now())))
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-timer.C:
 		case <-s.groups.wake:
 		}
 	}
+}
+
+func (s *Service) runDueGroup(ctx context.Context, g groups.GroupJob, seen, now time.Time) error {
+	state := job.State{Seen: seen, Plans: []plan.BackupPlan{g.Plan}}
+	if _, due := state.Due(now); !due {
+		return nil
+	}
+	g.Plan = state.Plans[0]
+	tenants := s.registry()
+	preview, err := matchAccounts(ctx, tenants, g)
+	if err == nil {
+		_, err = s.dispatchGroup(ctx, tenants, g, preview, groupStart{slot: system.ReviewDigest(g.Plan.Times)}, now)
+	}
+	return err
 }
 
 func (t *Tenant) liveGroup(ctx context.Context, j job.Job) (plan.BackupPlan, error) {

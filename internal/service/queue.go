@@ -339,6 +339,48 @@ func (s *Service) queueAction(q Request, uid uint32) (Result, error) {
 	return Result{Queue: &queueView{Critical: critical, Limits: s.limits, Items: queueItems(tenants, now), Warnings: queueWarnings(tenants, now)}}, nil
 }
 
+// seenPath changes its time with every look at the schedules. After a stop it
+// tells which run times passed in between.
+const seenPath = system.DataDir + "/schedules-seen"
+
+func markSeen(file string, now time.Time) {
+	err := os.Chtimes(file, now, now)
+	if errors.Is(err, os.ErrNotExist) {
+		var f *os.File
+		if f, err = os.OpenFile(file, os.O_CREATE|os.O_WRONLY, 0600); err == nil {
+			err = f.Close()
+		}
+	}
+	if err != nil {
+		log.Printf("cannot note the last look at the schedules: %v", err)
+	}
+}
+
+// lastSeen is zero on the first start. Then no run time counts as missed.
+func lastSeen(file string) time.Time {
+	info, err := os.Stat(file)
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
+}
+
+// nextMinute is the start of the next minute. Looking once in every minute of
+// the clock finds each run time, also the last one of a day.
+func nextMinute(now time.Time) time.Time { return now.Truncate(time.Minute).Add(time.Minute) }
+
+// due keeps the time of the last look until everything owed is in the queue.
+func (t *Tenant) due(now time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	state := t.state
+	if _, due := state.Due(now); due {
+		return true
+	}
+	t.state.Seen = now
+	return false
+}
+
 func (s *Service) work(ctx context.Context) {
 	var workers sync.WaitGroup
 	defer workers.Wait()
@@ -366,7 +408,7 @@ func (s *Service) work(ctx context.Context) {
 		sweep := !now.Before(nextSweep)
 		if sweep {
 			s.factors.expire(now)
-			nextSweep = now.Add(time.Minute)
+			nextSweep = nextMinute(now)
 		}
 		for _, t := range tenants {
 			if t.repo.Held != nil {
@@ -378,9 +420,15 @@ func (s *Service) work(ctx context.Context) {
 			if sweep {
 				t.expire(now)
 			}
-			if err := t.request(Request{Action: "scheduled", Enqueue: true}, 0, "Administrator", now); err != nil && !errors.Is(err, refuse.Busy) {
-				log.Printf("schedule: %v", err)
+			if !t.due(now) {
+				continue
 			}
+			if err := t.request(Request{Action: "scheduled", Enqueue: true}, 0, "Administrator", now); err != nil && !errors.Is(err, refuse.Busy) {
+				log.Printf("schedule of %s: %v", t.repo.Name, err)
+			}
+		}
+		if sweep {
+			markSeen(seenPath, now)
 		}
 		s.queueMu.Lock()
 		limits := s.limits
