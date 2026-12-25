@@ -27,6 +27,8 @@ Every cPanel account starts without backups. In WHM, open **Accounts → Choose 
 
 To stop, open the same window and untick the account. TheBackup cancels its waiting backups, stops a running one and makes no new ones, also from shared jobs. Existing backups stay and can still be restored. When you tick the account again, it continues with the same backups. The schedule you choose replaces the old one, and the account keeps its own retention.
 
+If the storage place already holds a repository for that name, from another server, an earlier installation or an attempt that failed, TheBackup leaves it as it is and makes its own beside it. To use the older backups, choose [**Bring accounts back**](recovery.md#bring-accounts-back-on-a-new-server).
+
 Accounts created later also start without backups. Tick **New accounts too** to switch them on automatically with the same settings. TheBackup looks for them every five minutes and compares the creation date that cPanel records, so an account transferred with an older date stays off. A failure appears beside the account in the same window.
 
 ## Backup jobs in WHM

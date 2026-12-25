@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -104,17 +105,16 @@ func enrolWith(ctx context.Context, a account.Account, first job.State) error {
 	return nil
 }
 
-// occupied tells whether an earlier attempt, or an earlier server, left a
-// repository in a local place. For the others only the storage itself knows.
-func occupied(repo string) (bool, error) {
-	if !filepath.IsAbs(repo) {
-		return false, nil
+// usesAddress tells whether an account of this server keeps backups there.
+func (s *Service) usesAddress(repo string) bool {
+	for _, t := range s.registry() {
+		for _, a := range t.storageRepo().Generations() {
+			if a.Repo == repo || slices.ContainsFunc(a.Copies, func(cp account.Replica) bool { return cp.Repo == repo }) {
+				return true
+			}
+		}
 	}
-	files, err := os.ReadDir(repo)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	return len(files) > 0, err
+	return false
 }
 
 func (s *Service) provision(ctx context.Context, q Request) error {
@@ -159,15 +159,11 @@ func (s *Service) provisionWith(ctx context.Context, q Request, first job.State)
 	} else if err != nil {
 		return err
 	}
-	used, err := usedBefore(a.Name)
-	if err == nil && !used {
-		used, err = occupied(a.Repo)
-	}
-	if err != nil {
+	own := a.Repo + "-" + a.ID
+	if used, err := usedBefore(a.Name); err != nil {
 		return err
-	}
-	if used {
-		a.Repo += "-" + a.ID
+	} else if used {
+		a.Repo = own
 	}
 	a.Open = !q.Encrypted
 	if err = storage.PrepareStorage(base); err != nil {
@@ -175,7 +171,17 @@ func (s *Service) provisionWith(ctx context.Context, q Request, first job.State)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	if err = enrolWith(ctx, a, first); err != nil {
+	err = enrolWith(ctx, a, first)
+	if errors.Is(err, storage.AddressTaken) && a.Repo != own {
+		// An earlier attempt or another server was here first. Leave it alone
+		// and take an address of our own.
+		if s.usesAddress(a.Repo) {
+			return storage.InUse
+		}
+		a.Repo = own
+		err = enrolWith(ctx, a, first)
+	}
+	if err != nil {
 		return err
 	}
 	return s.reloadTenant(q.Account)

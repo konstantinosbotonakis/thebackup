@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -49,6 +50,22 @@ func Initialise(ctx context.Context, a account.Account) error {
 	return nil
 }
 
+// AddressTaken leaves whatever is at the address as it is. It can belong to
+// another server or to an earlier installation.
+var AddressTaken = errors.New("something at this address keeps a new repository from being made")
+
+// addressTaken asks why no repository could be made. The new key opens nothing
+// that was there before. The engine answers 12 for a repository with other keys,
+// and 10 when the place answers but holds no finished repository. A place that
+// cannot be reached or refuses the login gives neither.
+func (r Repository) addressTaken(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	_, err := r.ReadIdentity(ctx)
+	var failure *exec.ExitError
+	return errors.As(err, &failure) && (failure.ExitCode() == 12 || failure.ExitCode() == 10)
+}
+
 func InitRepository(ctx context.Context, a *account.Account) error {
 	r, err := For(*a)
 	if err != nil {
@@ -61,6 +78,10 @@ func InitRepository(ctx context.Context, a *account.Account) error {
 		return err
 	}
 	id, err := r.InitStorage(ctx, false)
+	if err != nil && r.addressTaken(ctx) {
+		// No repository knows the new key, so it is of no use to anybody.
+		return errors.Join(fmt.Errorf("%w: %w", AddressTaken, err), os.Remove(r.Key))
+	}
 	if err != nil {
 		return fmt.Errorf("repository initialisation failed, key retained in %s: %w", r.Key, err)
 	}

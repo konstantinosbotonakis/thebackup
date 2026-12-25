@@ -19,5 +19,6 @@ CONFIG
 if [ "${1:-}" = prepare ];then exit 0;fi
 export TEST_RESTIC=/restic TEST_SFTP=sftp:lab:/tmp/thebackup-
 bash /tests/go.sh service TestResticRoundTrip
+bash /tests/switch-remote.sh sftp
 # Last, because it stops the SSH server.
 exec bash /tests/go.sh storage TestFrozenSFTP

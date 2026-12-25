@@ -1,11 +1,11 @@
 package service
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"thebackup/internal/account"
 	"thebackup/internal/groups"
 	"thebackup/internal/job"
 	"thebackup/internal/plan"
@@ -108,17 +108,13 @@ func TestSwitchOnWithFullDisk(t *testing.T) {
 	}
 }
 
-func TestPlaceOfANewRepository(t *testing.T) {
-	dir := t.TempDir()
-	for repo, want := range map[string]bool{dir + "/none": false, dir + "/empty": false, dir + "/used": true, "sftp:box:/used": false} {
-		if repo == dir+"/used" || repo == dir+"/empty" {
-			testkit.Must(t, os.Mkdir(repo, 0700))
-		}
-		if repo == dir+"/used" {
-			testkit.Must(t, os.WriteFile(repo+"/config", nil, 0600))
-		}
-		if got, err := occupied(repo); err != nil || got != want {
-			t.Fatal(repo, got, err)
+func TestAddressInUse(t *testing.T) {
+	old := account.PriorAccount{Repo: "sftp:box:/b/earlier"}
+	a := account.Account{Repo: "sftp:box:/b/alice", Copies: []account.Replica{{Repo: "s3:https://s3.example.test/b/alice"}}, History: []account.PriorAccount{old}}
+	s := Service{tenants: map[string]*Tenant{"alice": {repo: storage.Repository{Account: a}}}}
+	for repo, want := range map[string]bool{a.Repo: true, a.Copies[0].Repo: true, old.Repo: true, "sftp:box:/b/alic": false, "sftp:box:/b/alice2": false} {
+		if s.usesAddress(repo) != want {
+			t.Error(repo)
 		}
 	}
 }
