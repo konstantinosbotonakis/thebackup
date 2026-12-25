@@ -63,7 +63,7 @@ func TestSSLCandidates(t *testing.T) {
 			t.Fatalf("expected %q, got %q", tc.reason, reason)
 		}
 	}
-	options, allowed := store.Options(site, now)
+	options, allowed := store.Options(t.Context(), site, now)
 	if len(options) != 2 || len(allowed) != 0 {
 		t.Fatal("foreign or untrusted option allowed")
 	}
@@ -114,9 +114,48 @@ func TestSSLArchiveBoundaries(t *testing.T) {
 	if len(store.Leaves) != 1 || len(store.Keys) != 0 || !bytes.Equal(backing, make([]byte, len(backing))) {
 		t.Fatal("archive containment or cleanup failed")
 	}
-	store.blocks = 2048
-	if store.AddPEM(raw) != refuse.TooLarge {
+	// The package holds each certificate up to four times. Copies do not count.
+	for range 3 * maxPEMBlocks {
+		testkit.Must(t, store.AddPEM(raw))
+	}
+	for i := len(store.seen); i < maxPEMBlocks; i++ {
+		store.seen[[32]byte{byte(i), byte(i >> 8)}] = true
+	}
+	testkit.Must(t, store.AddPEM(raw))
+	testkit.Must(t, store.AddPEM([]byte("-----BEGIN CERTIFICATE REQUEST-----\nAAAA\n-----END CERTIFICATE REQUEST-----\n")))
+	if store.AddPEM(key) != refuse.TooLarge {
 		t.Fatal("unbounded certificate records")
+	}
+}
+
+// Websites with a homemade certificate are the ones that need the saved one.
+func TestSSLSelfSignedCurrentCertificate(t *testing.T) {
+	now := time.Now()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	testkit.Must(t, err)
+	cert := &x509.Certificate{SerialNumber: big.NewInt(7), DNSNames: []string{"shop.test", "gone.test"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), IsCA: true, BasicConstraintsValid: true}
+	der, err := x509.CreateCertificate(rand.Reader, cert, cert, &key.PublicKey, key)
+	testkit.Must(t, err)
+	own := installedSSL{Servername: "SHOP.test", IP: "127.0.0.1", FQDNs: []string{"shop.test", "www.shop.test"}, PEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))}
+	other := installedSSL{Servername: "other.test", FQDNs: []string{"other.test"}, PEM: "unreadable"}
+	site, err := testSite().withInstalled([]installedSSL{other, own})
+	testkit.Must(t, err)
+	if site.Current == nil || site.Current.Fingerprint != ID(der) || !slices.Equal(site.Current.Names, []string{"shop.test"}) || !slices.Equal(site.Required, []string{"shop.test", "www.shop.test"}) {
+		t.Fatal(site.Current)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	testkit.Must(t, err)
+	if site.CanReturnTo([]*x509.Certificate{leaf}) {
+		t.Fatal("undo promised for a certificate that cannot be installed again")
+	}
+	regular, _ := testPair(t, now, "shop.test", "www.shop.test")
+	if !site.CanReturnTo([]*x509.Certificate{regular}) {
+		t.Fatal("undo missing")
+	}
+	for _, rows := range [][]installedSSL{{own, own}, {{Servername: "x.test", FQDNs: []string{"shop.test"}}}, {{Servername: "shop.test", PEM: "none"}}} {
+		if _, err := testSite().withInstalled(rows); err != Unavailable {
+			t.Fatal("contradicting configuration accepted")
+		}
 	}
 }
 

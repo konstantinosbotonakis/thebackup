@@ -204,11 +204,26 @@ ctl root "$(selectcert root saved)" >/dev/null
 waitjob Failed
 rm /tmp/reject
 served example.test old
+# A homemade certificate with the rights of an authority, as openssl makes it.
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 5 -keyout homemade.key -out homemade.crt -subj /CN=example.test -addext 'subjectAltName=DNS:example.test,DNS:www.example.test' 2>/dev/null
+openssl x509 -in homemade.crt -noout -text | grep -q CA:TRUE
+cp homemade.crt live.crt;cp homemade.crt live.chain;cp homemade.key live.key
+nginx -s reload -c /lab/nginx.conf
+for i in $(seq 50);do if openssl s_client -connect 127.0.0.1:443 -servername example.test </dev/null 2>/dev/null | openssl x509 -outform DER | cmp -s - <(openssl x509 -in homemade.crt -outform DER);then break;fi;sleep .1;done
+ctl root "$review" | OWN="$(fingerprint homemade)" perl -MJSON::PP -0777 -ne 'my $s=decode_json($_)->{SSL};die unless $s->{Current}{Fingerprint} eq $ENV{OWN} && !$s->{UndoPossible}'
+ctl root "$(selectcert root saved)" >/dev/null
+waitjob Completed
+served example.test saved
+cp old.crt live.crt;cp old.key live.key;cat old.crt intermediate.crt >live.chain
+nginx -s reload -c /lab/nginx.conf
+for i in $(seq 50);do if served example.test old;then break;fi;sleep .1;done
+served example.test old
+echo 'PASS: homemade certificate replaced by the saved one, without promising an undo'
 touch /tmp/no-reload
 ctl root "$(selectcert root saved)" >/dev/null
 waitjob Partial
 [[ $status = *'"Unconfirmed":true'* ]]
-test "$(wc -l </tmp/installs)" = 4
+test "$(wc -l </tmp/installs)" = 5
 served example.test old
 served bob.test bob
 echo 'PASS: stale HTTPS listener reported an unverified installation'
@@ -223,7 +238,7 @@ sed -i 's/server_name example.test www.example.test;/server_name example.test;/'
 sed -i '/^http {/a\ server { listen 127.0.0.1:443 ssl; server_name www.example.test; ssl_certificate /lab/old.chain; ssl_certificate_key /lab/old.key; return 200 "www"; }' nginx.conf
 ctl root "$(selectcert root saved)" >/dev/null
 waitjob Partial
-test "$(wc -l </tmp/installs)" = 5
+test "$(wc -l </tmp/installs)" = 6
 served example.test saved
 served www.example.test old
 served bob.test bob

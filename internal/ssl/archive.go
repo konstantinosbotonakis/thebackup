@@ -45,11 +45,14 @@ type Archive struct {
 	Leaves  map[string]*x509.Certificate
 	issuers *x509.CertPool
 	Keys    map[string][]byte
-	blocks  int
+	seen    map[[32]byte]bool
 }
 
+// maxPEMBlocks limits the different certificates and keys of one review.
+const maxPEMBlocks = 2048
+
 func NewSSLArchive() *Archive {
-	return &Archive{Leaves: make(map[string]*x509.Certificate), issuers: x509.NewCertPool(), Keys: make(map[string][]byte)}
+	return &Archive{Leaves: make(map[string]*x509.Certificate), issuers: x509.NewCertPool(), Keys: make(map[string][]byte), seen: make(map[[32]byte]bool)}
 }
 
 func ID(raw []byte) string {
@@ -108,11 +111,20 @@ func (s *Archive) AddPEM(raw []byte) error {
 			break
 		}
 		raw = rest
-		s.blocks++
-		if s.blocks > 2048 {
+		if block.Type != "CERTIFICATE" && !strings.HasSuffix(block.Type, "PRIVATE KEY") {
+			continue
+		}
+		// An account package holds the same certificate in several places.
+		id := sha256.Sum256(block.Bytes)
+		if s.seen[id] {
+			clear(block.Bytes)
+			continue
+		}
+		if len(s.seen) >= maxPEMBlocks {
 			clear(block.Bytes)
 			return refuse.TooLarge
 		}
+		s.seen[id] = true
 		if block.Type != "CERTIFICATE" {
 			s.addKey(block)
 			clear(block.Bytes)
@@ -258,10 +270,14 @@ func (s *Archive) Validate(c *x509.Certificate, site Site, now time.Time, requir
 	return m, ""
 }
 
-func (s *Archive) Options(site Site, now time.Time) ([]sslOption, map[string]Material) {
+// Options stops early when the time is over. The caller checks for that.
+func (s *Archive) Options(ctx context.Context, site Site, now time.Time) ([]sslOption, map[string]Material) {
 	var options []sslOption
 	available := map[string]Material{}
 	for id, c := range s.Leaves {
+		if ctx.Err() != nil {
+			break
+		}
 		if c.VerifyHostname(site.Target) != nil || !site.OwnsNames(c) {
 			continue
 		}

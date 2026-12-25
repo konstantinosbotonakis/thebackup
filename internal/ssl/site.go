@@ -53,13 +53,18 @@ type installedSSL struct {
 // cPanel's website inventory binds alias and service names to accounts.
 // A name in a saved certificate alone never grants installation permission.
 func Sites(ctx context.Context, a account.Account) (map[string]Site, error) {
-	owned, err := dns.Domains(ctx, a)
-	if err != nil {
-		return nil, err
-	}
+	var owned map[string]bool
 	var rows []webName
-	if err = a.UAPI(ctx, "WebVhosts", "list_ssl_capable_domains", map[string]string{"hide_temporary_domains": "1"}, &rows); err != nil {
-		return nil, Unavailable
+	if err := system.Together(
+		func() (err error) { owned, err = dns.Domains(ctx, a); return },
+		func() error {
+			if a.UAPI(ctx, "WebVhosts", "list_ssl_capable_domains", map[string]string{"hide_temporary_domains": "1"}, &rows) != nil {
+				return Unavailable
+			}
+			return nil
+		},
+	); err != nil {
+		return nil, err
 	}
 	return groupSites(owned, rows)
 }
@@ -115,21 +120,38 @@ func (s Site) OwnsNames(cert *x509.Certificate) bool {
 }
 
 func CurrentSSL(ctx context.Context, a account.Account, target string) (Site, error) {
-	sites, err := Sites(ctx, a)
-	if err != nil {
+	var site Site
+	var installed []installedSSL
+	if err := system.Together(
+		func() error {
+			sites, err := Sites(ctx, a)
+			if err != nil {
+				return err
+			}
+			var ok bool
+			if site, ok = sites[target]; !ok {
+				return refuse.Denied
+			}
+			return nil
+		},
+		func() error {
+			if a.UAPI(ctx, "SSL", "installed_hosts", nil, &installed) != nil {
+				return Unavailable
+			}
+			return nil
+		},
+	); err != nil {
 		return Site{}, err
 	}
-	site, ok := sites[target]
-	if !ok {
-		return Site{}, refuse.Denied
-	}
-	var installed []installedSSL
-	if err = a.UAPI(ctx, "SSL", "installed_hosts", nil, &installed); err != nil {
-		return Site{}, Unavailable
-	}
+	return site.withInstalled(installed)
+}
+
+// withInstalled adds the current certificate. It may be of any kind, because a
+// homemade one is a good reason to bring the saved one back.
+func (site Site) withInstalled(installed []installedSSL) (Site, error) {
 	for _, host := range installed {
-		if !strings.EqualFold(host.Servername, target) {
-			if slices.ContainsFunc(host.FQDNs, func(n string) bool { return strings.EqualFold(n, target) }) {
+		if !strings.EqualFold(host.Servername, site.Target) {
+			if slices.ContainsFunc(host.FQDNs, func(n string) bool { return strings.EqualFold(n, site.Target) }) {
 				return Site{}, Unavailable
 			}
 			continue
@@ -142,7 +164,7 @@ func CurrentSSL(ctx context.Context, a account.Account, target string) (Site, er
 			return Site{}, Unavailable
 		}
 		leaf, err := x509.ParseCertificate(block.Bytes)
-		if err != nil || leaf.IsCA {
+		if err != nil {
 			return Site{}, Unavailable
 		}
 		info := sslDetails(leaf)
@@ -164,6 +186,12 @@ func CurrentSSL(ctx context.Context, a account.Account, target string) (Site, er
 		site.Required = plan.Normalized(site.Required)
 	}
 	return site, nil
+}
+
+// CanReturnTo tells if an undo could install the current certificate again.
+func (s Site) CanReturnTo(chain []*x509.Certificate) bool {
+	leaf := chain[0]
+	return !leaf.IsCA && s.OwnsNames(leaf) && Coverage(leaf, s.Required) && SupportedSSLKey(leaf.PublicKey)
 }
 
 func (s Site) Revision() string {
@@ -198,12 +226,13 @@ func (s Site) Handshake(ctx context.Context) ([]*x509.Certificate, error) {
 	if err != nil {
 		return nil, err
 	}
-	timeout, cancel := context.WithTimeout(ctx, 3*time.Second)
+	// A website can have many names. Only the first failure ends the check.
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	var chain []*x509.Certificate
 	for _, name := range s.Names {
-		dialer := tls.Dialer{Config: &tls.Config{ServerName: name, MinVersion: tls.VersionTLS12}}
-		conn, err := dialer.DialContext(timeout, "tcp", addr)
+		dialer := tls.Dialer{NetDialer: &net.Dialer{Timeout: 3 * time.Second}, Config: &tls.Config{ServerName: name, MinVersion: tls.VersionTLS12}}
+		conn, err := dialer.DialContext(ctx, "tcp", addr)
 		if err != nil {
 			return nil, Unverified
 		}

@@ -32,17 +32,20 @@ func (t *Tenant) planSSL(ctx context.Context, uid uint32, point, target string, 
 	if !plan.ZoneName(target) {
 		return p, refuse.Invalid
 	}
-	site, err := ssl.CurrentSSL(ctx, t.repo.Account, target)
-	if err != nil {
-		return p, err
-	}
-	if err = ssl.ReadSSL(ctx, t.repo, point, store); err != nil {
+	var site ssl.Site
+	if err := system.Together(
+		func() (err error) { site, err = ssl.CurrentSSL(ctx, t.repo.Account, target); return },
+		func() error { return ssl.ReadSSL(ctx, t.repo, point, store) },
+	); err != nil {
 		return p, err
 	}
 	p.Site = site
 	v := ssl.Review{Target: site.Target, Current: site.Current, Names: site.Required, AutoSSL: site.AutoSSL}
-	v.Options, p.Material = store.Options(site, time.Now())
-	if chain, e := site.Handshake(ctx); e == nil && site.OwnsNames(chain[0]) && ssl.Coverage(chain[0], site.Required) && ssl.SupportedSSLKey(chain[0].PublicKey) {
+	v.Options, p.Material = store.Options(ctx, site, time.Now())
+	if err := ctx.Err(); err != nil {
+		return p, err
+	}
+	if chain, e := site.Handshake(ctx); e == nil && site.CanReturnTo(chain) {
 		// cPanel can reuse its original key by matching the certificate.
 		// Retain the verified public chain only, never fetch a live private key.
 		p.Previous = ssl.PublicPEM(chain)
