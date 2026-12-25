@@ -75,12 +75,12 @@ func (r cloneReceipt) ready(q Request) bool {
 	return err == nil && who == r.Target && details.Owner == r.Owner && details.Domain == r.Domain && (!details.Suspended || q.Suspend)
 }
 
-func receiveClone(ctx context.Context, origin string, w Wire) error {
+func receiveClone(ctx context.Context, origin, protocol string, w Wire) error {
 	p, err := permitFor(origin)
 	if err != nil {
 		return refuse.Denied
 	}
-	if err = w.Send(Hello{cloneCommand, p.Receiver, p.Refresh}); err != nil {
+	if err = w.Send(Hello{protocol, p.Receiver, p.Refresh}); err != nil {
 		return err
 	}
 	var q Request

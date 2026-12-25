@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"thebackup/internal/account"
@@ -88,9 +90,22 @@ func WithClonePeer(ctx context.Context, alias string, run func(Wire, Hello) erro
 	if !storage.SSHHost.MatchString(alias) || len(alias) > 255 {
 		return groups.CloneInvalid
 	}
+	err := connect(ctx, alias, cloneCommand, run)
+	if err == olderReceiver {
+		err = connect(ctx, alias, cloneCommandOld, run)
+	}
+	if err == olderReceiver {
+		return Unavailable
+	}
+	return err
+}
+
+var olderReceiver = errors.New("the receiver refused the command")
+
+func connect(ctx context.Context, alias, command string, run func(Wire, Hello) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/bin/ssh", "-T", "-S", "none", "-oBatchMode=yes", "-oForwardAgent=no", "-oForwardX11=no", "-oStrictHostKeyChecking=yes", "-oUpdateHostKeys=no", "-oPermitLocalCommand=no", "-oClearAllForwardings=yes", "-oConnectTimeout=10", "-oConnectionAttempts=1", "-oServerAliveInterval=20", "-oServerAliveCountMax=3", "-oPreferredAuthentications=publickey", "-l", "root", "--", alias, cloneCommand)
+	cmd := exec.CommandContext(ctx, "/usr/bin/ssh", "-T", "-S", "none", "-oBatchMode=yes", "-oForwardAgent=no", "-oForwardX11=no", "-oStrictHostKeyChecking=yes", "-oUpdateHostKeys=no", "-oPermitLocalCommand=no", "-oClearAllForwardings=yes", "-oConnectTimeout=10", "-oConnectionAttempts=1", "-oServerAliveInterval=20", "-oServerAliveCountMax=3", "-oPreferredAuthentications=publickey", "-l", "root", "--", alias, command)
 	cmd.Dir = "/"
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=/root", "LANG=C"}
 	system.Isolate(cmd)
@@ -110,10 +125,38 @@ func WithClonePeer(ctx context.Context, alias string, run func(Wire, Hello) erro
 	defer func() { cancel(); cmd.Wait() }()
 	w := Wire{out, in}
 	var hello Hello
-	if w.Receive(&hello) != nil || hello.Protocol != cloneCommand || !system.Digest.MatchString(hello.Receiver) {
+	if err = w.Receive(&hello); err != nil {
+		// ssh itself ends with 255 when it cannot connect or sign in.
+		if in.Close(); errors.Is(err, io.EOF) && cmd.Wait() != nil && cmd.ProcessState.ExitCode() == 1 {
+			return olderReceiver
+		}
+		return Unavailable
+	}
+	if hello.Protocol != command || !system.Digest.MatchString(hello.Receiver) {
 		return Unavailable
 	}
 	return run(w, hello)
+}
+
+// A source that lost its power never closes the connection. Give up long before
+// the system notices, because the account stays locked until then.
+var cloneIdleLimit = 10 * time.Minute
+
+type stream struct{ *os.File }
+
+func openStream(f *os.File) (stream, error) {
+	fd := int(f.Fd())
+	if err := syscall.SetNonblock(fd, true); err != nil {
+		return stream{}, err
+	}
+	return stream{os.NewFile(uintptr(fd), f.Name())}, nil
+}
+
+func (s stream) Read(p []byte) (int, error) {
+	if err := s.SetReadDeadline(time.Now().Add(cloneIdleLimit)); err != nil && !errors.Is(err, os.ErrNoDeadline) {
+		return 0, err
+	}
+	return s.File.Read(p)
 }
 
 func Command(ctx context.Context, args []string) error {
@@ -122,14 +165,21 @@ func Command(ctx context.Context, args []string) error {
 	}
 	name := args[1]
 	if args[0] == "clone-receive" {
-		if len(args) != 2 || os.Getenv("SSH_ORIGINAL_COMMAND") != cloneCommand {
+		command := os.Getenv("SSH_ORIGINAL_COMMAND")
+		if len(args) != 2 || command != cloneCommand && command != cloneCommandOld {
 			return refuse.Denied
 		}
 		ctx, cancel := context.WithTimeout(ctx, 24*time.Hour)
 		defer cancel()
-		stop := context.AfterFunc(ctx, func() { os.Stdin.Close(); os.Stdout.Close() })
+		// sshd often uses one socket for both directions.
+		in, e1 := openStream(os.Stdin)
+		out, e2 := openStream(os.Stdout)
+		if err := errors.Join(e1, e2); err != nil {
+			return err
+		}
+		stop := context.AfterFunc(ctx, func() { in.Close(); out.Close() })
 		defer stop()
-		return receiveClone(ctx, name, Wire{os.Stdin, os.Stdout})
+		return receiveClone(ctx, name, command, Wire{in, out})
 	}
 	if args[0] == "clone-status" || args[0] == "clone-resolve" {
 		return cloneReceiptCLI(args)

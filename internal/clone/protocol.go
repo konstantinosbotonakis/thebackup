@@ -19,7 +19,11 @@ import (
 // Both endpoints run this fixed protocol over an authenticated SSH stream.
 // Frame sizes and raw block lengths are validated independently. No archive
 // paths or credentials are passed as shell arguments.
-const cloneCommand = "thebackup-clone-v1"
+const cloneCommand = "thebackup-clone-v2"
+
+// Version 0.1.0 knows only this one. The messages are the same, but it accepts
+// fewer file names and links in a package.
+const cloneCommandOld = "thebackup-clone-v1"
 const cloneBlock = 1 << 20
 const cloneBatch = 32
 const cloneMaxBytes = 1 << 50

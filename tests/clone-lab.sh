@@ -45,6 +45,10 @@ test ! -e "$src/cron"
 test ! -e "$src/homedir/private"
 test -e "$src/homedir/etc/domain/account"
 test -L "$src/homedir/link"
+if test ! -e /lab/old;then
+ test "$(readlink "$src/homedir/public_html/storage")" = ../etc/domain
+ LC_ALL=C grep -aq $'public_html/\xe5\xe9\xea.txt' "${!#}"
+fi
 grep -q 'SELECT 42' "$src/mysql/alice_shop.sql"
 cp -R "$src/homedir/." /home/alice/
 chown -R alice:alice /home/alice
@@ -67,6 +71,8 @@ SH
  cat >/lab/receive <<'COMMAND'
 #!/bin/bash
 set -eu
+# A receiver of version 0.1.0 knows only the first command.
+if test -e /lab/old && test "$SSH_ORIGINAL_COMMAND" != thebackup-clone-v1;then exit 1;fi
 if test -e /lab/drop;then
  perl -e '$|=1;my $n=2300000;while($n>0){my $len=sysread(STDIN,my $buf,$n>65536?65536:$n);last unless $len;print $buf;$n-=$len}' | /usr/local/thebackup/thebackup clone-receive east
 else
@@ -103,6 +109,9 @@ if [[ $1 = source ]];then
  echo active >/home/alice/etc/domain/account
  ln -s public_html/index.html /home/alice/link
  ln -s /home/bob/marker /home/alice/private
+ ln -s ../etc/domain /home/alice/public_html/storage
+ # A name in the old Greek encoding, as on many websites.
+ echo greek >"/home/alice/public_html/"$'\xe5\xe9\xea.txt'
  dd if=/dev/urandom of=/home/alice/public_html/photos.bin bs=1048576 count=10 status=none
  cat >/usr/local/cpanel/scripts/pkgacct <<'SH'
 #!/bin/bash
@@ -249,6 +258,15 @@ elif [[ $1 = uncertain ]];then
 elif [[ $1 = retry ]];then
  runjob 0
  waitjob Review
+elif [[ $1 = older ]];then
+ # The first version cannot take this name. It arrives when the name is gone.
+ runjob 0
+ waitjob Failed
+ rm "/home/alice/public_html/"$'\xe5\xe9\xea.txt'
+ runjob 0
+ waitjob Review
+ test "$(job Clone.Skipped)" = 2
+ echo 'PASS: a receiver of version 0.1.0 still gets everything it understands'
 elif [[ $1 = reused || $1 = domain ]];then
  runjob 0
  waitjob Conflict

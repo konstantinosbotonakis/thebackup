@@ -13,9 +13,11 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
+	"thebackup/internal/account"
 	"thebackup/internal/groups"
 	"thebackup/internal/job"
 	"thebackup/internal/plan"
@@ -91,6 +93,24 @@ func omit(c groups.CloneSpec, rel string, exclude []string) bool {
 
 func MakeClonePackage(ctx context.Context, g groups.GroupJob, q Request, dir string, stats *job.CloneStats) (*os.File, cloneManifest, error) {
 	var m cloneManifest
+	// Ask before the long work. An account that cannot leave needs no package,
+	// and an older receiver refuses some names and links.
+	p, err := Destination(g)
+	if err != nil {
+		return nil, m, err
+	}
+	rules := tarRules{spec: *g.Clone, exclude: g.Plan.Scope.Exclude}
+	if err = WithClonePeer(ctx, p.Alias, func(w Wire, h Hello) error {
+		rules.strict = h.Protocol != cloneCommand
+		return w.Send(Request{})
+	}); err != nil {
+		return nil, m, err
+	}
+	who, _, err := account.Metadata(q.Account)
+	if err != nil {
+		return nil, m, refuse.AccountChanged
+	}
+	rules.home = who.Home
 	cmd := exec.CommandContext(ctx, "/usr/local/cpanel/scripts/pkgacct", args(*g.Clone, q.Account, dir)...)
 	cmd.Env = []string{"PATH=/usr/local/cpanel/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/bin", "HOME=/root", "LANG=C"}
 	system.Isolate(cmd)
@@ -108,7 +128,7 @@ func MakeClonePackage(ctx context.Context, g groups.GroupJob, q Request, dir str
 		return nil, m, err
 	}
 	h := sha256.New()
-	err = writeCloneTar(ctx, src, base, *g.Clone, g.Plan.Scope.Exclude, io.MultiWriter(&system.GuardedFile{File: f}, h), stats)
+	err = writeCloneTar(ctx, src, base, rules, io.MultiWriter(&system.GuardedFile{File: f}, h), stats)
 	if err == nil {
 		m.Bytes, err = f.Seek(0, io.SeekCurrent)
 	}
@@ -124,28 +144,69 @@ func MakeClonePackage(ctx context.Context, g groups.GroupJob, q Request, dir str
 	return f, m, nil
 }
 
-func writeCloneTar(ctx context.Context, src, base string, c groups.CloneSpec, exclude []string, out io.Writer, stats *job.CloneStats) error {
+type tarRules struct {
+	spec    groups.CloneSpec
+	exclude []string
+	home    string
+	strict  bool // For a receiver of version 0.1.0.
+}
+
+// Old websites have names in other encodings, and one of them must not stop
+// the whole account.
+func (r tarRules) name(rel string) bool {
+	return system.ValidPath(rel) || !r.strict && strings.HasPrefix(rel, "homedir/") && system.SafeName(rel)
+}
+
+// Keep the links that stay inside the home folder, for example the public
+// storage folder of a Laravel site.
+func (r tarRules) link(rel, dest string) bool {
+	if r.strict || !system.ValidLink(dest) || !strings.HasPrefix(rel, "homedir/") {
+		return strings.HasPrefix(rel, "homedir/") && system.ValidPath(dest)
+	}
+	if path.IsAbs(dest) {
+		return system.Inside(r.home, path.Clean(dest))
+	}
+	return system.Inside("homedir", path.Join(path.Dir(rel), dest))
+}
+
+// folders lists files like the FS of the root does, but it accepts every name
+// that Linux allows.
+type folders struct{ *os.Root }
+
+func (f folders) Open(name string) (fs.File, error) { return f.Root.Open(name) }
+func (f folders) ReadDir(name string) ([]fs.DirEntry, error) {
+	dir, err := f.Root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	entries, err := dir.ReadDir(-1)
+	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	return entries, err
+}
+
+func writeCloneTar(ctx context.Context, src, base string, rules tarRules, out io.Writer, stats *job.CloneStats) error {
 	root, err := os.OpenRoot(src)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
 	tw := tar.NewWriter(out)
-	err = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(folders{root}, ".", func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if err = ctx.Err(); err != nil {
 			return err
 		}
-		if rel != "." && !system.ValidPath(rel) {
-			return refuse.AccountPackageInvalid
-		}
-		if omit(c, rel, exclude) {
+		if omit(rules.spec, rel, rules.exclude) {
 			if d.IsDir() {
 				return fs.SkipDir
 			}
 			return nil
+		}
+		if rel != "." && !rules.name(rel) {
+			return refuse.AccountPackageInvalid
 		}
 		st, err := d.Info()
 		if err != nil {
@@ -157,7 +218,7 @@ func writeCloneTar(ctx context.Context, src, base string, c groups.CloneSpec, ex
 			if err != nil {
 				return err
 			}
-			if !strings.HasPrefix(rel, "homedir/") || !system.ValidPath(link) {
+			if !rules.link(rel, link) {
 				stats.Skipped++
 				return nil
 			}
@@ -223,14 +284,15 @@ func verifyClonePackage(ctx context.Context, f *os.File, q Request, m cloneManif
 		}
 		p := strings.TrimSuffix(header.Name, "/")
 		_, dup := seen[p]
-		if !system.ValidPath(p) || !system.Inside(base, p) || dup || !seen[path.Dir(p)] || header.Mode&^0777 != 0 {
+		home := strings.HasPrefix(p, base+"/homedir/")
+		if !system.ValidPath(p) && !(home && system.SafeName(p)) || !system.Inside(base, p) || dup || !seen[path.Dir(p)] || header.Mode&^0777 != 0 {
 			return refuse.AccountPackageInvalid
 		}
 		seen[p] = header.Typeflag == tar.TypeDir
 		switch header.Typeflag {
 		case tar.TypeReg, tar.TypeDir:
 		case tar.TypeSymlink:
-			if !strings.HasPrefix(p, base+"/homedir/") || !system.ValidPath(header.Linkname) {
+			if !home || !system.ValidLink(header.Linkname) {
 				return refuse.AccountPackageInvalid
 			}
 		default:

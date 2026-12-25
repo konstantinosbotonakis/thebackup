@@ -8,9 +8,13 @@ import (
 	"crypto/cipher"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -100,7 +104,7 @@ func TestClonePackage(t *testing.T) {
 	put("cron/alice", "omit")
 	put("mysql/alice_shop.sql", "omit")
 	put("homedir/live.txt", "keep")
-	for n, target := range map[string]string{"linked": "live.txt", "abs": "/etc/passwd", "escape": "../../other"} {
+	for n, target := range map[string]string{"linked": "live.txt", "abs": "/etc/passwd", "escape": "../../other", "public_html/storage": "../blog", "public_html/media": "/home/alice/blog", "neighbour": "/home/alice2/blog", "public_html/up": "../../x", "dots": "/home/alice/../bob"} {
 		testkit.Must(t, os.Symlink(target, filepath.Join(src, "homedir", n)))
 	}
 	q := Request{Account: "alice", Domain: "alice.example.test"}
@@ -109,9 +113,10 @@ func TestClonePackage(t *testing.T) {
 	defer f.Close()
 	var stats job.CloneStats
 	var buf bytes.Buffer
-	testkit.Must(t, writeCloneTar(t.Context(), src, "cpmove-alice", groups.CloneSpec{Skip: []string{"mail", "mysql", "cron"}}, []string{"logs", "*.log", "**/.cache"}, &buf, &stats))
-	if stats.Skipped != 2 {
-		t.Fatal("unsafe link accounting")
+	rules := tarRules{spec: groups.CloneSpec{Skip: []string{"mail", "mysql", "cron"}}, exclude: []string{"logs", "*.log", "**/.cache"}, home: "/home/alice"}
+	testkit.Must(t, writeCloneTar(t.Context(), src, "cpmove-alice", rules, &buf, &stats))
+	if stats.Skipped != 5 {
+		t.Fatal("unsafe link accounting", stats.Skipped)
 	}
 	_, err = f.Write(buf.Bytes())
 	testkit.Must(t, err)
@@ -148,6 +153,80 @@ func TestClonePackage(t *testing.T) {
 		if verifyClonePackage(t.Context(), f, q, cloneManifest{int64(raw.Len()), cloneHash(raw.Bytes())}) == nil {
 			t.Fatal(n)
 		}
+	}
+}
+
+// Old websites have names in other encodings. Linux keeps them as they are.
+func TestCloneUnusualNames(t *testing.T) {
+	src := t.TempDir()
+	want := map[string]string{"site/notes\n\\.txt": "odd", "storage": "../blog", "media": "/home/alice/blog"}
+	site := filepath.Join(src, "homedir/public_html")
+	testkit.Must(t, os.MkdirAll(filepath.Join(site, "site"), 0700))
+	testkit.Must(t, os.MkdirAll(filepath.Join(src, "cp"), 0700))
+	testkit.Must(t, os.WriteFile(filepath.Join(src, "cp/alice"), []byte("DNS=alice.example.test\n"), 0600))
+	testkit.Must(t, os.WriteFile(filepath.Join(site, "site/notes\n\\.txt"), []byte("odd"), 0600))
+	greek := filepath.Join(site, "\xea\xe1") // ISO-8859-7
+	if err := os.Mkdir(greek, 0700); err == nil {
+		testkit.Must(t, os.WriteFile(filepath.Join(greek, "\xe5\xe9.jpg"), []byte("photo"), 0600))
+		want["\xea\xe1/\xe5\xe9.jpg"] = "photo"
+	} else if runtime.GOOS == "linux" {
+		t.Fatal(err)
+	}
+	testkit.Must(t, os.Symlink("../blog", filepath.Join(site, "storage")))
+	testkit.Must(t, os.Symlink("/home/alice/blog", filepath.Join(site, "media")))
+	var buf bytes.Buffer
+	var stats job.CloneStats
+	rules := tarRules{home: "/home/alice"}
+	testkit.Must(t, writeCloneTar(t.Context(), src, "cpmove-alice", rules, &buf, &stats))
+	got := map[string]string{}
+	for tr := tar.NewReader(bytes.NewReader(buf.Bytes())); ; {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		testkit.Must(t, err)
+		data, err := io.ReadAll(tr)
+		testkit.Must(t, err)
+		if name, ok := strings.CutPrefix(h.Name, "cpmove-alice/homedir/public_html/"); ok && h.Typeflag != tar.TypeDir {
+			got[name] = h.Linkname + string(data)
+		}
+	}
+	if !maps.Equal(got, want) || stats.Skipped != 0 {
+		t.Fatalf("%q, skipped %d", got, stats.Skipped)
+	}
+	f, err := os.CreateTemp(t.TempDir(), "stage")
+	testkit.Must(t, err)
+	defer f.Close()
+	_, err = f.Write(buf.Bytes())
+	testkit.Must(t, err)
+	testkit.Must(t, verifyClonePackage(t.Context(), f, Request{Account: "alice", Domain: "alice.example.test"}, cloneManifest{int64(buf.Len()), cloneHash(buf.Bytes())}))
+	// Version 0.1.0 gets the links it understands, or a clear refusal.
+	rules.strict = true
+	if writeCloneTar(t.Context(), src, "cpmove-alice", rules, io.Discard, new(job.CloneStats)) == nil {
+		t.Fatal("an older receiver refuses these names")
+	}
+	rules.exclude = []string{"public_html/site", "public_html/\xea*"}
+	testkit.Must(t, writeCloneTar(t.Context(), src, "cpmove-alice", rules, io.Discard, &stats))
+	if stats.Skipped != 2 {
+		t.Fatal("links for an older receiver", stats.Skipped)
+	}
+}
+
+func TestCloneSilentSource(t *testing.T) {
+	var ends [2]int // Like the ones of a new process, in blocking mode.
+	testkit.Must(t, syscall.Pipe(ends[:]))
+	r, w := os.NewFile(uintptr(ends[0]), "in"), os.NewFile(uintptr(ends[1]), "out")
+	defer r.Close()
+	defer w.Close()
+	in, err := openStream(r)
+	testkit.Must(t, err)
+	defer func(old time.Duration) { cloneIdleLimit = old }(cloneIdleLimit)
+	cloneIdleLimit = 50 * time.Millisecond
+	testkit.Must(t, (Wire{nil, w}).Send(Request{Account: "alice"}))
+	var q Request
+	testkit.Must(t, (Wire{in, nil}).Receive(&q))
+	if err = (Wire{in, nil}).Receive(&q); q.Account != "alice" || !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatal("a silent source keeps the account locked", err)
 	}
 }
 
