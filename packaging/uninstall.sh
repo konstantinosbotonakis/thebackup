@@ -1,22 +1,38 @@
 #!/bin/bash
+# Remove the program and its pages. Settings, keys and backups stay. Run it
+# again after an interruption.
 set -euo pipefail
-[[ $EUID = 0 ]]
 cpanel=/usr/local/cpanel
 bin=/usr/local/thebackup
+whm=$cpanel/whostmgr/docroot
+ui=$cpanel/base/frontend/jupiter/thebackup
+unit=/etc/systemd/system/thebackup.service
+app=/var/cpanel/apps/thebackup.conf
 manifest=$bin/installed.sha256
-refuse(){
- echo "Removal stopped. Check the installed files against the original package and WHM registration." >&2
- exit 1
-}
+marker=$bin/unfinished
+stop(){ printf '%s\n' "$@" >&2;exit 1; }
+refuse(){ stop 'Removal stopped. Check the installed files against the original package and WHM registration.'; }
+[[ $EUID = 0 ]] || stop 'Run this as root.'
+exec 9>/run/thebackup-install.lock
+flock -n 9 || stop 'TheBackup is being installed or removed right now. Try again when that is done.'
+again=
+if [[ -d $bin && ! -L $bin && -f $marker && ! -L $marker ]];then
+ again=$(<"$marker")
+ [[ $again = remove ]] || stop 'An installation did not finish. Run install.sh again before you remove TheBackup.'
+fi
 # Check the complete installation before stopping the service. A symlink
-# could point to a different plugin even if the contents happen to match.
-[[ ! -L $bin && ! -L $cpanel/base/frontend/jupiter/thebackup && -f $manifest && ! -L $manifest && -O $manifest ]] || refuse
-[[ $(stat -c '%a' "$manifest") = 600 && $(wc -l <"$manifest") -ge 9 ]] || refuse
-while read -r hash path;do
- [[ -f $path && ! -L $path ]] || refuse
-done <"$manifest"
-sha256sum --check --strict --status "$manifest" || refuse
-systemctl disable --now thebackup.service
+# could point to a different plugin even if the contents happen to match. When
+# an earlier removal was interrupted, only files that are still here count.
+[[ ! -L $bin && ! -L $ui ]] || refuse
+if [[ -z $again || -e $manifest ]];then
+ [[ -f $manifest && ! -L $manifest && -O $manifest && $(stat -c '%a' "$manifest") = 600 && $(wc -l <"$manifest") -ge 9 ]] || refuse
+ while read -r hash path;do
+  if [[ -n $again && ! -e $path && ! -L $path ]];then continue;fi
+  [[ -f $path && ! -L $path && $(sha256sum "$path") = "$hash "* ]] || refuse
+ done <"$manifest"
+fi
+echo remove >"$marker"
+if [[ -f $unit ]];then systemctl disable --now thebackup.service;fi
 # The icon follows one setting per account. Take back only what TheBackup set.
 for user in /var/cpanel/users/*;do
  if grep -qx 'FEATURE-THEBACKUP=1' "$user";then
@@ -24,11 +40,12 @@ for user in /var/cpanel/users/*;do
    printf 'Could not remove the icon setting of %s. It has no effect without the plugin.\n' "${user##*/}" >&2
  fi
 done
-"$cpanel/scripts/uninstall_plugin" "$bin/plugin.tar.gz" --theme=jupiter
-rm -f -- "$cpanel/whostmgr/docroot/cgi/addon_thebackup.cgi" "$cpanel/whostmgr/docroot/addon_plugins/thebackup.png" "$cpanel/base/frontend/jupiter/thebackup/index.live.pl" /etc/systemd/system/thebackup.service
-rm -f -- "$manifest" "$bin/thebackup" "$bin/restic" "$bin/thebackup.conf" "$bin/plugin.tar.gz" "$bin/uninstall.sh"
-rm -rf -- "$bin/previous"
-"$cpanel/bin/unregister_appconfig" /var/cpanel/apps/thebackup.conf
-rmdir -- "$bin" "$cpanel/base/frontend/jupiter/thebackup"
+if [[ -f $bin/plugin.tar.gz ]];then "$cpanel/scripts/uninstall_plugin" "$bin/plugin.tar.gz" --theme=jupiter;fi
+if [[ -f $app ]];then "$cpanel/bin/unregister_appconfig" "$app";fi
+for path in "$whm/cgi/addon_thebackup.cgi" "$whm/addon_plugins/thebackup.png" "$ui/index.live.pl" "$unit" "$bin"/{plugin.tar.gz,thebackup,restic,thebackup.conf,uninstall.sh};do rm -f -- "$path" "$path.new";done
+rm -rf -- "$bin/previous" "$bin/previous.new"
+rm -f -- "$manifest" "$manifest.new" "$marker"
+rmdir -- "$bin"
+if [[ -d $ui ]];then rmdir -- "$ui";fi
 systemctl daemon-reload
 echo 'Repositories, configuration, keys and recovery data have been retained.'

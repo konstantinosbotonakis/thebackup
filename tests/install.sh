@@ -4,78 +4,11 @@
 set -euo pipefail
 test -f /.dockerenv
 test ! -e /usr/local/cpanel
-cpanel=/usr/local/cpanel
-mkdir -p "$cpanel"/{scripts,bin,base/frontend/jupiter,whostmgr/{addonfeatures,docroot/{cgi,addon_plugins}}} /etc/systemd/system /var/cpanel/apps
-# Runs the installed program the way systemd would.
-cat >/usr/local/bin/systemctl <<'SH'
-#!/bin/bash
-set -eu
-pid=$(cat /run/tb.pid 2>/dev/null || true)
-alive(){ [[ -n $pid && -d /proc/$pid ]] && ! grep -q '^State:.Z' "/proc/$pid/status"; }
-end(){ if alive;then kill "$pid";while alive;do sleep .1;done;fi;rm -rf /run/thebackup /run/tb.pid; }
-begin(){
- grep -qx 'ExecStart=/usr/local/thebackup/thebackup serve' /etc/systemd/system/thebackup.service
- mkdir -p /run/thebackup
- setsid /usr/local/thebackup/thebackup serve >>/tmp/service.out 2>&1 &
- echo $! >/run/tb.pid
-}
-case "$*" in
- daemon-reload) ;;
- 'is-active --quiet thebackup.service') alive;exit;;
- 'show -p MainPID --value thebackup.service') if alive;then echo "$pid";else echo 0;fi;exit;;
- 'enable --now thebackup.service') begin;;
- 'restart thebackup.service') end;begin;;
- 'disable --now thebackup.service') end;;
- *) echo "Unexpected service operation" >&2;exit 1;;
-esac
-echo "$*" >>/tmp/service-log
-SH
-printf '#!/bin/sh\ntail -n 5 /tmp/service.out\n' >/usr/local/bin/journalctl
-chmod 755 /usr/local/bin/journalctl
-cat >"$cpanel/bin/register_appconfig" <<'SH'
-#!/bin/sh
-set -eu
-grep -qx 'user=$authuser' "$1"
-# WHM adds /cgi/ to entryurl, so a prefix here gives the menu a dead link.
-grep -qx 'entryurl=addon_thebackup.cgi' "$1"
-cp "$1" /var/cpanel/apps/thebackup.conf
-SH
-cat >"$cpanel/bin/unregister_appconfig" <<'SH'
-#!/bin/sh
-set -eu
-test "$1" = /var/cpanel/apps/thebackup.conf
-rm "$1"
-SH
-# cPanel keeps feature overrides in the account's own file.
-cat >"$cpanel/bin/whmapi1" <<'SH'
-#!/bin/sh
-set -eu
-file=/var/cpanel/users/${3#user=}
-test "$1" = --output=json && test -f "$file"
-sed -i '/^FEATURE-THEBACKUP=/d' "$file"
-case "$2 $4" in
- 'add_override_features_for_user features={"thebackup":"1"}') echo FEATURE-THEBACKUP=1 >>"$file";;
- 'remove_override_features_for_user features=["thebackup"]') ;;
- *) exit 1;;
-esac
-echo "$2 $3" >>/tmp/icon-log
-echo '{"metadata":{"result":1,"reason":"OK"}}'
-SH
-cat >"$cpanel/scripts/install_plugin" <<'SH'
-#!/bin/sh
-set -eu
-test "$2" = --theme=jupiter
-tar -xOf "$1" install.json | perl -MJSON::PP -0777 -ne 'my $l=decode_json($_)->[0];exit 1 unless $l->{uri} eq "thebackup/index.live.pl" && $l->{if} eq "\$CPDATA{\x27FEATURE-THEBACKUP\x27}"'
-tar -xOf "$1" thebackup.svg | grep -q '<svg'
-# The feature manager learns the name from the plugin.
-echo 'thebackup:TheBackup' >/usr/local/cpanel/whostmgr/addonfeatures/thebackup
-SH
-cp "$cpanel/scripts/"{install_plugin,uninstall_plugin}
-chmod +x /usr/local/bin/systemctl "$cpanel"/{bin,scripts}/*
+source /tests/install-lab.sh
 # Simulate a second panel plugin. No proprietary software is installed.
 ui=$cpanel/base/frontend/jupiter
 whm=$cpanel/whostmgr/docroot
-mkdir -p "$ui/otherbackup" /var/cpanel/users /srv/lab
+mkdir -p "$ui/otherbackup" /srv/lab
 adjacent=("$ui/otherbackup" "$whm/cgi/addon_otherbackup.cgi" "$whm/addon_plugins/otherbackup.png" /var/cpanel/apps/otherbackup.conf /etc/systemd/system/otherbackup.service /srv/lab/repository)
 for entry in "$ui/otherbackup/index.live.pl" "${adjacent[@]:1:4}";do printf 'existing %s\n' "$entry" >"$entry";done
 # This repository has separate credentials and one pre-existing snapshot.
@@ -132,9 +65,9 @@ test -x "$cpanel/base/frontend/jupiter/thebackup/index.live.pl"
 test "$(stat -c '%a' /usr/local/thebackup/thebackup)" = 711
 test -x "$cpanel/whostmgr/docroot/cgi/addon_thebackup.cgi"
 test "$(/usr/local/thebackup/thebackup version)" = 0.1.0
-grep -q 'enable --now' /tmp/service-log
+test -e /tmp/enabled
 cmp restic /restic
-main(){ systemctl show -p MainPID --value thebackup.service; }
+main(){ systemctl show -p MainPID thebackup.service; }
 installed(){ sha256sum --check --strict --status /usr/local/thebackup/installed.sha256; }
 installed
 # The same version again, as after a damaged file.
@@ -149,6 +82,7 @@ echo 'PASS: the same package repairs an installation'
 other_version(){
  rm -rf "/tmp/$1";cp -a /tmp/thebackup-0.1.0 "/tmp/$1"
  printf '#!/bin/sh\nif test "$1" = version;then echo %s;exit;fi\n%s\n' "$2" "$3" >"/tmp/$1/thebackup"
+ echo "$2" >"/tmp/$1/version"
  (cd "/tmp/$1" && echo '# changed' >>thebackup.service && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum >SHA256SUMS)
 }
 other_version bad 0.1.1 'echo "cannot start";exit 1'

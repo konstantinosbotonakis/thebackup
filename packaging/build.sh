@@ -47,6 +47,7 @@ while read -r module dir;do
 done <"$work/modules" >"$pkg/LICENSES-restic.txt"
 [[ $(wc -l <"$work/modules") -gt 50 ]]
 cp LICENSE packaging/{exim-incoming.conf,install.sh,uninstall.sh,panel.pl,thebackup.conf,thebackup.service} brand/thebackup.png "$pkg/"
+echo "$version" >"$pkg/version"
 (cd "$pkg" && shasum -a 256 ./* >SHA256SUMS)
 # Unpacked files belong to root, never to a user who happens to have our number.
 archive=thebackup-$version-linux-amd64.tar.gz
