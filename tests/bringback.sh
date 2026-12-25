@@ -68,8 +68,8 @@ stop(){ kill "$pid";wait "$pid"||:; }
 crash(){
  echo "$1" >/lab/stop
  if ctl "$2" >/dev/null 2>&1;then echo 'the service went on';exit 1;fi
- wait "$pid"||:
  test ! -e /lab/stop
+ wait "$pid"||:
  start
 }
 trap 'echo "failed at line $LINENO: $BASH_COMMAND"' ERR
