@@ -231,7 +231,7 @@ func (f GroupFilter) evaluate(ctx context.Context, name string, t *Tenant) (grou
 }
 
 func sampleAccount(ctx context.Context, name string, t *Tenant) (groupMember, func() accountUsage, error) {
-	if t != nil && (t.repo.Directory != "" || t.repo.Held != nil) {
+	if t != nil && (t.repo.Directory != "" || t.repo.Held != nil || t.view().Off) {
 		return groupMember{}, nil, nil
 	}
 	who, details, err := accountMetadata(name)

@@ -241,6 +241,9 @@ func (s State) changePlan(q Request, directory bool) (State, error) {
 // picks up any other plans due at the same time. Only save slot markers
 // in the same durable state update as the queued job.
 func (s *State) due(now time.Time) (string, bool) {
+	if s.Off {
+		return "", false
+	}
 	// Rotate after admission so an hourly job that runs for over an hour
 	// cannot monopolise an account with several due schedules.
 	start := slices.IndexFunc(s.Plans, func(p BackupPlan) bool { return p.ID == s.NextSchedule }) + 1

@@ -35,15 +35,19 @@ function linkPicture(from, to, badge) {
     );
   const mark = el("span", "link-badge", icon(badge));
   const wire = div("link-wire", ...[1, 2, 3].map(() => el("span", "link-dot")), mark);
-  let end = node(to);
-  const element = div("link-stage", div("link-map", node(from), wire, end));
+  const ends = [node(from), node(to)];
+  const swap = (i, n) => {
+    const next = node(n);
+    ends[i].replaceWith(next);
+    ends[i] = next;
+  };
+  const element = div("link-stage", div("link-map", ends[0], wire, ends[1]));
   element.setAttribute("aria-hidden", "true");
   return {
     element,
+    from: (n) => swap(0, n),
     to(n) {
-      const next = node(n);
-      end.replaceWith(next);
-      end = next;
+      swap(1, n);
       element.classList.toggle("same", !!n.same);
     },
     mark(name) {

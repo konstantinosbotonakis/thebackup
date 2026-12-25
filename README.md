@@ -8,7 +8,7 @@ TheBackup 0.1.0 is a development build by Konstantinos Botonakis, licensed under
 
 ## What you can do
 
-In WHM, select an enrolled account, take a backup, set an hourly, daily, weekday or monthly schedule in your time zone and choose how many recovery points to keep. Open **Details** to protect a recovery point from automatic expiry, add a private note or browse its account package. Select several accounts to queue backups or integrity checks. A server administrator can also download individual package files, including database dumps, for inspection.
+In WHM, choose which accounts have backups. Then open an account, take a backup, set an hourly, daily, weekday or monthly schedule in your time zone and choose how many recovery points to keep. Open **Details** to protect a recovery point from automatic expiry, add a private note or browse its account package. Select several accounts to queue backups or integrity checks. A server administrator can also download individual package files, including database dumps, for inspection.
 
 In cPanel, browse a home directory by date, compare two versions or recover a file from before a change. **Restore a copy** creates a folder named `TheBackup-…` in the account's home. Review the result in **Activity**. Links and special files are skipped and the job reports a partial restore. A failed or cancelled copy can leave a partial folder. A prepared download is available to the requesting user for 30 minutes.
 
@@ -35,7 +35,7 @@ Every text is in `panel/i18n/el.json` and `panel/i18n/en.json`. The service writ
 
 Only a server administrator can link a reseller to a customer. Start in **Accounts → Reseller defaults**. These rules apply to linked accounts only. **Allow** and **Deny** can be overridden for individual accounts. **Never** blocks the action across the server. If you remove a **Never** rule, saved exceptions take effect again.
 
-Select the customer and open **Settings → Reseller access**. Check the current cPanel owner, choose which permissions to inherit or override, then select **Review permissions**. Check the list before granting access. You can also link the owner during manual enrolment. If ownership or the defaults change while you are reviewing them, start again.
+Select the customer and open **Settings → Reseller access**. Check the current cPanel owner, choose which permissions to inherit or override, then select **Review permissions**. Check the list before granting access. If ownership or the defaults change while you are reviewing them, start again.
 
 Every linked reseller can see recovery history and activity for that account. The built-in rules allow home browsing, comparison, separate copies and home downloads. On-demand backup follows the customer setting unless you override it. The reseller and customer share an hourly limit. Other recovery actions start disabled.
 
@@ -101,7 +101,7 @@ Links inside a home folder are kept as they are, also when they lead outside it,
 
 New backups are not encrypted unless you choose it. They open on any server without a key, even if the original server is lost. Anyone who can read the files in that storage place can open them too, including websites, databases, email and passwords. Transfers over SFTP and HTTPS are encrypted either way.
 
-- To encrypt from the start, tick **Encrypt these backups** when you enrol an account or add a second copy. On the command line, add `--encrypt` to `enrol`, `enrol-directory` or `add-copy`. Accounts enrolled automatically by a shared job start without encryption.
+- To encrypt from the start, tick **Encrypt these backups** under **More options** when you choose accounts, or when you add a second copy. On the command line, add `--encrypt` to `enrol`, `enrol-directory` or `add-copy`. Accounts enrolled automatically by a shared job start without encryption.
 - To change it later, open **Storage**, select the place and choose **Encrypt** or **Remove encryption**. Each place has its own setting. Existing backups stay where they are and nothing is copied again.
 - Encrypted backups open only with this server’s key. Keep a recovery vault for them, or they are lost with the server.
 - Encrypting later stops new readers. Someone who already had access to the files may still be able to open them. Add a new encrypted copy if that matters.
@@ -116,6 +116,18 @@ restic -r "$ADDRESS" --insecure-no-password restore latest --target /root/recove
 ```
 
 The restored folder contains the cPanel account package, with the home folder and the database dumps.
+
+### Choose which accounts have backups
+
+Every cPanel account starts without backups. In WHM, open **Accounts → Choose accounts**.
+
+1. Tick the accounts that should have backups. **All** ticks every account in the list. Suspended accounts and accounts awaiting a recovery review cannot change here.
+2. Choose how often. **Every night at 04:00** keeps 7 days, **Every 12 hours** keeps 7 days and **Every Sunday at 04:00** keeps 4 weeks. **Only when I ask** runs nothing on its own and keeps every backup. Times use the browser's time zone. Under **More options**, choose another destination or encryption.
+3. Check the summary and choose **Start**. The first backup of each account joins the queue at once.
+
+To stop, open the same window and untick the account. TheBackup cancels its waiting backups, stops a running one and makes no new ones, also from shared jobs. Existing backups stay and can still be restored. When you tick the account again, it continues with the same backups. The schedule you choose replaces the old one, and the account keeps its own retention.
+
+Accounts created later also start without backups. Tick **New accounts too** to switch them on automatically with the same settings. TheBackup looks for them every five minutes and compares the creation date that cPanel records, so an account transferred with an older date stays off. A failure appears beside the account in the same window.
 
 ### Shared jobs across cPanel accounts
 
@@ -727,7 +739,7 @@ Use a fresh, licensed x86-64 cPanel host with Jupiter, systemd and synthetic acc
 
 The installer stops if a plugin file, WHM icon or service path is already occupied. It records the installed files and WHM registration in `/usr/local/thebackup/installed.sha256`. The included `uninstall.sh` checks the manifest before stopping the service. If a file changed, inspect the difference before proceeding. Removal keeps account configuration, keys and repositories. The local coexistence test uses a simulated neighbouring plugin and an independent encrypted repository. Running alongside JetBackup on a licensed host still needs verification.
 
-Prepare a new, empty repository per account. For SFTP, configure a dedicated SSH alias for root with a restricted key, batch mode and a verified host key. Keep repository paths outside user-writable directories. Never put passwords in a repository URL. In WHM, open **Accounts → Enrol account**. The built-in local destination uses private server storage. For an additional option, create a root-owned file named `/etc/thebackup/destinations` with mode 0600. A file containing `{"offsite":"sftp:backup-lab:/backups"}` makes **offsite** available in WHM. The service appends the account name and initialises a repository with a separate key. WHM enrolment takes effect immediately.
+Prepare a new, empty repository per account. For SFTP, configure a dedicated SSH alias for root with a restricted key, batch mode and a verified host key. Keep repository paths outside user-writable directories. Never put passwords in a repository URL. In WHM, open **Accounts → Choose accounts**. The built-in local destination uses private server storage. For an additional option, create a root-owned file named `/etc/thebackup/destinations` with mode 0600. A file containing `{"offsite":"sftp:backup-lab:/backups"}` makes **offsite** available in WHM. The service appends the account name and initialises a repository with a separate key. WHM enrolment takes effect immediately.
 
 For command-line enrolment of a synthetic account named `labuser` with the SSH alias `backup-lab`, run the following in the lab.
 

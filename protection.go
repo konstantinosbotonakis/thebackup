@@ -58,6 +58,9 @@ func (c Calendar) runs(now time.Time, clock string) []time.Time {
 // avoids running its account filter to draw a page.
 func (s State) schedules(shared []GroupJob) []Trigger {
 	var all []Trigger
+	if s.Off {
+		return nil
+	}
 	if s.Schedule != "" {
 		all = append(all, Trigger{At: s.Schedule, Calendar: s.Calendar})
 	}

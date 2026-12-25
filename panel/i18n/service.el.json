@@ -327,5 +327,9 @@
   "AND": "ΚΑΙ",
   "OR": "Ή",
   "Blocked": "Σταμάτησε",
-  "skipped links or special files": "παραλείφθηκαν σύνδεσμοι ή ειδικά αρχεία"
+  "skipped links or special files": "παραλείφθηκαν σύνδεσμοι ή ειδικά αρχεία",
+  "Backups are off for this account. Switch them on first.": "Τα αντίγραφα είναι κλειστά για αυτόν τον λογαριασμό. Ενεργοποιήστε τα πρώτα.",
+  "Backups are already on for this account. Refresh the list.": "Τα αντίγραφα είναι ήδη ενεργά για αυτόν τον λογαριασμό. Ανανεώστε τη λίστα.",
+  "Suspended in WHM. Unsuspend it first.": "Σε αναστολή στο WHM. Άρετε πρώτα την αναστολή.",
+  "Needs a review first. Open the account.": "Χρειάζεται πρώτα έλεγχο. Ανοίξτε τον λογαριασμό."
 }

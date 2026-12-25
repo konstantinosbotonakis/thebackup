@@ -46,7 +46,8 @@ func groupNames(tenants map[string]*Tenant, discover bool) ([]string, error) {
 		}
 		for _, f := range files {
 			name := f.Name()
-			if f.Type().IsRegular() && username.MatchString(name) && name != "root" && tenants[name] == nil {
+			// cPanel keeps its own defaults in a file named system.
+			if f.Type().IsRegular() && username.MatchString(name) && name != "root" && name != "system" && tenants[name] == nil {
 				names = append(names, name)
 			}
 		}

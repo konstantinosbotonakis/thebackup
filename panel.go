@@ -128,6 +128,9 @@ var storyScript string
 //go:embed panel/bringback.js
 var bringBackScript string
 
+//go:embed panel/choose.js
+var chooseScript string
+
 //go:embed panel/location.js
 var locationScript string
 
@@ -143,7 +146,7 @@ func page(nonce, lang string) string {
 	} else {
 		lang = "el"
 	}
-	return strings.NewReplacer("@lang", lang, "@texts", script(texts), "@service", script(service), "@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{textScript, javascript, securityScript, privacyScript, resellerScript, planScript, accountHistoryScript, orphanScript, reassignmentScript, accountRecoveryScript, recoveryScript, conditionScript, hookScript, monitorScript, queueScript, activityScript, dnsScript, cronScript, sslScript, ftpScript, mailboxScript, databaseScript, databaseUsersScript, databaseSwitchScript, filtersScript, groupsScript, cloneScript, mailRuleScript, forwardScript, archiveScript, storageScript, locationScript, homeScript, storyScript, bringBackScript}, "\n")).Replace(layout)
+	return strings.NewReplacer("@lang", lang, "@texts", script(texts), "@service", script(service), "@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{textScript, javascript, securityScript, privacyScript, resellerScript, planScript, accountHistoryScript, orphanScript, reassignmentScript, accountRecoveryScript, recoveryScript, conditionScript, hookScript, monitorScript, queueScript, activityScript, dnsScript, cronScript, sslScript, ftpScript, mailboxScript, databaseScript, databaseUsersScript, databaseSwitchScript, filtersScript, groupsScript, cloneScript, mailRuleScript, forwardScript, archiveScript, storageScript, locationScript, homeScript, storyScript, bringBackScript, chooseScript}, "\n")).Replace(layout)
 }
 
 func script(data []byte) string {

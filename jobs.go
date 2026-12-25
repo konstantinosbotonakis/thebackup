@@ -160,6 +160,7 @@ type cloneStamp struct {
 	Time    time.Time
 }
 type State struct {
+	Off                                    bool                  `json:",omitempty"` // No new backups.
 	Copied                                 map[string]time.Time  `json:",omitempty"`
 	RoutingEpoch                           map[routeKind]string  `json:",omitempty"`
 	MailRules                              routeFlags            `json:",omitzero"`
@@ -216,25 +217,26 @@ type Tenant struct {
 	previewWaiting               atomic.Bool
 }
 type Service struct {
-	pilot      pilotAccounts
-	orphans    orphanStore
-	activity   activityStore
-	runs       runStore
-	mailPages  mailboxCache
-	factors    *mfaStore
-	notices    noticeStore
-	resellers  resellerStore
-	monitors   monitorService
-	hooks      hookStore
-	conditions conditionStore
-	groups     groupStore
-	queueMu    sync.Mutex
-	limits     QueueLimits
-	vaultWake  chan struct{}
-	registryMu sync.Mutex
-	tenants    map[string]*Tenant
-	wake       chan struct{}
-	reads      chan struct{}
+	newAccounts newAccountStore
+	pilot       pilotAccounts
+	orphans     orphanStore
+	activity    activityStore
+	runs        runStore
+	mailPages   mailboxCache
+	factors     *mfaStore
+	notices     noticeStore
+	resellers   resellerStore
+	monitors    monitorService
+	hooks       hookStore
+	conditions  conditionStore
+	groups      groupStore
+	queueMu     sync.Mutex
+	limits      QueueLimits
+	vaultWake   chan struct{}
+	registryMu  sync.Mutex
+	tenants     map[string]*Tenant
+	wake        chan struct{}
+	reads       chan struct{}
 }
 
 var exportLimit = errors.New("three downloads or previews are queued or ready. Cancel a waiting job or let an export expire")
@@ -541,6 +543,9 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 	case "cancel", "priority", "pauseJob", "resumeJob", "retryNow":
 		return t.changeJob(s, q, uid, now)
 	case "backup":
+		if s.Off {
+			return accountOff
+		}
 		plan.Monitor = s.Monitor
 		if q.PlanID != "" {
 			if uid != 0 {

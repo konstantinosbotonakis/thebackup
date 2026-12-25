@@ -21,6 +21,7 @@ import (
 
 type peerKey struct{}
 type Overview struct {
+	Off                     bool `json:",omitempty"` // No new backups.
 	Pilot                   bool `json:",omitempty"`
 	Changed                 bool `json:",omitempty"`
 	HistoryCount            int  `json:",omitempty"`
@@ -36,6 +37,8 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	Choices           *choiceView       `json:",omitempty"`
+	Others            int               `json:",omitempty"` // cPanel accounts never switched on.
 	Protection        *protection       `json:",omitempty"`
 	Orphan            *orphanReview     `json:",omitempty"`
 	OrphanRules       []orphanStatus    `json:",omitempty"`
@@ -148,6 +151,8 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		return s.storageAction(ctx, q, uid)
 	case "accountFilters", "saveAccountFilter", "removeAccountFilter", "previewAccountFilter":
 		return s.filterAction(ctx, q, uid)
+	case "accountChoices", "switchOn", "switchOff", "newAccountsOn", "newAccountsOff":
+		return s.chooseAction(ctx, q, uid)
 	case "clonePeers":
 		if uid != 0 {
 			return res, denied
@@ -197,7 +202,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 			if strings.HasPrefix(t.repo.Repo, "/") || !remote {
 				dest = "local"
 			}
-			item := Overview{Pilot: s.pilot != nil, Directory: t.repo.Directory != "", Name: t.repo.Name, Domain: r.Domain, Role: role, Destination: strings.ToUpper(dest), Count: len(state.Points), Active: state.active(), Failed: state.lastFailed()}
+			item := Overview{Off: state.Off, Pilot: s.pilot != nil, Directory: t.repo.Directory != "", Name: t.repo.Name, Domain: r.Domain, Role: role, Destination: strings.ToUpper(dest), Count: len(state.Points), Active: state.active(), Failed: state.lastFailed()}
 			if uid == 0 {
 				item.Held = t.repo.Held != nil
 				item.Missing = t.repo.missingAccount()
@@ -221,6 +226,13 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		}
 		if len(res.Accounts) == 0 && uid != 0 {
 			return res, denied
+		}
+		if uid == 0 && s.pilot == nil {
+			// Only a hint on the page. The window reads and reports the list itself.
+			tenants := s.registry()
+			if names, err := groupNames(tenants, true); err == nil {
+				res.Others = len(names) - len(tenants)
+			}
 		}
 		sort.Slice(res.Accounts, func(i, j int) bool { return res.Accounts[i].Name < res.Accounts[j].Name })
 		return res, nil
@@ -928,9 +940,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, foundWrongKey, foundUnreadable, accountPackageInvalid, locationTaken, locationOverlap, locationInvalid, locationOffline, locationHost, locationLogin, locationFolder, locationBucket, locationLocal, orphanUnsafe, orphanStorage, activityInvalid, scheduleInvalid, routeUnavailable, cloneInvalid, dbSwapUnsupported, lockLifecycle, lockWindow, lockRequired, lockReview, lockInvalid, lockUnverified, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
+		case invalid, accountOff, foundWrongKey, foundUnreadable, accountPackageInvalid, locationTaken, locationOverlap, locationInvalid, locationOffline, locationHost, locationLogin, locationFolder, locationBucket, locationLocal, orphanUnsafe, orphanStorage, activityInvalid, scheduleInvalid, routeUnavailable, cloneInvalid, dbSwapUnsupported, lockLifecycle, lockWindow, lockRequired, lockReview, lockInvalid, lockUnverified, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
-		case orphanChanged, orphanUnavailable, markChanged, activityUnavailable, activityChanged, routeChanged, scheduleInUse, cloneChanged, cloneUnavailable, dbSwapBusy, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, filterChanged, filterInUse, dbUsersChanged, ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
+		case accountOn, orphanChanged, orphanUnavailable, markChanged, activityUnavailable, activityChanged, routeChanged, scheduleInUse, cloneChanged, cloneUnavailable, dbSwapBusy, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, filterChanged, filterInUse, dbUsersChanged, ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)
 		default:
 			http.Error(w, "Operation unavailable. Check the service log.", 500)
@@ -984,6 +996,10 @@ func serve(ctx context.Context, pilots []string) error {
 		// Monitor state is independent of the backup and recovery queue.
 		svc.monitors.unavailable = true
 		log.Print(monitorUnavailable)
+	}
+	if err = svc.newAccounts.open(); err != nil {
+		svc.newAccounts.rule = nil
+		log.Printf("new accounts stay off. Their saved setting is unreadable: %v", err)
 	}
 	svc.hooks.book, err = loadHooks(configDir)
 	if err != nil {
@@ -1104,6 +1120,13 @@ func serve(ctx context.Context, pilots []string) error {
 		}
 		close(orphanDone)
 	}()
+	newDone := make(chan struct{})
+	go func() {
+		if svc.pilot == nil {
+			svc.newAccountLoop(run)
+		}
+		close(newDone)
+	}()
 	activityDone := make(chan struct{})
 	go func() { svc.activityLoop(run); close(activityDone) }()
 	monitorDone := make(chan struct{})
@@ -1124,6 +1147,7 @@ func serve(ctx context.Context, pilots []string) error {
 	<-monitorDone
 	<-activityDone
 	<-orphanDone
+	<-newDone
 	if err != http.ErrServerClosed {
 		return err
 	}

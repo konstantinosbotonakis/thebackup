@@ -117,6 +117,7 @@ function accountHealth(a) {
   if (a.Changed) return ["bad", t("username_reused")];
   if (a.Missing) return ["bad", t("account_missing")];
   if (a.Active) return ["busy", t("working_now")];
+  if (a.Off) return ["none", t("backups_are_off")];
   if (a.Failed) return ["bad", t("the_last_job_needs_attention")];
   if (!a.Latest) return ["none", t("no_backup_yet")];
   if (!a.Full) return ["warn", t("partial_backups_only")];
@@ -175,7 +176,7 @@ function accountMenu() {
                 notice();
                 return load(active.Name, "accounts");
               }),
-              ...(isAdmin() ? [btn(t("enrol_account"), enrol)] : []),
+              ...(isAdmin() ? [chooseButton()] : []),
             ),
           ]
         : []),
@@ -204,7 +205,7 @@ function safety() {
   const away = !localMain || copies.some((c) => c.Kind !== "local");
   const next = info.Next ? t("next_one", { time: soon(info.Next) }) : "";
   const say = (...sentences) => sentences.filter(Boolean).join(" ");
-  const mayBackUp = !active.HoldApproval && (admin || state.OnDemand);
+  const mayBackUp = !active.Off && !active.HoldApproval && (admin || state.OnDemand);
   const backUp = (label = t("back_up_now")) =>
     mayBackUp && btn(label, () => confirmTask("backup"), "backs-up");
   const progress = () =>
@@ -232,6 +233,13 @@ function safety() {
       copying && !waiting ? "busy" : undefined,
     );
   }
+  if (active.Off)
+    return view(
+      t("backups_are_off"),
+      last ? t("no_new_backups_older_ones_stay") : t("no_backups_are_made_here"),
+      admin && !active.Pilot && btn(t("switch_backups_on"), () => chooseAccounts(active.Name)),
+      "off",
+    );
   if (failed)
     return view(
       t("the_last_backup_failed"),
@@ -553,7 +561,7 @@ function points() {
   const groups = new Map();
   for (const p of files) groups.set(pointGroup(p), (groups.get(pointGroup(p)) || 0) + 1);
   const comparable = files.filter((p) => groups.get(pointGroup(p)) > 1);
-  const mayBackUp = !active.HoldApproval && (isAdmin() || state.OnDemand);
+  const mayBackUp = !active.Off && !active.HoldApproval && (isAdmin() || state.OnDemand);
   $("view").append(
     div(
       "list-head",

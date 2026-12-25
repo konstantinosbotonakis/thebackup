@@ -197,6 +197,9 @@ func monitorJobs(tenants map[string]*Tenant, groups []GroupJob, now time.Time) m
 			continue
 		}
 		state := t.view()
+		if state.Off {
+			continue
+		}
 		targets := shared[name]
 		if state.Monitor.enabled() {
 			targets = append(targets, monitorTarget{plan: BackupPlan{Monitor: state.Monitor}, binding: t.repo.ID, since: state.MonitorSince})

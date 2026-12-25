@@ -32,6 +32,9 @@ const art = {
   bin: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
   copy: "M8 8h12v12H8zM16 8V4H4v12h4",
   shield: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4",
+  moon: "M20 14A8 8 0 1 1 10 4a7 7 0 0 0 10 10z",
+  half: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5H8",
+  hand: "M10 11V5a2 2 0 1 1 4 0v5l4 1a2.500 2.500 0 0 1 2 3l-1 4a4 4 0 0 1-4 3h-2a5 5 0 0 1-4-2l-4-5q2-3 5 0z",
   problem: "M12 7v6M12 17h.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18",
   clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2",
   alert: "M12 6v7M12 17h.01",
@@ -80,7 +83,9 @@ function bytes(n) {
     i++;
   }
   return (
-    n.toLocaleString(locale, { maximumFractionDigits: 1 }) + " " + ["B", "KiB", "MiB", "GiB", "TiB", "PiB"][i]
+    n.toLocaleString(locale, { maximumFractionDigits: 1 }) +
+    "\u00a0" +
+    ["B", "KiB", "MiB", "GiB", "TiB", "PiB"][i]
   );
 }
 const labels = {
@@ -135,6 +140,7 @@ const tabs = {
 let sessionToken = "",
   sessionTimer;
 let accounts = [],
+  others = 0,
   active,
   state,
   tab = "",
@@ -253,11 +259,12 @@ async function load(name = active?.Name ?? lastView().account, next = tab || las
     $("nav").inert = true;
   }
   $("view").setAttribute("aria-busy", "true");
-  let list, chosen, detail, secure;
+  let list, chosen, detail, secure, unlisted;
   try {
     const summary = await api("list");
     secure = summary.SecurityEnabled;
     list = summary.Accounts || [];
+    unlisted = summary.Others || 0;
     if (seq !== revision) return;
     chosen = list.find((a) => a.Name === name) || list[0];
     if (chosen) chosen.PrivacyEnabled = summary.PrivacyEnabled;
@@ -274,6 +281,7 @@ async function load(name = active?.Name ?? lastView().account, next = tab || las
   if (chosen?.Name !== active?.Name && !keepStory) openStory = undefined;
   keepStory = false;
   accounts = list;
+  others = unlisted;
   state = detail?.State || { Recovery: detail?.Recovery };
   state.Protection = detail?.Protection;
   if (chosen) chosen.HoldApproval = detail?.HoldApproval;
@@ -308,11 +316,11 @@ function render() {
       div(
         "panel empty setup",
         icon("accounts"),
-        el("h1", "", t("enrol_your_first_account")),
-        el("p", "", t("choose_a_cpanel_account_or_create")),
+        el("h1", "", t("no_account_has_backups_yet")),
+        el("p", "", t("every_account_starts_without_backups")),
         div(
           "actions",
-          btn(t("enrol_account"), enrol, "primary", "plus"),
+          chooseButton("primary"),
           btn(t("bring_accounts_back"), () => addLocation({ find: true }), "", "history"),
           btn(
             t("new_shared_job"),
@@ -549,100 +557,13 @@ function compare(list) {
 let filterName = "",
   filterState = "all";
 const selected = new Set();
-async function enrol() {
-  const { Candidates, Destinations, GroupProfiles, ResellerApprovals, Rights } = await api("discover");
-  if (!Destinations?.length) {
-    modal("accounts", t("enrol_account"), el("p", "", t("enable_a_writable_destination_in_storage")));
-    return;
-  }
-  if (!Candidates?.length) {
-    modal("accounts", t("enrol_account"), el("p", "", t("no_other_active_cpanel_accounts_are")));
-    return;
-  }
-  const who = el("select", ""),
-    dest = el("select", "");
-  for (const a of Candidates) who.append(new Option(a.Name, a.Name));
-  for (const d of Destinations) dest.append(new Option(d.Name + " · " + d.Type, d.Name));
-  const share = el("input", "");
-  share.type = "checkbox";
-  const grant = el("label", "");
-  const access = div("grant-private");
-  access.setAttribute("role", "status");
-  share.onchange = () => {
-    access.replaceChildren();
-    if (!share.checked) return;
-    const actions = Object.keys(resellerLabels)
-      .filter((key) => Rights?.[key])
-      .map((key) => el("li", "", resellerLabels[key]));
-    access.append(
-      el("strong", "", t("reseller_access_for", { value: who.value })),
-      el("ul", "grant-review", el("li", "", t("recovery_history_and_activity")), ...actions),
-      el("p", "muted", t("home_copies_and_downloads_may_contain")),
-    );
-  };
-  who.onchange = () => {
-    share.checked = false;
-    share.onchange();
-    const owner = Candidates[who.selectedIndex].Reseller;
-    grant.hidden = !owner || !ResellerApprovals?.[who.value];
-    grant.replaceChildren(share, t("link_reseller_with_the_server_defaults", { owner }));
-  };
-  who.onchange();
-  const details = el("p", "");
-  const encryption = encryptionChoice();
-  dest.onchange = () => {
-    details.textContent =
-      Destinations[dest.selectedIndex].Type === "LOCAL"
-        ? t("this_destination_is_on_the_same")
-        : t("check_the_destination_before_continuing_this");
-  };
-  dest.onchange();
-  async function create() {
-    const name = who.value;
-    await api(
-      "enrol",
-      {
-        Destination: dest.value,
-        Encrypted: encryption.box.checked,
-        Reseller: share.checked,
-        ResellerApproval: share.checked ? ResellerApprovals[name] : "",
-        Approval: GroupProfiles?.[dest.value],
-      },
-      name,
-    );
-    $("dialog").close();
-    await load(name, "policy");
-    notice(
-      encryption.box.checked
-        ? t("enrolled_update_the_recovery_vault_before", { name })
-        : t("enrolled_name", { name }),
-    );
-  }
-  modal(
-    "accounts",
-    t("enrol_account"),
-    div(
-      "settings",
-      el("label", "", t("account"), who),
-      el("label", "", t("destination"), dest),
-      grant,
-      access,
-      details,
-      encryption.label,
-    ),
-    div(
-      "actions",
-      btn(t("cancel"), () => $("dialog").close()),
-      btn(t("create_repository"), create, "primary"),
-    ),
-  );
-}
 function overview() {
   head(
     t("accounts"),
-    accounts.length === 1
-      ? t("account_on_this_server", { count: accounts.length })
-      : t("accounts_on_this_server", { count: accounts.length }),
+    t("accounts_with_backups", {
+      count: accounts.filter((a) => !a.Off).length,
+      all: accounts.length + others,
+    }),
     ...moreMenu(
       btn(t("refresh"), () => load()),
       ...(isAdmin()
@@ -655,7 +576,7 @@ function overview() {
           ]
         : []),
     ),
-    ...(isAdmin() ? [btn(t("enrol_account"), enrol, "primary", "plus")] : []),
+    ...(isAdmin() ? [chooseButton("primary")] : []),
   );
   const rows = div("panel");
   const query = el("input", "");
@@ -802,6 +723,24 @@ function overview() {
         ),
       );
     }
+    if (others && isAdmin() && filterState === "all" && !filterName)
+      rows.append(
+        div(
+          "row",
+          div(
+            "grow",
+            el(
+              "strong",
+              "",
+              others === 1
+                ? t("one_account_without_backups")
+                : t("accounts_without_backups", { count: others }),
+            ),
+            el("small", "", t("they_stay_off_until_you_choose")),
+          ),
+          chooseButton("link"),
+        ),
+      );
     update();
   }
   query.oninput = () => {
@@ -1106,6 +1045,14 @@ function settings() {
           ]),
     ),
   );
+  if (active.Off)
+    $("view").append(
+      div(
+        "panel off-note",
+        div("", el("strong", "", t("backups_are_off")), el("p", "muted", t("these_settings_wait"))),
+        btn(t("switch_backups_on"), () => chooseAccounts(active.Name), "primary"),
+      ),
+    );
   const schedule = calendarEditor(state.Schedule, state.Calendar);
   const format = formatEditor(state.Format);
   const retention = retentionEditor(state.Retention, state.LockDays);
