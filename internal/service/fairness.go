@@ -5,6 +5,7 @@ import (
 	"net"
 	"runtime/debug"
 	"sync"
+	"time"
 
 	"thebackup/internal/system"
 )
@@ -14,6 +15,7 @@ const (
 	connectionsPerUser = 32
 	guestConnections   = 1024
 	guestMinutes       = 3 * 60
+	callerPatience     = 5 * time.Minute
 )
 
 // fairListener caps the open connections of each local user. Anybody on the
@@ -27,8 +29,18 @@ type fairListener struct {
 
 type peerConn struct {
 	*net.UnixConn
-	uid   uint32
-	leave func()
+	uid      uint32
+	patience time.Duration
+	leave    func()
+}
+
+// Write gives up on a caller who stopped taking data. A limit for the whole
+// answer would cut a large download over a slow line.
+func (c *peerConn) Write(p []byte) (int, error) {
+	if err := c.SetWriteDeadline(time.Now().Add(c.patience)); err != nil {
+		return 0, err
+	}
+	return c.UnixConn.Write(p)
 }
 
 func (c *peerConn) Close() error {
@@ -47,7 +59,7 @@ func (l *fairListener) Accept() (net.Conn, error) {
 			c.Close()
 			continue
 		}
-		return &peerConn{c, uid, sync.OnceFunc(func() { l.exit(uid) })}, nil
+		return &peerConn{c, uid, callerPatience, sync.OnceFunc(func() { l.exit(uid) })}, nil
 	}
 }
 

@@ -92,6 +92,15 @@ func (s *Service) openAccount(name string, ids map[string]bool) (*Tenant, error)
 	return t, nil
 }
 
+// newServer has no time limit for a whole answer. Each connection limits how
+// long one write may wait.
+func newServer(h http.Handler) *http.Server {
+	return &http.Server{Handler: h, ReadTimeout: 15 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192,
+		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+			return context.WithValue(ctx, peerKey{}, c.(*peerConn).uid)
+		}}
+}
+
 func Serve(ctx context.Context, pilots []string) error {
 	limits, err := loadLimits()
 	if err != nil {
@@ -213,10 +222,7 @@ func Serve(ctx context.Context, pilots []string) error {
 		return err
 	}
 	guests := &fairListener{UnixListener: listener, users: map[uint32]int{}}
-	server := http.Server{Handler: &svc, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Minute, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192,
-		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
-			return context.WithValue(ctx, peerKey{}, c.(*peerConn).uid)
-		}}
+	server := newServer(&svc)
 	run, stop := context.WithCancel(ctx)
 	defer stop()
 	done := make(chan struct{})

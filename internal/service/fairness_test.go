@@ -1,7 +1,16 @@
 package service
 
 import (
+	"crypto/rand"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"os"
 	"testing"
+	"time"
+
+	"thebackup/internal/testkit"
 )
 
 func TestConnectionLimits(t *testing.T) {
@@ -69,5 +78,66 @@ func TestSurvive(t *testing.T) {
 	}()
 	if !after {
 		t.Fatal("fault escaped")
+	}
+}
+
+type labListener struct{ *net.UnixListener }
+
+func (l labListener) Accept() (net.Conn, error) {
+	c, err := l.AcceptUnix()
+	if err != nil {
+		return nil, err
+	}
+	return &peerConn{c, 0, 200 * time.Millisecond, func() {}}, nil
+}
+
+// A download may take as long as it needs while the caller keeps reading. One
+// who stops reading must not keep a file and a connection forever.
+func TestSlowDownload(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "tb") // A socket path has to be short.
+	testkit.Must(t, err)
+	defer os.RemoveAll(dir)
+	at := &net.UnixAddr{Name: dir + "/s", Net: "unix"}
+	l, err := net.ListenUnix("unix", at)
+	testkit.Must(t, err)
+	const size = 1 << 20
+	sent := make(chan error, 2)
+	server := newServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := io.Copy(w, io.LimitReader(rand.Reader, size))
+		sent <- err
+	}))
+	go server.Serve(labListener{l})
+	defer server.Close()
+	open := func() net.Conn {
+		c, err := net.DialUnix("unix", nil, at)
+		testkit.Must(t, err)
+		_, err = io.WriteString(c, "POST / HTTP/1.0\r\n\r\n")
+		testkit.Must(t, err)
+		return c
+	}
+	slow := open()
+	defer slow.Close()
+	total, buf, start := 0, make([]byte, 128<<10), time.Now()
+	for {
+		n, err := slow.Read(buf)
+		total += n
+		if err == io.EOF {
+			break
+		}
+		testkit.Must(t, err)
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := <-sent; err != nil || total < size || time.Since(start) < 400*time.Millisecond {
+		t.Fatal("slow download cut", err, total, time.Since(start))
+	}
+	stopped := open()
+	defer stopped.Close()
+	select {
+	case err := <-sent:
+		if !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Fatal("wrong end", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("waits forever for a caller who does not read")
 	}
 }
