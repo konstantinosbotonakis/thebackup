@@ -483,14 +483,14 @@ dialog p,
   border-color: transparent;
 }
 #notice > div {
+  display: flex;
   flex: 1;
+  flex-wrap: wrap;
+  gap: 2px 14px;
   min-width: 0;
 }
 #notice button {
   min-height: 24px;
-}
-#notice .link {
-  margin-left: 10px;
 }
 #notice .close {
   width: 24px;
@@ -3613,6 +3613,7 @@ button > svg:last-child:not(:first-child) {
 }
 .point-open {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   padding: 16px 20px 18px;
   background: var(--soft);
@@ -3916,7 +3917,12 @@ button > svg:last-child:not(:first-child) {
     padding: 14px;
   }
   .point-open .parts {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .point-open .place {
+    gap: 10px;
+    padding-inline: 12px;
+    overflow-wrap: anywhere;
   }
   .point-open .actions .primary {
     width: 100%;
@@ -4123,7 +4129,9 @@ button > svg:last-child:not(:first-child) {
 }
 .story-more {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+  overflow-wrap: anywhere;
   padding: 2px 18px 18px 68px;
 }
 .story-more .actions {
