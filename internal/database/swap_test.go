@@ -54,9 +54,12 @@ func TestLiveDatabaseProof(t *testing.T) {
 	if mysql.Stamp(after, true) == stamp {
 		t.Fatal("edited previous data accepted")
 	}
-	guard := mysqlSwitchGuard(account.Account{}, Pair{Live: "alice_live", Copy: "alice_tb000000000000"})
+	guard := mysqlSwitchGuard(account.Account{}, Pair{Live: "alice_live", Copy: "alice_tb000000000000"}, "INNODB_SYS_TABLES")
 	if strings.Contains(guard, "PROCESSLIST WHERE DB IN") || !strings.Contains(guard, "PROCESSLIST WHERE DB='alice_tb000000000000'") {
 		t.Fatal("connection guard")
+	}
+	if !strings.Contains(guard, "INNODB_SYS_FOREIGN") || strings.Contains(guard, "KEY_COLUMN_USAGE") {
+		t.Fatal("foreign keys")
 	}
 	// MariaDB skips a table that is being emptied when the same statement reads
 	// a grant table. The check then fails although nothing is wrong.

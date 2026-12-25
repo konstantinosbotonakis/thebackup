@@ -123,6 +123,34 @@ func mysqlQuery(ctx context.Context, query string) (string, error) {
 	return strings.TrimSuffix(buf.String(), "\n"), err
 }
 
+// mysqlServer returns the version and where this version lists its tables.
+func mysqlServer(ctx context.Context) (version, catalog string, err error) {
+	if version, err = mysqlQuery(ctx, "SELECT VERSION() WHERE @@lower_case_table_names=0;"); err != nil {
+		return "", "", err
+	}
+	catalog, err = mysqlCatalog(version)
+	return version, catalog, err
+}
+
+// CheckMySQL refuses a live database that a replacement cannot move, before the
+// restore of its copy costs time and room.
+func CheckMySQL(ctx context.Context, db string) error {
+	if !plan.MySQLEngine.ValidName(db) {
+		return refuse.Denied
+	}
+	_, catalog, err := mysqlServer(ctx)
+	if err != nil {
+		return err
+	}
+	if other, err := mysqlQuery(ctx, mysqlOrdinary(catalog, db)+"SELECT @tb_grants+@tb_parts;"); err != nil {
+		return err
+	} else if other != "0" {
+		return SwapParts
+	}
+	_, err = mysqlImages(ctx, catalog, db)
+	return err
+}
+
 func mysqlCatalog(version string) (string, error) {
 	var major, minor, patch int
 	if _, err := fmt.Sscanf(version, "%d.%d.%d", &major, &minor, &patch); err != nil {
@@ -138,48 +166,76 @@ func mysqlCatalog(version string) (string, error) {
 	return "", SwapUnsupported
 }
 
-// mysqlSwitchGuard sets @tb_access and @tb_plain. The website may keep using the
-// live database. RENAME waits for the queries that run on its tables. Nothing
-// else may use the other one.
+// mysqlForeign holds the foreign keys of the server. KEY_COLUMN_USAGE has them
+// too, but MariaDB opens every table of every account for it.
+func mysqlForeign(catalog string) string { return strings.Replace(catalog, "TABLES", "FOREIGN", 1) }
+
+// mysqlOrdinary sets @tb_grants and @tb_parts to the number of things that a
+// RENAME would lose or refuse. Grants for single tables stay with the old name.
 //
 // Every statement reads either the grant tables or information_schema. MariaDB
 // passes over a table that somebody empties at that moment when the statement
 // already reads a grant table. Otherwise it waits for the answer.
-func mysqlSwitchGuard(a account.Account, p Pair) string {
-	dbs := "('" + p.Live + "','" + p.Copy + "')"
-	return `SET @tb_access=(SELECT COUNT(*) FROM mysql.tables_priv WHERE Db IN ` + dbs + `)=0
- AND (SELECT COUNT(*) FROM mysql.columns_priv WHERE Db IN ` + dbs + `)=0
- AND (SELECT COUNT(*) FROM mysql.db WHERE '` + p.Copy + `' LIKE Db AND User<>'` + a.Name + `')=0;
-SET @tb_plain=(SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE DB='` + p.Copy + `' AND ID<>CONNECTION_ID())=0
- AND (SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA IN ` + dbs + `)=0
- AND (SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA IN ` + dbs + `)=0
- AND (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA IN ` + dbs + `)=0
- AND (SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE REFERENCED_TABLE_SCHEMA IS NOT NULL AND (TABLE_SCHEMA IN ` + dbs + ` OR REFERENCED_TABLE_SCHEMA IN ` + dbs + `))=0;
+func mysqlOrdinary(catalog string, dbs ...string) string {
+	in := "('" + strings.Join(dbs, "','") + "')"
+	schema := func(column string) string {
+		return "BINARY REPLACE(SUBSTRING_INDEX(" + column + ",'/',1),'@002d','-') IN " + in
+	}
+	return `SET @tb_grants=(SELECT COUNT(*) FROM mysql.tables_priv WHERE Db IN ` + in + `)
+ +(SELECT COUNT(*) FROM mysql.columns_priv WHERE Db IN ` + in + `);
+SET @tb_parts=(SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA IN ` + in + `)
+ +(SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA IN ` + in + `)
+ +(SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA IN ` + in + `)
+ +(SELECT COUNT(*) FROM information_schema.` + mysqlForeign(catalog) + ` WHERE ` + schema("FOR_NAME") + ` OR ` + schema("REF_NAME") + `);
 `
 }
 
-// mysqlTables lists both databases with the internal number of every table. A
-// table keeps its number when RENAME moves it to another database. A table that
-// the website empties gets a new one, and MySQL 8 shows none for a moment, so
-// only the staged side must be complete. A partitioned table never has a number.
+// mysqlSwitchGuard also sets @tb_others and @tb_users. The website may keep using
+// the live database. RENAME waits for the queries that run on its tables. Nothing
+// else may use the other one.
+func mysqlSwitchGuard(a account.Account, p Pair, catalog string) string {
+	return mysqlOrdinary(catalog, p.Live, p.Copy) + `SET @tb_others=(SELECT COUNT(*) FROM mysql.db WHERE '` + p.Copy + `' LIKE Db AND User<>'` + a.Name + `');
+SET @tb_users=(SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE DB='` + p.Copy + `' AND ID<>CONNECTION_ID());
+`
+}
+
+// mysqlTables lists both databases. A table that the website empties gets a new
+// number, and MySQL 8 shows none for a moment, so only the staged side must be
+// complete.
 func mysqlTables(ctx context.Context, p Pair, catalog string) (live, staged dbImage, err error) {
-	rows, err := mysqlQuery(ctx, `SELECT t.TABLE_SCHEMA,HEX(t.TABLE_NAME),`+mysqlMovable+`,i.TABLE_ID FROM information_schema.TABLES t
- LEFT JOIN information_schema.`+catalog+` i ON BINARY i.NAME=BINARY REPLACE(CONCAT(t.TABLE_SCHEMA,'/',t.TABLE_NAME),'-','@002d')
- WHERE t.TABLE_SCHEMA IN ('`+p.Live+`','`+p.Copy+`') ORDER BY BINARY t.TABLE_SCHEMA,BINARY t.TABLE_NAME;`)
+	images, err := mysqlImages(ctx, catalog, p.Live, p.Copy)
 	if err != nil {
 		return live, staged, err
 	}
-	images := map[string]*dbImage{p.Live: &live, p.Copy: &staged}
+	live, staged = images[0], images[1]
+	if len(staged.tables) != len(staged.Names) {
+		return live, staged, SwapUnsupported
+	}
+	staged.Identity = mysqlDigest(staged.tables)
+	return live, staged, nil
+}
+
+// mysqlImages lists databases with the internal number of every table. A table
+// keeps its number when RENAME moves it to another database. A partitioned table
+// never has one.
+func mysqlImages(ctx context.Context, catalog string, dbs ...string) ([]dbImage, error) {
+	rows, err := mysqlQuery(ctx, `SELECT t.TABLE_SCHEMA,HEX(t.TABLE_NAME),`+mysqlMovable+`,i.TABLE_ID FROM information_schema.TABLES t
+ LEFT JOIN information_schema.`+catalog+` i ON BINARY i.NAME=BINARY REPLACE(CONCAT(t.TABLE_SCHEMA,'/',t.TABLE_NAME),'-','@002d')
+ WHERE t.TABLE_SCHEMA IN ('`+strings.Join(dbs, "','")+`') ORDER BY BINARY t.TABLE_SCHEMA,BINARY t.TABLE_NAME;`)
+	if err != nil {
+		return nil, err
+	}
+	images := make([]dbImage, len(dbs))
 	for _, line := range strings.Split(rows, "\n") {
 		fields := strings.Split(line, "\t")
-		if len(fields) != 4 || fields[2] != "1" || images[fields[0]] == nil {
-			return live, staged, SwapUnsupported
+		if len(fields) != 4 || !slices.Contains(dbs, fields[0]) {
+			return nil, SwapUnsupported
 		}
 		name, e := hex.DecodeString(fields[1])
-		if e != nil || !plan.DatabaseIdentifier.Match(name) {
-			return live, staged, SwapUnsupported
+		if e != nil || fields[2] != "1" || !plan.DatabaseIdentifier.Match(name) {
+			return nil, SwapParts
 		}
-		image := images[fields[0]]
+		image := &images[slices.Index(dbs, fields[0])]
 		image.Names = append(image.Names, string(name))
 		if n, e := strconv.ParseUint(fields[3], 10, 64); e == nil && n > 0 {
 			image.tables = append(image.tables, fields[1]+":"+fields[3])
@@ -187,14 +243,10 @@ func mysqlTables(ctx context.Context, p Pair, catalog string) (live, staged dbIm
 	}
 	for _, image := range images {
 		if len(image.Names) == 0 || len(image.Names) > 4096 {
-			return live, staged, SwapUnsupported
+			return nil, SwapUnsupported
 		}
 	}
-	if len(staged.tables) != len(staged.Names) {
-		return live, staged, SwapUnsupported
-	}
-	staged.Identity = mysqlDigest(staged.tables)
-	return live, staged, nil
+	return images, nil
 }
 
 const mysqlMovable = `COALESCE(t.ENGINE='InnoDB' AND t.CREATE_OPTIONS NOT LIKE '%partitioned%',0)`
@@ -219,24 +271,19 @@ func InspectMySQL(ctx context.Context, a account.Account, p Pair, review bool) (
 	if !system.Username.MatchString(a.Name) || p.Engine != plan.MySQLEngine || !p.Valid() {
 		return info, refuse.Denied
 	}
-	version, err := mysqlQuery(ctx, "SELECT VERSION() WHERE @@lower_case_table_names=0;")
-	if err != nil {
-		return info, err
-	}
-	catalog, err := mysqlCatalog(version)
+	version, catalog, err := mysqlServer(ctx)
 	if err != nil {
 		return info, err
 	}
 	schemas := "('" + p.Live + "','" + p.Copy + "')"
-	checks, err := mysqlQuery(ctx, mysqlSwitchGuard(a, p)+"SELECT @tb_access AND @tb_plain,(SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE DB='"+p.Copy+"' AND ID<>CONNECTION_ID());")
-	if err != nil {
+	checks, err := mysqlQuery(ctx, mysqlSwitchGuard(a, p, catalog)+"SELECT @tb_users>0,@tb_grants+@tb_parts+@tb_others;")
+	switch {
+	case err != nil:
 		return info, err
-	}
-	if checks != "1\t0" {
-		if strings.HasSuffix(checks, "\t0") {
-			return info, SwapUnsupported
-		}
+	case strings.HasPrefix(checks, "1\t"):
 		return info, SwapCopyBusy
+	case checks != "0\t0":
+		return info, SwapParts
 	}
 	meta, err := mysqlQuery(ctx, `SELECT SCHEMA_NAME,DEFAULT_CHARACTER_SET_NAME,DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME IN `+schemas+` ORDER BY SCHEMA_NAME;
  SELECT * FROM mysql.db WHERE '`+p.Live+`' LIKE Db OR '`+p.Copy+`' LIKE Db ORDER BY Host,Db,User;`)
@@ -300,9 +347,9 @@ func mysqlRename(p Pair, info Inspection) (string, error) {
 	return "RENAME TABLE " + strings.Join(append(moves, finish...), ", "), nil
 }
 
-// Every RENAME can hold up the website for three seconds, so there are only four.
-// Waiting for a good moment costs the website nothing. When the patience is over,
-// one last RENAME finds out whether the long query is in the way at all.
+// A RENAME can hold up the website, so there are only four. Waiting for a good
+// moment costs the website nothing. When the patience is over, one last RENAME
+// finds out whether the long query is in the way at all.
 const (
 	mysqlRenames  = 4
 	mysqlPatience = 30 * time.Second
@@ -311,19 +358,19 @@ const (
 // SwitchMySQL returns the table set that it moved. A busy website can hold a
 // table for longer than the wait, or add a table between the listing and the
 // exchange. Both leave everything in place, so try again with a new list.
+//
+// The caller asked cPanel for the owner a moment ago. After a wait the answer is
+// old. Then the first round only checks whether the moment is good, and cPanel is
+// asked once right before the RENAME.
 func SwitchMySQL(ctx context.Context, a account.Account, p Pair, info Inspection) (Inspection, error) {
 	if !p.Valid() || p.Engine != plan.MySQLEngine || !system.Username.MatchString(a.Name) || !system.Digest.MatchString(info.Copy.Identity) {
 		return info, refuse.Denied
 	}
-	version, err := mysqlQuery(ctx, "SELECT VERSION() WHERE @@lower_case_table_names=0;")
+	_, catalog, err := mysqlServer(ctx)
 	if err != nil {
 		return info, err
 	}
-	catalog, err := mysqlCatalog(version)
-	if err != nil {
-		return info, err
-	}
-	start, renames := time.Now(), 0
+	start, renames, owned := time.Now(), 0, true
 	for {
 		live, staged, e := mysqlTables(ctx, p, catalog)
 		if e != nil {
@@ -336,29 +383,35 @@ func SwitchMySQL(ctx context.Context, a account.Account, p Pair, info Inspection
 		}
 		info.Live.Names, info.Live.tables = live.Names, live.tables
 		patient := time.Since(start) < mysqlPatience
-		var renamed bool
-		if renamed, err = exchangeMySQL(ctx, a, p, info, catalog, patient); err == nil {
+		good, e := exchangeMySQL(ctx, a, p, info, catalog, patient, owned)
+		if good && !owned {
+			if e = OwnsPair(ctx, a, p); e != nil {
+				return info, errors.Join(err, e)
+			}
+			owned = true
+			continue
+		}
+		if err = e; err == nil {
 			return info, nil
 		}
-		if renamed {
+		if good {
 			renames++
 		}
 		if renames == mysqlRenames || !patient {
 			return info, err
 		}
+		owned = false
 		if !system.Pause(ctx) {
 			return info, ctx.Err()
-		}
-		if e := OwnsPair(ctx, a, p); e != nil {
-			return info, errors.Join(err, e)
 		}
 	}
 }
 
-// exchangeMySQL tells whether the checks passed, so that RENAME did run. With
-// patient it leaves the website alone while a long query would block RENAME.
-func exchangeMySQL(ctx context.Context, a account.Account, p Pair, info Inspection, catalog string, patient bool) (renamed bool, err error) {
-	rename, err := mysqlRename(p, info)
+// exchangeMySQL tells whether the moment is good. With patient it is not while a
+// long query would block RENAME. Only with rename it goes on and exchanges the
+// tables.
+func exchangeMySQL(ctx context.Context, a account.Account, p Pair, info Inspection, catalog string, patient, rename bool) (good bool, err error) {
+	statement, err := mysqlRename(p, info)
 	if err != nil {
 		return false, err
 	}
@@ -376,7 +429,7 @@ func exchangeMySQL(ctx context.Context, a account.Account, p Pair, info Inspecti
 	}
 	// Recheck the live names and the physical InnoDB IDs of the staged tables
 	// on the same connection as RENAME. The largest supported list fits in 1 MiB.
-	query := "SET SESSION lock_wait_timeout=3,group_concat_max_len=1048576;\n" + mysqlSwitchGuard(a, p) +
+	query := "SET SESSION lock_wait_timeout=3,group_concat_max_len=1048576;\n" + mysqlSwitchGuard(a, p, catalog) +
 		fmt.Sprintf(`SET @tb_staged=(SELECT COUNT(*)=%[1]d AND COUNT(i.TABLE_ID)=%[1]d
  AND SHA2(GROUP_CONCAT(CONCAT(HEX(t.TABLE_NAME),':',i.TABLE_ID) ORDER BY BINARY t.TABLE_NAME),256)='%[2]s'
  FROM information_schema.TABLES t LEFT JOIN information_schema.%[3]s i
@@ -388,9 +441,31 @@ func exchangeMySQL(ctx context.Context, a account.Account, p Pair, info Inspecti
  AND SHA2(GROUP_CONCAT(HEX(t.TABLE_NAME) ORDER BY BINARY t.TABLE_NAME),256)='%[3]s'
  FROM information_schema.TABLES t WHERE t.TABLE_SCHEMA='%[4]s');
 `, len(names), mysqlMovable, mysqlDigest(names), p.Live) +
-		"SET @tb_stmt=IF(@tb_access AND @tb_plain AND @tb_staged AND @tb_quiet AND @tb_live,'" + rename + "',NULL);\n" +
-		"PREPARE tb_switch FROM @tb_stmt; SELECT 'rename'; EXECUTE tb_switch;"
+		"SET @tb_good=@tb_grants+@tb_parts+@tb_others+@tb_users=0 AND @tb_staged AND @tb_quiet AND @tb_live;\n" +
+		"SELECT 'good' FROM (SELECT 1) one WHERE @tb_good;\n"
+	if rename {
+		query += "SET @tb_statement=IF(@tb_good,'" + statement + "',NULL); PREPARE tb_switch FROM @tb_statement; EXECUTE tb_switch;"
+		limit, stop := context.WithCancel(ctx)
+		defer stop()
+		go limitRename(limit, p)
+	}
 	var out system.Bounded
 	err = mysqlLocal(ctx, "", query, &out)
-	return out.Len() > 0, err
+	if good = out.Len() > 0; !good && err == nil {
+		err = SwapDenied
+	}
+	return good, err
+}
+
+// The lock_wait_timeout starts again for every table. With several busy tables a
+// RENAME would hold up the website for a multiple of it. Nothing has moved while
+// it still waits for a table, so end it then.
+func limitRename(ctx context.Context, p Pair) {
+	for system.Pause(ctx) {
+		id, err := mysqlQuery(ctx, `SELECT ID FROM information_schema.PROCESSLIST WHERE INFO LIKE 'RENAME TABLE %`+p.Copy+`%tbswap%'
+ AND STATE LIKE 'Waiting for%lock' AND TIME>=3 AND ID<>CONNECTION_ID();`)
+		if n, e := strconv.ParseUint(id, 10, 64); err == nil && e == nil {
+			_ = mysqlLocal(ctx, "", fmt.Sprintf("KILL QUERY %d;", n), nil)
+		}
+	}
 }

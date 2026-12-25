@@ -17,6 +17,7 @@ import (
 
 var (
 	SwapUnsupported = refuse.New(http.StatusBadRequest, "This database cannot be exchanged safely. Keep the restored copy and check the server requirements.")
+	SwapParts       = refuse.New(http.StatusBadRequest, "A replacement can only move ordinary InnoDB tables. This database has other parts, such as views, triggers, foreign keys, MyISAM tables or permissions for single tables. Restore a copy instead.")
 	SwapBusy        = refuse.New(http.StatusConflict, "Pause application traffic and close connections to both databases before reviewing the change.")
 	SwapConflict    = refuse.New(http.StatusConflict, "Database data, permissions or ownership changed. Check both databases and prepare a fresh review.")
 	SwapCopyChanged = refuse.New(http.StatusConflict, "The prepared copy has changed. Check its contents and prepare a new copy from the backup.")

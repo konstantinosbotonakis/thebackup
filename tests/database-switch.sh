@@ -76,6 +76,15 @@ deny ctl partner "$prepare"
 deny ctl bob "$prepare"
 deny ctl root "$(printf '{"Action":"policy","Account":"alice",%s}' "$extra")"
 ctl root "$(printf '{"Action":"policy","Account":"alice",%s,%s}' "$flags" "$extra")" >/dev/null
+if test "$engine" = mysql;then
+ # The reason comes before the restore spends time and a database on a copy.
+ runsql "$db" 'CREATE VIEW active_items AS SELECT * FROM inventory'
+ ctl alice "$prepare" >/dev/null
+ job Failed
+ [[ $(value Problem) = *'ordinary InnoDB tables'* ]]
+ test -z "$(value Result)"
+ runsql "$db" 'DROP VIEW active_items'
+fi
 ctl alice "$prepare" >/dev/null
 job Completed
 stage=$(value ID)
@@ -117,6 +126,12 @@ if test "$engine" = mysql;then
  runsql "$db" 'DROP TABLE parts;CREATE TABLE plain(id int) ENGINE=MyISAM'
  deny ctl alice "$(review "$stage" false)"
  runsql "$db" 'DROP TABLE plain'
+ # A foreign key here, and one of another database that points here.
+ for kids in "$db.kids" bob_live.kids;do
+  sql -e "CREATE TABLE $kids(id int,FOREIGN KEY(id) REFERENCES $db.inventory(id))"
+  deny ctl alice "$(review "$stage" false)"
+  sql -e "DROP TABLE $kids"
+ done
  # The server decides how patterns in the grant tables are read.
  defaults=$(sql -e 'SELECT @@GLOBAL.sql_mode')
  for mode in "$defaults" NO_BACKSLASH_ESCAPES;do

@@ -17,8 +17,8 @@ var (
 	ImportRefused = errors.New("The database server refused a part of the backup. The number of the error is in the service log.")
 )
 
-// ImportProblems are the reasons that a person can do something about.
-var ImportProblems = []error{ImportFull, ImportParts, ImportUnknown, ImportLost, ImportRefused, PostgresExtension}
+// Problems are the reasons that a person can do something about.
+var Problems = []error{ImportFull, ImportParts, ImportUnknown, ImportLost, ImportRefused, PostgresExtension, SwapParts, SwapTooLarge}
 
 var mysqlError = regexp.MustCompile(`(?m)^ERROR (\d+) \(\w+\)(?: at line (\d+))?`)
 

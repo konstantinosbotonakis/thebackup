@@ -90,6 +90,11 @@ func (t *Tenant) restoreSQLCopy(ctx context.Context, j *job.Job, f *os.File) err
 		if err := t.swapAllowed(ctx, j.UID, p); err != nil {
 			return err
 		}
+		if p.Engine == plan.MySQLEngine {
+			if err := database.CheckMySQL(ctx, p.Live); err != nil {
+				return err
+			}
+		}
 	}
 	var err error
 	if p.Engine == plan.MySQLEngine {

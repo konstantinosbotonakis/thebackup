@@ -63,11 +63,10 @@ grantcheck
 neighbour
 test "$(runsql "$db" 'SELECT LENGTH(photo) FROM photos')" = 30000000
 echo "PASS: mysql replaced and undone under a working website, $(wc -l <"$orders") accepted orders all kept"
-# hold SECONDS starts a report that keeps its table for that long.
+# hold SECONDS TABLE starts a report that keeps a table for that long.
 hold(){
- runsql "$db" "SELECT COUNT(*),SLEEP($1) FROM inventory" >/dev/null 2>&1 &
+ runsql "$db" "SELECT SLEEP($1) FROM $2 LIMIT 1" >/dev/null 2>&1 &
  slow=$!
- sleep .5
 }
 kill_query(){ sql -e "SELECT CONCAT('KILL ',ID,';') FROM information_schema.PROCESSLIST WHERE INFO LIKE '%SLEEP($1)%' AND ID<>CONNECTION_ID()"|sql; }
 restage(){
@@ -91,12 +90,26 @@ job Conflict
 test "$(live "$db")" = newer
 modify "$copy" saved
 echo 'PASS: mysql review of a copy that takes long to read, changes in it still found by the job'
-hold 20
+# Every table is busy until a moment after the one before it. A RENAME that waits
+# for one after the other must not keep the shop waiting for all of them.
+rm /tmp/website-stop
+while ! test -e /tmp/website-stop;do
+ yes 'SELECT UNIX_TIMESTAMP(NOW(6)) FROM inventory LIMIT 1;DO SLEEP(.01);'|head -400|sql --unbuffered "$db" 2>/dev/null||:
+done >/tmp/visits &
+visitor=$!
+hold 2.5 inventory
+hold 5 only_live
+hold 7.5 orders
+hold 20 photos
+sleep .3
 ctl alice "$switch" >/dev/null
 job Completed
 applied=$(value ID)
 wait "$slow"
+touch /tmp/website-stop
+wait "$visitor"
 test "$(live "$db")" = saved
+awk 'NR>1&&$1-last>worst{worst=$1-last}{last=$1}END{printf "A visitor waited %.1f s at most\n",worst;exit !(NR>400&&worst<8)}' /tmp/visits
 ctl alice "$(request_switch alice "$applied" true)" >/dev/null
 job Completed
 test "$(live "$db")" = newer
@@ -104,7 +117,8 @@ echo 'PASS: mysql waits for a report of twenty seconds and then replaces the dat
 # A report that never ends: the website keeps its database.
 restage
 switch=$(request_switch alice "$stage" false)
-hold 100
+hold 100 inventory
+sleep .3
 ctl alice "$switch" >/dev/null
 job Failed
 [[ $(value Problem) = *'nothing changed'* ]]
