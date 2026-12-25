@@ -91,17 +91,16 @@ func WithClonePeer(ctx context.Context, alias string, run func(Wire, Hello) erro
 		return groups.CloneInvalid
 	}
 	err := connect(ctx, alias, cloneCommand, run)
-	if err == olderReceiver {
+	if err == errors.ErrUnsupported {
 		err = connect(ctx, alias, cloneCommandOld, run)
 	}
-	if err == olderReceiver {
+	if err == errors.ErrUnsupported {
 		return Unavailable
 	}
 	return err
 }
 
-var olderReceiver = errors.New("the receiver refused the command")
-
+// connect answers ErrUnsupported when the receiver does not know the command.
 func connect(ctx context.Context, alias, command string, run func(Wire, Hello) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -128,7 +127,7 @@ func connect(ctx context.Context, alias, command string, run func(Wire, Hello) e
 	if err = w.Receive(&hello); err != nil {
 		// ssh itself ends with 255 when it cannot connect or sign in.
 		if in.Close(); errors.Is(err, io.EOF) && cmd.Wait() != nil && cmd.ProcessState.ExitCode() == 1 {
-			return olderReceiver
+			return errors.ErrUnsupported
 		}
 		return Unavailable
 	}
