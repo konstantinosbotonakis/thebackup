@@ -28,6 +28,14 @@ The panel is in English and Greek.
 
 The pictures show sample accounts.
 
+## Compared with JetBackup
+
+JetBackup is the established product, with paid support and more storage types. TheBackup is free and still an early release. Both can run on the same server.
+
+[![Comparison of TheBackup 0.1.0 and JetBackup 5.4 by price, features and storage. The same table as text is on the linked page.](docs/images/comparison.png)](docs/comparison.md)
+
+[The same table as text, with sources](docs/comparison.md)
+
 ## Install
 
 You need a server with cPanel, WHM and the Jupiter theme, on a 64-bit Intel or AMD processor. Run this as root:
@@ -89,6 +97,7 @@ These parts have only been tested in containers with simulated cPanel programs, 
 - Second copies on SFTP and S3 storage
 - Restoring DNS records, certificates, FTP accounts, cron jobs and forwarders one by one
 - PostgreSQL databases and reseller access
+- Two-step verification, shared jobs, automation hooks and the comparison of two backups
 - Removal, and the first installation on a fresh server
 
 [Compatibility and release status](docs/status.md) lists every area and what is missing.
