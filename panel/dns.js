@@ -41,7 +41,7 @@ function dnsValues(label, records) {
     const value = record.data
       .map((field) => (record.record_type === "TXT" ? JSON.stringify(field) : field))
       .join(" ");
-    col.append(el("code", "", value), el("small", "", t("ttl_s", { ttl: record.ttl })));
+    col.append(el("code", "", value), el("small", "", t("ttl_s", { ttl: String(record.ttl) })));
   }
   return col;
 }
@@ -142,6 +142,7 @@ function dnsChoice(point, dns) {
   function confirm() {
     const groups = [...picked].sort((a, b) => a - b);
     const rows = div("dns-list");
+    rows.tabIndex = 0;
     const overwrite = groups.some((i) => changes[i].Current?.length);
     for (const i of groups) {
       const c = changes[i];

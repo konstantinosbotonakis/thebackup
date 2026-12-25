@@ -10,6 +10,13 @@
   --ok: #09735b;
   --bad: #b03043;
   --warn: #8a5300;
+  /* Labels and signs on a light patch of the same colour */
+  --ok-soft: #e4f5ef;
+  --bad-soft: #fbe9ec;
+  --bad-text: #8d2233;
+  --warn-soft: #fdf0da;
+  --warn-text: #6b4200;
+  --shine: #f5f7fb;
 }
 * {
   box-sizing: border-box;
@@ -221,7 +228,7 @@ button:hover {
   background: var(--soft);
   color: var(--blue);
 }
-button:disabled {
+button:is(:disabled, [aria-disabled]) {
   opacity: 0.55;
   cursor: default;
 }
@@ -369,13 +376,6 @@ dialog p,
 .bad {
   color: var(--bad);
 }
-.label {
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  font-weight: 650;
-  color: var(--muted);
-}
 .subhead {
   margin: 31px 0 13px;
 }
@@ -414,6 +414,9 @@ dialog p,
   color: var(--blue);
   text-align: left;
   overflow-wrap: anywhere;
+}
+.link.bad {
+  color: var(--bad);
 }
 .empty {
   text-align: center;
@@ -459,15 +462,69 @@ dialog p,
     width: 100%;
   }
 }
+/* Stays in sight when the button that caused it is far down the page. */
 #notice:not(:empty) {
+  position: sticky;
+  top: 10px;
+  z-index: 3;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  border: 1px solid var(--line);
   border-radius: 10px;
   padding: 12px 16px;
   margin-top: 18px;
   background: var(--soft);
+  overflow-wrap: anywhere;
+}
+#notice.bad {
+  color: var(--bad-text);
+  background: var(--bad-soft);
+  border-color: transparent;
+}
+#notice > div {
+  flex: 1;
+  min-width: 0;
 }
 #notice button {
   min-height: 24px;
+}
+#notice .link {
   margin-left: 10px;
+}
+#notice .close {
+  width: 24px;
+  color: inherit;
+  font-size: 20px;
+  font-weight: 400;
+}
+/* A thin line at the top while an answer takes long. */
+main:has(> #view[aria-busy="true"])::before {
+  content: "";
+  position: fixed;
+  z-index: 4;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(90deg, transparent 0 30%, var(--blue) 50%, transparent 70%) 0 0 / 200% 100%;
+  animation:
+    sweep 1.6s linear infinite,
+    appear 0.2s 0.5s both;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.first {
+  margin-top: 24px;
+  padding: 24px;
 }
 footer.wrap {
   margin: 42px auto 20px;
@@ -554,6 +611,9 @@ dialog .close:hover {
 .modal-main > :first-child {
   margin-top: 0;
 }
+.modal-main > p + button:not(.link) {
+  margin-top: 14px;
+}
 .modal-foot {
   display: flex;
   flex-wrap: wrap;
@@ -573,8 +633,8 @@ dialog .close:hover {
 }
 .danger .modal-foot:has(> :nth-child(2)) > :last-child {
   color: #fff;
-  background: var(--bad);
-  border-color: var(--bad);
+  background: #b03043;
+  border-color: #b03043;
 }
 .danger .modal-foot:has(> :nth-child(2)) > :last-child:hover {
   background: #8d2233;
@@ -600,12 +660,12 @@ dialog .close:hover {
 }
 .badge.good {
   color: var(--ok);
-  background: #e4f5ef;
+  background: var(--ok-soft);
 }
 .badge.fail,
 .why {
-  color: #8d2233;
-  background: #fbe9ec;
+  color: var(--bad-text);
+  background: var(--bad-soft);
 }
 .why {
   padding: 11px 14px;
@@ -617,13 +677,21 @@ dialog .close:hover {
 }
 dialog .why,
 .story-more .why {
-  color: #8d2233;
+  color: var(--bad-text);
+}
+.window-problem {
+  flex: none;
+  margin: 0 var(--pad) 14px;
+}
+.window-problem p {
+  margin: 0;
+  color: inherit;
 }
 .skeleton {
   height: 14px;
   margin-top: 13px;
   border-radius: 7px;
-  background: linear-gradient(90deg, #e8ecf5 0 30%, #f5f7fb 50%, #e8ecf5 70%) 0 0 / 200% 100%;
+  background: linear-gradient(90deg, var(--line) 0 30%, var(--shine) 50%, var(--line) 70%) 0 0 / 200% 100%;
   animation: sweep 1.6s linear infinite;
 }
 .skeleton.w82 {
@@ -798,6 +866,12 @@ code {
     --ok: #69e0bd;
     --bad: #ff9da7;
     --warn: #f3bd6b;
+    --ok-soft: #173c3a;
+    --bad-soft: #45232f;
+    --bad-text: #ffc2c8;
+    --warn-soft: #3b3422;
+    --warn-text: #f6e2bb;
+    --shine: #46557c;
   }
 }
 .retention {
@@ -834,13 +908,22 @@ dialog select {
 .filters select {
   max-width: 100%;
 }
+@media (max-width: 680px) {
+  .filters input {
+    flex-basis: 100%;
+  }
+}
 .database-list {
   margin-top: 20px;
   max-height: 55dvh;
   overflow: auto;
 }
 .database-list .row {
+  flex-wrap: wrap;
   padding: 16px 0;
+}
+.database-list .row > .grow {
+  flex-basis: 260px;
 }
 .database-list .actions {
   margin: 0;
@@ -880,8 +963,8 @@ dialog select {
   flex-shrink: 0;
 }
 .db-switch-private.creation-confirm .primary {
-  background: var(--bad);
-  border-color: var(--bad);
+  background: #b03043;
+  border-color: #b03043;
 }
 .db-user-private {
   overflow-wrap: anywhere;
@@ -2155,6 +2238,26 @@ dialog select {
     grid-template-columns: 1fr;
   }
 }
+/* On a phone the button stands beside the name. */
+@media (max-width: 680px) {
+  .account-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 4px 12px;
+  }
+  .account-row > .health + .actions {
+    grid-area: 1 / 3;
+    width: auto;
+    min-width: 0;
+  }
+  .account-row > .health {
+    grid-column: 2 / -1;
+  }
+  .account-row > .grow:first-child,
+  .account-row > .grow:first-child + .health {
+    grid-column-start: 1;
+  }
+}
 .storage-row {
   display: grid;
   grid-template-columns: 40px minmax(0, 1.3fr) minmax(0, 1fr) auto auto;
@@ -2182,7 +2285,7 @@ progress {
   height: 7px;
   overflow: hidden;
   appearance: none;
-  background: #e3e8f2;
+  background: var(--line);
   border: 0;
   border-radius: 5px;
 }
@@ -2399,7 +2502,7 @@ dialog .condition-empty {
 }
 .grant-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(148px, 41%);
+  grid-template-columns: minmax(0, 1fr) minmax(148px, 44%);
   align-items: center;
   gap: 12px;
   padding-block: 10px;
@@ -2775,7 +2878,7 @@ dialog .condition-empty {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-.protection-period p {
+.protection-period :is(p, label:first-child) {
   grid-column: 1 / -1;
 }
 .cleanup-counts {
@@ -3261,7 +3364,6 @@ button > svg:last-child:not(:first-child) {
   margin: 0;
   min-width: 230px;
   max-width: min(340px, calc(100vw - 16px));
-  max-height: min(70dvh, 520px);
   overflow: auto;
   padding: 6px;
   color: var(--text);
@@ -3935,7 +4037,7 @@ button > svg:last-child:not(:first-child) {
   border-radius: 99px;
 }
 .chips button[aria-pressed="true"] {
-  color: #fff;
+  color: var(--paper);
   background: var(--text);
   border-color: var(--text);
 }
@@ -4083,8 +4185,8 @@ button > svg:last-child:not(:first-child) {
 }
 .spot[aria-pressed="true"] {
   color: var(--text);
-  background: #fff;
-  border-color: #fff;
+  background: var(--paper);
+  border-color: var(--paper);
 }
 .spot strong,
 .spot small {
@@ -4113,7 +4215,7 @@ button > svg:last-child:not(:first-child) {
   color: #f3bd6b;
 }
 .spot[aria-pressed="true"] .spot-end svg {
-  color: #b36b00;
+  color: var(--warn);
 }
 .spot progress {
   width: 120px;
@@ -4161,15 +4263,15 @@ button > svg:last-child:not(:first-child) {
   white-space: nowrap;
   border-radius: 99px;
   color: var(--ok);
-  background: #e4f5ef;
+  background: var(--ok-soft);
 }
 .tag.bad {
-  color: #8d2233;
-  background: #fbe9ec;
+  color: var(--bad-text);
+  background: var(--bad-soft);
 }
 .tag.warn {
-  color: #7a4a00;
-  background: #fdf0da;
+  color: var(--warn-text);
+  background: var(--warn-soft);
 }
 .place-help {
   margin-top: 14px;
@@ -4738,9 +4840,9 @@ button > svg:last-child:not(:first-child) {
 .switch-risks {
   margin: 18px 0;
   padding: 15px 18px 16px;
-  color: #5b3a00;
-  background: #fff4df;
-  border: 1px solid #f0d7a6;
+  color: var(--warn-text);
+  background: var(--warn-soft);
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
   border-radius: 12px;
 }
 .switch-risks > strong {
@@ -4759,15 +4861,5 @@ button > svg:last-child:not(:first-child) {
   color: inherit;
   margin: 0;
   padding-top: 11px;
-  border-top: 1px solid #f0d7a6;
-}
-@media (prefers-color-scheme: dark) {
-  .switch-risks {
-    color: #f6e2bb;
-    background: #3b3422;
-    border-color: #5c5030;
-  }
-  .switch-risks p {
-    border-color: #5c5030;
-  }
+  border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent);
 }
