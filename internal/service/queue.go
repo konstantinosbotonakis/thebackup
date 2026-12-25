@@ -417,7 +417,7 @@ func (s *Service) work(ctx context.Context) {
 		}
 		now := time.Now()
 		tenants := s.registry()
-		sweep := !now.Before(nextSweep)
+		sweep, owed := !now.Before(nextSweep), false
 		if sweep {
 			s.factors.expire(now)
 			nextSweep = nextMinute(now)
@@ -432,14 +432,16 @@ func (s *Service) work(ctx context.Context) {
 			if sweep {
 				t.expire(now)
 			}
-			if !t.due(now) {
+			if !t.due(now) || t.repo.MissingAccount() {
 				continue
 			}
+			owed = true
 			if err := t.request(Request{Action: "scheduled", Enqueue: true}, 0, "Administrator", now); err != nil && !errors.Is(err, refuse.Busy) {
 				log.Printf("schedule of %s: %v", t.repo.Name, err)
 			}
 		}
-		if sweep {
+		// A run that is still owed must survive a restart.
+		if sweep && !owed {
 			markSeen(seenPath, now)
 		}
 		s.queueMu.Lock()

@@ -32,6 +32,8 @@ The activity test backdates synthetic records in an isolated container. It check
 
 The monitoring test holds a synthetic backup in the packager for at least a minute, queues a second job and lets a third become overdue. It captures mail locally, checks the counts and restarts the service before clearing the last alert. With `TEST_PERFORMANCE=1` the Go tests also time 1,000 monitors over 100,000 catalogue entries.
 
+The Go tests of the queue run the real queue loop with a small script in place of the backup engine. Many accounts, several callers, restarts, a hanging account and a full disk must not lose a job, run it twice or leave it running. With `TEST_PERFORMANCE=1` they also time one look at the queue of 1,000 accounts.
+
 The hook tests run real programs under the dedicated unprivileged user. They cover permissions, program replacement, failures, timeouts, cancellation, retry attempts, shared jobs and downloads after a failed notification. The shared-job test interrupts the service during both hook phases and checks that it never repeats a running program. The clone test checks the order of whole-job and account events across two hosts. The two-host drill checks that imported hooks stay disabled. Linked schedule tests cover manual runs, circular links, immediate chains, failed notifications, delayed starts across restarts, disabled jobs and a scheduled transfer to a second host.
 
 The privacy test checks isolated acknowledgements, stale reviews, startup permissions and previously prepared downloads. It also checks that a blocked browser download opens the acknowledgement screen without returning account data.
@@ -144,6 +146,6 @@ Keep `/etc/thebackup` and `/var/lib/thebackup` root-owned with mode 0700. Preser
 
 A capture uses cPanel's `pkgacct --incremental` in a fresh private directory. Plan space for the full source package on every run. Restic deduplicates stored blocks. Preflight checks use the last known size, so allow for growth and the initial capture. Keep extra free space for exports and restores.
 
-Schedules repeat within the selected local day. Short months use the last valid date. A repeated hour runs once. Failure alerts use the local sendmail interface. Leave the address blank to keep email off.
+Schedules repeat within the selected local day. Short months use the last valid date. A repeated hour runs once. A run time that passed while the service was off is made up once at the next start. Failure alerts use the local sendmail interface. Leave the address blank to keep email off.
 
 Automatic expiry starts disabled. Once enabled, the next successful backup can remove unprotected recovery points outside the policy. Expiry skips points needed by waiting jobs and unexpired previews. These are local safeguards. For S3 protection, configure Object Lock separately. On a protected primary, automatic expiry keeps points within their lock window and checks them again after later backups. **Reclaim storage** runs a separate repository prune.
