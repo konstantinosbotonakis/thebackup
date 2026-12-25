@@ -26,6 +26,7 @@ import (
 // What a handler checks beyond that depends on the account.
 func (s *Service) routes() *table {
 	t := &table{router: routing.New(), actions: map[string]*action{}, fields: map[string]reflect.StructField{}}
+	t.know("every action", reflect.TypeFor[common]())
 	step := func(run web.MiddlewareFunc) web.Middleware { return run }
 	// A request may last as long as its work. The server has its own limits.
 	all := group{t, t.router.Timeout(0)}.with(step(t.read), known{s, t})
@@ -297,7 +298,15 @@ func (g group) add(name string, input reflect.Type, handler web.Handler) *action
 	}
 	entry := &action{input: input}
 	g.actions[name] = entry
-	for _, field := range slices.Concat(reflect.VisibleFields(input), reflect.VisibleFields(reflect.TypeFor[common]())) {
+	g.know(name, input)
+	g.route.Post("/"+name, handler)
+	g.route.Post("/accounts/{account}/"+name, handler)
+	return entry
+}
+
+// know adds the fields of an input to those that a body may have.
+func (t *table) know(name string, input reflect.Type) {
+	for _, field := range reflect.VisibleFields(input) {
 		if field.Anonymous || !field.IsExported() || field.Tag.Get("json") == "-" {
 			continue
 		}
@@ -305,15 +314,12 @@ func (g group) add(name string, input reflect.Type, handler web.Handler) *action
 		if strings.EqualFold(field.Name, "Action") || strings.EqualFold(field.Name, "Account") || strings.EqualFold(field.Name, "Session") {
 			panic(name + " cannot have a field " + field.Name)
 		}
-		known, ok := g.fields[field.Name]
+		known, ok := t.fields[field.Name]
 		if ok && known.Type != field.Type {
 			panic(name + ": another action has a different " + field.Name)
 		}
-		g.fields[field.Name] = reflect.StructField{Name: field.Name, Type: field.Type}
+		t.fields[field.Name] = reflect.StructField{Name: field.Name, Type: field.Type}
 	}
-	g.route.Post("/"+name, handler)
-	g.route.Post("/accounts/{account}/"+name, handler)
-	return entry
 }
 
 // check reads a body as if it was meant for every action at once.
