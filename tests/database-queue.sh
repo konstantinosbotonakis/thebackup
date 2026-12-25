@@ -182,3 +182,25 @@ test "$(mariadb -uroot -N -e 'SELECT name FROM alice_live.inventory WHERE id=1')
 test "$(mariadb -uroot -N -e 'SHOW TABLES FROM bob_live')" = ''
 no_user
 echo 'PASS: selected MariaDB dump restored into a separate database, grants and sibling dumps absent'
+# A shared job for files and databases also has to work for an account that has
+# no databases.
+mariadb -uroot -N -e "SELECT CONCAT('DROP DATABASE ',SCHEMA_NAME,';') FROM information_schema.SCHEMATA WHERE SCHEMA_NAME LIKE 'alice\\_%'" | mariadb -uroot
+cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
+#!/bin/bash
+set -eu
+mkdir -p "${!#}"/cpmove-alice/{homedir/public_html,mysql}
+echo shop >"${!#}/cpmove-alice/homedir/public_html/index.html"
+SCRIPT
+save(){
+ local id
+ id=$(ctl root "$(printf '{"Action":"savePlan","Account":"alice","Plan":{"Name":"%s","Scope":{"Parts":%s}}}' "$1" "$2")" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Plans}[-1]{ID}')
+ ctl root "$(printf '{"Account":"alice","Action":"backup","PlanID":"%s"}' "$id")" >/dev/null
+}
+save 'Files and databases' '["home","mysql"]'
+waitjob Completed
+point=$(printf %s "$result" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
+copy=$(thebackup recover alice "$point")
+test "$(find "$copy" -type f -printf '%P\n')" = homedir/public_html/index.html
+save 'Only databases' '["mysql"]'
+waitjob Failed
+echo 'PASS: files saved for an account without databases, a job for databases only still says that there are none'

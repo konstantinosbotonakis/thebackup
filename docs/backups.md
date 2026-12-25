@@ -41,7 +41,7 @@ cPanel first stages the mail in the private account package. For Maildir++, TheB
 
 For **MySQL / MariaDB** and **PostgreSQL**, choose which databases to include for each engine. **Only selected** keeps the list fixed. **All except selected** includes new databases automatically. A maximum size applies to each database separately. Leave it blank or set it to zero for no limit. The limit uses cPanel’s reported disk usage in MiB, before compression.
 
-TheBackup checks the account’s database list before and after packaging. If an explicitly included database disappears, a required size is unknown, the selected set changes during capture or a filter leaves no eligible databases, the job stops. Check the rules in **Edit** and try again. A change to the set of databases included by a filter starts a separate retention history.
+TheBackup checks the account’s database list before and after packaging. If an explicitly included database disappears, a required size is unknown, the selected set changes during capture or a filter leaves no eligible databases, the job stops. A job for **All databases** and other contents also runs for an account that has no databases yet. Check the rules in **Edit** and try again. A change to the set of databases included by a filter starts a separate retention history.
 
 Allow staging space for all databases of the selected type. cPanel may write all their dumps to the private staging area. For a component job, TheBackup keeps only the selected account's dumps and verifies the stored file list. This also applies when you choose **All databases**. Native account-wide grant scripts stay out of these jobs.
 

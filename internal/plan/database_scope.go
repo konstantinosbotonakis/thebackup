@@ -94,6 +94,16 @@ func (s CaptureScope) DumpSelection(e DatabaseEngine) *DatabaseFilter {
 }
 func (s CaptureScope) IncludesDumps() bool { return s.Has("mysql") || s.Has("postgres") }
 
+// NoDatabases tells that a job for databases only has nothing to save.
+func (s CaptureScope) NoDatabases() bool {
+	for _, part := range s.Parts {
+		if f := s.DumpSelection(DatabaseEngine(part)); f == nil || len(f.Selected) > 0 {
+			return false
+		}
+	}
+	return len(s.Parts) > 0
+}
+
 func (s CaptureScope) FilteredDB() bool { return s.MySQL != nil || s.Postgres != nil }
 
 func (f *DatabaseFilter) valid(e DatabaseEngine) bool {
@@ -117,6 +127,10 @@ func (f *DatabaseFilter) valid(e DatabaseEngine) bool {
 	}
 	return true
 }
+
+// everything stands for a job without rules. An account without databases is
+// complete then, and the job still has to save the rest of it.
+func (f *DatabaseFilter) everything() bool { return f.Mode == "all" && f.MaxMiB == 0 }
 
 func (f *DatabaseFilter) Resolve(rows []DatabaseInfo, validateNames bool) error {
 	names := make(map[string]bool, len(f.Names))
@@ -143,7 +157,7 @@ func (f *DatabaseFilter) Resolve(rows []DatabaseInfo, validateNames bool) error 
 	if len(names) > 0 && (validateNames || f.Mode == "only") {
 		return DatabaseChanged
 	}
-	if len(selected) == 0 {
+	if len(selected) == 0 && !f.everything() {
 		return DatabaseEmpty
 	}
 	f.Selected = Normalized(selected)
@@ -239,11 +253,28 @@ func checkDatabaseDump(file string, e DatabaseEngine) error {
 	return nil
 }
 
+// noDumps makes sure that cPanel packed no database either when it listed none.
+func noDumps(root string, e DatabaseEngine) error {
+	for _, dir := range e.Roots() {
+		entries, err := os.ReadDir(filepath.Join(root, dir))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return DatabaseDumpMissing
+		}
+		if slices.ContainsFunc(entries, func(d os.DirEntry) bool { return e.DumpName(dir+"/"+d.Name()) != "" }) {
+			return DatabaseDumpMissing
+		}
+	}
+	return nil
+}
+
 // An allowlist of complete, regular dump files only. Never include a
 // database directory or account-wide grants for a filtered engine.
 func (f *DatabaseFilter) Files(root string, e DatabaseEngine) ([]string, error) {
 	if len(f.Selected) == 0 {
-		return nil, DatabaseEmpty
+		if !f.everything() {
+			return nil, DatabaseEmpty
+		}
+		return nil, noDumps(root, e)
 	}
 	var files []string
 	for _, dir := range e.Roots() {

@@ -73,6 +73,9 @@ func (a Account) ResolveDatabases(ctx context.Context, s plan.CaptureScope, vali
 			return s, err
 		}
 	}
+	if !validateNames && s.NoDatabases() {
+		return s, plan.DatabaseEmpty
+	}
 	return s, nil
 }
 
