@@ -38,14 +38,13 @@ func TestDatabaseFilterPolicy(t *testing.T) {
 		}
 	}
 	plan := BackupPlan{Name: "Web", Scope: CaptureScope{Parts: []string{"mysql"}, MySQL: filter}, Times: []Trigger{{At: "00:00"}}}
-	s, err := (State{}).changePlan(Request{Plan: &plan}, false)
+	plans, err := changePlan(nil, plan, false)
 	must(t, err)
-	saved := s.Plans[0]
+	saved := plans[0]
 	if !slices.Equal(saved.Scope.MySQL.Names, []string{"alice_blog", "alice_shop"}) || len(filter.Names) != 3 {
 		t.Fatal("noncanonical or mutated selection")
 	}
-	s.PostgresRecovery = true
-	v := portable(s)
+	v := portable(State{Plans: plans, PostgresRecovery: true})
 	must(t, v.validate(Account{}))
 	restored := v.resume(time.Now(), nil, token())
 	if !restored.PostgresRecovery || restored.Plans[0].group() != saved.group() {

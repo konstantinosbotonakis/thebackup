@@ -18,6 +18,9 @@ const (
 	gateClosed uint32 = iota
 	gateOpen
 	gateSettled
+)
+
+const (
 	runHistory = 100
 	runPath    = dataDir + "/shared-runs"
 )

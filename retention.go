@@ -61,26 +61,27 @@ func (a Annotation) mergeProtection(b Annotation) Annotation {
 
 // The server owns the clock. A note-only edit may keep the existing
 // deadline, but a client cannot supply an arbitrary expiry timestamp.
-func (a Annotation) update(q Request, now time.Time) (Annotation, error) {
+// update checks a new mark against the one that the page showed before. Days
+// count from now.
+func (a Annotation) update(next Annotation, old *Annotation, days int, now time.Time) (Annotation, error) {
 	current := a.at(now)
-	if old := q.PreviousMark; old != nil {
+	if old != nil {
 		if old.Note != current.Note || old.Pinned != current.Pinned || !old.Until.Equal(current.Until) {
 			return a, markChanged
 		}
 	} else if !current.Until.IsZero() {
 		return a, markChanged
 	}
-	next := q.Annotation
-	if !next.valid() || q.PinDays < 0 || q.PinDays > 36500 || q.PinDays > 0 && !next.Pinned {
+	if !next.valid() || days < 0 || days > 36500 || days > 0 && !next.Pinned {
 		return a, invalid
 	}
 	if !next.Until.IsZero() {
-		if q.PinDays != 0 || !next.Until.Equal(current.Until) {
+		if days != 0 || !next.Until.Equal(current.Until) {
 			return a, invalid
 		}
 		next.Until = current.Until
-	} else if q.PinDays > 0 {
-		next.Until = now.UTC().AddDate(0, 0, q.PinDays)
+	} else if days > 0 {
+		next.Until = now.UTC().AddDate(0, 0, days)
 	}
 	return next, nil
 }

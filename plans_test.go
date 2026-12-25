@@ -97,7 +97,7 @@ func TestPlanInputValidation(t *testing.T) {
 		}
 	}
 	for _, triggers := range [][]Trigger{{{At: "1:10"}}, {{At: "01:10", Calendar: Calendar{Zone: "Nonsense/Here"}}}, {{At: "12:00"}, {At: "12:00"}}} {
-		_, err := (State{}).changePlan(Request{Plan: &BackupPlan{Name: "test", Scope: CaptureScope{Parts: []string{"home"}}, Times: triggers}}, false)
+		_, err := changePlan(nil, BackupPlan{Name: "test", Scope: CaptureScope{Parts: []string{"home"}}, Times: triggers}, false)
 		if err != invalid {
 			t.Fatal("invalid trigger accepted")
 		}

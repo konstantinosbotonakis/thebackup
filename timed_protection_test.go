@@ -67,8 +67,8 @@ func TestTimedProtectionVault(t *testing.T) {
 	if p.validate(Account{}) == nil {
 		t.Fatal("orphaned deadline accepted")
 	}
-	for _, q := range []Request{{PinDays: 1}, {PinDays: -1, Annotation: Annotation{Pinned: true}}, {PinDays: 36501, Annotation: Annotation{Pinned: true}}} {
-		if _, err := (Annotation{}).update(q, now); err == nil {
+	for days, mark := range map[int]Annotation{1: {}, -1: {Pinned: true}, 36501: {Pinned: true}} {
+		if _, err := (Annotation{}).update(mark, nil, days, now); err == nil {
 			t.Fatal("invalid duration")
 		}
 	}

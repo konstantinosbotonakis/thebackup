@@ -22,19 +22,18 @@ func TestMonitorPolicy(t *testing.T) {
 	now := time.Now().UTC()
 	m := backupMonitor{GapMinutes: 2880, RunMinutes: 1440, WaitMinutes: 45, LimitMinutes: 2160}
 	p := BackupPlan{Name: "Daily", Monitor: m, MonitorSince: now.Add(-time.Hour), Scope: CaptureScope{Parts: []string{"account"}}}
-	s, err := (State{}).changePlan(Request{Plan: &p}, false)
+	plans, err := changePlan(nil, p, false)
 	must(t, err)
-	saved := s.Plans[0]
+	saved := plans[0]
 	if saved.Monitor != m || saved.MonitorSince.Before(now) {
 		t.Fatal("trusted client baseline or lost monitor")
 	}
-	s, err = s.changePlan(Request{Plan: &saved, PlanID: saved.ID}, false)
+	plans, err = changePlan(plans, saved, false)
 	must(t, err)
-	if s.Plans[0].MonitorSince != saved.MonitorSince {
+	if plans[0].MonitorSince != saved.MonitorSince {
 		t.Fatal("harmless edit reset monitoring")
 	}
-	s.Monitor = m
-	v := portable(s)
+	v := portable(State{Plans: plans, Monitor: m})
 	must(t, v.validate(Account{}))
 	if !v.Plans[0].MonitorSince.IsZero() {
 		t.Fatal("live baseline in vault")

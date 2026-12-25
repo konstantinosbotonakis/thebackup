@@ -123,7 +123,7 @@ func (p savedPolicy) validate(a Account) error {
 		}
 		// Exercise the same component, filter, schedule and uniqueness
 		// validation as the WHM editor without applying any changes.
-		if _, err := (State{Plans: p.Plans}).changePlan(Request{Plan: &plan, PlanID: plan.ID}, a.Directory != ""); err != nil {
+		if _, err := changePlan(p.Plans, plan, a.Directory != ""); err != nil {
 			return invalid
 		}
 	}

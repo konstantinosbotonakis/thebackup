@@ -71,9 +71,9 @@ func (gs *groupStore) publish(jobs []GroupJob) error {
 }
 
 func changeGroup(jobs []GroupJob, g GroupJob, remove bool, library ...savedFilter) ([]GroupJob, error) {
-	var state State
+	var plans []BackupPlan
 	for _, item := range jobs {
-		state.Plans = append(state.Plans, item.Plan)
+		plans = append(plans, item.Plan)
 	}
 	idx := slices.IndexFunc(jobs, func(item GroupJob) bool { return item.Plan.ID == g.Plan.ID })
 	if g.Plan.ID != "" && (idx < 0 || jobs[idx].Version != g.Version) {
@@ -96,17 +96,17 @@ func changeGroup(jobs []GroupJob, g GroupJob, remove bool, library ...savedFilte
 	if err := g.Filter.bind(library); err != nil {
 		return nil, err
 	}
-	next, err := state.changePlan(Request{Plan: &g.Plan, PlanID: g.Plan.ID}, false)
+	plans, err := changePlan(plans, g.Plan, false)
 	if err != nil {
 		return nil, err
 	}
 	g.Version, g.Report = token(), nil
 	jobs = slices.Clone(jobs)
 	if idx < 0 {
-		g.Plan = next.Plans[len(next.Plans)-1]
+		g.Plan = plans[len(plans)-1]
 		jobs = append(jobs, g)
 	} else {
-		g.Plan = next.Plans[idx]
+		g.Plan = plans[idx]
 		jobs[idx] = g
 	}
 	if !validLinks(jobs) {

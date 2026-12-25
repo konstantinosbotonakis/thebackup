@@ -160,29 +160,30 @@ func (p BackupPlan) tag() string {
 	return "tb-job:" + p.group() + ":" + strings.Join(p.Scope.Parts, "+") + ":" + filter
 }
 
-func (s State) changePlan(q Request, directory bool) (State, error) {
-	s.Plans = slices.Clone(s.Plans)
-	i := slices.IndexFunc(s.Plans, func(p BackupPlan) bool { return p.ID == q.PlanID })
-	if q.Action == "removePlan" {
-		if i < 0 {
-			return s, missing
-		}
-		s.Plans = slices.Delete(s.Plans, i, i+1)
-		return s, nil
+func removePlan(plans []BackupPlan, id string) ([]BackupPlan, error) {
+	i := slices.IndexFunc(plans, func(p BackupPlan) bool { return p.ID == id })
+	if i < 0 {
+		return plans, missing
 	}
-	if q.Plan == nil || q.Plan.ID != q.PlanID || i < 0 && q.PlanID != "" {
-		return s, invalid
+	return slices.Delete(slices.Clone(plans), i, i+1), nil
+}
+
+// changePlan adds a job, or replaces the one with the same ID.
+func changePlan(plans []BackupPlan, p BackupPlan, directory bool) ([]BackupPlan, error) {
+	plans = slices.Clone(plans)
+	i := slices.IndexFunc(plans, func(old BackupPlan) bool { return old.ID == p.ID })
+	if i < 0 && p.ID != "" {
+		return plans, invalid
 	}
-	p := *q.Plan
-	if !p.Retention.validLock(p.LockDays) || i >= 0 && p.LockDays < s.Plans[i].LockDays {
-		return s, lockWindow
+	if !p.Retention.validLock(p.LockDays) || i >= 0 && p.LockDays < plans[i].LockDays {
+		return plans, lockWindow
 	}
 	if !p.Monitor.valid() {
-		return s, invalidMonitor
+		return plans, invalidMonitor
 	}
 	var old BackupPlan
-	if i >= 0 && !s.Plans[i].Disabled {
-		old = s.Plans[i]
+	if i >= 0 && !plans[i].Disabled {
+		old = plans[i]
 	}
 	p.MonitorSince = monitorStart(old.Monitor, p.Monitor, old.MonitorSince, time.Now())
 	if p.Disabled {
@@ -190,25 +191,25 @@ func (s State) changePlan(q Request, directory bool) (State, error) {
 	}
 	p.Name = strings.TrimSpace(p.Name)
 	if p.Name == "" || utf8.RuneCountInString(p.Name) > 80 || strings.IndexFunc(p.Name, unicode.IsControl) >= 0 || !p.Retention.valid() || !p.Priority.valid() {
-		return s, invalid
+		return plans, invalid
 	}
-	for n, plan := range s.Plans {
-		if n != i && strings.EqualFold(p.Name, plan.Name) {
-			return s, invalid
+	for n, other := range plans {
+		if n != i && strings.EqualFold(p.Name, other.Name) {
+			return plans, invalid
 		}
 	}
 	p.Scope.Parts = normalized(p.Scope.Parts)
 	p.Scope.Include, p.Scope.Exclude = normalizePaths(p.Scope.Include), normalizePaths(p.Scope.Exclude)
 	p.Scope.MySQL, p.Scope.Postgres = p.Scope.MySQL.normalized(), p.Scope.Postgres.normalized()
 	if !p.Scope.valid(directory) {
-		return s, invalid
+		return plans, invalid
 	}
 	p.Times = slices.Clone(p.Times)
 	for n := range p.Times {
 		rule := &p.Times[n]
 		ts, err := time.Parse("15:04", rule.At)
 		if err != nil || ts.Format("15:04") != rule.At || !rule.Calendar.valid() {
-			return s, invalid
+			return plans, invalid
 		}
 		if rule.Calendar.Zone == "" {
 			rule.Calendar.Zone = "UTC"
@@ -216,11 +217,11 @@ func (s State) changePlan(q Request, directory bool) (State, error) {
 		rule.Last = ""
 		for _, prev := range p.Times[:n] {
 			if rule.At == prev.At && rule.Calendar == prev.Calendar {
-				return s, invalid
+				return plans, invalid
 			}
 		}
 		if i >= 0 {
-			for _, prev := range s.Plans[i].Times {
+			for _, prev := range plans[i].Times {
 				if rule.At == prev.At && rule.Calendar == prev.Calendar {
 					rule.Last = prev.Last
 					break
@@ -230,11 +231,11 @@ func (s State) changePlan(q Request, directory bool) (State, error) {
 	}
 	if i < 0 {
 		p.ID = token()
-		s.Plans = append(s.Plans, p)
+		plans = append(plans, p)
 	} else {
-		s.Plans[i] = p
+		plans[i] = p
 	}
-	return s, nil
+	return plans, nil
 }
 
 // Coalesce overlapping schedules within a plan. The next worker pass

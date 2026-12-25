@@ -162,11 +162,18 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if s.active() {
 			return busy
 		}
-		updated, err := s.changePlan(q, t.repo.Directory != "")
+		var err error
+		if q.Action == "removePlan" {
+			s.Plans, err = removePlan(s.Plans, q.PlanID)
+		} else if q.Plan == nil || q.Plan.ID != q.PlanID {
+			err = invalid
+		} else {
+			s.Plans, err = changePlan(s.Plans, *q.Plan, t.repo.Directory != "")
+		}
 		if err != nil {
 			return err
 		}
-		return t.save(updated)
+		return t.save(s)
 	case "annotate":
 		if uid != 0 {
 			return denied
@@ -177,7 +184,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 		if !hasPoint(s.Points, q.ID) {
 			return invalid
 		}
-		next, err := s.Notes[q.ID].update(q, now)
+		next, err := s.Notes[q.ID].update(q.Annotation, q.PreviousMark, q.PinDays, now)
 		if err != nil {
 			return err
 		}

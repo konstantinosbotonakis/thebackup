@@ -39,14 +39,14 @@ func TestLockWindows(t *testing.T) {
 		t.Fatal("parent protection weakened")
 	}
 	plan := BackupPlan{Name: "Locked", LockDays: 12, Scope: CaptureScope{Parts: []string{"account"}}}
-	state, err := (State{}).changePlan(Request{Plan: &plan}, false)
+	plans, err := changePlan(nil, plan, false)
 	must(t, err)
-	plan = state.Plans[0]
+	plan = plans[0]
 	plan.LockDays = 0
-	if _, err = state.changePlan(Request{Plan: &plan, PlanID: plan.ID}, false); err != lockWindow {
+	if _, err = changePlan(plans, plan, false); err != lockWindow {
 		t.Fatal("downgrade accepted")
 	}
-	state.LockDays = 12
+	state := State{Plans: plans, LockDays: 12}
 	if portable(state).LockDays != 12 || portable(state).Plans[0].LockDays != 12 {
 		t.Fatal("lock policy lost")
 	}

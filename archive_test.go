@@ -187,9 +187,9 @@ func TestArchiveScopedSelection(t *testing.T) {
 
 func TestArchivePolicies(t *testing.T) {
 	p := BackupPlan{Name: "Nightly", Scope: CaptureScope{Format: gzipTar, Parts: []string{"home"}}}
-	s, err := (State{Format: plainTar}).changePlan(Request{Plan: &p}, false)
+	plans, err := changePlan(nil, p, false)
 	must(t, err)
-	v := portable(s)
+	v := portable(State{Format: plainTar, Plans: plans})
 	must(t, v.validate(Account{}))
 	next := v.resume(time.Now(), nil, token())
 	if next.Format != plainTar || next.Plans[0].Scope.Format != gzipTar {

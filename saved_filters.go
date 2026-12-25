@@ -85,7 +85,7 @@ func parseGroupBook(raw []byte) (groupBook, error) {
 		if !g.validClone() || !digest.MatchString(id) || !digest.MatchString(g.Version) || seen[id] || seen["job/"+name] || g.Filter.bind(b.Filters) != nil {
 			return groupBook{}, invalid
 		}
-		if _, err := (State{Plans: []BackupPlan{g.Plan}}).changePlan(Request{Plan: &g.Plan, PlanID: id}, false); err != nil {
+		if _, err := changePlan([]BackupPlan{g.Plan}, g.Plan, false); err != nil {
 			return groupBook{}, invalid
 		}
 		seen[id], seen["job/"+name] = true, true
