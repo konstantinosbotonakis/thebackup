@@ -42,7 +42,7 @@ You need a server with cPanel, WHM and the Jupiter theme, on a 64-bit Intel or A
 cd "$(mktemp -d)"
 url=https://github.com/konstantinosbotonakis/thebackup/releases/latest/download/thebackup-linux-amd64.tar.gz
 curl -fsSLO "$url" && curl -fsSLO "$url.sha256" && sha256sum -c thebackup-linux-amd64.tar.gz.sha256 &&
-  tar -xzf thebackup-linux-amd64.tar.gz && ./thebackup-*/install.sh
+  tar -xzf thebackup-linux-amd64.tar.gz && bash ./thebackup-*/install.sh
 ```
 
 The package contains everything, including the backup engine. JetBackup and other backup tools can stay installed.
