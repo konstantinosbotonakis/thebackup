@@ -44,7 +44,8 @@ for (const node of document.querySelectorAll("[data-label]")) node.ariaLabel = t
 const languageButton = document.getElementById("language");
 const otherLanguage = language === "el" ? "en" : "el";
 languageButton.textContent = t("other_language_short");
-languageButton.title = languageButton.ariaLabel = t("other_language");
+languageButton.title = t("other_language");
+languageButton.ariaLabel = t("other_language_short") + " · " + t("other_language");
 languageButton.lang = otherLanguage;
 languageButton.onclick = () => {
   try {
