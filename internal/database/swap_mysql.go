@@ -37,7 +37,11 @@ func (w *imageWriter) Write(b []byte) (int, error) {
 func (im *dbImage) fingerprint(write func(io.Writer) error) error {
 	h := sha256.New()
 	w := imageWriter{out: h}
-	if err := write(&w); err != nil || w.n == 0 {
+	err := write(&w)
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return err
+	}
+	if err != nil || w.n == 0 {
 		return SwapUnsupported
 	}
 	im.Content = hex.EncodeToString(h.Sum(nil))
@@ -84,7 +88,7 @@ func mysqlLocal(ctx context.Context, dump string, query string, output io.Writer
 		} else {
 			client = "/usr/bin/mariadb-dump"
 		}
-		args = append(args, "--skip-comments", "--single-transaction", "--quick", "--hex-blob", "--skip-triggers", "--no-tablespaces", "--skip-lock-tables", "--order-by-primary", dump)
+		args = append(args, "--skip-comments", "--single-transaction", "--quick", "--hex-blob", "--skip-triggers", "--no-tablespaces", "--skip-lock-tables", "--order-by-primary", "--max-allowed-packet=1G", dump)
 	} else {
 		args = append(args, "--connect-timeout=5", "--skip-reconnect", "--batch", "--skip-column-names", "--local-infile=0", "--binary-mode")
 	}
@@ -92,15 +96,23 @@ func mysqlLocal(ctx context.Context, dump string, query string, output io.Writer
 	cmd.Dir = "/"
 	cmd.Env = []string{"LANG=C", "HOME=/nonexistent", "MYSQL_HISTFILE=/dev/null", "MYSQL_TEST_LOGIN_FILE=/nonexistent"}
 	if query != "" {
-		cmd.Stdin = strings.NewReader(query + "\n")
+		cmd.Stdin = strings.NewReader(mysqlSession + query + "\n")
 	}
 	cmd.Stdout = output
 	system.Isolate(cmd)
 	if err = cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return SwapUnsupported
 	}
 	return nil
 }
+
+// The server can have other defaults. With NO_BACKSLASH_ESCAPES the patterns in
+// the grant tables match nothing, and without autocommit every check would go on
+// holding what it read.
+const mysqlSession = "SET SESSION sql_mode='',autocommit=1; "
 
 // Stopping the client does not stop its query. Let the server end it.
 const mysqlTimeLimit = `SET @tb=IF(VERSION() LIKE '%MariaDB%','SET SESSION max_statement_time=110','SET SESSION max_execution_time=110000'); PREPARE tb_limit FROM @tb; EXECUTE tb_limit; DEALLOCATE PREPARE tb_limit; `
@@ -191,9 +203,18 @@ func mysqlDigest(list []string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(list, ","))))
 }
 
+// How long a review may read, while a person waits for the answer.
+const (
+	reviewCopy = 30 * time.Second
+	reviewLive = 10 * time.Second
+)
+
 // InspectMySQL reads the prepared or previous data in full. The live database
 // keeps changing, so its content proves nothing. Its size is for the reader.
-func InspectMySQL(ctx context.Context, a account.Account, p Pair, measure bool) (Inspection, error) {
+//
+// A review only gets a moment for both. It has no content when that was too
+// short. The job reads the data in full before it changes anything.
+func InspectMySQL(ctx context.Context, a account.Account, p Pair, review bool) (Inspection, error) {
 	var info Inspection
 	if !system.Username.MatchString(a.Name) || p.Engine != plan.MySQLEngine || !p.Valid() {
 		return info, refuse.Denied
@@ -226,14 +247,23 @@ func InspectMySQL(ctx context.Context, a account.Account, p Pair, measure bool) 
 	if info.Live, info.Copy, err = mysqlTables(ctx, p, catalog); err != nil {
 		return info, err
 	}
-	if err = info.Copy.fingerprint(func(w io.Writer) error { return mysqlLocal(ctx, p.Copy, "", w) }); err != nil {
+	read := func(im *dbImage, db string, limit time.Duration) error {
+		ctx := ctx
+		if review {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, limit)
+			defer cancel()
+		}
+		return im.fingerprint(func(w io.Writer) error { return mysqlLocal(ctx, db, "", w) })
+	}
+	if err = read(&info.Copy, p.Copy, reviewCopy); err != nil && !(review && ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded)) {
 		return info, err
 	}
-	if measure {
+	if review {
 		// A table can disappear while the website works. The review then
 		// leaves the size out.
-		size := dbImage{}
-		if size.fingerprint(func(w io.Writer) error { return mysqlLocal(ctx, p.Live, "", w) }) == nil {
+		var size dbImage
+		if read(&size, p.Live, reviewLive) == nil {
 			info.Live.Bytes = size.Bytes
 		}
 	}
@@ -346,7 +376,7 @@ func exchangeMySQL(ctx context.Context, a account.Account, p Pair, info Inspecti
 	}
 	// Recheck the live names and the physical InnoDB IDs of the staged tables
 	// on the same connection as RENAME. The largest supported list fits in 1 MiB.
-	query := "SET SESSION autocommit=1,lock_wait_timeout=3,group_concat_max_len=1048576;\n" + mysqlSwitchGuard(a, p) +
+	query := "SET SESSION lock_wait_timeout=3,group_concat_max_len=1048576;\n" + mysqlSwitchGuard(a, p) +
 		fmt.Sprintf(`SET @tb_staged=(SELECT COUNT(*)=%[1]d AND COUNT(i.TABLE_ID)=%[1]d
  AND SHA2(GROUP_CONCAT(CONCAT(HEX(t.TABLE_NAME),':',i.TABLE_ID) ORDER BY BINARY t.TABLE_NAME),256)='%[2]s'
  FROM information_schema.TABLES t LEFT JOIN information_schema.%[3]s i

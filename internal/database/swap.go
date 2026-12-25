@@ -23,6 +23,7 @@ var (
 	UndoChanged     = refuse.New(http.StatusConflict, "The databases or their permissions have changed since replacement. Automatic undo is unavailable. Check both databases.")
 	SwapUnknown     = errors.New("The database switch could not be verified. Keep writes paused and check both database names before continuing.")
 	SwapDenied      = errors.New("The replacement did not happen and nothing changed. Try again at a quieter time.")
+	SwapTooLarge    = refuse.New(http.StatusBadRequest, "Reading these databases takes too long for a review. The restored copy is complete. Use it under its own name.")
 	SwapCopyBusy    = refuse.New(http.StatusBadRequest, "Another program uses the second database. Close it, for example phpMyAdmin, then try again.")
 	stagedName      = regexp.MustCompile(`^[a-z0-9]{1,16}_tb[a-f0-9]{12}$`)
 )
@@ -59,10 +60,12 @@ type SwapReview struct {
 
 // Approved is what an operator can rely on until the exchange. PostgreSQL needs
 // both databases at rest. MySQL and MariaDB serve the website throughout, so
-// only the table names of the live side count.
+// only the table names of the live side count. The stamp of the prepared copy
+// already covers its content, which a review of a large database does not read.
 func (p Pair) Approved(info Inspection) Inspection {
 	if p.Engine == plan.MySQLEngine {
 		info.Live = dbImage{Names: info.Live.Names}
+		info.Copy = dbImage{Names: info.Copy.Names, Identity: info.Copy.Identity}
 	}
 	return info
 }

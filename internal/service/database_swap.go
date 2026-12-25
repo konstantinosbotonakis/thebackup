@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"os"
 	"time"
 
@@ -60,7 +61,7 @@ func (t *Tenant) swapSource(s job.State, id string, uid uint32, undo bool, now t
 	return j, nil
 }
 
-func (t *Tenant) inspectPair(ctx context.Context, uid uint32, p database.Pair, measure bool) (database.Inspection, error) {
+func (t *Tenant) inspectPair(ctx context.Context, uid uint32, p database.Pair, review bool) (database.Inspection, error) {
 	var info database.Inspection
 	if !p.Valid() {
 		return info, refuse.Denied
@@ -70,7 +71,7 @@ func (t *Tenant) inspectPair(ctx context.Context, uid uint32, p database.Pair, m
 	}
 	var err error
 	if p.Engine == plan.MySQLEngine {
-		info, err = database.InspectMySQL(ctx, t.repo.Account, p, measure)
+		info, err = database.InspectMySQL(ctx, t.repo.Account, p, review)
 	} else {
 		info, err = database.InspectPG(ctx, t.repo.Account, p)
 	}
@@ -110,18 +111,22 @@ func (t *Tenant) restoreSQLCopy(ctx context.Context, j *job.Job, f *os.File) err
 	return nil
 }
 
-func (t *Tenant) reviewSwitch(ctx context.Context, uid uint32, id string, undo, measure bool) (database.SwapReview, database.Inspection, error) {
+func (t *Tenant) reviewSwitch(ctx context.Context, uid uint32, id string, undo, review bool) (database.SwapReview, database.Inspection, error) {
 	var v database.SwapReview
 	before, err := t.swapSource(t.view(), id, uid, undo, time.Now())
 	if err != nil {
 		return v, database.Inspection{}, err
 	}
 	p := database.SwapPair(before)
-	info, err := t.inspectPair(ctx, uid, p, measure)
+	info, err := t.inspectPair(ctx, uid, p, review)
+	if review && errors.Is(err, context.DeadlineExceeded) {
+		return v, database.Inspection{}, database.SwapTooLarge
+	}
 	if err != nil {
 		return v, database.Inspection{}, err
 	}
-	if p.Stamp(info, undo) != before.DBStamp {
+	// A review of a large database has no content. The job compares it.
+	if (!review || info.Copy.Content != "") && p.Stamp(info, undo) != before.DBStamp {
 		if undo {
 			return v, database.Inspection{}, database.UndoChanged
 		}
@@ -164,8 +169,9 @@ func (t *Tenant) switchDatabase(ctx context.Context, j *job.Job) error {
 		return err
 	}
 	// Never interrupt an exchange halfway through. A lost acknowledgement
-	// is resolved by comparing both databases before offering any undo.
-	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
+	// is resolved by comparing both databases before offering any undo. That
+	// reads all previous data, which can take as long as the restore did.
+	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), guestMinutes*time.Minute)
 	defer cancel()
 	if p.Engine == plan.MySQLEngine {
 		before, err = database.SwitchMySQL(finish, t.repo.Account, p, before)
@@ -173,7 +179,9 @@ func (t *Tenant) switchDatabase(ctx context.Context, j *job.Job) error {
 		err = database.SwitchPG(finish, t.repo.Account, p, before)
 	}
 	after, check := t.inspectPair(finish, j.UID, p, false)
-	for try := 0; check != nil && try < 3 && system.Pause(finish); try++ {
+	// The database server can be on its way back, or somebody looks at the
+	// second database. Without a proof there is no undo, so do not hurry.
+	for start := time.Now(); check != nil && time.Since(start) < time.Minute && system.Pause(finish); {
 		after, check = t.inspectPair(finish, j.UID, p, false)
 	}
 	if check != nil {

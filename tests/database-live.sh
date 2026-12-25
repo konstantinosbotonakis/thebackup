@@ -3,6 +3,9 @@
 # orders, four empty a cache table each without pause, one runs slow reports. Every
 # order that the database accepted must end up in exactly one of the databases.
 runsql "$db" "CREATE TABLE orders(id int AUTO_INCREMENT PRIMARY KEY,ref int UNIQUE);CREATE TABLE cache1(id int);CREATE TABLE cache2(id int);CREATE TABLE cache3(id int);CREATE TABLE cache4(id int);"
+# One record larger than what a dump client accepts by default.
+sql -e 'SET GLOBAL max_allowed_packet=67108864'
+runsql "$db" "CREATE TABLE photos(id int PRIMARY KEY,photo longblob);INSERT INTO photos VALUES(1,REPEAT(CHAR(0),30000000));"
 orders=/tmp/orders-accepted
 rm -f /tmp/website-stop;: >"$orders"
 website(){
@@ -58,6 +61,7 @@ missing=$(comm -23 <(sort /tmp/orders-known) <(sort /tmp/orders-live)|wc -l)
 test "$missing" = 0
 grantcheck
 neighbour
+test "$(runsql "$db" 'SELECT LENGTH(photo) FROM photos')" = 30000000
 echo "PASS: mysql replaced and undone under a working website, $(wc -l <"$orders") accepted orders all kept"
 # hold SECONDS starts a report that keeps its table for that long.
 hold(){
@@ -65,14 +69,28 @@ hold(){
  slow=$!
  sleep .5
 }
+kill_query(){ sql -e "SELECT CONCAT('KILL ',ID,';') FROM information_schema.PROCESSLIST WHERE INFO LIKE '%SLEEP($1)%' AND ID<>CONNECTION_ID()"|sql; }
 restage(){
  ctl alice "$prepare" >/dev/null
  job Completed
  stage=$(value ID)
  copy=$(value Result)
- switch=$(request_switch alice "$stage" false)
 }
+# Reading a large copy outlasts a review. The review must still answer, and the
+# job reads the copy in full.
 restage
+sql -e "LOCK TABLES $copy.inventory WRITE;DO SLEEP(300)" >/dev/null 2>&1 &
+locked=$!
+sleep .5
+switch=$(request_switch alice "$stage" false)
+kill_query 300
+wait "$locked"||:
+modify "$copy" changed
+ctl alice "$switch" >/dev/null
+job Conflict
+test "$(live "$db")" = newer
+modify "$copy" saved
+echo 'PASS: mysql review of a copy that takes long to read, changes in it still found by the job'
 hold 20
 ctl alice "$switch" >/dev/null
 job Completed
@@ -85,13 +103,14 @@ test "$(live "$db")" = newer
 echo 'PASS: mysql waits for a report of twenty seconds and then replaces the database'
 # A report that never ends: the website keeps its database.
 restage
+switch=$(request_switch alice "$stage" false)
 hold 100
 ctl alice "$switch" >/dev/null
 job Failed
 [[ $(value Problem) = *'nothing changed'* ]]
 test "$(live "$db")" = newer
 test "$(live "$copy")" = saved
-sql -e "SELECT CONCAT('KILL ',ID,';') FROM information_schema.PROCESSLIST WHERE INFO LIKE '%SLEEP(100)%' AND ID<>CONNECTION_ID()"|sql
+kill_query 100
 wait "$slow"||:
-runsql "$db" 'DROP TABLE orders,cache1,cache2,cache3,cache4'
+runsql "$db" 'DROP TABLE orders,photos,cache1,cache2,cache3,cache4'
 echo 'PASS: mysql gives up without a change while a query holds the database'

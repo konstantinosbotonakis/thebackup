@@ -117,6 +117,15 @@ if test "$engine" = mysql;then
  runsql "$db" 'DROP TABLE parts;CREATE TABLE plain(id int) ENGINE=MyISAM'
  deny ctl alice "$(review "$stage" false)"
  runsql "$db" 'DROP TABLE plain'
+ # The server decides how patterns in the grant tables are read.
+ defaults=$(sql -e 'SELECT @@GLOBAL.sql_mode')
+ for mode in "$defaults" NO_BACKSLASH_ESCAPES;do
+  sql -e "SET GLOBAL sql_mode='$mode'"
+  sql -e "GRANT SELECT ON \`${copy//_/\\_}\`.* TO 'alice_limited'@'localhost'"
+  deny ctl alice "$(review "$stage" false)"
+  sql -e "REVOKE SELECT ON \`${copy//_/\\_}\`.* FROM 'alice_limited'@'localhost'"
+ done
+ sql -e "SET GLOBAL sql_mode='$defaults'"
  hold='SELECT SLEEP(4)'
 else
  pg postgres -c "GRANT CREATE ON DATABASE $copy TO alice_reader"

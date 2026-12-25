@@ -119,7 +119,7 @@ If you only need to inspect a backup, use **Restore a copy**.
 
 1. In WHM **Settings**, allow backup access and replacement for the chosen engine. Replacement starts disabled for customers and resellers. A customer grant also applies to software running as that account. Administrators can perform the recovery without enabling customer access.
 2. Open **Recovery points**, choose the database engine and select **Prepare replacement** beside the original database. TheBackup restores into a new database with a generated name and checks both databases. Allow space for both copies and time to read them in full.
-3. In **Activity**, choose **Review replacement**. Check the original and restored names, table counts, export sizes and tables present on only one side. The original name always comes from the backup. You cannot enter a different target.
+3. In **Activity**, choose **Review replacement**. Check the original and restored names, table counts, export sizes and tables present on only one side. The sizes are missing for a MySQL or MariaDB database that takes too long to read. The original name always comes from the backup. You cannot enter a different target.
 4. Read the risks and accept them, or confirm the pause for PostgreSQL. Administrators and resellers also type the live database name. Select **Replace database**. The service checks ownership, permissions and the prepared copy again when the job runs. The previous data moves to the generated database. Applications keep using the original name.
 5. Check the result in **Activity** and verify the data. If the job is interrupted or unconfirmed, inspect both databases. The service will not retry an uncertain switch.
 
