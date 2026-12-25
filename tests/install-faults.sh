@@ -177,7 +177,7 @@ echo 'PASS: private umask, an emptied program and a folder that cannot run progr
 for ((at=1;;at+=every));do
  if ! interrupted $at KILL /tmp/pkg/uninstall.sh;then break;fi
  # Either finish the removal or change your mind.
- if ((at/every%2)) && [[ -e $bin ]];then run /tmp/pkg/uninstall.sh;gone;fi
+ if ((at/every%2)) && [[ -e $bin ]];then (umask 077;run /tmp/pkg/uninstall.sh);gone;fi
  run /tmp/pkg/install.sh
  complete 1.1.0
 done

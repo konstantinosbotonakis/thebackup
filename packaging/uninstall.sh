@@ -2,6 +2,7 @@
 # Remove the program and its pages. Settings, keys and backups stay. Run it
 # again after an interruption.
 set -euo pipefail
+umask 022
 cpanel=/usr/local/cpanel
 bin=/usr/local/thebackup
 whm=$cpanel/whostmgr/docroot
@@ -35,7 +36,7 @@ echo remove >"$marker"
 if [[ -f $unit ]];then systemctl disable --now thebackup.service;fi
 # The icon follows one setting per account. Take back only what TheBackup set.
 for user in /var/cpanel/users/*;do
- if grep -qx 'FEATURE-THEBACKUP=1' "$user";then
+ if [[ -f $user ]] && grep -qx 'FEATURE-THEBACKUP=1' "$user";then
   "$cpanel/bin/whmapi1" --output=json remove_override_features_for_user "user=${user##*/}" 'features=["thebackup"]' | grep -Eq '"result": ?1' ||
    printf 'Could not remove the icon setting of %s. It has no effect without the plugin.\n' "${user##*/}" >&2
  fi
