@@ -164,9 +164,27 @@ func sealTree(dir *os.File) error {
 	return nil
 }
 
+// elsewhere tells if an entry of a Maildir belongs to another folder for sure.
+// The inbox is in the top folder and every other one in a folder with a dot.
+// Dovecot encodes some names, so only plain ones are compared.
+func elsewhere(entry, folder string) bool {
+	top, _, nested := strings.Cut(entry, "/")
+	switch {
+	case folder == "":
+		return false
+	case !strings.HasPrefix(top, "."):
+		return folder != "INBOX" && nested && (top == "cur" || top == "new" || top == "tmp")
+	case folder == "INBOX":
+		return true
+	}
+	encoded := strings.IndexFunc(folder, func(r rune) bool { return r == '&' || r == '/' || r > '~' }) >= 0
+	return !encoded && top != "."+folder
+}
+
 // Keep the entire tree private to the service until it contains only
 // physical directories and regular files. Never trust owners in a dump.
-func StageMail(ctx context.Context, r storage.Repository, src io.Reader, p, dir string) (string, error) {
+// With a folder, the messages of the others stay packed.
+func StageMail(ctx context.Context, r storage.Repository, src io.Reader, p, dir, folder string) (string, error) {
 	if Address(p) == "" || r.UID == 0 || r.GID == 0 {
 		return "", refuse.Invalid
 	}
@@ -202,6 +220,9 @@ func StageMail(ctx context.Context, r storage.Repository, src io.Reader, p, dir 
 		relative, ok := strings.CutPrefix(name, prefix+"/")
 		if !ok || !system.ValidPath(relative) {
 			return refuse.Invalid
+		}
+		if elsewhere(relative, folder) {
+			return nil
 		}
 		switch h.Typeflag {
 		case tar.TypeDir:
@@ -263,7 +284,7 @@ func PrepareMail(ctx context.Context, r storage.Repository, j *job.Job, n storag
 		return err
 	}
 	defer DiscardTree(dir)
-	format, err := StageMail(ctx, r, f, j.Path, dir)
+	format, err := StageMail(ctx, r, f, j.Path, dir, "")
 	if err != nil {
 		return err
 	}

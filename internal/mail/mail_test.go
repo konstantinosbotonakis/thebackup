@@ -83,3 +83,24 @@ func TestReadableHeader(t *testing.T) {
 		}
 	}
 }
+
+func TestOtherFoldersStayPacked(t *testing.T) {
+	entries := []string{"cur/1:2,S", "new", "dovecot-uidlist", ".Orders/cur/1", ".Orders.Paid/cur/1", ".&A5E-/cur/1", "storage/m.1", "mailboxes/INBOX/dbox-Mails/x"}
+	for folder, want := range map[string]string{
+		"":            "",
+		"INBOX":       ".Orders/cur/1 .Orders.Paid/cur/1 .&A5E-/cur/1",
+		"Orders":      "cur/1:2,S .Orders.Paid/cur/1 .&A5E-/cur/1",
+		"Orders.Paid": "cur/1:2,S .Orders/cur/1 .&A5E-/cur/1",
+		"Α":           "cur/1:2,S",
+	} {
+		var skipped []string
+		for _, entry := range entries {
+			if elsewhere(entry, folder) {
+				skipped = append(skipped, entry)
+			}
+		}
+		if got := strings.Join(skipped, " "); got != want {
+			t.Errorf("%q skips %s", folder, got)
+		}
+	}
+}

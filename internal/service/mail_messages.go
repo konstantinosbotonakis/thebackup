@@ -65,7 +65,7 @@ func (t *Tenant) mailMessages(ctx context.Context, q Request, uid uint32) (mail.
 		return page, err
 	}
 	defer mail.DiscardTree(dir)
-	format, err := mail.StageMail(ctx, t.repo, f, j.Path, dir)
+	format, err := mail.StageMail(ctx, t.repo, f, j.Path, dir, q.Folder)
 	if err != nil {
 		return page, err
 	}

@@ -35,7 +35,7 @@ func (t *Tenant) restoreMail(ctx context.Context, j *job.Job) error {
 		return err
 	}
 	defer mail.DiscardTree(dir)
-	format, err := mail.StageMail(ctx, r, f, j.Path, dir)
+	format, err := mail.StageMail(ctx, r, f, j.Path, dir, j.Folder)
 	if err != nil {
 		return err
 	}
