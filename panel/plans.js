@@ -583,18 +583,20 @@ function planList() {
         details,
         div(
           "actions",
-          ...(!p.Disabled ? [btn(t("run_now"), () => runPlan(p))] : []),
+          p.Disabled
+            ? btn(t("resume"), () =>
+                saveWithRetention(p.Retention, p.Name, () => storePlan({ ...p, Disabled: false })),
+              )
+            : btn(t("run_now"), () => runPlan(p)),
           btn(t("edit_2"), () => editPlan(p)),
-          btn(p.Disabled ? t("resume") : t("pause"), () =>
-            p.Disabled
-              ? saveWithRetention(p.Retention, p.Name, () => storePlan({ ...p, Disabled: false }))
-              : storePlan({ ...p, Disabled: true }),
+          ...moreMenu(
+            ...(p.Disabled ? [] : [btn(t("pause"), () => storePlan({ ...p, Disabled: true }))]),
+            btn(t("duplicate"), () => duplicatePlan(p)),
+            ...(accounts.some((a) => a.Name !== active.Name && a.Directory === active.Directory)
+              ? [btn(t("copy_to"), () => copyPlan(p))]
+              : []),
+            btn(t("remove_2"), () => removePlan(p), "bad"),
           ),
-          btn(t("duplicate"), () => duplicatePlan(p)),
-          ...(accounts.some((a) => a.Name !== active.Name && a.Directory === active.Directory)
-            ? [btn(t("copy_to"), () => copyPlan(p))]
-            : []),
-          btn(t("remove_2"), () => removePlan(p), "link bad"),
         ),
       ),
     );
@@ -657,6 +659,9 @@ function duplicatePlan(p, group = null, library = [], jobs = []) {
 }
 function editPlan(p = {}, group = null, library = [], jobs = [], peers = []) {
   const clone = group?.Clone ? cloneEditor(group.Clone, peers) : null;
+  // An answer that is still on its way must not replace this form.
+  ++revision;
+  $("view").setAttribute("aria-busy", "false");
   clearTimeout(timer);
   $("view").replaceChildren();
   notice();

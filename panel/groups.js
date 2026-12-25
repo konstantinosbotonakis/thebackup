@@ -7,7 +7,7 @@ const groupFields = {
   range: [t("first_character"), "a-f"],
   regex: [t("name_expression"), "^shop[0-9]+$"],
   disk: [t("local_disk_use"), t("bytes_e_g_1073741824")],
-  inodes: [t("local_inode_count"), "e.g. 100000"],
+  inodes: [t("local_inode_count"), "100000"],
 };
 const groupStatuses = {
   active: t("active_accounts"),
@@ -485,7 +485,8 @@ function describeGroup(filter, library = []) {
         : rule.Exclude
           ? " ≠ "
           : " = ";
-      return groupFields[rule.Field][0] + comparison + rule.Values.join(", ");
+      const values = rule.Field === "disk" ? rule.Values.map((n) => bytes(Number(n))) : rule.Values;
+      return groupFields[rule.Field][0] + comparison + values.join(", ");
     });
     return choices.length === 1 ? choices[0] : "(" + choices.join(" " + t("or") + " ") + ")";
   });
@@ -499,6 +500,7 @@ async function sharedJobs(container) {
   if (!Groups.length) container.append(div("row", el("p", "muted", t("create_a_shared_job_to_back"))));
   for (const g of Groups) {
     const { Plan: p, Filter: f, Report: r } = g;
+    const pause = (Disabled) => saveGroup({ ...g, Plan: { ...p, Disabled } }, Groups);
     const details = div(
       "grow",
       el("strong", "", p.Name),
@@ -538,14 +540,17 @@ async function sharedJobs(container) {
         details,
         div(
           "actions",
-          btn(p.Disabled ? t("preview_accounts") : t("review_and_run"), () => reviewGroup(g)),
+          p.Disabled
+            ? btn(t("resume"), () => saveWithRetention(p.Retention, p.Name, () => pause(false), true))
+            : btn(t("review_and_run"), () => reviewGroup(g)),
           btn(t("edit_2"), () => (g.Clone ? editClone(g) : editPlan(p, g, Filters, Groups))),
-          btn(t("duplicate"), () => duplicatePlan(p, g, Filters, Groups)),
-          btn(p.Disabled ? t("resume") : t("pause"), () => {
-            const save = () => saveGroup({ ...g, Plan: { ...p, Disabled: !p.Disabled } }, Groups);
-            return p.Disabled ? saveWithRetention(p.Retention, p.Name, save, true) : save();
-          }),
-          btn(t("remove_2"), () => removeGroup(g), "link bad"),
+          ...moreMenu(
+            p.Disabled
+              ? btn(t("preview_accounts"), () => reviewGroup(g))
+              : btn(t("pause"), () => pause(true)),
+            btn(t("duplicate"), () => duplicatePlan(p, g, Filters, Groups)),
+            btn(t("remove_2"), () => removeGroup(g), "bad"),
+          ),
         ),
       ),
     );
@@ -719,8 +724,9 @@ async function sharedHistory(id = "") {
   }
   async function refresh() {
     if (loading || !current()) return;
-    loading = true;
     clearTimeout(timer);
+    if (document.hidden) return (timer = setTimeout(refresh, 5000));
+    loading = true;
     try {
       const result = await api("groupRuns");
       if (!current()) return;
