@@ -378,8 +378,11 @@ func lastSeen(file string) time.Time {
 }
 
 // nextMinute is the start of the next minute. Looking once in every minute of
-// the clock finds each run time, also the last one of a day.
-func nextMinute(now time.Time) time.Time { return now.Truncate(time.Minute).Add(time.Minute) }
+// the clock finds each run time, also the last one of a day. It adds to now, so
+// that waiting for it takes a minute at most even when the clock is set back.
+func nextMinute(now time.Time) time.Time {
+	return now.Add(now.Truncate(time.Minute).Add(time.Minute).Sub(now))
+}
 
 // due keeps the time of the last look until everything owed is in the queue.
 func (t *Tenant) due(now time.Time) bool {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,6 +29,14 @@ func TestEveryMinuteIsSeen(t *testing.T) {
 			t.Fatal("the last minute of the day is left out")
 		}
 		at = next.Add(20 * time.Millisecond)
+	}
+}
+
+// A clock that is set back by hours must not stop the queue for hours. Only a
+// time with a monotonic reading, printed as m=, is safe from that.
+func TestNextLookSurvivesClockChange(t *testing.T) {
+	if next := nextMinute(time.Now()); !strings.Contains(next.String(), " m=") {
+		t.Fatal("the next look depends on the clock of the server", next)
 	}
 }
 
