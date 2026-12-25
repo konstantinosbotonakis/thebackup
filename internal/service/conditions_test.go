@@ -1,10 +1,8 @@
 package service
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -162,12 +160,9 @@ func TestConditionsQueueAndRestart(t *testing.T) {
 	tenant.state.Points = []storage.Point{{ID: q.ID}}
 	svc := &Service{tenants: map[string]*Tenant{"alice": tenant}, wake: make(chan struct{}, 1)}
 	send := func(q Request) *httptest.ResponseRecorder {
-		data, err := json.Marshal(q)
+		fields, err := json.Marshal(q)
 		testkit.Must(t, err)
-		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(data)))
-		rec := httptest.NewRecorder()
-		svc.ServeHTTP(rec, req.WithContext(context.WithValue(req.Context(), peerKey{}, uint32(0))))
-		return rec
+		return exchange(t, svc, 0, `{"Action":"`+q.Action+`","Account":"`+q.Account+`",`+string(fields[1:]))
 	}
 	result := send(q)
 	if result.Code != 428 || strings.Contains(result.Body.String(), "Unpublished") || active(tenant.view()) || len(svc.wake) != 0 {

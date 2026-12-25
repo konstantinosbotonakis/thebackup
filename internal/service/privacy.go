@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -25,7 +26,10 @@ func (s *noticeStore) snapshot() access.ProviderNotices {
 	}
 	return access.ProviderNotices{}
 }
-func (s *noticeStore) save(q Request) (Result, error) {
+
+type noticeChange struct{ Notices *access.ProviderNotices }
+
+func (s *noticeStore) save(q noticeChange) (Result, error) {
 	if q.Notices == nil {
 		return Result{}, refuse.Invalid
 	}
@@ -70,71 +74,83 @@ func (s *Service) readerIdentity(uid uint32) (account.Identity, error) {
 	}
 	return account.Identity{}, refuse.Denied
 }
-func accepts(v access.NoticeReview, q Request) bool {
-	return v.Active() && q.Approval == v.Approval && q.Agree == (v.Agreement != "") && q.AcknowledgePolicy == (v.Policy != "")
-}
 
-func (s *Service) privacyAccess(q Request, uid uint32) (Result, error) {
+// noticeReview is what one reader has to know, and when they accepted it.
+func (s *Service) noticeReview(uid uint32) (access.NoticeReview, error) {
 	p := s.notices.snapshot()
-	if q.Action == "savePrivacy" {
-		if uid != 0 {
-			return Result{}, refuse.Denied
-		}
-		return s.notices.save(q)
-	}
-	if uid == 0 {
-		if q.Action == "privacy" {
-			return result(p), nil
-		}
-		if q.Action == "acceptPrivacy" {
-			return Result{}, refuse.Denied
-		}
-		return Result{}, nil
-	}
 	if !p.Active() {
-		if q.Action == "acceptPrivacy" || q.Action == "privacy" {
-			return Result{}, refuse.Denied
-		}
-		return Result{}, nil
+		return access.NoticeReview{}, refuse.Denied
 	}
 	id, err := s.readerIdentity(uid)
 	if err != nil {
-		return Result{}, err
+		return access.NoticeReview{}, err
 	}
 	v := p.Review(id)
-	// One small receipt per Unix UID, outside the configuration vault. The
-	// fingerprint changes on account recreation even if the UID is reused.
-	path := filepath.Join(system.DataDir, "privacy-"+strconv.FormatUint(uint64(uid), 10))
+	// The fingerprint changes on account recreation even if the UID is reused.
 	var receipt access.NoticeReceipt
-	if err = system.Private(path, false); err == nil {
-		f, e := os.Open(path)
-		if e != nil {
-			return Result{}, e
-		}
-		defer f.Close()
-		if system.ReadJSON(f, &receipt) != nil || receipt.At.IsZero() || !system.Digest.MatchString(receipt.Approval) {
-			return Result{}, refuse.Invalid
-		}
-		if receipt.Approval == v.Approval {
-			v.AcceptedAt = &receipt.At
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	path := noticeReceipt(uid)
+	if err = system.Private(path, false); errors.Is(err, os.ErrNotExist) {
+		return v, nil
+	} else if err != nil {
+		return v, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return v, err
+	}
+	defer f.Close()
+	if system.ReadJSON(f, &receipt) != nil || receipt.At.IsZero() || !system.Digest.MatchString(receipt.Approval) {
+		return v, refuse.Invalid
+	}
+	if receipt.Approval == v.Approval {
+		v.AcceptedAt = &receipt.At
+	}
+	return v, nil
+}
+
+// One small receipt per Unix UID, outside the configuration vault.
+func noticeReceipt(uid uint32) string {
+	return filepath.Join(system.DataDir, "privacy-"+strconv.FormatUint(uint64(uid), 10))
+}
+
+func (s *Service) readNotices(_ context.Context, c *call, _ noInput) (Result, error) {
+	if c.uid == 0 {
+		return result(s.notices.snapshot()), nil
+	}
+	v, err := s.noticeReview(c.uid)
+	return Result{Privacy: &v}, err
+}
+
+type noticeAcceptance struct {
+	Approval                 string
+	Agree, AcknowledgePolicy bool
+}
+
+func (in noticeAcceptance) covers(v access.NoticeReview) bool {
+	return v.Active() && in.Approval == v.Approval && in.Agree == (v.Agreement != "") && in.AcknowledgePolicy == (v.Policy != "")
+}
+
+func (s *Service) acceptNotices(_ context.Context, c *call, in noticeAcceptance) (Result, error) {
+	if c.uid == 0 {
+		return Result{}, refuse.Denied
+	}
+	v, err := s.noticeReview(c.uid)
+	if err != nil {
 		return Result{}, err
 	}
-	if q.Action == "acceptPrivacy" {
-		if !accepts(v, q) || s.notices.snapshot().Revision != v.Revision {
-			return Result{}, access.StalePrivacy
-		}
-		if v.AcceptedAt == nil {
-			now := time.Now().UTC()
-			if err = system.WriteJSON(path, access.NoticeReceipt{Approval: v.Approval, At: now}); err != nil {
-				return Result{}, err
-			}
-			v.AcceptedAt = &now
-		}
+	if !in.covers(v) || s.notices.snapshot().Revision != v.Revision {
+		return Result{}, access.StalePrivacy
 	}
-	if q.Action == "privacy" || q.Action == "acceptPrivacy" || v.AcceptedAt == nil {
-		return Result{Privacy: &v}, nil
+	if v.AcceptedAt == nil {
+		now := time.Now().UTC()
+		if err = system.WriteJSON(noticeReceipt(c.uid), access.NoticeReceipt{Approval: v.Approval, At: now}); err != nil {
+			return Result{}, err
+		}
+		v.AcceptedAt = &now
 	}
-	return Result{}, nil
+	return Result{Privacy: &v}, nil
+}
+
+func (s *Service) saveNotices(_ context.Context, _ *call, in noticeChange) (Result, error) {
+	return s.notices.save(in)
 }

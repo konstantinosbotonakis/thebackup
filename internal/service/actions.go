@@ -92,8 +92,6 @@ var actions = func() map[string]action {
 	return table
 }()
 
-// dispatch is the only way to an action. Downloads, privacy notices and
-// two-step verification are answered before it, in ServeHTTP.
 func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (Result, error) {
 	a, known := actions[q.Action]
 	if a.who == administrator && uid != 0 {

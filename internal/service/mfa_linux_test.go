@@ -28,6 +28,15 @@ import (
 	"github.com/pquerna/otp/totp"
 )
 
+// labRequest has the fields that this test sends.
+type labRequest struct {
+	Action, Account, Session, ID, Path string `json:",omitempty"`
+	Target, Confirmation, Approval     string `json:",omitempty"`
+	Auth                               *mfa.Input
+	Notices                            *access.ProviderNotices
+	AcknowledgePolicy                  bool
+}
+
 // Keep synthetic keys, codes and session tokens in memory. All payloads
 // travel over pipes. A failing assertion must never print the response.
 func TestFactorLinux(t *testing.T) {
@@ -76,7 +85,7 @@ func TestFactorLinux(t *testing.T) {
 		Result
 		Security *mfa.View
 	}
-	send := func(actor, transport string, q Request, want int) reply {
+	send := func(actor, transport string, q labRequest, want int) reply {
 		t.Helper()
 		raw, err := json.Marshal(q)
 		testkit.Must(t, err)
@@ -136,11 +145,11 @@ func TestFactorLinux(t *testing.T) {
 		}
 		return result
 	}
-	list := Request{Action: "list"}
-	send("root", "", Request{Action: "backup", Account: "alice"}, 200)
+	list := labRequest{Action: "list"}
+	send("root", "", labRequest{Action: "backup", Account: "alice"}, 200)
 	snapshot := func() job.State {
 		for i := 0; i < 300; i++ {
-			st := send("alice", "", Request{Action: "status", Account: "alice"}, 200).State
+			st := send("alice", "", labRequest{Action: "status", Account: "alice"}, 200).State
 			if len(st.Jobs) > 0 && !active(*st) {
 				if st.Jobs[0].State != "Completed" {
 					t.Fatal("fixture job failed")
@@ -153,22 +162,22 @@ func TestFactorLinux(t *testing.T) {
 		return job.State{}
 	}
 	point := snapshot().Points[0].ID
-	send("alice", "", Request{Action: "download", Account: "alice", ID: point, Path: "homedir/site/index.php"}, 200)
-	fetch := Request{Action: "fetch", Account: "alice", ID: snapshot().Jobs[0].ID}
+	send("alice", "", labRequest{Action: "download", Account: "alice", ID: point, Path: "homedir/site/index.php"}, 200)
+	fetch := labRequest{Action: "fetch", Account: "alice", ID: snapshot().Jobs[0].ID}
 	send("alice", "", fetch, 200)
-	send("alice", "", Request{Action: "download", Account: "alice", ID: point, Path: "homedir/site/large.bin"}, 200)
-	large := Request{Action: "fetch", Account: "alice", ID: snapshot().Jobs[0].ID}
-	send("alice", "", Request{Action: "mfaBegin"}, 403)
+	send("alice", "", labRequest{Action: "download", Account: "alice", ID: point, Path: "homedir/site/large.bin"}, 200)
+	large := labRequest{Action: "fetch", Account: "alice", ID: snapshot().Jobs[0].ID}
+	send("alice", "", labRequest{Action: "mfaBegin"}, 403)
 	var secrets []string
 	enroll := func(actor, path, invitation string) (string, *mfa.View) {
 		t.Helper()
-		begin := send(actor, path, Request{Action: "mfaBegin", Auth: &mfa.Input{Code: invitation}}, 200).Security
+		begin := send(actor, path, labRequest{Action: "mfaBegin", Auth: &mfa.Input{Code: invitation}}, 200).Security
 		if begin.QR == "" || begin.SetupKey == "" || begin.Ticket == "" {
 			t.Fatal("missing setup details")
 		}
 		code, e := totp.GenerateCode(begin.SetupKey, time.Now())
 		testkit.Must(t, e)
-		confirm := Request{Action: "mfaConfirm", Auth: &mfa.Input{Ticket: begin.Ticket, Code: code}}
+		confirm := labRequest{Action: "mfaConfirm", Auth: &mfa.Input{Ticket: begin.Ticket, Code: code}}
 		if path != "" {
 			send(actor, "", confirm, 409)
 		}
@@ -177,30 +186,30 @@ func TestFactorLinux(t *testing.T) {
 			t.Fatal("incorrect confirmation")
 		}
 		send(actor, path, confirm, 409)
-		send(actor, path, Request{Action: "mfaUnlock", Auth: &mfa.Input{Code: code}}, 401)
+		send(actor, path, labRequest{Action: "mfaUnlock", Auth: &mfa.Input{Code: code}}, 401)
 		secrets = append(secrets, begin.SetupKey, begin.Ticket, done.Session, done.BackupCodes[0])
 		return begin.SetupKey, done
 	}
 	unlock := func(actor, path, code string, want int) *mfa.View {
 		t.Helper()
-		return send(actor, path, Request{Action: "mfaUnlock", Auth: &mfa.Input{Code: code}}, want).Security
+		return send(actor, path, labRequest{Action: "mfaUnlock", Auth: &mfa.Input{Code: code}}, want).Security
 	}
 	const web = "/cpsess101/frontend/jupiter/thebackup/index.live.pl"
 	const admin = "/cpsess102/cgi/addon_thebackup.cgi"
-	cancelled := send("root", admin, Request{Action: "mfaBegin"}, 200).Security
-	send("root", admin, Request{Action: "mfaCancel", Auth: &mfa.Input{Ticket: cancelled.Ticket}}, 200)
-	send("root", admin, Request{Action: "mfaConfirm", Auth: &mfa.Input{Ticket: cancelled.Ticket}}, 409)
+	cancelled := send("root", admin, labRequest{Action: "mfaBegin"}, 200).Security
+	send("root", admin, labRequest{Action: "mfaCancel", Auth: &mfa.Input{Ticket: cancelled.Ticket}}, 200)
+	send("root", admin, labRequest{Action: "mfaConfirm", Auth: &mfa.Input{Ticket: cancelled.Ticket}}, 409)
 	_, root := enroll("root", admin, "")
 	send("root", "", list, 428)
-	send("root", admin, Request{Action: "list", Session: root.Session}, 200)
-	send("root", "", Request{Action: "list", Session: root.Session}, 428)
+	send("root", admin, labRequest{Action: "list", Session: root.Session}, 200)
+	send("root", "", labRequest{Action: "list", Session: root.Session}, 428)
 	send("alice", "", list, 200)
-	send("alice", "", Request{Action: "mfaBegin"}, 401)
+	send("alice", "", labRequest{Action: "mfaBegin"}, 401)
 	send("stranger", "", list, 403)
 	config := func(path, key, mode string, cli bool) *mfa.View {
 		t.Helper()
-		status := send("root", path, Request{Action: "mfaStatus", Session: key}, 200).Security
-		q := Request{Action: "mfaPolicy", Session: key, Confirmation: "root", Approval: status.Approval, Auth: &mfa.Input{Mode: mode, Minutes: 15, RequireCLI: cli}}
+		status := send("root", path, labRequest{Action: "mfaStatus", Session: key}, 200).Security
+		q := labRequest{Action: "mfaPolicy", Session: key, Confirmation: "root", Approval: status.Approval, Auth: &mfa.Input{Mode: mode, Minutes: 15, RequireCLI: cli}}
 		next := send("root", path, q, 200).Security
 		if next.Mode != mode || next.Session == "" || next.Session == key {
 			t.Fatal("session not rotated")
@@ -238,24 +247,24 @@ func TestFactorLinux(t *testing.T) {
 	t.Log("PASS: single-request verification via private CLI pipe with no session token returned")
 	original := root
 	root = config(admin, root.Session, "required", false)
-	send("root", admin, Request{Action: "list", Session: original.Session}, 428)
+	send("root", admin, labRequest{Action: "list", Session: original.Session}, 428)
 	send("root", "", list, 200)
 	send("root", admin, list, 428)
-	send("root", "", Request{Action: "mfaManage"}, 428)
+	send("root", "", labRequest{Action: "mfaManage"}, 428)
 	send("alice", "", list, 428)
 	send("partner", "", list, 428)
 	send("alice", "", fetch, 428)
 	send("alice", web, fetch, 428)
-	send("alice", "", Request{Action: "privacy"}, 428)
-	send("alice", "", Request{Action: "copy", Account: "alice", ID: point, Path: "homedir"}, 428)
-	send("alice", "", Request{Action: "list", Session: root.Session}, 428)
+	send("alice", "", labRequest{Action: "privacy"}, 428)
+	send("alice", "", labRequest{Action: "copy", Account: "alice", ID: point, Path: "homedir"}, 428)
+	send("alice", "", labRequest{Action: "list", Session: root.Session}, 428)
 	t.Log("PASS: optional and required enrolment, root-only automation exception, CLI and CGI gating including ready downloads")
 	issue := func(path, key, target, action string) *mfa.View {
 		t.Helper()
-		management := send("root", path, Request{Action: "mfaManage", Session: key}, 200).Security
+		management := send("root", path, labRequest{Action: "mfaManage", Session: key}, 200).Security
 		for _, entry := range management.Targets {
 			if entry.Name == target {
-				q := Request{Action: action, Session: key, Target: target, Confirmation: target, Approval: entry.Approval}
+				q := labRequest{Action: action, Session: key, Target: target, Confirmation: target, Approval: entry.Approval}
 				return send("root", path, q, 200).Security
 			}
 		}
@@ -263,14 +272,14 @@ func TestFactorLinux(t *testing.T) {
 		return nil
 	}
 	grant := issue(admin, root.Session, "alice", "mfaInvite")
-	send("bob", web, Request{Action: "mfaBegin", Auth: &mfa.Input{Code: grant.Invitation}}, 401)
+	send("bob", web, labRequest{Action: "mfaBegin", Auth: &mfa.Input{Code: grant.Invitation}}, 401)
 	_, alice := enroll("alice", web, grant.Invitation)
-	send("alice", web, Request{Action: "list", Session: alice.Session}, 200)
-	send("alice", "/cpsess555/frontend/jupiter/thebackup/index.live.pl", Request{Action: "list", Session: alice.Session}, 428)
-	send("alice", "", Request{Action: "list", Session: alice.Session}, 428)
-	send("partner", web, Request{Action: "list", Session: alice.Session}, 428)
-	send("alice", web, Request{Action: "mfaPolicy", Session: alice.Session}, 403)
-	send("alice", web, Request{Action: "mfaManage", Session: alice.Session}, 403)
+	send("alice", web, labRequest{Action: "list", Session: alice.Session}, 200)
+	send("alice", "/cpsess555/frontend/jupiter/thebackup/index.live.pl", labRequest{Action: "list", Session: alice.Session}, 428)
+	send("alice", "", labRequest{Action: "list", Session: alice.Session}, 428)
+	send("partner", web, labRequest{Action: "list", Session: alice.Session}, 428)
+	send("alice", web, labRequest{Action: "mfaPolicy", Session: alice.Session}, 403)
+	send("alice", web, labRequest{Action: "mfaManage", Session: alice.Session}, 403)
 	fetch.Session = alice.Session
 	send("alice", web, fetch, 200)
 	// Pause a real transfer at the consumer. Revocation must also stop
@@ -301,28 +310,28 @@ func TestFactorLinux(t *testing.T) {
 	unlock("alice", "", alice.BackupCodes[0], 401)
 	fetch.Session = backup.Session
 	send("alice", "", fetch, 200)
-	send("alice", "", Request{Action: "mfaRemove", Confirmation: "alice", Session: backup.Session}, 403)
-	send("alice", "", Request{Action: "mfaLock", Session: backup.Session}, 200)
+	send("alice", "", labRequest{Action: "mfaRemove", Confirmation: "alice", Session: backup.Session}, 403)
+	send("alice", "", labRequest{Action: "mfaLock", Session: backup.Session}, 200)
 	send("alice", "", fetch, 428)
-	send("alice", "", Request{Action: "mfaBegin", Auth: &mfa.Input{Code: grant.Invitation}}, 428)
+	send("alice", "", labRequest{Action: "mfaBegin", Auth: &mfa.Input{Code: grant.Invitation}}, 428)
 	actor := issue(admin, root.Session, "partner", "mfaInvite")
 	_, partner := enroll("partner", "", actor.Invitation)
-	v := send("partner", "", Request{Action: "list", Session: partner.Session}, 200)
+	v := send("partner", "", labRequest{Action: "list", Session: partner.Session}, 200)
 	if len(v.Accounts) != 1 || v.Accounts[0].Name != "alice" {
 		t.Fatal("reseller isolation widened")
 	}
-	send("partner", "", Request{Action: "status", Account: "bob", Session: partner.Session}, 403)
+	send("partner", "", labRequest{Action: "status", Account: "bob", Session: partner.Session}, 403)
 	t.Log("PASS: setup bound to owner and browser, replay refused, reseller isolation, recovery code and immediate session revocation")
 	// An abandoned replacement flow cannot change an authenticator
 	// after its authorizing session ends.
-	replacementStart := send("partner", "", Request{Action: "mfaBegin", Session: partner.Session}, 200).Security
-	send("partner", "", Request{Action: "mfaLock", Session: partner.Session}, 200)
+	replacementStart := send("partner", "", labRequest{Action: "mfaBegin", Session: partner.Session}, 200).Security
+	send("partner", "", labRequest{Action: "mfaLock", Session: partner.Session}, 200)
 	attempted, e := totp.GenerateCode(replacementStart.SetupKey, time.Now())
 	testkit.Must(t, e)
-	send("partner", "", Request{Action: "mfaConfirm", Session: partner.Session, Auth: &mfa.Input{Ticket: replacementStart.Ticket, Code: attempted}}, 409)
+	send("partner", "", labRequest{Action: "mfaConfirm", Session: partner.Session, Auth: &mfa.Input{Ticket: replacementStart.Ticket, Code: attempted}}, 409)
 	old := unlock("partner", "", partner.BackupCodes[0], 200)
-	rotated := send("partner", "", Request{Action: "mfaCodes", Session: old.Session}, 200).Security
-	send("partner", "", Request{Action: "list", Session: old.Session}, 428)
+	rotated := send("partner", "", labRequest{Action: "mfaCodes", Session: old.Session}, 200).Security
+	send("partner", "", labRequest{Action: "list", Session: old.Session}, 428)
 	unlock("partner", "", partner.BackupCodes[1], 401)
 	unlock("partner", "", rotated.BackupCodes[0], 200)
 	t.Log("PASS: locking cancelled replacement authority, recovery-code rotation revoked prior sessions and codes")
@@ -334,7 +343,7 @@ func TestFactorLinux(t *testing.T) {
 		t.Fatal("online reset allowed")
 	}
 	// Concurrent consumers of the same single-use code cannot both log in.
-	payload, e := json.Marshal(Request{Action: "mfaUnlock", Auth: &mfa.Input{Code: original.BackupCodes[2]}})
+	payload, e := json.Marshal(labRequest{Action: "mfaUnlock", Auth: &mfa.Input{Code: original.BackupCodes[2]}})
 	testkit.Must(t, e)
 	responses := make(chan int, 4)
 	for range 4 {
@@ -363,10 +372,10 @@ func TestFactorLinux(t *testing.T) {
 	t.Log("PASS: exactly one of four concurrent submissions consumed a recovery code")
 	stop()
 	start()
-	send("root", admin, Request{Action: "list", Session: root.Session}, 428)
+	send("root", admin, labRequest{Action: "list", Session: root.Session}, 428)
 	unlock("alice", "", alice.BackupCodes[0], 401)
 	recovered := unlock("alice", "", alice.BackupCodes[1], 200)
-	send("alice", "", Request{Action: "list", Session: recovered.Session}, 200)
+	send("alice", "", labRequest{Action: "list", Session: recovered.Session}, 200)
 	for i := 0; i < 4; i++ {
 		unlock("alice", "", "not-a-code", 401)
 	}
@@ -378,9 +387,9 @@ func TestFactorLinux(t *testing.T) {
 	replacement := issue("", root.Session, "alice", "mfaInvite")
 	_, newAlice := enroll("alice", "", replacement.Invitation)
 	unlock("alice", "", alice.BackupCodes[2], 401)
-	send("alice", "", Request{Action: "list", Session: newAlice.Session}, 200)
+	send("alice", "", labRequest{Action: "list", Session: newAlice.Session}, 200)
 	testkit.Must(t, os.WriteFile("/var/cpanel/users/alice", []byte("STARTDATE=456\nOWNER=partner\n"), 0600))
-	send("alice", "", Request{Action: "list", Session: newAlice.Session}, 403)
+	send("alice", "", labRequest{Action: "list", Session: newAlice.Session}, 403)
 	testkit.Must(t, os.WriteFile("/var/cpanel/users/alice", []byte("STARTDATE=123\nOWNER=partner\n"), 0600))
 	t.Log("PASS: restart ended sessions without resetting used backup codes or failed attempts, lost-device replacement and UID reuse enforced")
 	stop()
@@ -424,28 +433,28 @@ func TestFactorLinux(t *testing.T) {
 	root = config("", root.Session, "optional", true)
 	// A user with a working device cannot be silently released by the
 	// pending-invitation cleanup action.
-	for _, entry := range send("root", "", Request{Action: "mfaManage", Session: root.Session}, 200).Security.Targets {
+	for _, entry := range send("root", "", labRequest{Action: "mfaManage", Session: root.Session}, 200).Security.Targets {
 		if entry.Name == "alice" {
-			send("root", "", Request{Action: "mfaRelease", Target: "alice", Confirmation: "alice", Session: root.Session, Approval: entry.Approval}, 403)
+			send("root", "", labRequest{Action: "mfaRelease", Target: "alice", Confirmation: "alice", Session: root.Session, Approval: entry.Approval}, 403)
 		}
 	}
 	issue("", root.Session, "bob", "mfaInvite")
 	send("bob", "", list, 428)
 	issue("", root.Session, "bob", "mfaRelease")
 	send("bob", "", list, 200)
-	send("root", "", Request{Action: "savePrivacy", Session: root.Session, Notices: &access.ProviderNotices{Policy: "Lab only."}}, 200)
+	send("root", "", labRequest{Action: "savePrivacy", Session: root.Session, Notices: &access.ProviderNotices{Policy: "Lab only."}}, 200)
 	if send("alice", "", list, 428).Security == nil {
 		t.Fatal("notices appeared before identity verification")
 	}
 	unlockOld := unlock("alice", "", newAlice.BackupCodes[0], 200)
-	notices := send("alice", "", Request{Action: "list", Session: unlockOld.Session}, 428).Privacy
+	notices := send("alice", "", labRequest{Action: "list", Session: unlockOld.Session}, 428).Privacy
 	if notices == nil || notices.Policy != "Lab only." {
 		t.Fatal("missing second access prompt")
 	}
-	send("alice", "", Request{Action: "acceptPrivacy", Session: unlockOld.Session, Approval: notices.Approval, AcknowledgePolicy: true}, 200)
-	send("alice", "", Request{Action: "list", Session: unlockOld.Session}, 200)
+	send("alice", "", labRequest{Action: "acceptPrivacy", Session: unlockOld.Session, Approval: notices.Approval, AcknowledgePolicy: true}, 200)
+	send("alice", "", labRequest{Action: "list", Session: unlockOld.Session}, 200)
 	t.Log("PASS: verified the actor first, then privacy acknowledgement before disclosing accounts")
-	send("alice", "", Request{Action: "mfaRemove", Session: unlockOld.Session, Confirmation: "alice"}, 200)
+	send("alice", "", labRequest{Action: "mfaRemove", Session: unlockOld.Session, Confirmation: "alice"}, 200)
 	send("alice", "", list, 200)
 	send("partner", "", list, 428)
 	t.Log("PASS: offline administrator recovery, optional removal, encrypted device state and no authentication material in job logs")
@@ -487,7 +496,7 @@ func TestFactorLinux(t *testing.T) {
 		t.Fatal("new host trusted an old administrator device")
 	}
 	_, root = enroll("root", admin, "")
-	send("root", admin, Request{Action: "list", Session: root.Session}, 200)
+	send("root", admin, labRequest{Action: "list", Session: root.Session}, 200)
 	t.Log("PASS: vault retained protection without authenticators and required fresh administrator setup")
 	stop()
 	testkit.Must(t, os.Chmod(filepath.Join(system.ConfigDir, mfa.File), 0644))

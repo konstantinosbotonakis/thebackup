@@ -28,7 +28,7 @@ func ServePanel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid origin", 403)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 16384)
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequest)
 	var body io.Reader = r.Body
 	switch r.Header.Get("Content-Type") {
 	case "application/json":
@@ -41,9 +41,10 @@ func ServePanel(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid form", 400)
 			return
 		}
-		q := Request{Action: "fetch", Account: r.PostForm.Get("account"), ID: r.PostForm.Get("id"), Session: r.PostForm.Get("session")}
-		if h := r.PostForm.Get("history"); h != "" {
-			q.Action, q.HistoryID, q.Target, q.Approval, q.Path = "historyDownload", h, r.PostForm.Get("copy"), r.PostForm.Get("approval"), r.PostForm.Get("path")
+		field := r.PostForm.Get
+		q := map[string]string{"Action": "fetch", "Account": field("account"), "ID": field("id"), "Session": field("session")}
+		if h := field("history"); h != "" {
+			q["Action"], q["HistoryID"], q["Target"], q["Approval"], q["Path"] = "historyDownload", h, field("copy"), field("approval"), field("path")
 		}
 		b, _ := json.Marshal(q)
 		body = bytes.NewReader(b)

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -145,8 +146,8 @@ func label(name string) string { return system.ReviewDigest(name) }
 // answerLab is one server with a customer, a neighbour, a reseller, a folder
 // and an account on hold. Every request gets a new one.
 type answerLab struct {
-	root string
-	ids  map[string]account.Identity
+	server *Service
+	ids    map[string]account.Identity
 }
 
 const labRestic = `#!/bin/sh
@@ -181,7 +182,7 @@ esac
 `
 
 func newAnswerLab(t *testing.T) *answerLab {
-	lab := &answerLab{root: t.TempDir(), ids: map[string]account.Identity{}}
+	lab := &answerLab{server: new(Service), ids: map[string]account.Identity{}}
 	for _, dir := range []string{"/usr/local/cpanel/bin", "/usr/local/thebackup", "/var/cpanel/users", "/var/cpanel/suspended", "/run/thebackup"} {
 		testkit.Must(t, os.MkdirAll(dir, 0755))
 	}
@@ -215,8 +216,9 @@ func newAnswerLab(t *testing.T) *answerLab {
 // Finished jobs of one caller, so that every undo and every review has one.
 func (lab *answerLab) finished(t *testing.T, work, owner string, uid uint32, grant string) []job.Job {
 	var jobs []job.Job
+	when := time.Now().Add(-time.Minute).Truncate(time.Minute)
 	add := func(kind string, j job.Job, files ...string) {
-		j.ID, j.UID, j.Grant, j.State, j.Finished = label(kind+owner), uid, grant, "Completed", time.Now().Add(-time.Minute)
+		j.ID, j.UID, j.Grant, j.State, j.Finished = label(kind+owner), uid, grant, "Completed", when
 		if j.Point == "" {
 			j.Point = label("point")
 		}
@@ -251,8 +253,8 @@ func (lab *answerLab) finished(t *testing.T, work, owner string, uid uint32, gra
 	return jobs
 }
 
-// service builds the server again. mode names what differs from a plain one.
-func (lab *answerLab) service(t *testing.T, mode string) *Service {
+// prepare builds the server again. mode names what differs from a plain one.
+func (lab *answerLab) prepare(t *testing.T, mode string) {
 	for _, dir := range []string{system.ConfigDir, system.DataDir} {
 		left, err := os.ReadDir(dir)
 		testkit.Must(t, err)
@@ -267,7 +269,8 @@ func (lab *answerLab) service(t *testing.T, mode string) *Service {
 		t.Fatal(err)
 	}
 	testkit.Must(t, os.WriteFile(system.ConfigDir+"/destinations", []byte(`{"offsite":"sftp:lab:/backups"}`), 0600))
-	s := &Service{deleted: deletedStore{wake: make(chan struct{}, 1)}, newAccounts: newAccountStore{wake: make(chan struct{}, 1)}, limits: plan.QueueLimits{Workers: 2, BackupWorkers: 2},
+	s := lab.server
+	*s = Service{deleted: deletedStore{wake: make(chan struct{}, 1)}, newAccounts: newAccountStore{wake: make(chan struct{}, 1)}, limits: plan.QueueLimits{Workers: 2, BackupWorkers: 2},
 		vaultWake: make(chan struct{}, 1), tenants: map[string]*Tenant{}, wake: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
 	policy := mfa.DefaultFactorPolicy()
 	if mode == "two-step" {
@@ -352,7 +355,6 @@ func (lab *answerLab) service(t *testing.T, mode string) *Service {
 		delete(s.tenants, "carol")
 		s.pilot = pilotAccounts{"alice": lab.ids["alice"], "bob": lab.ids["bob"]}
 	}
-	return s
 }
 
 var randomToken = regexp.MustCompile(`[0-9a-f]{64}|[0-9a-f]{32}`)
@@ -416,9 +418,11 @@ func TestAnswers(t *testing.T) {
 		uids[name] = lab.ids[name].UID
 	}
 
-	var current *Service
 	var caller uint32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { answerAs(current, caller, w, r) }))
+	entry := entryOf(t, lab.server)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		entry.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), peerKey{}, caller)))
+	}))
 	defer server.Close()
 	var out strings.Builder
 	full := io.Discard
@@ -442,7 +446,8 @@ func TestAnswers(t *testing.T) {
 			}
 		}
 		for _, name := range callers {
-			current, caller = lab.service(t, mode), uids[name]
+			lab.prepare(t, mode)
+			caller = uids[name]
 			resp, err := sendTo(t, server.URL, request, transport)
 			line := ""
 			if err != nil {

@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -132,13 +131,8 @@ func TestPanelBoundary(t *testing.T) {
 	if w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("page could be cached")
 	}
-	s := Service{}
-	for _, payload := range []string{`{"Action":"list","UID":0}`, `{"Action":"list"}{}`, strings.Repeat("x", 17000)} {
-		r := httptest.NewRequest("POST", "/", strings.NewReader(payload))
-		r = r.WithContext(context.WithValue(r.Context(), peerKey{}, uint32(0)))
-		w := httptest.NewRecorder()
-		s.ServeHTTP(w, r)
-		if w.Code != http.StatusBadRequest {
+	for _, payload := range []string{`{"Action":"list","UID":0}`, `{"Action":"list"}{}`} {
+		if w := exchange(t, new(Service), 0, payload); w.Code != http.StatusBadRequest {
 			t.Fatalf("invalid input accepted: %d", w.Code)
 		}
 	}

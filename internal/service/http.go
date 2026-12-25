@@ -2,145 +2,182 @@ package service
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"mime"
 	"net/http"
 	"os"
-	"time"
+	"path"
 
 	"thebackup/internal/access"
 	"thebackup/internal/mfa"
 	"thebackup/internal/refuse"
 	"thebackup/internal/storage"
-	"thebackup/internal/system"
+
+	"go.laravel.com/web"
+)
+
+const maxRequest = 16 << 10
+
+// Call puts what a page or the command line says about itself into these.
+const (
+	panelHeader   = "X-TheBackup-Panel"
+	sessionHeader = "X-TheBackup-Session"
+)
+
+var (
+	noEntry     = refuse.New(http.StatusForbidden, "Access denied")
+	unreadable  = refuse.New(http.StatusBadRequest, "Invalid request")
+	wrongClient = refuse.New(http.StatusBadRequest, "Invalid client")
+	noDownload  = refuse.New(http.StatusNotFound, "Download unavailable")
+	hidden      = refuse.New(http.StatusInternalServerError, "Operation unavailable. Check the service log.")
 )
 
 type peerKey struct{}
+type callKey struct{}
 
-func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	uid, ok := r.Context().Value(peerKey{}).(uint32)
-	if !ok || r.Method != "POST" || r.URL.Path != "/" {
-		http.Error(w, "Access denied", 403)
-		return
+// call is one request on its way to its handler. The entrance knows the Linux
+// user and the headers. The middleware adds what it finds out.
+type call struct {
+	uid             uint32
+	panel, session  string
+	body            []byte
+	unread          error // The body did not arrive or is too large.
+	action, account string
+	common          common
+	client          string       // The panel, or "cli".
+	lease           *mfa.Session // The two-step session that covers this request.
+	tenant          *Tenant
+	role, grant     string
+}
+
+// common are the fields that belong to no single action.
+type common struct {
+	Auth       *mfa.Input                  // A code of the two-step verification.
+	Enqueue    bool                        // Also wait behind other work.
+	Acceptance *access.ConditionAcceptance // The accepted restore conditions.
+}
+
+func callOf(r *web.Request) *call { return r.Value(callKey{}).(*call) }
+
+// handler answers every request on the socket. The framework finds the route
+// and runs the middleware. It writes no log and no page of its own.
+func (s *Service) handler() (http.Handler, error) {
+	routes, err := s.routes().router.Handler()
+	if err != nil {
+		return nil, err
 	}
-	var q Request
-	if err := system.ReadJSON(http.MaxBytesReader(w, r.Body, 16384), &q); err != nil {
-		http.Error(w, "Invalid request", 400)
-		return
-	}
-	if s.pilot != nil && !s.pilot.permits(uid, q) {
-		http.Error(w, "This pilot covers only its own accounts and a shorter list of actions.", 403)
-		return
-	}
-	// Authentication covers both transports, notices and download forms.
-	client := "cli"
-	if id := r.Header.Get("X-TheBackup-Panel"); id != "" {
-		if !system.Digest.MatchString(id) {
-			http.Error(w, "Invalid client", 400)
+	return entrance(&web.Kernel{Handler: routes, Errors: web.Errors{Render: lastResort}, Logger: slog.New(slog.DiscardHandler)}), nil
+}
+
+// entrance passes on the path, the Linux user, the headers of Call and a
+// limited body, and nothing else of what a local program can send.
+func entrance(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		uid, known := r.Context().Value(peerKey{}).(uint32)
+		// Every action has one address. The framework would forgive a slash too many.
+		if address := r.URL.EscapedPath(); !known || r.Method != http.MethodPost || path.Clean(address) != address {
+			http.Error(w, "Access denied", http.StatusForbidden)
 			return
 		}
-		client = id
+		c := &call{uid: uid, panel: r.Header.Get(panelHeader), session: r.Header.Get(sessionHeader)}
+		c.body, c.unread = io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequest))
+		r = r.WithContext(context.WithValue(r.Context(), callKey{}, c))
+		r.Header, r.Body, r.ContentLength = http.Header{}, http.NoBody, 0
+		next.ServeHTTP(unnumbered{w}, r)
+	})
+}
+
+// unnumbered leaves out the number that the framework gives to every request.
+type unnumbered struct{ http.ResponseWriter }
+
+func (w unnumbered) WriteHeader(status int) {
+	w.Header().Del(web.RequestIDHeader)
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w unnumbered) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// ReadFrom keeps the direct way from a file to the connection.
+func (w unnumbered) ReadFrom(src io.Reader) (int64, error) { return io.Copy(w.ResponseWriter, src) }
+
+// lastResort answers what no handler could: a path without a route, or a
+// fault in the program.
+func lastResort(r *web.Request, err error) *web.Response {
+	c := callOf(r)
+	if fault, ok := errors.AsType[*web.PanicError](err); ok {
+		log.Printf("%s for %s stopped by an internal fault: %v\n%s", c.action, cmp.Or(c.account, "the server"), fault.Value, fault.Stack)
+		return c.refused(hidden)
 	}
-	auth, lease, err := s.factorAccess(q, uid, client, time.Now())
-	if auth == nil && lease != nil && q.Auth != nil {
-		defer s.factors.end(lease)
+	return c.refused(noEntry)
+}
+
+func answer(status int, kind string, body []byte) *web.Response {
+	return &web.Response{Status: status, Header: http.Header{"Content-Type": {kind}}, Body: append(body, '\n')}
+}
+
+func (c *call) encoded(status int, v any) *web.Response {
+	body, err := json.Marshal(v)
+	if err != nil {
+		return c.refused(err)
 	}
-	q.Auth, q.Session, q.lease = nil, "", lease
-	if err == nil && auth != nil {
-		w.Header().Set("Content-Type", "application/json")
-		if auth.Challenge {
-			w.WriteHeader(http.StatusPreconditionRequired)
-		}
-		json.NewEncoder(w).Encode(struct{ Security *mfa.View }{auth})
-		return
+	return answer(status, "application/json", body)
+}
+
+func (c *call) reply(res Result) *web.Response {
+	if c.tenant != nil {
+		res.Account = c.tenant.repo.Name
 	}
-	var res Result
-	if err == nil {
-		res, err = s.privacyAccess(q, uid)
+	if c.lease != nil {
+		res.SessionExpires = &c.lease.Expires
 	}
-	if err == nil && res.Privacy == nil && (q.Action == "fetch" || q.Action == "historyDownload") {
-		t := s.registry()[q.Account]
-		if t == nil || t.storageRepo().Role(uid) == "" {
-			http.Error(w, "Access denied", 403)
-			return
-		}
-		grant := t.grantStamp(uid)
-		var file *os.File
-		var name string
-		if q.Action == "historyDownload" {
-			if uid != 0 {
-				http.Error(w, "Access denied", 403)
-				return
-			}
-			_, file, name, err = s.historyRead(r.Context(), t, q, uid)
-		} else {
-			file, name, err = t.download(q.ID, uid, time.Now())
-		}
-		if err != nil {
-			http.Error(w, "Download unavailable", 404)
-			return
-		}
-		defer file.Close()
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
-		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
-		if info, err := file.Stat(); err == nil {
-			w.Header().Set("Content-Length", fmt.Sprint(info.Size()))
-		}
-		var payload io.Reader = file
-		if uid != 0 {
-			payload = &accountReader{source: file, tenant: t, uid: uid, stamp: grant}
-		}
-		if lease != nil {
-			payload = mfa.ProtectedStream{Source: payload, Lease: lease}
-		}
+	return c.encoded(http.StatusOK, res)
+}
+
+// refused shows the text of an error that a person can act on. Any other
+// error is a fault and only goes to the service log.
+func (c *call) refused(err error) *web.Response {
+	switch known := err.(type) {
+	case *access.ConditionReview:
+		return c.encoded(http.StatusPreconditionRequired, known)
+	case *storage.LocationFailure:
+		return answer(http.StatusBadRequest, "text/plain; charset=utf-8", []byte(known.Error()))
+	case *refuse.Refusal:
+		return answer(known.Status, "text/plain; charset=utf-8", []byte(known.Text))
+	}
+	log.Printf("%s for %s: %v", c.action, cmp.Or(c.account, "the server"), err)
+	return c.refused(hidden)
+}
+
+// send streams a file. It stops when the right to the file or the two-step
+// session ends.
+func (c *call) send(r *web.Request, file *os.File, name string) *web.Response {
+	r.AfterResponse(func() { file.Close() })
+	var payload io.Reader = file
+	if c.uid != 0 {
+		payload = &accountReader{source: file, tenant: c.tenant, uid: c.uid, stamp: c.grant}
+	}
+	if c.lease != nil {
+		payload = mfa.ProtectedStream{Source: payload, Lease: c.lease}
+	}
+	res := web.WrapHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
 		if _, err := io.Copy(w, payload); err != nil {
 			log.Print("download interrupted")
 		}
-		return
+	}))(r)
+	res.WithHeader("Content-Type", "application/octet-stream")
+	res.WithHeader("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	res.WithHeader("Content-Security-Policy", "sandbox; default-src 'none'")
+	if info, err := file.Stat(); err == nil {
+		res.WithHeader("Content-Length", fmt.Sprint(info.Size()))
 	}
-	if err == nil && res.Privacy == nil {
-		res, err = s.dispatch(r.Context(), q, uid)
-	}
-	if lease != nil && !lease.Live(time.Now()) {
-		http.Error(w, "Session ended. Refresh to continue.", 403)
-		return
-	}
-	if err != nil {
-		if review, ok := err.(*access.ConditionReview); ok {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusPreconditionRequired)
-			json.NewEncoder(w).Encode(review)
-			return
-		}
-		if failure, ok := err.(*storage.LocationFailure); ok {
-			http.Error(w, failure.Error(), 400)
-			return
-		}
-		if known, ok := err.(*refuse.Refusal); ok {
-			http.Error(w, known.Text, known.Status)
-			return
-		}
-		http.Error(w, "Operation unavailable. Check the service log.", 500)
-		log.Printf("%s for %s: %v", q.Action, cmp.Or(q.Account, "the server"), err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	if lease != nil {
-		res.SessionExpires = &lease.Expires
-	}
-	if q.Action == "list" && s.factors != nil {
-		s.factors.mu.Lock()
-		res.SecurityEnabled = s.factors.policy.Mode != "off"
-		s.factors.mu.Unlock()
-	}
-	if res.Privacy != nil && q.Action != "acceptPrivacy" && q.Action != "privacy" && q.Action != "savePrivacy" {
-		w.WriteHeader(http.StatusPreconditionRequired)
-	}
-	json.NewEncoder(w).Encode(res)
+	return res
 }

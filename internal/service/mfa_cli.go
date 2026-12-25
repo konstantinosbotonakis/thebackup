@@ -10,7 +10,6 @@ import (
 
 	"thebackup/internal/mfa"
 	"thebackup/internal/refuse"
-	"thebackup/internal/system"
 )
 
 func ControlBody(args []string) (io.Reader, error) {
@@ -22,12 +21,14 @@ func ControlBody(args []string) (io.Reader, error) {
 	if !interactive && !pipe {
 		return nil, refuse.Invalid
 	}
-	raw, err := io.ReadAll(io.LimitReader(os.Stdin, 16385))
-	if err != nil || len(raw) > 16384 {
+	raw, err := io.ReadAll(io.LimitReader(os.Stdin, maxRequest+1))
+	if err != nil || len(raw) > maxRequest {
 		return nil, refuse.Invalid
 	}
-	var q Request
-	if system.ReadJSON(bytes.NewReader(raw), &q) != nil || strings.HasPrefix(q.Action, "mfa") || q.Auth != nil || q.Session != "" {
+	// Find a mistake before the person types a code that works only once.
+	q, rest := address(raw)
+	var own common
+	if new(Service).routes().check(rest) != nil || json.Unmarshal(rest, &own) != nil || q.Action == "" || strings.HasPrefix(q.Action, "mfa") || own.Auth != nil || q.Session != "" {
 		return nil, refuse.Invalid
 	}
 	var code []byte
@@ -56,7 +57,7 @@ func ControlBody(args []string) (io.Reader, error) {
 		}
 	}
 	var body map[string]json.RawMessage
-	if q.Action == "" || json.Unmarshal(raw, &body) != nil {
+	if json.Unmarshal(raw, &body) != nil {
 		return nil, refuse.Invalid
 	}
 	body["Auth"], err = json.Marshal(mfa.Input{Code: string(code)})

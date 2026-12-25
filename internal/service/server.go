@@ -193,8 +193,12 @@ func Serve(ctx context.Context, pilots []string) error {
 	if err = os.Chmod(system.Socket, 0666); err != nil {
 		return err
 	}
+	handler, err := svc.handler()
+	if err != nil {
+		return err
+	}
 	guests := &fairListener{UnixListener: listener, users: map[uint32]int{}}
-	server := newServer(&svc)
+	server := newServer(handler)
 	run, stop := context.WithCancel(ctx)
 	defer stop()
 	done := make(chan struct{})

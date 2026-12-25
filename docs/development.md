@@ -4,7 +4,7 @@ Build TheBackup, test it and find your way in the code.
 
 ## Build and test
 
-You need Go 1.26.12 or newer, Bash, Perl, Node.js for the JavaScript syntax check and Docker for the Linux tests. The pages of the panel are part of the program, and no npm packages are needed.
+You need Go 1.27.5 or newer, Bash, Perl, Node.js for the JavaScript syntax check and Docker for the Linux tests. The pages of the panel are part of the program, and no npm packages are needed.
 
 ```sh
 bash packaging/build.sh          # the complete package, in dist

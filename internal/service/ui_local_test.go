@@ -1,8 +1,6 @@
 package service
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -57,26 +55,21 @@ func TestInteractivePanel(t *testing.T) {
 			http.Error(w, "Invalid request", 403)
 			return
 		}
-		var q Request
-		if err := system.ReadJSON(http.MaxBytesReader(w, req.Body, 16384), &q); err != nil {
-			http.Error(w, "Invalid request", 400)
-			return
-		}
-		switch q.Action {
-		case "discover":
-			json.NewEncoder(w).Encode(Result{Candidates: []Candidate{{Name: "labaccount", Reseller: "labpartner"}}, Destinations: []Destination{{"local", "LOCAL"}, {"archive", "SFTP"}}})
-			return
-		case "enrol":
-			http.Error(w, "Enrolment is disabled in this browser fixture.", 403)
-			return
-		}
-		body, err := json.Marshal(q)
+		data, err := io.ReadAll(http.MaxBytesReader(w, req.Body, maxRequest))
 		if err != nil {
 			http.Error(w, "Invalid request", 400)
 			return
 		}
-		req.Body = io.NopCloser(bytes.NewReader(body))
-		svc.ServeHTTP(w, req.WithContext(context.WithValue(req.Context(), peerKey{}, uint32(0))))
+		switch to, _ := address(data); to.Action {
+		case "discover":
+			json.NewEncoder(w).Encode(Result{Candidates: []Candidate{{Name: "labaccount", Reseller: "labpartner"}}, Destinations: []Destination{{"local", "LOCAL"}, {"archive", "SFTP"}}})
+		case "enrol":
+			http.Error(w, "Enrolment is disabled in this browser fixture.", 403)
+		default:
+			req, err := message(req.Context(), data, "")
+			testkit.Must(t, err)
+			answerAs(t, &svc, 0, w, req)
+		}
 	}))
 	defer server.Close()
 	fmt.Println(server.URL)

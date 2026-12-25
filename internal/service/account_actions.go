@@ -19,14 +19,19 @@ import (
 	"thebackup/internal/system"
 )
 
-// Let one overlapping preview wait without consuming a server-wide reader slot.
-func (t *Tenant) beginRead(ctx context.Context, action string) bool {
+// startRead takes the only place for reading the backups of this account.
+func (t *Tenant) startRead() bool {
 	select {
 	case t.browsing <- struct{}{}:
 		return true
 	default:
+		return false
 	}
-	if !slices.Contains([]string{"zones", "dnsReview", "cronReview", "sslSites", "sslReview", "databaseSwapReview", "databaseUndoReview", "databaseUsers", "dbUserUndoReview", "dbUserReview", "ftpReview", "mailboxReview", "routingReview", "routingUndoReview", "forwardReview", "forwardUndoReview"}, action) || !t.previewWaiting.CompareAndSwap(false, true) {
+}
+
+// awaitRead lets one overlapping preview wait without a server-wide place.
+func (t *Tenant) awaitRead(ctx context.Context) bool {
+	if !t.previewWaiting.CompareAndSwap(false, true) {
 		return false
 	}
 	defer t.previewWaiting.Store(false)
@@ -37,6 +42,11 @@ func (t *Tenant) beginRead(ctx context.Context, action string) bool {
 	case <-time.After(8 * time.Second):
 	}
 	return false
+}
+
+func (t *Tenant) beginRead(ctx context.Context, action string) bool {
+	waits := []string{"zones", "dnsReview", "cronReview", "sslSites", "sslReview", "databaseSwapReview", "databaseUndoReview", "databaseUsers", "dbUserUndoReview", "dbUserReview", "ftpReview", "mailboxReview", "routingReview", "routingUndoReview", "forwardReview", "forwardUndoReview"}
+	return t.startRead() || slices.Contains(waits, action) && t.awaitRead(ctx)
 }
 
 // accountAction runs an action that belongs to one account. The caller must be

@@ -3,7 +3,7 @@
 # need the backup engine run when TEST_RESTIC points to restic 0.20.0.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-wrong=$(gofmt -l main.go internal panel)
+wrong=$("$(go env GOROOT)/bin/gofmt" -l main.go internal panel)
 [[ -z $wrong ]] || { printf 'Run gofmt -w on:\n%s\n' "$wrong" >&2;exit 1; }
 go vet ./...
 GOOS=linux go vet ./...
