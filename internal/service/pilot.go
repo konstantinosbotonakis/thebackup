@@ -11,6 +11,17 @@ import (
 // identity to check here, so only the administrator reaches it.
 type pilotAccounts map[string]account.Identity
 
+// pilotScope says who may ask for an action in pilot mode. The administrator
+// can set the schedule, the storage and the recovery vault of these accounts.
+// An account itself has a shorter list.
+type pilotScope uint8
+
+const (
+	outsidePilot pilotScope = iota
+	pilotRoot
+	pilotEverybody
+)
+
 // beyondPilot are the fields that lead to other accounts or earlier ones.
 type beyondPilot struct {
 	LockSet, HistoryID string
@@ -20,9 +31,9 @@ type beyondPilot struct {
 // Check the original identity on every request, including downloads, before
 // consulting the account state. The administrator reaches every pilot account,
 // an account only itself.
-func (p pilotAccounts) permits(c *call) bool {
+func (p pilotAccounts) permits(c *call, scope pilotScope) bool {
 	var q beyondPilot
-	if json.Unmarshal(c.body, &q) != nil || q.LockSet != "" || q.HistoryID != "" || len(q.Targets) > 0 {
+	if scope == outsidePilot || json.Unmarshal(c.body, &q) != nil || q.LockSet != "" || q.HistoryID != "" || len(q.Targets) > 0 {
 		return false
 	}
 	reached := false
@@ -38,17 +49,5 @@ func (p pilotAccounts) permits(c *call) bool {
 	if !reached {
 		return false
 	}
-	// The root administrator can also set the schedule, retention, storage
-	// and recovery vault of these accounts. An account itself keeps the shorter list below.
-	if c.uid == 0 {
-		switch c.action {
-		case "policy", "queuePolicy", "sync", "compact", "copyPoints", "storage", "storageCapacity", "checkStorage", "saveStorage", "removeStorage", "attachStorage", "encryptStorage", "findAccounts", "readFound", "bringBack", "probeLocation", "saveLocation", "removeLocation", "vaultStatus", "vaultSchedule", "vaultBackup":
-			return true
-		}
-	}
-	switch c.action {
-	case "list", "status", "browse", "compare", "backup", "index", "check", "copy", "download", "downloadArchive", "fetch", "cancel", "annotate", "queue", "recentJobs", "monitoring", "pauseJob", "resumeJob", "priority", "activityRetention", "orphanRules", "mfaStatus", "mfaManage", "mfaUnlock", "mfaLock":
-		return true
-	}
-	return false
+	return scope == pilotEverybody || scope == pilotRoot && c.uid == 0
 }

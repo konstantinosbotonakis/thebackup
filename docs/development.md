@@ -112,7 +112,19 @@ A separate drill uses two containers. Only the test repositories and a separatel
 
 Outside `internal`, `panel` holds the pages with their texts, `packaging` the installer and `tests` the container tests.
 
-A request arrives in `internal/service/http.go` and goes through one table in `actions.go`, which lists all actions and who may use them. `actions_test.go` repeats the list for customers, so no action opens to them by accident. `queue.go`, `execution.go` and `fairness.go` decide which job runs next, how it runs, and the limits between accounts.
+The service answers on a local socket and uses the router of [Laravel Go](https://laravel.com/go) for it, only as a library. There is no database, no session and no page of the framework. A request takes this way:
+
+1. `serve.go` belongs to the program that asks, which is a page or `thebackup ctl`. It takes the action, the account and the session out of the JSON and sends the rest to an address such as `/accounts/alice/restoreDNS`.
+2. `http.go` is the entrance. Any program on the server can connect, so only the address, two headers and the Linux user of the connection count.
+3. `routes.go` lists every action, in groups by topic. The group says who may ask and which steps come first.
+4. `middleware.go` holds these steps: the limits of a pilot, two-step verification, privacy notices, the account with the rights of the caller, and the few places for reading backups.
+5. A small handler does the work. Its input type names exactly the fields that the action uses. Handlers are next to the code of their topic, or in a file such as `dns_routes.go`.
+
+To add an action, write its handler and one line in `routes.go`. Work for the queue goes through `queue` in `queue_routes.go`. It checks the account and the rights once more under its lock, asks for the restore conditions and saves the job. `actions_test.go` repeats the lists of actions, so that none opens to customers by accident, and checks that the pages only send known fields.
+
+`answers_test.go` compares thousands of answers with `testdata/answers.txt`: every action for the administrator, a customer, a reseller, a neighbour and a stranger. Run it with `bash tests/linux.sh answers`. The file changes only when a right, a status or a text is meant to change.
+
+`queue.go`, `execution.go` and `fairness.go` decide which job runs next, how it runs, and the limits between accounts.
 
 ## Languages
 

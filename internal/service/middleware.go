@@ -37,9 +37,14 @@ func (t *table) read(r *web.Request, next web.Next) *web.Response {
 }
 
 // known applies the limits of a pilot and tells the pages from the command line.
-func (s *Service) known(r *web.Request, next web.Next) *web.Response {
-	c := callOf(r)
-	if s.pilot != nil && !s.pilot.permits(c) {
+type known struct {
+	service *Service
+	table   *table
+}
+
+func (m known) Handle(r *web.Request, next web.Next) *web.Response {
+	c, pilot := callOf(r), m.service.pilot
+	if a := m.table.actions[c.action]; pilot != nil && (a == nil || !pilot.permits(c, a.pilot)) {
 		return c.refused(pilotLimits)
 	}
 	if c.client = "cli"; c.panel != "" {
@@ -141,6 +146,31 @@ func mayBrowse(r *web.Request, next web.Next) *web.Response {
 		return c.refused(refuse.Denied)
 	}
 	return next(r)
+}
+
+// startRead takes the only place for reading the backups of this account.
+func (t *Tenant) startRead() bool {
+	select {
+	case t.browsing <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+// awaitRead lets one overlapping preview wait without a server-wide place.
+func (t *Tenant) awaitRead(ctx context.Context) bool {
+	if !t.previewWaiting.CompareAndSwap(false, true) {
+		return false
+	}
+	defer t.previewWaiting.Store(false)
+	select {
+	case t.browsing <- struct{}{}:
+		return true
+	case <-ctx.Done():
+	case <-time.After(8 * time.Second):
+	}
+	return false
 }
 
 // reading takes one of the few places for work that opens a backup. One

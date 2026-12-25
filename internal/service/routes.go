@@ -1,3 +1,5 @@
+// Package service answers the pages and the command line, and runs the queue.
+// Everything that a person can ask for is listed in this file.
 package service
 
 import (
@@ -26,7 +28,7 @@ func (s *Service) routes() *table {
 	t := &table{router: routing.New(), actions: map[string]*action{}, fields: map[string]reflect.StructField{}}
 	step := func(run web.MiddlewareFunc) web.Middleware { return run }
 	// A request may last as long as its work. The server has its own limits.
-	all := group{t, t.router.Timeout(0)}.with(step(t.read), step(s.known))
+	all := group{t, t.router.Timeout(0)}.with(step(t.read), known{s, t})
 	verified := all.with(step(s.verified))
 	informed := verified.with(step(s.informed))
 	admin := informed.with(step(onlyAdministrator))
@@ -50,16 +52,16 @@ func (s *Service) routes() *table {
 // securityRoutes come before everything else: first the two-step
 // verification, then the privacy notices.
 func (s *Service) securityRoutes(all, verified group) {
-	all.factor(s, "mfaStatus", s.factorStatus)
-	all.factor(s, "mfaLock", s.lockFactor)
-	all.factor(s, "mfaUnlock", s.unlockFactor)
+	all.factor(s, "mfaStatus", s.factorStatus).inPilot(pilotEverybody)
+	all.factor(s, "mfaLock", s.lockFactor).inPilot(pilotEverybody)
+	all.factor(s, "mfaUnlock", s.unlockFactor).inPilot(pilotEverybody)
 	all.factor(s, "mfaBegin", s.beginFactor)
 	all.factor(s, "mfaCancel", s.cancelFactor)
 	all.factor(s, "mfaConfirm", s.confirmFactor)
 	all.factor(s, "mfaPolicy", justVerified(s.saveFactorPolicy))
 	all.factor(s, "mfaCodes", justVerified(s.newFactorCodes))
 	all.factor(s, "mfaRemove", justVerified(s.removeFactor))
-	all.factor(s, "mfaManage", justVerified(s.listFactors))
+	all.factor(s, "mfaManage", justVerified(s.listFactors)).inPilot(pilotEverybody)
 	all.factor(s, "mfaInvite", justVerified(s.inviteFactor))
 	all.factor(s, "mfaRelease", justVerified(s.releaseFactor))
 	all.factor(s, "mfaSignOut", justVerified(s.signOutFactor))
@@ -71,8 +73,8 @@ func (s *Service) securityRoutes(all, verified group) {
 
 // serverRoutes concern the whole server or several accounts.
 func (s *Service) serverRoutes(everybody, admin group) {
-	everybody.post("list", s.listAccounts)
-	everybody.download("fetch", s.fetch)
+	everybody.post("list", s.listAccounts).inPilot(pilotEverybody)
+	everybody.download("fetch", s.fetch).inPilot(pilotEverybody)
 	everybody.download("historyDownload", s.downloadHistory) // Refuses everybody but the administrator.
 
 	// Which accounts have backups.
@@ -85,13 +87,13 @@ func (s *Service) serverRoutes(everybody, admin group) {
 	admin.post("enrol", s.enrolAccount)
 
 	// Settings of the server.
-	admin.post("queue", s.showQueue)
+	admin.post("queue", s.showQueue).inPilot(pilotEverybody)
 	admin.post("queueLimits", s.saveLimits)
-	admin.post("recentJobs", s.recentJobs)
-	admin.post("activityRetention", s.showActivityRule)
+	admin.post("recentJobs", s.recentJobs).inPilot(pilotEverybody)
+	admin.post("activityRetention", s.showActivityRule).inPilot(pilotEverybody)
 	admin.post("previewActivityRetention", s.previewActivityRule)
 	admin.post("saveActivityRetention", s.saveActivityRule)
-	admin.post("monitoring", s.showMonitoring)
+	admin.post("monitoring", s.showMonitoring).inPilot(pilotEverybody)
 	admin.post("saveMonitorDelivery", s.saveMonitorDelivery)
 	admin.post("hooks", s.showHooks)
 	admin.post("saveHook", s.changeHooks(saveHook))
@@ -100,9 +102,9 @@ func (s *Service) serverRoutes(everybody, admin group) {
 	admin.post("restoreConditions", s.showConditions)
 	admin.post("saveCondition", s.changeCondition(false))
 	admin.post("removeCondition", s.changeCondition(true))
-	admin.post("vaultStatus", s.showVault)
-	admin.post("vaultSchedule", s.scheduleVault)
-	admin.post("vaultBackup", s.backupVault)
+	admin.post("vaultStatus", s.showVault).inPilot(pilotRoot)
+	admin.post("vaultSchedule", s.scheduleVault).inPilot(pilotRoot)
+	admin.post("vaultBackup", s.backupVault).inPilot(pilotRoot)
 	admin.post("resellerDefaults", s.showResellerDefaults)
 	admin.post("saveResellerDefaults", s.saveResellerDefaults)
 	admin.post("resellerPermissions", s.showReseller)
@@ -128,21 +130,21 @@ func (s *Service) serverRoutes(everybody, admin group) {
 	admin.post("removeAccountFilter", s.removeFilter)
 
 	// Storage places, and accounts that come back from them.
-	admin.post("storage", s.showStorage)
-	admin.post("storageCapacity", s.measureStorage)
-	admin.post("saveStorage", s.changeStorage(s.saveProfile))
-	admin.post("removeStorage", s.changeStorage(s.removeProfile))
-	admin.post("probeLocation", s.probeLocation)
-	admin.post("saveLocation", s.addLocation)
-	admin.post("removeLocation", s.forgetLocation)
-	admin.post("attachStorage", s.attachStorage)
-	admin.post("encryptStorage", s.changeEncryption)
-	admin.post("checkStorage", s.checkStorage)
-	admin.post("copyPoints", s.copyPoints)
+	admin.post("storage", s.showStorage).inPilot(pilotRoot)
+	admin.post("storageCapacity", s.measureStorage).inPilot(pilotRoot)
+	admin.post("saveStorage", s.changeStorage(s.saveProfile)).inPilot(pilotRoot)
+	admin.post("removeStorage", s.changeStorage(s.removeProfile)).inPilot(pilotRoot)
+	admin.post("probeLocation", s.probeLocation).inPilot(pilotRoot)
+	admin.post("saveLocation", s.addLocation).inPilot(pilotRoot)
+	admin.post("removeLocation", s.forgetLocation).inPilot(pilotRoot)
+	admin.post("attachStorage", s.attachStorage).inPilot(pilotRoot)
+	admin.post("encryptStorage", s.changeEncryption).inPilot(pilotRoot)
+	admin.post("checkStorage", s.checkStorage).inPilot(pilotRoot)
+	admin.post("copyPoints", s.copyPoints).inPilot(pilotRoot)
 	admin.post("lockedSets", s.showLockedSets)
-	admin.post("findAccounts", s.listFound)
-	admin.post("readFound", s.showFound)
-	admin.post("bringBack", s.returnAccount)
+	admin.post("findAccounts", s.listFound).inPilot(pilotRoot)
+	admin.post("readFound", s.showFound).inPilot(pilotRoot)
+	admin.post("bringBack", s.returnAccount).inPilot(pilotRoot)
 
 	// Accounts that are gone, and earlier ones with the same name.
 	admin.post("deletedAccounts", s.showDeleted)
@@ -150,7 +152,7 @@ func (s *Service) serverRoutes(everybody, admin group) {
 	admin.post("keepDeleted", s.changeDeleted(s.keepDeleted))
 	admin.post("releaseDeleted", s.changeDeleted(s.releaseDeleted))
 	admin.post("removeDeleted", s.changeDeleted(s.removeDeleted))
-	admin.post("orphanRules", s.showOrphanRules)
+	admin.post("orphanRules", s.showOrphanRules).inPilot(pilotEverybody)
 	admin.post("previewOrphan", s.previewOrphan)
 	admin.post("saveOrphan", s.saveOrphan)
 	admin.post("pauseOrphan", s.pauseOrphan)
@@ -172,37 +174,37 @@ func (s *Service) accountRoutes(owner, admin group) {
 	inUse := web.MiddlewareFunc(inUse)
 
 	// These also work while the account waits for its recovery.
-	owner.post("status", s.status)
-	owner.post("cancel", s.cancelJob)
-	admin.post("pauseJob", s.pauseJob)
-	admin.post("resumeJob", s.resumeJob)
-	admin.post("priority", s.prioritizeJob)
+	owner.post("status", s.status).inPilot(pilotEverybody)
+	owner.post("cancel", s.cancelJob).inPilot(pilotEverybody)
+	admin.post("pauseJob", s.pauseJob).inPilot(pilotEverybody)
+	admin.post("resumeJob", s.resumeJob).inPilot(pilotEverybody)
+	admin.post("priority", s.prioritizeJob).inPilot(pilotEverybody)
 	admin.post("accountPoints", s.accountPoints)
 	admin.post("restoreMissing", s.restoreMissing)
 	admin.post("activateRecovery", s.activateRecovery)
 
 	owner, admin = owner.with(inUse), admin.with(inUse)
-	admin.post("policy", s.savePolicy)
-	admin.post("queuePolicy", s.saveQueuePolicy)
+	admin.post("policy", s.savePolicy).inPilot(pilotRoot)
+	admin.post("queuePolicy", s.saveQueuePolicy).inPilot(pilotRoot)
 	admin.post("savePlan", s.savePlan)
 	admin.post("removePlan", s.removePlan)
 	admin.post("accountTags", s.saveTags)
-	admin.post("annotate", s.annotate)
+	admin.post("annotate", s.annotate).inPilot(pilotEverybody)
 	admin.post("resumeExpiry", s.resumeExpiry)
 	admin.post("databaseInventory", s.databaseInventory)
 	admin.post("scheduled", s.runSchedule)
-	admin.post("check", s.maintain)
-	admin.post("index", s.maintain)
-	admin.post("compact", s.maintain)
-	admin.post("sync", s.syncCopies)
+	admin.post("check", s.maintain).inPilot(pilotEverybody)
+	admin.post("index", s.maintain).inPilot(pilotEverybody)
+	admin.post("compact", s.maintain).inPilot(pilotRoot)
+	admin.post("sync", s.syncCopies).inPilot(pilotRoot)
 	admin.post("retryNow", s.retryJob)
 	admin.post("holdMissing", s.holdAccount)
 
 	// Work for the queue.
-	owner.post("backup", s.backup)
-	owner.post("copy", s.export)
-	owner.post("download", s.export)
-	owner.post("downloadArchive", s.downloadArchive)
+	owner.post("backup", s.backup).inPilot(pilotEverybody)
+	owner.post("copy", s.export).inPilot(pilotEverybody)
+	owner.post("download", s.export).inPilot(pilotEverybody)
+	owner.post("downloadArchive", s.downloadArchive).inPilot(pilotEverybody)
 	owner.post("previewFiles", s.export)
 	owner.post("applyFiles", s.applyFiles)
 	owner.post("undoFiles", s.undoFiles)
@@ -222,8 +224,8 @@ func (s *Service) accountRoutes(owner, admin group) {
 	// it goes into the queue.
 	reads := owner.with(reading{s, false})
 	browsing := owner.with(web.MiddlewareFunc(mayBrowse), reading{s, false})
-	browsing.post("browse", s.browse)
-	browsing.post("compare", s.compare)
+	browsing.post("browse", s.browse).inPilot(pilotEverybody)
+	browsing.post("compare", s.compare).inPilot(pilotEverybody)
 	reads.post("fileReview", s.reviewFiles)
 	reads.post("mailboxes", s.listMailboxes)
 	reads.post("mailReview", s.reviewMessages)
@@ -265,7 +267,10 @@ func (s *Service) accountRoutes(owner, admin group) {
 type action struct {
 	input reflect.Type
 	run   func(context.Context, *call) (Result, error) // Without the middleware.
+	pilot pilotScope
 }
+
+func (a *action) inPilot(scope pilotScope) { a.pilot = scope }
 
 type table struct {
 	router  *routing.Router
@@ -317,7 +322,7 @@ func (t *table) check(body []byte) error {
 }
 
 // post adds an action whose handler returns a part of the result.
-func (g group) post[In any](name string, handle func(context.Context, *call, In) (Result, error)) {
+func (g group) post[In any](name string, handle func(context.Context, *call, In) (Result, error)) *action {
 	run := func(ctx context.Context, c *call) (Result, error) {
 		var in In
 		if json.Unmarshal(c.body, &in) != nil {
@@ -325,19 +330,21 @@ func (g group) post[In any](name string, handle func(context.Context, *call, In)
 		}
 		return handle(ctx, c, in)
 	}
-	g.add(name, reflect.TypeFor[In](), func(r *web.Request) *web.Response {
+	entry := g.add(name, reflect.TypeFor[In](), func(r *web.Request) *web.Response {
 		c := callOf(r)
 		res, err := run(r, c)
 		if err != nil {
 			return c.refused(err)
 		}
 		return c.reply(res)
-	}).run = run
+	})
+	entry.run = run
+	return entry
 }
 
 // download adds an action whose handler opens a file.
-func (g group) download[In any](name string, open func(context.Context, *call, In) (*os.File, string, error)) {
-	g.add(name, reflect.TypeFor[In](), func(r *web.Request) *web.Response {
+func (g group) download[In any](name string, open func(context.Context, *call, In) (*os.File, string, error)) *action {
+	return g.add(name, reflect.TypeFor[In](), func(r *web.Request) *web.Response {
 		c := callOf(r)
 		var in In
 		if json.Unmarshal(c.body, &in) != nil {
@@ -356,8 +363,8 @@ type noInput struct{}
 
 // factor adds an action of the two-step verification. Its handler runs with
 // the store locked and knows who asks.
-func (g group) factor[In any](s *Service, name string, handle func(*call, proof, In, time.Time) (*mfa.View, error)) {
-	g.add(name, reflect.TypeFor[In](), func(r *web.Request) *web.Response {
+func (g group) factor[In any](s *Service, name string, handle func(*call, proof, In, time.Time) (*mfa.View, error)) *action {
+	return g.add(name, reflect.TypeFor[In](), func(r *web.Request) *web.Response {
 		c := callOf(r)
 		var in In
 		if json.Unmarshal(c.body, &in) != nil {
