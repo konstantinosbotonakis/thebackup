@@ -96,6 +96,8 @@ intact(){
 }
 cd /tmp
 tar -xzf /bundle
+# Attributes of the build computer make tar print a warning for every file.
+if gzip -dc /bundle | grep -aq 'xattr\.com\.';then exit 1;fi
 cd thebackup-0.1.0
 test "$(stat -c %U:%G install.sh thebackup restic | sort -u)" = root:root
 test -s LICENSES-restic.txt
