@@ -74,7 +74,7 @@ func monitorJobs(tenants map[string]*Tenant, groups []groups.GroupJob, now time.
 		}
 		var own []monitor.Target
 		if monitor.Enabled(state.Monitor) {
-			own = append(own, monitor.Target{Plan: plan.BackupPlan{Monitor: state.Monitor}, Binding: t.repo.ID, Since: state.MonitorSince})
+			own = append(own, monitor.Target{Plan: plan.BackupPlan{Monitor: state.Monitor, Times: []plan.Trigger{{Calendar: state.Calendar}}}, Binding: t.repo.ID, Since: state.MonitorSince})
 		}
 		for _, plan := range state.Plans {
 			if !plan.Disabled && monitor.Enabled(plan.Monitor) {

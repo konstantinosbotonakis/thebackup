@@ -141,14 +141,21 @@ func (j Journal) Reserve(d Delivery, now time.Time) (Journal, Notice) {
 		return j, n
 	}
 	last := j.Last
-	same := last.Revision == d.Revision
-	failed := same && last.Status == "Failed"
-	if failed && now.Sub(last.Time) < 5*time.Minute {
+	failed := last.Revision == d.Revision && last.Status == "Failed"
+	if wait := now.Sub(last.Time); failed && wait >= 0 && wait < 5*time.Minute {
 		return j, n
 	}
 	if d.Frequency == "daily" {
+		// A clock that was wrong leaves dates ahead of now. Rather send one
+		// message too many than none until that day.
+		ahead := now.Add(time.Hour)
 		if j.Daily.Revision != d.Revision {
 			j.Daily = monitorDay{Revision: d.Revision}
+		} else if j.Daily.Slot.After(ahead) {
+			j.Daily.Slot = time.Time{}
+		}
+		if d.Changed.After(ahead) {
+			d.Changed = time.Time{}
 		}
 		slot := now.UTC().Truncate(24 * time.Hour).Add(time.Duration(d.HourUTC) * time.Hour)
 		if now.Before(slot) {

@@ -49,6 +49,20 @@ type Target struct {
 	Resumed time.Time // The account was suspended in WHM until then.
 }
 
+// Schedules follow the local clock. When it goes back an hour, a day has 25
+// hours and the backup after it is not late.
+func longerDay(p plan.BackupPlan, start, due time.Time) time.Duration {
+	extra := 0
+	for _, tr := range p.Times {
+		if zone, err := tr.Calendar.Location(); err == nil {
+			_, before := start.In(zone).Zone()
+			_, after := due.In(zone).Zone()
+			extra = max(extra, before-after)
+		}
+	}
+	return time.Duration(extra) * time.Second
+}
+
 func (v *View) Check(target Target, name string, last time.Time, j job.Job) {
 	p := target.Plan
 	m := p.Monitor
@@ -66,6 +80,9 @@ func (v *View) Check(target Target, name string, last time.Time, j job.Job) {
 			return
 		}
 		due := start.Add(time.Duration(minutes) * time.Minute)
+		if jobID == "" && !v.Checked.Before(due) {
+			due = due.Add(longerDay(p, start, due))
+		}
 		if !v.Checked.Before(due) {
 			id := system.ReviewDigest([]any{target.Binding, p.ID, name, reason, jobID, due.UTC()})
 			v.Active[id] = Incident{Account: name, PlanID: p.ID, Name: row.Name, Shared: target.Shared, Reason: reason, Minutes: minutes, Since: due}
