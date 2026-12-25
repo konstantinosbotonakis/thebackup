@@ -3,6 +3,7 @@ package database
 import (
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -59,6 +60,15 @@ func TestSQLImport(t *testing.T) {
 	}
 	if _, err = c.Restore(t.Context(), strings.NewReader("INVALID SQL;\n"), false); err == nil {
 		t.Fatal("invalid import accepted")
+	}
+	if err = c.load(t.Context(), strings.NewReader("DROP TABLE inventory;\n"), fullDir()); !errors.Is(err, ImportFull) {
+		t.Fatal("import on a full disk", err)
+	}
+	if dir := c.dataDir(t.Context()); dir != "/tmp/db/" {
+		t.Fatal("data directory", dir)
+	}
+	if err = c.load(t.Context(), strings.NewReader("CREATE VIEW names AS SELECT name FROM inventory;\n"), ""); !errors.Is(err, ImportParts) {
+		t.Fatal("view", err)
 	}
 	if _, err = c.Restore(t.Context(), strings.NewReader("invalid gzip"), true); err == nil {
 		t.Fatal("invalid gzip accepted")

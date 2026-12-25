@@ -124,13 +124,40 @@ func (c Importer) client(ctx context.Context, in io.Reader, out io.Writer) error
 	cmd.Env = []string{"LANG=C", "HOME=/nonexistent", "MYSQL_HISTFILE=/dev/null"}
 	cmd.SysProcAttr = system.AccountProcess(&syscall.Credential{Uid: c.UID, Gid: c.Gid, Groups: []uint32{}})
 	cmd.ExtraFiles = []*os.File{rd}
-	cmd.Stdin = in
-	cmd.Stdout = out
+	var said lastWords
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, &said
 	system.Isolate(cmd)
 	if err = cmd.Run(); err != nil {
-		return errors.New("restricted database client failed")
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return explainMySQL(said.text)
 	}
 	return nil
+}
+
+// load feeds the dump to the client while the disk of the server has room.
+func (c Importer) load(ctx context.Context, in io.Reader, dir string) error {
+	guard := spaceReader{in: in, dir: dir}
+	err := c.client(ctx, &guard, nil)
+	if guard.err != nil {
+		return guard.err
+	}
+	return err
+}
+
+// dataDir is where the server stores its data, or empty when that is not a
+// directory of this machine.
+func (c Importer) dataDir(ctx context.Context) string {
+	var out system.Bounded
+	if c.client(ctx, strings.NewReader("SELECT @@datadir;\n"), &out) != nil {
+		return ""
+	}
+	dir := strings.TrimSpace(out.String())
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return ""
+	}
+	return dir
 }
 
 func (c Importer) Restore(ctx context.Context, in io.Reader, compressed bool) (int, error) {
@@ -142,7 +169,7 @@ func (c Importer) Restore(ctx context.Context, in io.Reader, compressed bool) (i
 		defer gz.Close()
 		in = gz
 	}
-	if err := c.client(ctx, in, nil); err != nil {
+	if err := c.load(ctx, in, c.dataDir(ctx)); err != nil {
 		return 0, err
 	}
 	var count system.Bounded

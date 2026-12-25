@@ -16,7 +16,8 @@ import (
 
 func (t *Tenant) recoverPostgres(ctx context.Context, j *job.Job, f *os.File) error {
 	a := t.repo.Account
-	if err := database.PGArchive(ctx, a, j, f, ""); err != nil {
+	contents, err := database.PGContents(ctx, a, j, f)
+	if err != nil {
 		return err
 	}
 	var limits database.MySQLLimits
@@ -54,7 +55,7 @@ func (t *Tenant) recoverPostgres(ctx context.Context, j *job.Job, f *os.File) er
 	if n, err := database.PGCount(ctx, a, db); err != nil || n != 0 {
 		return database.PostgresUnavailable
 	}
-	if err := database.PGArchive(ctx, a, j, f, db); err != nil {
+	if err := database.PGRestore(ctx, a, j, f, db, contents); err != nil {
 		return err
 	}
 	tables, err := database.PGCount(ctx, a, db)

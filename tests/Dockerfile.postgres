@@ -1,2 +1,3 @@
-FROM postgres:16-alpine
-RUN apk add --no-cache perl coreutils
+ARG VERSION=16
+FROM postgres:$VERSION-alpine
+RUN apk add --no-cache perl coreutils && { test -e /usr/local/bin/su-exec || ln -s /sbin/su-exec /usr/local/bin/su-exec; }

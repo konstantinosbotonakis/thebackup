@@ -100,6 +100,7 @@ no_user
 rm /tmp/thebackup-sql-full
 ctl alice "$(request restoreDatabase alice_bad.sql)" >/dev/null
 waitjob Failed
+[[ $(value Problem) = *'needs more rights than a restore has'* ]]
 no_user
 test "$(mariadb -uroot -N -e 'SHOW TABLES FROM bob_live')" = ''
 test "$(mariadb -uroot -N -e 'SELECT name FROM alice_live.inventory WHERE id=1')" = modified

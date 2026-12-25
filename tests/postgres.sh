@@ -16,7 +16,7 @@ for u in alice bob partner;do
  printf 'STARTDATE=123\nOWNER=partner\n' >"/var/cpanel/users/$u"
 done
 su-exec postgres initdb -D /tmp/pg-lab --auth-local=peer --auth-host=reject --locale=C --encoding=UTF8 >/tmp/pg-init.log
-su-exec postgres pg_ctl -D /tmp/pg-lab -o "-c listen_addresses='' -k /run/postgresql" -l /tmp/pg-lab/server.log start -w
+su-exec postgres pg_ctl -D /tmp/pg-lab -o "-c listen_addresses='' -c autovacuum_naptime=1 -k /run/postgresql" -l /tmp/pg-lab/server.log start -w
 trap 'if [[ -n ${worker:-} ]];then kill "$worker";wait "$worker";fi;su-exec postgres pg_ctl -D /tmp/pg-lab stop -m fast -w' EXIT
 pg(){ su-exec postgres psql -X -v ON_ERROR_STOP=1 -At "$@"; }
 pg postgres <<'SQL'
@@ -26,7 +26,15 @@ CREATE DATABASE alice_shop OWNER alice;
 CREATE DATABASE alice_reports OWNER alice;
 CREATE DATABASE bob_store OWNER bob;
 SQL
-su-exec alice psql -X -v ON_ERROR_STOP=1 alice_shop -c "CREATE TABLE stock(id integer PRIMARY KEY, title text); INSERT INTO stock VALUES(1,'saved');"
+su-exec alice psql -X -v ON_ERROR_STOP=1 alice_shop <<'SQL'
+CREATE TABLE stock(id integer PRIMARY KEY, title text);
+INSERT INTO stock VALUES(1,'saved');
+COMMENT ON TABLE stock IS 'COMMENT - EXTENSION';
+CREATE SEQUENCE numbers START 41;
+SELECT nextval('numbers');
+CREATE VIEW titles AS SELECT title FROM stock;
+CREATE FUNCTION twice(n int) RETURNS int LANGUAGE plpgsql AS 'BEGIN RETURN n*2; END';
+SQL
 su-exec alice psql -X -v ON_ERROR_STOP=1 alice_reports -c 'CREATE TABLE history(id int);'
 su-exec bob psql -X -v ON_ERROR_STOP=1 bob_store -c "CREATE TABLE stock(id int); INSERT INTO stock VALUES(2);"
 cat >/usr/local/cpanel/bin/whmapi1 <<'PL'
@@ -156,7 +164,8 @@ waitjob Completed
 newdb=$(printf %s "$status" | perl -MJSON::PP -0777 -ne 'my $j=decode_json($_)->{State}{Jobs}[0];die unless $j->{Tables}==1;print $j->{Result}')
 [[ $newdb =~ ^alice_tb[a-f0-9]{12}$ ]]
 test "$(pg "$newdb" -c 'SELECT title FROM stock')" = saved
-test "$(pg "$newdb" -c "SELECT tableowner FROM pg_tables WHERE tablename='stock'")" = alice
+test "$(pg "$newdb" -c "SELECT DISTINCT pg_get_userbyid(relowner) FROM pg_class WHERE relname IN ('stock','numbers','titles')")" = alice
+test "$(pg "$newdb" -c "SELECT title,nextval('numbers'),twice(4),obj_description('stock'::regclass) FROM titles")" = 'saved|42|8|COMMENT - EXTENSION'
 test "$(pg alice_shop -c 'SELECT title FROM stock')" = newer
 test "$(pg bob_store -c 'SELECT id FROM stock')" = 2
 echo 'PASS: authenticated PostgreSQL download, revocation, unprivileged restore, owned copy and unchanged source and sibling'
@@ -187,6 +196,16 @@ waitjob Failed
 pg postgres -c 'ALTER ROLE alice NOCREATEDB'
 test "$(pg bob_store -c 'SELECT id FROM stock')" = 2
 echo 'PASS: rejected elevated restore role'
+# Only a superuser can add this extension. The account cannot restore it.
+pg alice_shop -c 'CREATE EXTENSION pageinspect'
+ctl root "$again" >/dev/null
+waitjob Completed
+special=$(printf %s "$status" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
+ctl alice "$(printf '{"Action":"restoreDatabase","Account":"alice","ID":"%s","Path":"psql/alice_shop.tar.gz"}' "$special")" >/dev/null
+waitjob Failed
+printf %s "$status" | perl -MJSON::PP -0777 -ne 'die unless decode_json($_)->{State}{Jobs}[0]{Problem} =~ /needs a PostgreSQL extension/'
+pg alice_shop -c 'DROP EXTENSION pageinspect'
+echo 'PASS: a backup with an extension of the administrator names the reason'
 
 pg postgres <<'SQL'
 CREATE ROLE alice_reader LOGIN;
