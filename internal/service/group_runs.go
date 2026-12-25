@@ -191,6 +191,17 @@ func (b *runStore) save(r groupRun) error {
 	return nil
 }
 
+// keep holds a run in memory only. After a restart the saved record leads to
+// the same end.
+func (b *runStore) keep(r groupRun) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if i := slices.IndexFunc(b.items, func(item groupRun) bool { return item.ID == r.ID }); i >= 0 {
+		b.items = slices.Clone(b.items)
+		b.items[i] = r
+	}
+}
+
 func (b *runStore) publish(items []groupRun) error {
 	if len(items) > runHistory {
 		n := 0
@@ -428,7 +439,7 @@ func (s *Service) saveRun(r groupRun) bool {
 		r.finishLinks(time.Now())
 	}
 	if err := s.runs.save(r); err != nil {
-		log.Printf("shared run %s: could not record phase %s", r.ID, r.Phase)
+		log.Printf("shared run %s: could not record phase %s: %v", r.ID, r.Phase, err)
 		return false
 	}
 	if r.Phase == "Done" && r.hasSchedule() {
@@ -589,6 +600,21 @@ func (s *Service) runWholeHooks(ctx context.Context, r groupRun, phase string) {
 		})
 	}
 	if err := hooks.ExecuteHooks(ctx, &j, phase, load, record, run); err != nil {
-		log.Printf("shared run %s: %s hook failed, check Run history in WHM", r.ID, phase)
+		log.Printf("shared run %s: %s hook failed, check Run history in WHM: %v", r.ID, phase, err)
+		if !errors.Is(err, hooks.Blocked) {
+			// The disk is probably full. The queue asks again as soon as this returns.
+			system.PauseFor(ctx, 10*time.Second)
+		}
+	}
+}
+
+// abandonRun ends a run whose accounts could not all be queued. A full disk
+// may refuse the note. The accounts that already wait must stop all the same.
+func (s *Service) abandonRun(r groupRun, queued int) {
+	r.Phase, r.Status, r.Blocked = "Blocked", "Interrupted", true
+	r.Counts.Queued = queued
+	if !s.saveRun(r) {
+		s.runs.keep(r)
+		s.signal()
 	}
 }

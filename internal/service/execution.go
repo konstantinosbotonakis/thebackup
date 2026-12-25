@@ -311,6 +311,9 @@ func outcome(j *job.Job, now time.Time, ctxErr, err error) {
 func (t *Tenant) finish(parent, ctx context.Context, j job.Job, points []storage.Point, err error) {
 	now := time.Now()
 	outcome(&j, now, ctx.Err(), err)
+	if j.State == "Cancelled" && parent.Err() != nil {
+		interrupt(&j, now)
+	}
 	if j.GroupRun != "" && !j.Active() {
 		if j.Clone != nil && j.State == "Review" {
 			j.GroupBytes = j.Clone.Bytes
@@ -362,8 +365,7 @@ func (t *Tenant) finish(parent, ctx context.Context, j job.Job, points []storage
 	}
 	t.mu.Unlock()
 	if saveErr != nil {
-		log.Printf("cannot finish job: %v", saveErr)
-		return
+		log.Printf("cannot save the result of job %s: %v", j.ID, saveErr)
 	}
 	t.afterHooks(parent, j)
 	if alert {

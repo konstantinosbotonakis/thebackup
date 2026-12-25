@@ -101,7 +101,34 @@ func (t *Tenant) afterHooks(ctx context.Context, j job.Job) {
 	}
 	err := hooks.RunHooks(ctx, t.storageRepo(), &j, t.view().Points, "after", t.currentHooks, t.recordAfterHooks)
 	if err != nil {
-		log.Printf("after-hook failed for job %s, check Activity in WHM", j.ID)
+		log.Printf("after-hook failed for job %s, check Activity in WHM: %v", j.ID, err)
+		t.endHooks(j)
+	}
+}
+
+// endHooks gives up on hooks whose progress could not be saved, for example on
+// a full disk. The account would otherwise look busy until the next restart.
+func (t *Tenant) endHooks(j job.Job) {
+	if !hooks.AfterPending(j) {
+		return
+	}
+	j.Hooks = slices.Clone(j.Hooks)
+	for i, h := range j.Hooks {
+		if h.Status == "Waiting" || h.Status == "Running" {
+			j.Hooks[i].Status = "Interrupted"
+		}
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	state := t.state
+	i := state.JobIndex(j.ID)
+	if i < 0 || state.Jobs[i].Attempt != j.Attempt {
+		return
+	}
+	state.Jobs = slices.Clone(state.Jobs)
+	state.Jobs[i].Hooks = j.Hooks
+	if t.save(state) != nil {
+		t.state = state
 	}
 }
 

@@ -42,6 +42,35 @@ type Tenant struct {
 
 var transient = regexp.MustCompile(`^(capture|export|cronwork|s3restore)-[0-9]+$`)
 
+// stopProblems tells what to check after the service stopped in the middle of
+// a change outside of TheBackup.
+var stopProblems = map[string]string{
+	"applyCron":       "Service stopped during cron recovery. Check the current table before taking further action.",
+	"applySSL":        "Service stopped during certificate installation. Check the website over HTTPS before starting another restore.",
+	"applyRouting":    mail.RouteUnverified.Error(),
+	"applyForwarders": "Service stopped during a forwarding change. Review the live forwarders before trying again.",
+	"applyMailbox":    "Service stopped during mailbox recovery. Check the address, quota, restrictions and any pending delivery block before trying again.",
+	"applyClone":      clone.Unconfirmed.Error(),
+	"applyDatabase":   database.SwapUnknown.Error(),
+	"applyDBUser":     database.UsersUnconfirmed.Error(),
+	"applyDNS":        "The DNS update could not be verified. Check the current zone before making any more changes.",
+	"applyFTP":        "Service stopped during FTP recovery. Check the login, directory and quota in cPanel before trying again.",
+}
+
+// interrupt ends a job that was running when the service stopped. Nobody
+// cancelled it, and nobody knows how far it got.
+func interrupt(j *job.Job, now time.Time) {
+	j.State, j.Finished, j.DBUser = "Interrupted", now, nil
+	j.Problem = "Service stopped during the operation. Check the result before starting again."
+	if j.Capture() {
+		j.Unconfirmed = true
+		j.Problem = "Service stopped during backup. Refresh the catalogue and check secondary copies before starting again."
+	} else if text := stopProblems[j.Stage]; text != "" {
+		j.Unconfirmed = true
+		j.Problem = text
+	}
+}
+
 func openTenant(r storage.Repository) (*Tenant, error) {
 	if r.Held != nil {
 		return openHeld(r)
@@ -92,55 +121,12 @@ func openTenant(r storage.Repository) (*Tenant, error) {
 			continue
 		}
 		interrupted = true
-		j.State = "Interrupted"
-		j.DBUser = nil
-		j.Problem = "Service stopped during the operation. Check the result before starting again."
-		if j.Capture() {
-			j.Unconfirmed = true
-			j.Problem = "Service stopped during backup. Refresh the catalogue and check secondary copies before starting again."
-		}
-		if j.Stage == "applyCron" {
-			j.Unconfirmed = true
-			j.Problem = "Service stopped during cron recovery. Check the current table before taking further action."
-		}
-		if j.Stage == "applySSL" {
-			j.Unconfirmed = true
-			j.Problem = "Service stopped during certificate installation. Check the website over HTTPS before starting another restore."
-		}
-		if j.Stage == "applyRouting" {
-			j.Unconfirmed = true
-			j.Problem = mail.RouteUnverified.Error()
-		}
-		if j.Stage == "applyForwarders" {
-			j.Unconfirmed = true
-			j.Problem = "Service stopped during a forwarding change. Review the live forwarders before trying again."
-		}
-		if j.Stage == "applyMailbox" {
-			j.Unconfirmed = true
-			j.Problem = "Service stopped during mailbox recovery. Check the address, quota, restrictions and any pending delivery block before trying again."
-		}
-		if j.Stage == "applyClone" {
-			j.Unconfirmed = true
-			j.Problem = clone.Unconfirmed.Error()
-		}
-		if j.Stage == "applyDatabase" {
-			j.Unconfirmed = true
-			j.Problem = database.SwapUnknown.Error()
-		}
-		if j.Stage == "applyDBUser" {
-			j.Unconfirmed = true
-			j.Problem = database.UsersUnconfirmed.Error()
-		}
-		if j.Stage == "applyFTP" {
-			j.Unconfirmed = true
-			j.Problem = "Service stopped during FTP recovery. Check the login, directory and quota in cPanel before trying again."
-		}
+		interrupt(j, time.Now())
 		if j.Action == "restoreDatabase" && j.CleanupUser != "" {
 			if err := database.Revoke(context.Background(), r.Account, j, ""); err != nil {
 				log.Printf("interrupted job %s needs database login cleanup", j.ID)
 			}
 		}
-		j.Finished = time.Now()
 	}
 	if interrupted {
 		if err := t.save(t.state); err != nil {

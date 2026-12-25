@@ -340,9 +340,7 @@ func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant,
 	defer s.signal()
 	defer func() {
 		if run.Phase == "Admitting" {
-			run.Phase, run.Status, run.Blocked = "Blocked", "Interrupted", true
-			run.Counts.Queued = report.Queued
-			s.saveRun(run)
+			s.abandonRun(run, report.Queued)
 		}
 	}()
 	for _, m := range preview.Members {
