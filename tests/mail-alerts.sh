@@ -9,17 +9,22 @@ cp /thebackup /usr/local/thebackup/thebackup;cp /restic /usr/local/thebackup/res
 export PATH=/usr/local/thebackup:$PATH
 adduser -D zoe;chmod 1777 /var/mail
 printf '#!/bin/sh\nexit 1\n' >/usr/local/cpanel/scripts/pkgacct;chmod 755 /usr/local/cpanel/scripts/pkgacct
-for u in alice bob;do
+for u in alice bob carol;do
  adduser -D "$u";printf 'USER=%s\nDNS=%s.example.test\nSTARTDATE=123\nOWNER=root\n' "$u" "$u" >"/var/cpanel/users/$u"
  thebackup enrol "$u" "/tmp/store-$u" >/dev/null
 done
 limits=()
 if grep -Eq '^NoNewPrivileges=(yes|true|on|1)' /packaging/thebackup.service;then limits=(setpriv --no-new-privs);fi
-"${limits[@]}" thebackup serve 2>/tmp/service.log &
-pid=$!
+start(){
+ rm -f /run/thebackup/panel.sock
+ "${limits[@]}" thebackup serve 2>>/tmp/service.log &
+ pid=$!
+ for i in $(seq 100);do if test -S /run/thebackup/panel.sock;then return;fi;sleep .1;done
+ return 1
+}
 trap 'echo "failed at line $LINENO: $BASH_COMMAND";tail -n 5 /tmp/service.log;tail -n 5 /var/log/exim/mainlog' ERR
 trap 'kill "$pid" 2>/dev/null||:' EXIT
-for i in $(seq 100);do if test -S /run/thebackup/panel.sock;then break;fi;sleep .1;done
+start
 ctl(){ printf '%s' "$1"|thebackup ctl; }
 # Alerts of one account are limited, so each check has its own.
 fail(){
@@ -45,3 +50,14 @@ fail bob
 for i in $(seq 50);do if grep -q 'alert delivery failed' /tmp/service.log;then break;fi;sleep .1;done
 grep -Eq 'alert delivery failed: exit status [0-9]+: .*configuration file' /tmp/service.log
 echo 'PASS: the log says why the mail server refused'
+
+# A full disk refuses even temporary files. The alert goes out without them.
+mv /etc/exim/away /etc/exim/exim.conf
+kill "$pid";wait "$pid"||:
+export TMPDIR=/missing
+start
+unset TMPDIR
+fail carol
+for i in $(seq 100);do if grep -q 'attention for carol' /var/mail/zoe;then break;fi;sleep .1;done
+grep -q '^Subject: TheBackup needs attention for carol' /var/mail/zoe
+echo 'PASS: an alert needs no temporary file'

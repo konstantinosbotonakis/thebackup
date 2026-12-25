@@ -218,16 +218,44 @@ func TestMonitorScale(t *testing.T) {
 func TestMonitorReceiptCrashAndWriteFailure(t *testing.T) {
 	now := time.Now().UTC()
 	m := monitorService{config: monitor.Delivery{Revision: system.Token(), Email: "ops@example.invalid", Frequency: "immediate", Changed: now}}
-	view := monitor.View{Checked: now, Active: map[string]monitor.Incident{"test": {Reason: "running", Since: now}}}
-	writes := 0
-	ctx, cancel := context.WithCancel(t.Context())
-	send := func(context.Context, string, monitor.Notice) error { writes++; cancel(); return context.Canceled }
-	dir := t.TempDir()
-	if m.evaluate(ctx, view, filepath.Join(dir, "missing", "state"), send) == nil || !m.writeFailed || writes > 0 {
-		t.Fatal("sent mail without recording the reservation")
+	look := func(at time.Time) monitor.View {
+		return monitor.View{Checked: at, Active: map[string]monitor.Incident{"test": {Reason: "running", Since: now}}}
 	}
+	sent := 0
+	dir := t.TempDir()
+	// A full disk is when alerts matter most. The running service sends each
+	// one once and saves its history as soon as it can.
+	full := filepath.Join(dir, "missing", "state")
+	send := func(context.Context, string, monitor.Notice) error { sent++; return nil }
+	for range 3 {
+		if m.evaluate(t.Context(), look(now), full, send) == nil || !m.writeFailed || sent != 1 || m.journal.Last.Status != "Accepted" {
+			t.Fatal("alerts on a full disk", sent, m.journal.Last)
+		}
+	}
+	testkit.Must(t, os.Mkdir(filepath.Dir(full), 0700))
+	testkit.Must(t, m.evaluate(t.Context(), look(now), full, send))
+	saved, err := os.ReadFile(full)
+	testkit.Must(t, err)
+	var history monitor.Journal
+	testkit.Must(t, json.Unmarshal(saved, &history))
+	if m.writeFailed || sent != 1 || history.Last.Status != "Accepted" || len(history.Open) != 1 {
+		t.Fatal("the history was not saved later", sent, history)
+	}
+	// A mail service that refuses is tried again after five minutes, also then.
+	m = monitorService{config: m.config}
+	refused := func(context.Context, string, monitor.Notice) error { sent++; return errors.New("spool is full") }
+	gone := filepath.Join(dir, "gone", "state")
+	for _, wait := range []time.Duration{0, time.Minute, 5 * time.Minute} {
+		_ = m.evaluate(t.Context(), look(now.Add(wait)), gone, refused)
+	}
+	if sent != 3 {
+		t.Fatal("a refused message on a full disk", sent)
+	}
+	m, sent = monitorService{config: m.config}, 0
+	ctx, cancel := context.WithCancel(t.Context())
+	send = func(context.Context, string, monitor.Notice) error { sent++; cancel(); return context.Canceled }
 	file := filepath.Join(dir, "state")
-	if !errors.Is(m.evaluate(ctx, view, file, send), context.Canceled) || writes != 1 || m.journal.Last.Status != "Unconfirmed" {
+	if !errors.Is(m.evaluate(ctx, look(now), file, send), context.Canceled) || sent != 1 || m.journal.Last.Status != "Unconfirmed" {
 		t.Fatal("lost ambiguous receipt")
 	}
 	var restored monitor.Journal
@@ -235,8 +263,8 @@ func TestMonitorReceiptCrashAndWriteFailure(t *testing.T) {
 	testkit.Must(t, err)
 	testkit.Must(t, json.Unmarshal(b, &restored))
 	restarted := monitorService{config: m.config, journal: restored}
-	testkit.Must(t, restarted.evaluate(t.Context(), view, file, send))
-	if writes != 1 {
+	testkit.Must(t, restarted.evaluate(t.Context(), look(now), file, send))
+	if sent != 1 {
 		t.Fatal("replayed unconfirmed mail")
 	}
 }

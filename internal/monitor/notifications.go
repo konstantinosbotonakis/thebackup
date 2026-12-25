@@ -43,21 +43,22 @@ func ComposeNotice(to, key string, values ...string) string {
 func SendNotice(ctx context.Context, body string) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	// A file, because a delivery that goes on in the background would keep a pipe open.
-	report, err := os.CreateTemp("", "thebackup-mail-")
-	if err != nil {
-		return err
-	}
-	defer report.Close()
-	if err = os.Remove(report.Name()); err != nil {
-		return err
-	}
 	cmd := exec.CommandContext(ctx, "/usr/sbin/sendmail", "-i", "-t")
 	system.Isolate(cmd)
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/bin", "LANG=C"}
 	cmd.Stdin = strings.NewReader(body)
-	cmd.Stdout, cmd.Stderr = report, report
-	if err = cmd.Run(); err != nil {
+	// A file, because a delivery that goes on in the background would keep a
+	// pipe open. A full disk may refuse it. Then only the reason is missing.
+	report, unsaved := os.CreateTemp("", "thebackup-mail-")
+	if unsaved == nil {
+		defer report.Close()
+		defer os.Remove(report.Name())
+		cmd.Stdout, cmd.Stderr = report, report
+	}
+	if err := cmd.Run(); err != nil {
+		if unsaved != nil {
+			return err
+		}
 		reason := make([]byte, 300)
 		n, _ := report.ReadAt(reason, 0)
 		return fmt.Errorf("%w: %s", err, strings.Join(strings.Fields(string(reason[:n])), " "))

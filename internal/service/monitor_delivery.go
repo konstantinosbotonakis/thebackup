@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"path/filepath"
 	"sync"
@@ -26,11 +28,14 @@ func (m *monitorService) start() error {
 	if err != nil {
 		return err
 	}
+	// Without its history the monitor stays silent, but the recovery vault can
+	// still write to this address.
+	m.config = settings
 	history, err := monitor.ReadMonitorJournal(monitor.Status)
 	if err != nil {
 		return err
 	}
-	m.config, m.journal, m.wake = settings, history, make(chan struct{}, 1)
+	m.journal, m.wake = history, make(chan struct{}, 1)
 	return nil
 }
 
@@ -100,6 +105,17 @@ func (m *monitorService) address() string {
 	return m.config.Email
 }
 
+// recipient is empty while monitor email is off. After a vault import the
+// address of the old server is still there, but it gets nothing.
+func (m *monitorService) recipient() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.config.Frequency == "" {
+		return ""
+	}
+	return m.config.Email
+}
+
 func (m *monitorService) signal() {
 	select {
 	case m.wake <- struct{}{}:
@@ -114,20 +130,15 @@ func (m *monitorService) evaluate(ctx context.Context, v monitor.View, file stri
 	current, changed := m.journal.Reconcile(v)
 	reserved, n := current.Reserve(m.config, v.Checked)
 	deliver := n.Count()+n.Cleared > 0
-	if changed || deliver || reserved.Daily != m.journal.Daily {
-		if err := system.WriteJSON(file, reserved); err != nil {
-			m.writeFailed = true
-			m.mu.Unlock()
-			return err
-		}
-		m.journal = reserved
+	var unsaved error
+	if changed || deliver || reserved.Daily != m.journal.Daily || m.writeFailed {
+		unsaved = m.record(file, reserved)
 	}
-	m.writeFailed = false
 	m.sending = deliver
 	to := m.config.Email
 	m.mu.Unlock()
 	if !deliver {
-		return nil
+		return unsaved
 	}
 	err := send(ctx, to, n)
 	m.mu.Lock()
@@ -141,12 +152,30 @@ func (m *monitorService) evaluate(ctx context.Context, v monitor.View, file stri
 		current.Last.Status = "Failed"
 		reserved = current
 	}
-	if e := system.WriteJSON(file, reserved); e != nil {
-		m.writeFailed = true
-		return e
+	return errors.Join(err, m.record(file, reserved))
+}
+
+// record keeps what was sent. A full disk is when alerts matter most, so they
+// go out even when this cannot be saved. The running service still knows what
+// it sent. After a restart one message can arrive twice, but none is lost.
+func (m *monitorService) record(file string, j monitor.Journal) error {
+	m.journal = j
+	err := system.WriteJSON(file, j)
+	m.writeFailed = err != nil
+	if err != nil {
+		return fmt.Errorf("cannot save the monitor history: %w", err)
 	}
-	m.journal = reserved
-	return err
+	return nil
+}
+
+// steadyLog writes a problem once, not at every look while it lasts.
+type steadyLog struct{ last string }
+
+func (l *steadyLog) print(text string) {
+	if text != "" && text != l.last {
+		log.Print(text)
+	}
+	l.last = text
 }
 
 func (s *Service) monitorLoop(ctx context.Context) {
@@ -154,9 +183,16 @@ func (s *Service) monitorLoop(ctx context.Context) {
 	if m.unavailable {
 		return
 	}
+	var problems steadyLog
 	for ctx.Err() == nil {
-		if err := m.evaluate(ctx, s.monitorView(time.Now()), monitor.Status, monitor.NotifyMonitor); err != nil && ctx.Err() == nil {
-			log.Printf("backup monitoring could not record alerts or hand off mail: %v", err)
+		err := m.evaluate(ctx, s.monitorView(time.Now()), monitor.Status, monitor.NotifyMonitor)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			problems.print(fmt.Sprintf("backup monitoring could not record alerts or hand off mail: %v", err))
+		} else {
+			problems.print("")
 		}
 		select {
 		case <-ctx.Done():
