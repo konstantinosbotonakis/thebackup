@@ -1989,7 +1989,7 @@
   "sign_in": "Sign-in",
   "sign_in_again": "Sign in again",
   "sign_in_suspended": "Sign-in suspended",
-  "signed_out": "You are signed out of cPanel. Sign in again to continue.",
+  "signed_out": "You are signed out. Sign in again to continue.",
   "signed_in_test_file_written_and": "Signed in, test file written and removed",
   "signing_in_and_writing_a_test": "Signing in and writing a test file",
   "since": "Since {date}",

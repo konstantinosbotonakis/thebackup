@@ -469,7 +469,7 @@ dialog p,
   top: 10px;
   z-index: 3;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
