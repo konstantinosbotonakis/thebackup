@@ -52,7 +52,7 @@ Keep the router and any pending markers in place until the affected addresses ha
 
 Open **Backups → Email**, select an address from the backup and choose **Prepare mailbox**. In **Activity**, select **Choose messages** to restore a whole mailbox, a folder or an individual message. Select a folder before searching by subject or sender. The search shows up to 50 message headers per page. Job history omits subjects, senders and search terms.
 
-A separate recovery folder is the default. Select an active destination mailbox on the same cPanel account. The service checks the cPanel address list and Dovecot’s Linux user mapping. If the original address was removed, you can still copy mail to another active mailbox. The service never sends the messages. Repeating the same copy checks the destination for matching messages. If the folder has changed, inspect it before trying again.
+A separate recovery folder is the default. Select an active destination mailbox on the same cPanel account. The service checks the cPanel address list and Dovecot’s Linux user mapping. If the original address was removed, you can still copy mail to another active mailbox. The service never sends the messages. Repeating the same copy checks the destination for matching messages and adds those that are missing, for example after a copy that stopped in a full mailbox. If the folder holds other messages, inspect it before trying again.
 
 For the original mailbox, **Merge missing messages** adds missing copies without removing new deliveries or replacing existing flags. The check compares Dovecot message identifiers, virtual sizes and folder names. Messages recreated by another system with different identifiers can appear as separate copies.
 

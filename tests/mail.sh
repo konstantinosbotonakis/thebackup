@@ -118,6 +118,23 @@ test "$(doveadm search -u "$target" mailbox INBOX | wc -l)" = 1
 test "$(doveadm search -u other@example.test all | wc -l)" = 1
 test "$(doveadm search -u "$shop" all | wc -l)" = 5
 test -z "$(find /tmp -maxdepth 1 -name 'thebackup-mail-*' -print -quit)"
+doveadm expunge -u "$target" mailbox "$folder.Orders" ALL
+ctl alice "$(request restoreMail "$preview" '' "$target")" >/dev/null
+waitjob Completed
+test "$(doveadm search -u "$target" mailbox "$folder.*" | wc -l)" = 4
+sed -i '/^receipts@/s/size=16M/size=1K/' /etc/dovecot/users
+doveadm reload
+sleep .4
+ctl alice "$(request restoreMail "$preview" '' "$target" INBOX)" >/dev/null
+waitjob Failed
+[[ $(value Problem) = *'account limits in cPanel'* ]]
+sed -i '/^receipts@/s/size=1K/size=16M/' /etc/dovecot/users
+doveadm reload
+sleep .4
+ctl alice "$(request restoreMail "$preview" '' "$target" INBOX)" >/dev/null
+waitjob Completed
+test "$(value Messages)" = 2
+echo 'PASS: a copy that stopped in a full mailbox is finished later'
 echo 'PASS: whole mdbox mailbox into separate folder with nested messages verified, original and sibling unchanged'
 
 source /tests/mailbox-recovery.sh

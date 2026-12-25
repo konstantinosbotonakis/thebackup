@@ -253,30 +253,40 @@ func Destination(ctx context.Context, r storage.Repository, j job.Job) (string, 
 	return fmt.Sprintf("%sTheBackup-%x", prefix, key[:8]), sep, nil
 }
 
-func CheckImported(ctx context.Context, target, parent, sep string, want Index) (bool, error) {
+// Imported reads the recovery folder. It returns false if there is none yet.
+func Imported(ctx context.Context, target, parent, sep string) (Index, bool, error) {
 	raw, err := mailValue(ctx, Doveadm, "-f", "json", "mailbox", "list", "-u", target, parent+"*")
 	if err != nil {
-		return false, err
+		return Index{}, false, err
 	}
 	var folders []struct{ Mailbox string }
 	if err = json.Unmarshal([]byte(raw), &folders); err != nil {
-		return false, refuse.Invalid
+		return Index{}, false, refuse.Invalid
 	}
 	found := slices.ContainsFunc(folders, func(f struct{ Mailbox string }) bool {
 		return f.Mailbox == parent || strings.HasPrefix(f.Mailbox, parent+sep)
 	})
 	if !found {
-		return false, nil
+		return Index{}, false, nil
 	}
 	cmd := Command(ctx, Doveadm, "-f", "json", "fetch", "-u", target, "mailbox guid size.virtual", "mailbox", parent+"*")
-	got, err := readMailIndex(cmd, parent+sep, sep, "", false)
-	if err != nil {
-		return false, err
+	live, err := readMailIndex(cmd, parent+sep, sep, "", false)
+	return live, err == nil, err
+}
+
+func (m Index) Same(other Index) bool {
+	return m.Count == other.Count && maps.Equal(m.signatures, other.signatures)
+}
+
+// Within tells if all messages also belong to the other set, as after a copy
+// that stopped because the mailbox was full.
+func (m Index) Within(other Index) bool {
+	for key, count := range m.signatures {
+		if other.signatures[key] < count {
+			return false
+		}
 	}
-	if got.Count != want.Count || !maps.Equal(got.signatures, want.signatures) {
-		return false, Conflict
-	}
-	return true, nil
+	return true
 }
 
 func missingMail(source, live Index) map[string][]string {
@@ -303,35 +313,43 @@ func MergeMail(ctx context.Context, j *job.Job, source Index, dir, format, prefi
 	if err != nil {
 		return err
 	}
-	missing := missingMail(source, live)
-	if len(missing) == 0 {
+	parent := func(folder string) string {
+		if folder == "INBOX" {
+			return ""
+		}
+		return strings.TrimSuffix(prefix, sep)
+	}
+	if err = ImportMissing(ctx, j, source, live, dir, format, parent); err != nil {
+		return err
+	}
+	if j.Messages == 0 {
 		j.Reused = true
 		return nil
-	}
-	for _, folder := range slices.Sorted(maps.Keys(missing)) {
-		parent := ""
-		if folder != "INBOX" {
-			parent = strings.TrimSuffix(prefix, sep)
-		}
-		ids := missing[folder]
-		for len(ids) > 0 {
-			n := min(len(ids), 500)
-			args := []string{"import", "-u", j.Target, "-p", "mailbox_list_layout=" + LayoutFor(format), format + ":" + dir, parent}
-			args = append(append(args, source.Only(folder)...), "UID", strings.Join(ids[:n], ","))
-			if err = Command(ctx, Doveadm, args...).Run(); err != nil {
-				return errors.New("could not merge recovered messages")
-			}
-			j.Messages += n
-			ids = ids[n:]
-		}
 	}
 	after, err := current()
 	if err != nil {
 		return err
 	}
-	for key, count := range source.signatures {
-		if after.signatures[key] < count {
-			return errors.New("incomplete mail merge")
+	if !source.Within(after) {
+		return fmt.Errorf("incomplete mail merge: %w", MailboxRejected)
+	}
+	return nil
+}
+
+// ImportMissing copies the messages that are not there yet, folder by folder.
+func ImportMissing(ctx context.Context, j *job.Job, source, live Index, dir, format string, parent func(string) string) error {
+	missing := missingMail(source, live)
+	for _, folder := range slices.Sorted(maps.Keys(missing)) {
+		for ids := range slices.Chunk(missing[folder], 500) {
+			args := []string{"import", "-u", j.Target, "-p", "mailbox_list_layout=" + LayoutFor(format), format + ":" + dir, parent(folder)}
+			if !j.Merge {
+				args = slices.Insert(args, 1, "-s") // Show the new folder in the mail program.
+			}
+			args = append(append(args, source.Only(folder)...), "UID", strings.Join(ids, ","))
+			if err := Command(ctx, Doveadm, args...).Run(); err != nil {
+				return fmt.Errorf("could not import messages: %w", MailboxRejected)
+			}
+			j.Messages += len(ids)
 		}
 	}
 	return nil
