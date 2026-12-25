@@ -125,6 +125,55 @@ func (r Repository) runInput(ctx context.Context, dir string, in io.Reader, out 
 			return err
 		}
 	}
+	err := r.start(ctx, dir, in, out, args)
+	// The lock comes first, so nothing was read, written or printed yet.
+	if in != nil || !isLocked(err) {
+		return err
+	}
+	if err = r.clearDeadLocks(ctx, args); err != nil {
+		return err
+	}
+	if waitsForLock[args[0]] {
+		args = slices.Insert(slices.Clone(args), 1, "--retry-lock", "5m")
+	}
+	return r.start(ctx, dir, nil, out, args)
+}
+
+// These commands run in the queue and can wait until somebody has finished
+// reading. A page must not wait for a long check.
+var waitsForLock = map[string]bool{"backup": true, "copy": true, "tag": true, "forget": true, "prune": true, "check": true, "key": true}
+
+func isLocked(err error) bool {
+	var failure *exec.ExitError
+	return errors.As(err, &failure) && failure.ExitCode() == 11
+}
+
+// clearDeadLocks removes what a killed process or a power cut left behind.
+// Restic itself decides: only locks without a living process on this server,
+// or locks that nobody has renewed for half an hour. A copy locks its source too.
+func (r Repository) clearDeadLocks(ctx context.Context, args []string) error {
+	unlock := []string{"unlock"}
+	for i := 1; i+1 < len(args) && args[i] != "--"; i++ {
+		if args[i] == "-o" {
+			unlock = append(unlock, "-o", args[i+1])
+		}
+	}
+	if err := r.start(ctx, r.Work, nil, nil, unlock); err != nil || args[0] != "copy" {
+		return err
+	}
+	for _, kv := range r.Env {
+		if repo, ok := strings.CutPrefix(kv, "RESTIC_FROM_REPOSITORY="); ok {
+			r.Repo = repo
+		}
+		if key, ok := strings.CutPrefix(kv, "RESTIC_FROM_PASSWORD_FILE="); ok {
+			r.Key = key
+		}
+	}
+	return r.start(ctx, r.Work, nil, nil, unlock)
+}
+
+// start runs the engine once with arguments that are already checked.
+func (r Repository) start(ctx context.Context, dir string, in io.Reader, out io.Writer, args []string) error {
 	key := r.Key
 	if r.Keyless {
 		key, args = "", append(slices.Clone(args), "--insecure-no-password")
