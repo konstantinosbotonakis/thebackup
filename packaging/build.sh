@@ -10,7 +10,9 @@ pkg="$work/thebackup-$version"
 mkdir "$pkg" "$work/ui"
 cp packaging/restic.mod "$work/restic.mod"
 cp packaging/restic.sum "$work/restic.sum"
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o "$pkg/thebackup" .
+# Without debug data (-w) the program is a quarter smaller. The service log still
+# shows the file and line of a fault.
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags=-w -o "$pkg/thebackup" .
 cp packaging/install.json "$work/ui/"
 cp panel/icon.svg "$work/ui/thebackup.svg"
 if tar --version | grep -q bsdtar;then rootowned=(--no-xattrs --uid 0 --gid 0 --uname root --gname root);else rootowned=(--owner=root:0 --group=root:0);fi
