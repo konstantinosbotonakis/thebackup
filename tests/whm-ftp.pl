@@ -10,6 +10,7 @@ my $module=$input->{'cpanel.module'};
 my $fn=$input->{'cpanel.function'};
 die unless $input->{'cpanel.user'} eq 'alice';
 umask 0077;
+open my $calls,'>>','/lab/calls' or die;print $calls "$fn\n";close $calls;
 sub reply {
  my ($data,$status)=@_;
  print encode_json({metadata=>{result=>1},data=>{uapi=>{status=>$status,errors=>$status?undef:['rejected'],data=>$data}}});
@@ -23,7 +24,7 @@ if ($module eq 'DomainInfo'){
  die unless $fn eq 'list_domains' && $input->{hide_temporary_domains} eq '1';
  reply({main_domain=>(-e '/lab/reassigned'?'elsewhere.test':'example.test'),addon_domains=>[],parked_domains=>[],sub_domains=>[]},1);
 }
-die unless $module eq 'Ftp';
+die unless $module eq 'Ftp' || $module eq 'Batch' && $fn eq 'strict';
 my $quota= -e '/lab/simulate-quotas' ? 1:0;
 if ($fn eq 'get_ftp_daemon_info') {
  reply({name=>$quota?'pure-ftpd':'proftpd',enabled=>1,supports=>{quota=>$quota}},1);
@@ -39,11 +40,23 @@ while (<$f>) {
  $users{$row[0]}=\@row;
 }
 close $f;
-if ($fn eq 'get_quota'){
- die unless $quota && $input->{account} eq 'publish' && $input->{domain} eq 'example.test';
- my $amount=$users{'publish@example.test'}[4];
- reply("$amount",1);
+sub exact {
+ my ($q)=@_;
+ my $row=$users{$q->{account}.'@'.$q->{domain}};
+ die unless $quota && $row && $row->[2]==$uid;
+ return "$row->[4]";
 }
+if ($fn eq 'strict'){
+ my $n=scalar(keys %$input)-3;
+ die unless $n>1 && $n<=32;
+ reply(undef,0) if -e '/lab/no-batch';
+ reply([map {
+  my ($m,$f,$q)=@{decode_json($input->{sprintf 'command-%03d',$_})};
+  die unless $m eq 'Ftp' && $f eq 'get_quota';
+  {status=>1,errors=>undef,data=>exact($q)}
+ } 0..$n-1],1);
+}
+reply(exact($input),1) if $fn eq 'get_quota';
 if ($fn eq 'list_ftp_with_disk'){
  my @data=({accttype=>'main',serverlogin=>'alice',login=>'alice'},
   {accttype=>'anonymous',serverlogin=>'anonymous@example.test',login=>'anonymous'},
@@ -53,8 +66,8 @@ if ($fn eq 'list_ftp_with_disk'){
   next unless $r->[2]==$uid;
   my ($short,$domain)=split /\@/,$login;
   my $rel=$r->[5];$rel=~s{^/home/alice/}{};
-  my $limit=sprintf("%.2f",$r->[4]);
-  $limit='119.75' if $quota && $short eq 'publish';
+  # cPanel keeps bytes. A limit of 500 MB shows as 476.84.
+  my $limit=sprintf("%.2f",$r->[4]*1000000/1048576);
   push @data,{accttype=>'sub',login=>$short,serverlogin=>$login,dir=>$r->[5],reldir=>$rel,_diskquota=>$limit,diskquota=>$r->[4]?$limit:'unlimited'};
  }
  reply(\@data,1);

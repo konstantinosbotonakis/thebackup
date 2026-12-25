@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -158,7 +157,7 @@ func mailboxFilterLists(ctx context.Context, a account.Account, v *RouteLive, sc
 			if err != nil {
 				return err
 			}
-			params["command-"+strconv.Itoa(i)] = string(cmd)
+			params[account.BatchKey(i)] = string(cmd)
 		}
 		var results []struct {
 			Status           int

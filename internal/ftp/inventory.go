@@ -3,6 +3,7 @@ package ftp
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -145,69 +146,116 @@ func ftpQuota(value string) (int, bool) {
 	return int(n), err == nil
 }
 
-func Inventory(ctx context.Context, a account.Account) (Server, []Account, error) {
-	var daemon Server
-	if a.UAPI(ctx, "Ftp", "get_ftp_daemon_info", nil, &daemon) != nil || daemon.Enabled != 1 ||
-		(daemon.Name != "pure-ftpd" && daemon.Name != "proftpd") || daemon.Supports.Quota == nil || (*daemon.Supports.Quota != 0 && *daemon.Supports.Quota != 1) {
-		return daemon, nil, Unavailable
-	}
-	var rows []ftpRow
-	if a.UAPI(ctx, "Ftp", "list_ftp_with_disk", nil, &rows) != nil || rows == nil || len(rows) > 4096 {
-		return daemon, nil, Unavailable
-	}
-	var accounts []Account
+// parseFTP returns the individual logins and, apart from them, those whose
+// quota the list rounds. cPanel keeps bytes, so 500 MB appear there as 476.84.
+func parseFTP(a account.Account, daemon *Server, rows []ftpRow) ([]Account, []*Account, error) {
+	accounts := make([]Account, 0, len(rows))
+	var rounded []*Account
 	daemon.Reserved = make(map[string]bool)
 	seen := map[string]bool{}
 	for _, row := range rows {
 		name := strings.ToLower(row.ServerLogin)
-		if name != "" && seen[name] {
-			return daemon, nil, Unavailable
+		if row.ServerLogin != "" && seen[row.ServerLogin] {
+			return nil, nil, Unavailable
 		}
-		seen[name] = true
-		if row.AcctType != "sub" {
+		seen[row.ServerLogin] = true
+		// A login with capital letters stays under cPanel's control. It must
+		// not keep the others from being saved and restored.
+		if row.AcctType != "sub" || row.ServerLogin != name {
 			daemon.Reserved[name] = true
 			continue
 		}
 		if name == "" {
-			return daemon, nil, Unavailable
+			return nil, nil, Unavailable
 		}
-		user, domain, _ := strings.Cut(name, "@")
 		if !Login(name, a.Name) {
 			continue
 		}
-		if row.ServerLogin != name || row.Login != user && row.Login != name {
-			return daemon, nil, Unavailable
+		if user, _, _ := strings.Cut(name, "@"); row.Login != user && row.Login != name {
+			return nil, nil, Unavailable
 		}
 		dir := strings.TrimSuffix(row.RelDir, "/")
 		if !ftpFolder(dir) || strings.TrimSuffix(row.Dir, "/") != filepath.Join(a.Home, dir) {
 			dir = ""
 		}
-		quota := NoFTPQuota
+		accounts = append(accounts, Account{name, dir, NoFTPQuota})
 		if *daemon.Supports.Quota == 1 {
+			entry := &accounts[len(accounts)-1]
 			raw := row.Quota
 			if raw == "" {
 				raw = row.DiskQuota
 			}
-			var ok bool
-			quota, ok = ftpQuota(raw)
+			quota, ok := ftpQuota(raw)
 			if row.DiskQuota != "" && row.Quota != "" {
 				other, consistent := ftpQuota(row.DiskQuota)
 				ok = ok && consistent && other == quota
 			}
-			if !ok {
-				var exact string
-				if a.UAPI(ctx, "Ftp", "get_quota", map[string]string{"account": user, "domain": domain}, &exact) != nil {
-					exact = ""
-				}
-				if quota, ok = ftpQuota(exact); !ok {
-					quota = UnknownFTPQuota
-				}
+			if entry.QuotaMB = quota; !ok {
+				entry.QuotaMB = UnknownFTPQuota
+				rounded = append(rounded, entry)
 			}
 		}
-		accounts = append(accounts, Account{name, dir, quota})
+	}
+	return accounts, rounded, nil
+}
+
+// Inventory lists the individual logins. With a name it finds out the exact
+// quota of that login only.
+func Inventory(ctx context.Context, a account.Account, only string) (Server, []Account, error) {
+	var daemon Server
+	var rows []ftpRow
+	if system.Together(
+		func() error { return a.UAPI(ctx, "Ftp", "get_ftp_daemon_info", nil, &daemon) },
+		func() error { return a.UAPI(ctx, "Ftp", "list_ftp_with_disk", nil, &rows) },
+	) != nil || daemon.Enabled != 1 || (daemon.Name != "pure-ftpd" && daemon.Name != "proftpd") ||
+		daemon.Supports.Quota == nil || (*daemon.Supports.Quota != 0 && *daemon.Supports.Quota != 1) || rows == nil || len(rows) > 4096 {
+		return daemon, nil, Unavailable
+	}
+	accounts, rounded, err := parseFTP(a, &daemon, rows)
+	if err != nil {
+		return daemon, nil, err
+	}
+	if only != "" {
+		rounded = slices.DeleteFunc(rounded, func(e *Account) bool { return e.Login != only })
+	}
+	for batch := range slices.Chunk(rounded, 32) {
+		exactQuotas(ctx, a, batch)
 	}
 	slices.SortFunc(accounts, func(x, y Account) int { return strings.Compare(x.Login, y.Login) })
 	return daemon, accounts, nil
+}
+
+// exactQuotas asks for a group of quotas in one call. If one of them fails,
+// cPanel stops there, and each login is asked for on its own.
+func exactQuotas(ctx context.Context, a account.Account, group []*Account) {
+	commands := map[string]string{}
+	arguments := make([]map[string]string, len(group))
+	for i, e := range group {
+		user, domain, _ := strings.Cut(e.Login, "@")
+		arguments[i] = map[string]string{"account": user, "domain": domain}
+		command, _ := json.Marshal([]any{"Ftp", "get_quota", arguments[i]})
+		commands[account.BatchKey(i)] = string(command)
+	}
+	var results []struct {
+		Status int
+		Errors []json.RawMessage
+		Data   json.RawMessage
+	}
+	if len(group) > 1 && a.UAPI(ctx, "Batch", "strict", commands, &results) != nil || len(results) != len(group) {
+		results = nil
+	}
+	for i, e := range group {
+		// The quota is a text, but some answers turn digits into a number.
+		var exact json.RawMessage
+		if results != nil && results[i].Status == 1 && len(results[i].Errors) == 0 {
+			exact = results[i].Data
+		} else if a.UAPI(ctx, "Ftp", "get_quota", arguments[i], &exact) != nil {
+			continue
+		}
+		if quota, ok := ftpQuota(strings.Trim(string(exact), `"`)); ok {
+			e.QuotaMB = quota
+		}
+	}
 }
 
 // Preserve the UAPI identity and quota alongside the native cpmove files.
@@ -222,7 +270,7 @@ func StageFTP(ctx context.Context, r storage.Repository, dir string, item plan.B
 	if _, err := os.Lstat(file); !errors.Is(err, os.ErrNotExist) {
 		return refuse.Invalid
 	}
-	_, entries, err := Inventory(ctx, r.Account)
+	_, entries, err := Inventory(ctx, r.Account, "")
 	if err != nil {
 		if explicit {
 			return err

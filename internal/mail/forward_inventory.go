@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -179,7 +178,7 @@ func ForwardInventory(ctx context.Context, a account.Account) (ForwardLive, erro
 			if err != nil {
 				return v, err
 			}
-			params["command-"+strconv.Itoa(i)] = string(value)
+			params[account.BatchKey(i)] = string(value)
 		}
 		var results []forwardResponse
 		if a.UAPI(ctx, "Batch", "strict", params, &results) != nil {

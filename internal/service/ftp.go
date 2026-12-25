@@ -20,20 +20,31 @@ func (t *Tenant) ftpAccess(uid uint32, s job.State) bool {
 	return t.permits(uid, "ftp", s.FTPRecovery)
 }
 
-func (t *Tenant) liveFTP(ctx context.Context, uid uint32) (ftp.Live, error) {
+// liveFTP reads the current logins. With a name, only the quota of that login
+// is certain.
+func (t *Tenant) liveFTP(ctx context.Context, uid uint32, only string) (ftp.Live, error) {
 	var live ftp.Live
 	if !t.ftpAccess(uid, t.view()) {
 		return live, refuse.Denied
 	}
-	if uid != 0 && t.repo.UAPI(ctx, "Features", "has_feature", map[string]string{"name": "ftpaccts"}, nil) != nil {
-		return live, refuse.Denied
-	}
-	domains, err := dns.Domains(ctx, t.repo.Account)
-	if err != nil {
-		return live, refuse.Denied
-	}
-	server, users, err := ftp.Inventory(ctx, t.repo.Account)
-	if err != nil {
+	var domains map[string]bool
+	var server ftp.Server
+	var users []ftp.Account
+	if err := system.Together(
+		func() error {
+			if uid != 0 && t.repo.UAPI(ctx, "Features", "has_feature", map[string]string{"name": "ftpaccts"}, nil) != nil {
+				return refuse.Denied
+			}
+			return nil
+		},
+		func() (err error) {
+			if domains, err = dns.Domains(ctx, t.repo.Account); err != nil {
+				return refuse.Denied
+			}
+			return nil
+		},
+		func() (err error) { server, users, err = ftp.Inventory(ctx, t.repo.Account, only); return },
+	); err != nil {
 		return live, err
 	}
 	live = ftp.Live{Server: server, Domains: domains, Users: make(map[string]ftp.Account, len(users))}
@@ -54,7 +65,7 @@ func (t *Tenant) planFTP(ctx context.Context, uid uint32, id, target string) (ft
 	if !p.FTPIndex {
 		return review, chosen, ftp.NoIndex
 	}
-	live, err := t.liveFTP(ctx, uid)
+	live, err := t.liveFTP(ctx, uid, target)
 	if err != nil {
 		return review, chosen, err
 	}
@@ -115,7 +126,7 @@ func (t *Tenant) previousFTP(ctx context.Context, j job.Job) (ftp.Change, error)
 	if system.ReadJSON(f, &h) != nil || system.ReviewDigest(h) != parent.FTPUndoHash || h.Before.Login != j.Target {
 		return empty, refuse.Invalid
 	}
-	live, err := t.liveFTP(ctx, j.UID)
+	live, err := t.liveFTP(ctx, j.UID, j.Target)
 	if err != nil {
 		return empty, err
 	}
@@ -129,11 +140,11 @@ func (t *Tenant) previousFTP(ctx context.Context, j job.Job) (ftp.Change, error)
 // Recheck authorization, the daemon, both directories and the exact
 // subaccount immediately before each write and after every response.
 func (t *Tenant) verifyFTP(ctx context.Context, uid uint32, c ftp.Change, want *ftp.Account) (ftp.Live, error) {
-	live, err := t.liveFTP(ctx, uid)
+	name := c.Saved.Login
+	live, err := t.liveFTP(ctx, uid, name)
 	if err != nil {
 		return live, err
 	}
-	name := c.Saved.Login
 	_, domain, _ := strings.Cut(name, "@")
 	if !live.Domains[domain] || live.Server.Reserved[name] || live.Server.Name != c.Server ||
 		(c.Saved.QuotaMB == ftp.NoFTPQuota) != (*live.Server.Supports.Quota == 0) {

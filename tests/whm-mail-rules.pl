@@ -57,7 +57,7 @@ if($mod eq 'Batch' && $fn eq 'strict'){
  my $n=scalar(keys %$q)-3;
  die unless $n>0&&$n<=32;
  for my $i(0..$n-1){
-  my ($m,$f,$p)=@{decode_json($q->{"command-$i"})};
+  my ($m,$f,$p)=@{decode_json($q->{sprintf "command-%03d",$i})};
   die unless $m eq 'Email';
   my $list=[];
   if($f eq 'list_filters'){

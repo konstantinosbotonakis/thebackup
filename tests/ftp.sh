@@ -151,7 +151,17 @@ ctl alice "$review" | perl -MJSON::PP -0777 -ne '
  my ($a)=grep {$_->{Saved}{Login} eq "sync.team\@example.test"} @{$d->{Accounts}};
  my ($b)=grep {$_->{Saved}{Login} eq "publish\@example.test"} @{$d->{Accounts}};
  die unless $a->{CanKeepPassword} && $a->{Saved}{QuotaMB}==50 && $b->{Saved}{QuotaMB}==120 && $b->{Current}{QuotaMB}==20;'
+account extra@example.test alice public_html/new "$pw" 75 >>ftp-users
+rm calls
+one=$(ctl root "$review")
+sort calls | uniq -c | awk '{print $2"="$1}' | paste -sd, | grep -qx 'get_ftp_daemon_info=1,list_domains=1,list_ftp_with_disk=1,strict=1'
+touch no-batch
+test "$(ctl root "$review")" = "$one"
+grep -c '^get_quota$' calls | grep -qx 2
+rm no-batch
+sed -i '/^extra@/d' ftp-users
 echo 'PASS: encrypted FTP-only backup, account type, selection, quota and isolation'
+echo 'PASS: all rounded quotas confirmed in one call, or one by one where cPanel refuses that'
 chosen=$(selectftp alice sync.team 1)
 denied root "$chosen"
 denied alice "$(printf '%s' "$chosen" | sed 's/"Confirm":true/"Confirm":false/')"
