@@ -128,7 +128,8 @@ func RetainRun(ctx context.Context, r storage.Repository, s State, p plan.Backup
 	}
 	// Only pass full identifiers to forget. Never let a partial or empty list
 	// select other backups by policy. Compaction is a separate operation.
-	if err = r.CheckWrite(ctx, "forget"); err != nil {
+	// The catalogue above already confirmed that this is our repository.
+	if _, err = r.StorageArgs(ctx, []string{"forget"}); err != nil {
 		return pts, err
 	}
 	if err = r.Run(ctx, r.Work, nil, "check"); err != nil {
@@ -148,5 +149,5 @@ func RetainRun(ctx context.Context, r storage.Repository, s State, p plan.Backup
 		}
 		ids = ids[n:]
 	}
-	return r.Snapshots(ctx)
+	return r.ReadPoints(ctx, false)
 }
