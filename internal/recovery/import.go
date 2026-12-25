@@ -212,7 +212,7 @@ func useVault(ctx context.Context, r storage.Repository, id string, install bool
 		}
 		defer config.Close()
 		if _, err := os.Lstat(SchedulePath); !errors.Is(err, os.ErrNotExist) {
-			return system.Occupied
+			return errors.New("this server already saves its own settings in a recovery vault. To replace them, remove " + SchedulePath + " first")
 		}
 		entries, err := os.ReadDir(system.ConfigDir)
 		if err != nil || len(entries) != 0 {

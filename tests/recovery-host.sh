@@ -177,6 +177,10 @@ rm /etc/thebackup/existing
 start_queue
 deny vault import "$point" --confirm-empty-host
 stop_queue
+touch /var/lib/thebackup/vault-schedule.json
+if vault import "$point" --confirm-empty-host 2>/tmp/refused;then exit 1;fi
+grep -q 'remove /var/lib/thebackup/vault-schedule.json' /tmp/refused
+rm /var/lib/thebackup/vault-schedule.json
 vault import "$point" --confirm-empty-host >/tmp/import
 deny vault import "$point" --confirm-empty-host
 test "$(stat -c '%U:%a' /etc/thebackup)" = root:700
