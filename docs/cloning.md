@@ -8,7 +8,7 @@ A clone job reads the current accounts on the source server and creates or updat
 
 Pair only servers that you control. A paired source chooses the hosting plan and the owner of the accounts that it creates here.
 
-Install the same TheBackup build on both hosts. In this example, `east` identifies the source on the receiver, `my-ssh-alias` is the source administrator’s SSH alias for the receiver and `standby` is the name WHM will show.
+Install the same TheBackup version on both hosts. A receiver with version 0.1.0 still works, but it refuses accounts with file names in old encodings and gets fewer links. In this example, `east` identifies the source on the receiver, `my-ssh-alias` is the source administrator’s SSH alias for the receiver and `standby` is the name WHM will show.
 
 1. As root on the receiver, run `thebackup clone-allow east --refresh alice`. The usernames after the source label form the complete allowlist. Omit `--refresh` for creation only. Repeating the command replaces that source’s allowlist and refresh permission.
 2. Use a dedicated SSH key. On the receiver, prefix the corresponding public key in root’s `authorized_keys` with `restrict,command="/usr/local/thebackup/thebackup clone-receive east"` and a space. Keep the private key on the source. Never grant this key an unrestricted shell.
@@ -21,7 +21,7 @@ Pairings, SSH keys and receiver receipts stay on the original hosts. The recover
 
 1. In WHM **Settings → Backup jobs → New clone job**, select the accounts and choose **Preview accounts**. Shared filters, new account enrolment and schedules work as they do for shared backup jobs. Selecting automatic enrolment also creates a backup repository for each new match.
 2. Choose a paired server. Leave refresh off for the first run if you only want to create accounts. A refresh requires permission at both ends. The destination checks the source pairing, account identity, owner and primary domain against its previous receipt. A matching username alone cannot authorize an update. The receiver refuses accounts enrolled in its own TheBackup service.
-3. Choose the contents. Panel settings are required. Each database engine includes its users and grants. To copy email settings without messages, leave **Email settings** selected and clear **Email messages**. Cron starts unchecked. Home exclusions accept a relative path, a filename pattern such as `*.log` or a pattern such as `**/cache`. Unsafe links and special files are skipped and counted.
+3. Choose the contents. Panel settings are required. Each database engine includes its users and grants. To copy email settings without messages, leave **Email settings** selected and clear **Email messages**. Cron starts unchecked. Home exclusions accept a relative path, a filename pattern such as `*.log` or a pattern such as `**/cache`. Links that lead outside the home folder and special files are skipped and counted.
 4. Set destination owner and package overrides if required. The source server stays in service. Check the schedule before saving because a due job can start immediately. Type the receiving server’s label to enable the job. For a manual run, choose **Review and run**, check the matched accounts and confirm the destination again.
 5. Check each account in **Activity**. **Review** means that the receiver found the account and verified its identity and requested settings. Read cPanel’s transfer report on the receiving server. Verify website content, mailbox access, databases, certificates and routing before directing any traffic to it.
 
