@@ -193,8 +193,6 @@ func factorCipher(create bool) (cipher.AEAD, error) {
 	if create {
 		if _, err := os.Lstat(factorKey); errors.Is(err, os.ErrNotExist) {
 			if err = system.CreateKey(factorKey); err != nil {
-				// A full disk leaves an empty file, which would block every later try.
-				os.Remove(factorKey)
 				return nil, factorUnavailable
 			}
 		}
