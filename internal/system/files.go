@@ -71,13 +71,23 @@ func ReadJSON(r io.Reader, dst any) error {
 }
 
 func WriteJSON(path string, value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return WriteFile(path, append(data, '\n'))
+}
+
+// WriteFile replaces a private file in one step. After a power cut or on a full
+// disk the old content is still there, never a part of the new one.
+func WriteFile(path string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".state-")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
-	if err = json.NewEncoder(f).Encode(value); err != nil {
+	if _, err = f.Write(data); err != nil {
 		return err
 	}
 	if err = f.Sync(); err != nil {
@@ -89,12 +99,7 @@ func WriteJSON(path string, value any) error {
 	if err = os.Rename(f.Name(), path); err != nil {
 		return err
 	}
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
+	return SyncDir(filepath.Dir(path))
 }
 
 func ValidRepo(repo string) bool {

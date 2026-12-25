@@ -169,7 +169,7 @@ func sftpSigner(dir string) (ssh.Signer, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = os.WriteFile(file, pem.EncodeToMemory(block), 0600); err != nil {
+	if err = system.WriteFile(file, pem.EncodeToMemory(block)); err != nil {
 		return nil, err
 	}
 	return ssh.NewSignerFromKey(key)
@@ -330,11 +330,7 @@ func (l Location) Trust(dir string, host ssh.PublicKey) error {
 			kept = append(kept, entry)
 		}
 	}
-	tmp := file + ".new"
-	if err = os.WriteFile(tmp, []byte(strings.Join(append(kept, line), "\n")+"\n"), 0600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, file)
+	return system.WriteFile(file, []byte(strings.Join(append(kept, line), "\n")+"\n"))
 }
 
 func Credentials(dir string) (map[string]ObjectCredentials, error) {
