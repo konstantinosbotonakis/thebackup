@@ -84,7 +84,7 @@ func OpenSFTP(ctx context.Context, repo string) (*sftp.Client, sftpAddress, func
 	if addr.port != "" {
 		args = append(args, "-p", addr.port)
 	}
-	args = append(args, sshIdentity(repo)...)
+	args = append(append(args, sshAlive...), sshIdentity(repo)...)
 	args = append(args, "-s", "--", addr.host, "sftp")
 	cmd := exec.CommandContext(ctx, "/usr/bin/ssh", args...)
 	cmd.Dir = "/"

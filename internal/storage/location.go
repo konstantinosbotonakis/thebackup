@@ -400,6 +400,10 @@ func sshIdentity(repo string) []string {
 	return []string{"-i", key, "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oUserKnownHostsFile=" + filepath.Join(system.ConfigDir, SFTPHostsFile) + " /root/.ssh/known_hosts"}
 }
 
+// sshAlive ends a connection when the server has not answered for a minute.
+// Otherwise a lost route can hold a job, and the queue behind it, for hours.
+var sshAlive = []string{"-oServerAliveInterval=20", "-oServerAliveCountMax=3"}
+
 func (r Repository) sshOptions() []string {
 	repos := []string{r.Repo}
 	for _, kv := range r.Env {
@@ -407,17 +411,23 @@ func (r Repository) sshOptions() []string {
 			repos = append(repos, source)
 		}
 	}
+	repos = slices.DeleteFunc(repos, func(repo string) bool { return Backend(repo) != "sftp" })
+	if len(repos) == 0 {
+		return nil
+	}
+	args := slices.Clone(sshAlive)
 	for _, repo := range repos {
-		if args := sshIdentity(repo); args != nil {
-			// restic parses the option as CSV before splitting words, so
-			// double quotes are not available here.
-			for i, a := range args {
-				if strings.Contains(a, " ") {
-					args[i] = "'" + a + "'"
-				}
-			}
-			return []string{"-o", "sftp.args=" + strings.Join(args, " ")}
+		if identity := sshIdentity(repo); identity != nil {
+			args = append(args, identity...)
+			break
 		}
 	}
-	return nil
+	// restic parses the option as CSV before splitting words, so double quotes
+	// are not available here.
+	for i, a := range args {
+		if strings.Contains(a, " ") {
+			args[i] = "'" + a + "'"
+		}
+	}
+	return []string{"-o", "sftp.args=" + strings.Join(args, " ")}
 }
