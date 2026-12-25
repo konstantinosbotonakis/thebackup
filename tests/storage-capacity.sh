@@ -20,9 +20,13 @@ budget(){
  request=$(policy "$1" "$2" "$3" 0 2 "${5:-$1}")
  printf %s "$request"|BUDGET="$4" perl -MJSON::PP -0777 -ne 'my $d=decode_json($_);$d->{Profile}{BudgetMiB}=0+$ENV{BUDGET};print encode_json($d);'
 }
-assert_private(){
- if grep -Eq 'sftp:lab|/srv/|127[.]0[.]0[.]1|AWS_|/root/|tenant-secret' "$1";then exit 1;fi
+no_secrets(){
+ if grep -Eq 'AWS_|/root/|tenant-secret' "$1";then exit 1;fi
  if [[ -n ${secret:-} ]] && grep -qF "$secret" "$1";then exit 1;fi
+}
+assert_private(){
+ no_secrets "$1"
+ if grep -Eq 'sftp:lab|/srv/|127[.]0[.]0[.]1' "$1";then exit 1;fi
 }
 check_size(){
  local total available block
@@ -174,7 +178,9 @@ unset server
 deny ctl root "$(measure object)"
 run sync Partial
 inspect mirror|grep -q '"Pinned":true'
+# Administrators see where backups are saved, never how to sign in there.
 storage >/lab/response
-assert_private /lab/response
+no_secrets /lab/response
+for actor in alice partner bob;do deny ctl "$actor" '{"Action":"storage"}';done
 assert_private /lab/service.log
 echo 'PASS: recovery after restart, disabled policy, S3 outage, healthy mirror isolation and redacted results'

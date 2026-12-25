@@ -1,0 +1,31 @@
+name: Something does not work
+description: A backup, a restore, the panel or the installation
+body:
+  - type: markdown
+    attributes:
+      value: Please remove passwords, keys, domain names and customer data before you send this. Everyone can read it.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the exact error text and the steps that lead to it.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of TheBackup
+      description: Run /usr/local/thebackup/thebackup version
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: Version of cPanel and operating system
+      placeholder: cPanel 134, AlmaLinux 9
+  - type: textarea
+    id: log
+    attributes:
+      label: Messages of the service
+      description: Run journalctl -u thebackup -n 50 and remove private details.
+      render: text

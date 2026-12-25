@@ -21,13 +21,17 @@ remove_engine(){
 trap 'rm -rf -- "$temp"; remove_engine' EXIT
 export GOOS=linux CGO_ENABLED=0
 client=mariadb:10.11
+images=${TEST_IMAGES:-mariadb:10.11 mysql:8.0}
+for image in "$client" $images;do
+ if ! docker image inspect "$image" >/dev/null 2>&1;then docker pull -q "$image";fi
+done
 GOARCH=$(docker image inspect "$client" --format '{{.Architecture}}')
 export GOARCH
 go build -trimpath -buildvcs=false -o "$temp/thebackup" .
 GOTOOLCHAIN=go1.27.5 GOWORK=off go build -modfile=packaging/restic.mod -mod=readonly \
  -trimpath -buildvcs=false -o "$temp/restic" github.com/restic/restic/cmd/restic
 # Name one image in TEST_IMAGES to run the two side by side.
-for image in ${TEST_IMAGES:-mariadb:10.11 mysql:8.0};do
+for image in $images;do
  arch=$(docker image inspect "$image" --format '{{.Architecture}}')
  socket=$(docker volume create)
  server=$(docker run --network none --platform "linux/$arch" -d --entrypoint /bin/bash -v "$socket:/run/mysqld" "$image" -ec '

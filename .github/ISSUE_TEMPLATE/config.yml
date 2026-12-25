@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security weakness
+    url: https://github.com/konstantinosbotonakis/thebackup/security/advisories/new
+    about: Only the maintainers can read it. Please do not open a public issue.
