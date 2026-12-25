@@ -192,16 +192,15 @@ func (r Repository) StoreChecked(ctx context.Context, dir, kind string, p plan.B
 			}
 		}
 	}
-	var draft string
-	if p.Scope.Format != "" {
-		draft = "tb-build:" + system.Token()
-		args = slices.Insert(args, 1, "--tag", draft)
-		defer func() {
-			if draft != "" {
-				result = errors.Join(result, r.discardArchiveDraft(ctx, draft))
-			}
-		}()
-	}
+	// Until it is published, a backup carries a mark of its own. If anything
+	// fails, exactly the objects with this mark go away again.
+	draft := "tb-build:" + system.Token()
+	args = slices.Insert(args, 1, "--tag", draft)
+	defer func() {
+		if draft != "" {
+			result = errors.Join(result, r.discardDraft(ctx, draft))
+		}
+	}()
 	var b system.Bounded
 	if err = r.Run(ctx, dir, &b, args...); err != nil {
 		return err
@@ -229,7 +228,7 @@ func (r Repository) StoreChecked(ctx context.Context, dir, kind string, p plan.B
 			return err
 		}
 	}
-	promote := []string{"tag", "--add", "ready"}
+	promote := []string{"tag", "--add", "ready", "--remove", draft}
 	if p.Scope.Format != "" {
 		pt := Point{ID: summary.ID, Files: summary.Files, Bytes: summary.Bytes}
 		tags := []string{kind}
@@ -243,7 +242,7 @@ func (r Repository) StoreChecked(ctx context.Context, dir, kind string, p plan.B
 		if err != nil {
 			return err
 		}
-		promote = append(promote, "--remove", draft, "--add", archive.Tag(), archive.Snapshot)
+		promote = append(promote, "--add", archive.Tag(), archive.Snapshot)
 	}
 	if check != nil {
 		if err = check(); err != nil {

@@ -301,9 +301,9 @@ func (r Repository) ExportArchive(ctx context.Context, pt Point, format plan.Arc
 	return "", err
 }
 
-// An interrupted stdin stream can still leave a restic snapshot. Limit
+// An interrupted or incomplete capture can still leave a restic snapshot. Limit
 // cleanup to unpublished objects of this capture. Never forget by policy.
-func (r Repository) discardArchiveDraft(parent context.Context, tag string) error {
+func (r Repository) discardDraft(parent context.Context, tag string) error {
 	nonce, ok := strings.CutPrefix(tag, "tb-build:")
 	if !ok || !system.Digest.MatchString(nonce) {
 		return refuse.Invalid
