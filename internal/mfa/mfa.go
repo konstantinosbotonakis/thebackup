@@ -159,6 +159,12 @@ func (f *Record) NewCodes() []string {
 	return codes
 }
 
+// Locked limits guessing. A lock never lasts longer than the window, so a
+// clock that was wrong when it started cannot shut somebody out for days.
+func (f *Record) Locked(now time.Time) bool {
+	return now.Before(f.LockedUntil) && !f.LockedUntil.After(now.Add(ProofWindow))
+}
+
 // Track the exact moving counter accepted by the authenticator. The
 // previous and next intervals allow for small clock differences.
 func (f *Record) Use(code string, now time.Time) bool {
@@ -187,6 +193,8 @@ func factorCipher(create bool) (cipher.AEAD, error) {
 	if create {
 		if _, err := os.Lstat(factorKey); errors.Is(err, os.ErrNotExist) {
 			if err = system.CreateKey(factorKey); err != nil {
+				// A full disk leaves an empty file, which would block every later try.
+				os.Remove(factorKey)
 				return nil, factorUnavailable
 			}
 		}
@@ -254,6 +262,9 @@ func (b Binding) Open() (Record, error) {
 	var record Record
 	if system.ReadJSON(bytes.NewReader(plain), &record) != nil || len(record.Secret) != 32 || len(record.Codes) > 8 || record.Last == 0 || record.Failures < 0 || record.Failures >= MaxFactorAttempts {
 		return empty, factorUnavailable
+	}
+	if !record.Locked(time.Now()) {
+		record.LockedUntil = time.Time{}
 	}
 	return record, nil
 }

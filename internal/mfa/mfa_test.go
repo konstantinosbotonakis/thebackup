@@ -82,3 +82,15 @@ func TestFactorPolicyRestore(t *testing.T) {
 		t.Fatal("invalid mode")
 	}
 }
+
+func TestLockAfterClockChange(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	for _, tc := range []struct {
+		until time.Duration
+		want  bool
+	}{{ProofWindow, true}, {time.Second, true}, {0, false}, {-time.Second, false}, {ProofWindow + time.Second, false}, {72 * time.Hour, false}} {
+		if got := (&Record{LockedUntil: now.Add(tc.until)}).Locked(now); got != tc.want {
+			t.Errorf("%s: %v", tc.until, got)
+		}
+	}
+}
