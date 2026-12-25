@@ -310,7 +310,9 @@ async function historyPoints(h, entry, copy = "") {
             "row",
             div(
               "grow",
-              directory ? btn(n.Name, () => browse(p, item), "link", "folder") : el("strong", "", n.Name),
+              directory
+                ? btn(plainName(n.Name), () => browse(p, item), "link", "folder")
+                : el("strong", "", plainName(n.Name)),
               el("small", "", directory ? t("folder") : bytes(n.Size)),
             ),
             ...(directory || n.Type === "file"

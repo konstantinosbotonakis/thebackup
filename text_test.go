@@ -127,6 +127,24 @@ func TestServiceTexts(t *testing.T) {
 	}
 }
 
+// A translated word is never the name of a field. The service refuses it, but
+// only in the other language.
+func TestFieldNames(t *testing.T) {
+	files, err := filepath.Glob("panel/*.js")
+	must(t, err)
+	list := regexp.MustCompile(`(?s)for \(const \[(?:key|value|action)\b[^\]]*\] of \[(.*?)\]\) \{`)
+	first := regexp.MustCompile(`(?m)^\s*\[\s*t\(.*$`)
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		must(t, err)
+		for _, block := range list.FindAllSubmatch(data, -1) {
+			if bad := first.Find(block[1]); bad != nil {
+				t.Errorf("%s: translated field name: %s", file, bad)
+			}
+		}
+	}
+}
+
 func TestNotice(t *testing.T) {
 	mail := composeNotice("ops@example.test", "mail_failure", "{account}", "alice", "{time}", "2026-12-24T02:00:00Z", "{job}", "0123456789ab")
 	head, body, _ := strings.Cut(mail, "\r\n\r\n")

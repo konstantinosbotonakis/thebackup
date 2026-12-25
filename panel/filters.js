@@ -135,10 +135,10 @@ function impactRows(impact) {
       el("p", "", t("matches") + " · " + job.Before + " → " + job.After),
     );
     for (const [key, label, style] of [
-      [t("added"), t("joining"), "ok"],
-      [t("removed"), t("leaving"), "bad"],
-      [t("new"), t("new_repositories_on", { enrol: job.Enrol }), ""],
-      [t("unavailable_2"), t("could_not_verify_2"), "bad"],
+      ["Added", t("joining"), "ok"],
+      ["Removed", t("leaving"), "bad"],
+      ["New", t("new_repositories_on", { enrol: job.Enrol }), ""],
+      ["Unavailable", t("could_not_verify_2"), "bad"],
     ]) {
       if (job[key]?.length) item.append(el("p", style, label + " · " + job[key].join(", ")));
     }

@@ -27,7 +27,7 @@ function queuePolicy() {
     priorities.append(el("label", "", label, fields[key]));
   }
   for (const [key, label, min, max] of [
-    [t("retries"), t("additional_attempts"), 0, 3],
+    ["Retries", t("additional_attempts"), 0, 3],
     ["DelaySeconds", t("first_delay_in_seconds"), 5, 3600],
     ["SlowMinutes", t("run_time_in_minutes"), 0, 10080],
     ["StaleHours", t("full_backup_age_in_hours"), 0, 8760],

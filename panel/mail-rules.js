@@ -280,7 +280,7 @@ async function reviewMailRules(source, kind, undo = false, back) {
     }).filter(([key]) => chosen.some((row) => row[key]));
     if (!fields.length)
       fields.push([
-        t("confirm"),
+        "Confirm",
         undo ? t("remove_only_the_filters_added_by") : t("apply_the_selected_rules_to_future"),
       ]);
     const boxes = [];

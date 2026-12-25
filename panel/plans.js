@@ -422,8 +422,8 @@ async function copyPlan(p) {
     input.hidden = input.options.length === 1;
     return input;
   }
-  const owner = filter(t("owner"), t("all_owners")),
-    pack = filter(t("package"), t("all_packages"));
+  const owner = filter("Owner", t("all_owners")),
+    pack = filter("Package", t("all_packages"));
   const list = div("plan-targets");
   const review = btn(
     t("review"),

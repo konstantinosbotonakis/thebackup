@@ -530,7 +530,11 @@ function compare(list) {
         output.append(
           div(
             "row",
-            div("grow", el("strong", "", c.Path), el("small", "", labels[c.Modifier] || c.Modifier)),
+            div(
+              "grow",
+              el("strong", "", plainName(c.Path)),
+              el("small", "", labels[c.Modifier] || c.Modifier),
+            ),
             restore
               ? btn(t("recover_earlier"), () =>
                   confirmTask("copy", { ID: before.ID, Path: "homedir" + c.Path.replace(/\/$/, "") }, before),
@@ -871,7 +875,7 @@ async function fileReview(job) {
         details.append(
           div(
             "row",
-            div("grow", el("code", "", item.Path)),
+            div("grow", el("code", "", plainName(item.Path))),
             el("small", item.Action === "replace" && replace.checked ? "bad" : "muted", label),
           ),
         );
@@ -1306,7 +1310,10 @@ function settings() {
 // Every window shares one frame: a symbol and the question on top, the content,
 // and the buttons in a bar at the bottom. The symbol also sets the tone.
 const windowTones = { bin: "fail", problem: "fail", check: "good" };
+// The account that the open window is about.
+let windowAccount;
 function modal(symbol, title, ...items) {
+  windowAccount = active?.Name;
   const h = el("h2", "", title);
   h.id = "modalTitle";
   const note = items[0]?.classList?.contains("modal-note") ? [items.shift()] : [];
@@ -1411,7 +1418,7 @@ function confirmTask(action, data = {}, point) {
   const children = [
     el("p", "modal-note", active.Name + (context || "")),
     el("p", "", details[1]),
-    ...(point ? [el("code", "", data.Path)] : []),
+    ...(point ? [el("code", "", plainName(data.Path || ""))] : []),
   ];
   children.push(
     div(
@@ -1425,6 +1432,8 @@ function confirmTask(action, data = {}, point) {
 async function submit(action, data) {
   const account = active.Name,
     seq = browseID;
+  // The list can change behind an open window and select another account.
+  if ($("dialog").open && windowAccount !== account) return $("dialog").close();
   let reply;
   try {
     reply = await api(action, { ...data, Enqueue: true }, account);
@@ -1779,7 +1788,9 @@ async function browse(point, path) {
             icon(dir ? "folder" : "file"),
             div(
               "grow",
-              dir ? btn(n.Name, () => browse(point, p), "link") : el("strong", "", n.Name),
+              dir
+                ? btn(plainName(n.Name), () => browse(point, p), "link")
+                : el("strong", "", plainName(n.Name)),
               el("small", "", n.Type === "file" ? bytes(n.Size) : dir ? t("folder") : n.Type),
             ),
             tools,

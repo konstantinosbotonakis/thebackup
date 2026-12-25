@@ -4,6 +4,10 @@ const locale = { el: "el-GR", en: "en-GB" }[language];
 const t = (key, values = {}) => texts[key].replace(/\{(\w+)\}/g, (_, name) => values[name]);
 const amount = (n, unit) => n.toLocaleString(locale, { style: "unit", unit, unitDisplay: "long" });
 
+// Customers choose file names. A hidden character must not make a name look
+// like a different one.
+const plainName = (name) => name.replace(/[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, "�");
+
 // The service writes its messages in English. A message without a translation
 // stays exactly as it came, so the real reason is never lost.
 const servicePatterns = Object.entries(serviceTexts)
