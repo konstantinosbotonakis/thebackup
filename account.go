@@ -77,7 +77,7 @@ func reviewDigest(v any) string {
 
 type accountDetails struct {
 	Owner, Package, Domain string
-	Suspended              bool
+	Suspended, Demo        bool
 }
 
 func identify(name string) (Identity, string, error) {
@@ -127,6 +127,8 @@ func accountMetadata(name string) (Identity, accountDetails, error) {
 			details.Package = v
 		case "DNS":
 			details.Domain = v
+		case "DEMO":
+			details.Demo = v == "1"
 		case "SUSPENDED":
 			switch v {
 			case "1":
@@ -160,14 +162,18 @@ func (a Account) role(uid uint32) string {
 	if uid != a.UID && (a.Reseller == nil || a.Reseller.UID != uid) {
 		return ""
 	}
-	current, owner, err := identify(a.Name)
+	current, details, err := inspectAccount(a.Name)
 	if err != nil || current != a.Identity {
 		return ""
 	}
 	if uid == a.UID {
+		// Everybody knows the password of a demo account.
+		if details.Demo {
+			return ""
+		}
 		return "Account"
 	}
-	if owner == a.Reseller.Name {
+	if owner := details.Owner; owner == a.Reseller.Name {
 		r, _, err := identify(owner)
 		if err == nil && r == *a.Reseller {
 			return "Reseller"

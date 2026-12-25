@@ -164,7 +164,7 @@ func walkSelection(src io.Reader, n Node, visit func(string, *tar.Header, io.Rea
 		if name == selected && h.Typeflag == tar.TypeDir {
 			continue
 		}
-		if !validPath(name) || !strings.HasPrefix(name, selected+"/") {
+		if !safeName(name) || !strings.HasPrefix(name, selected+"/") {
 			return invalid
 		}
 		rel := strings.TrimPrefix(name, "homedir/")
@@ -196,7 +196,7 @@ func previewFiles(root int, src io.Reader, n Node) (filePlan, error) {
 	seen := map[string]bool{}
 	mailSkipped := false
 	err := walkSelection(src, n, func(p string, h *tar.Header, data io.Reader) error {
-		if !validPath(p) || seen[p] {
+		if seen[p] {
 			return invalid
 		}
 		// Report once, without listing private addresses in the file preview.
@@ -208,6 +208,12 @@ func previewFiles(root int, src io.Reader, n Node) (filePlan, error) {
 			return nil
 		}
 		seen[p] = true
+		// The plan is JSON, which cannot hold every name. Copies and full
+		// recoveries still bring these files back.
+		if !validPath(p) {
+			plan.Items = append(plan.Items, fileChange{Path: shownName(p), Action: "skip"})
+			return nil
+		}
 		item := fileChange{Path: p, Action: "skip"}
 		if !strings.HasPrefix(p, undoPrefix) && (h.Typeflag == tar.TypeReg || h.Typeflag == tar.TypeDir) {
 			before, err := stamp(root, p)

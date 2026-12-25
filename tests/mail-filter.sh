@@ -28,8 +28,25 @@ denied alice '{"Account":"alice","Action":"savePlan","Plan":{"Name":"Bad","Scope
 denied root '{"Account":"alice","Action":"savePlan","Plan":{"Name":"No messages","Scope":{"Parts":["mailboxes"],"ExcludeJunk":true}}}'
 plan=$(ctl root '{"Account":"alice","Action":"savePlan","Plan":{"Name":"No junk","Scope":{"Parts":["account"],"ExcludeJunk":true,"Format":"tar.gz"}}}' | perl -MJSON::PP -0777 -ne 'my $p=decode_json($_)->{State}{Plans}[0];die unless $p->{Scope}{ExcludeJunk};print $p->{ID}')
 job=$(printf '{"Action":"backup","Account":"alice","PlanID":"%s"}' "$plan")
+# Processes of the account look for the private folder in every running program.
+cat >/tmp/spy.pl <<'PL'
+my $end = time + 60;
+while (time < $end && !-e '/tmp/spy-stop') {
+ for my $fd (glob '/proc/[0-9]*/fd/3') {
+  next unless -d "$fd/output" || -d "$fd/source";
+  open my $f, '>', '/tmp/spy-reached'; close $f;
+  mkdir "$fd/output/planted"; exit;
+ }
+}
+PL
+chmod 644 /tmp/spy.pl
+for i in 1 2 3;do su -s /bin/sh alice -c 'perl /tmp/spy.pl' 2>/dev/null & done
+sleep 1
 ctl root "$job" >/dev/null
 waitjob Completed
+touch /tmp/spy-stop
+if test -e /tmp/spy-reached;then echo 'A process of the account reached the private mail folder';exit 1;fi
+echo 'PASS: processes of the account cannot reach the private mail folder'
 point=$(printf %s "$status" | perl -MJSON::PP -0777 -ne 'my $p=decode_json($_)->{State}{Points}[0];die unless $p->{Partial} && $p->{ExcludeJunk} && !$p->{Account};print $p->{ID}')
 test "$(fingerprint)" = "$before"
 test "$(doveadm search -u other@example.test all | wc -l)" = 1

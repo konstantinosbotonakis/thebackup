@@ -18,11 +18,14 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 type Repository struct {
 	historyOnly bool
 	keyless     bool // Sign in with the empty password.
+	guest       bool // An account asked for this work, not the administrator.
 	Account
 	Restic, Key, Work string
 	Env               []string
@@ -391,6 +394,23 @@ func validPath(p string) bool {
 	return fs.ValidPath(p) && p != "." && len(p) <= 4096 && !strings.ContainsAny(p, "\x00\r\n\\")
 }
 
+// safeName accepts every relative name that Linux allows. Old websites have
+// names in other encodings, and one of them must not stop a whole recovery.
+func safeName(p string) bool {
+	return p != "" && p != "." && p != ".." && len(p) <= 4096 && !strings.Contains(p, "\x00") && !path.IsAbs(p) && path.Clean(p) == p && !strings.HasPrefix(p, "../")
+}
+
+// shownName is an unusual name as people can read it. It never opens a file.
+func shownName(p string) string {
+	p = strings.Map(func(r rune) rune {
+		if r == '\\' || unicode.IsControl(r) {
+			return utf8.RuneError
+		}
+		return r
+	}, strings.ToValidUTF8(p, string(utf8.RuneError)))
+	return strings.ToValidUTF8(p[:min(len(p), 4096)], "")
+}
+
 func homePath(p string) bool { return p == "homedir" || strings.HasPrefix(p, "homedir/") }
 
 func allowedPath(uid uint32, action, p string) bool {
@@ -446,7 +466,7 @@ func (r Repository) export(ctx context.Context, id, p string, out *os.File) (Nod
 	if err != nil {
 		return Node{}, err
 	}
-	if err = r.run(ctx, r.Work, &guardedFile{file: out}, "dump", id, "/"+p); err != nil {
+	if err = r.run(ctx, r.Work, &guardedFile{file: out, guest: r.guest}, "dump", id, "/"+p); err != nil {
 		return Node{}, err
 	}
 	info, err := out.Stat()
@@ -563,8 +583,11 @@ func (r Repository) compare(ctx context.Context, before, after string) ([]Change
 			continue
 		}
 		name := strings.TrimSuffix(row.Path, "/")
-		if !strings.HasPrefix(name, "/") || !validPath("homedir"+name) {
+		if !strings.HasPrefix(name, "/") || !safeName("homedir"+name) {
 			return nil, invalid
+		}
+		if !validPath("homedir" + name) {
+			row.Path = shownName(row.Path)
 		}
 		changes = append(changes, row.Change)
 	}

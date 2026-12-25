@@ -13,6 +13,7 @@ var (
 	badCron        = errors.New("unsupported cron table. Check the file format and schedule syntax")
 	cronChanged    = errors.New("the cron table has changed. Compare the schedules again")
 	cronUnverified = errors.New("cron update could not be verified")
+	cronShell      = errors.New("The saved schedule runs its commands with a different shell. Add the missing jobs instead, or ask the server administrator.")
 	cronAssignment = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_]*[ \\t]*=")
 	cronJobLine    = regexp.MustCompile("^(@[a-zA-Z]+|[a-zA-Z0-9*,/~\\-]+(?:[ \\t]+[a-zA-Z0-9*,/~\\-]+){4})[ \\t]+(.+)$")
 )
@@ -39,6 +40,7 @@ type cronReview struct {
 	Current, Backup cronTable
 	Jobs            []cronEntry
 	CurrentJobs     int
+	otherShell      bool
 }
 
 type cronSelection struct {
@@ -157,6 +159,41 @@ func compareCron(account, point string, uid uint32, current, backup cronTable) (
 	return review, nil
 }
 
+// cronShells returns the shell of every job. Cron itself starts with /bin/sh.
+func cronShells(table cronTable) map[string]bool {
+	shells := map[string]bool{}
+	shell := "/bin/sh"
+	for line := range strings.SplitSeq(table.Text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || line[0] == '#' {
+			continue
+		}
+		if !cronAssignment.MatchString(line) {
+			shells[shell] = true
+		} else if name, value, _ := strings.Cut(line, "="); strings.TrimSpace(name) == "SHELL" {
+			shell = strings.Trim(strings.TrimSpace(value), `"'`)
+			shells[shell] = true
+		}
+	}
+	return shells
+}
+
+// keepsShell tells if a customer can bring the whole saved table back. The
+// administrator may have put the account in a jail since then, and the old
+// table would lead out of it.
+func keepsShell(live, saved cronTable, login string) bool {
+	allowed := cronShells(live)
+	if len(allowed) == 0 {
+		allowed["/bin/sh"] = true
+	}
+	for shell := range cronShells(saved) {
+		if !allowed[shell] && shell != login && shell != "/usr/local/cpanel/bin/jailshell" && shell != "/usr/local/cpanel/bin/noshell" {
+			return false
+		}
+	}
+	return true
+}
+
 // Reconstruct the approved table from trusted records. Only row numbers,
 // a comparison fingerprint and the chosen mode cross the write boundary.
 func (v cronReview) selected(pick *cronSelection, replace bool) (cronTable, error) {
@@ -169,6 +206,9 @@ func (v cronReview) selected(pick *cronSelection, replace bool) (cronTable, erro
 	if replace {
 		if len(pick.Selected) > 0 || v.Current == v.Backup {
 			return cronTable{}, invalid
+		}
+		if v.otherShell {
+			return cronTable{}, cronShell
 		}
 		return v.Backup, nil
 	}

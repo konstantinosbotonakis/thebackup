@@ -138,21 +138,20 @@ func TestMailFilteringDetachedStage(t *testing.T) {
 }
 
 func TestMdboxInputBoundary(t *testing.T) {
-	r := ftpTestRepo(t)
 	dir := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "data")
 	must(t, os.WriteFile(outside, []byte("synthetic message"), 0600))
 	for _, link := range []func(string, string) error{os.Link, os.Symlink} {
 		file := filepath.Join(dir, "shared")
 		must(t, link(outside, file))
-		if _, err := r.checkMdbox(t.Context(), dir); !errors.Is(err, unsafeTarget) {
+		if _, err := checkMdbox(t.Context(), dir, uint32(os.Getuid()), uint32(os.Getuid())); !errors.Is(err, unsafeTarget) {
 			t.Fatal("unsafe link")
 		}
 		must(t, os.Remove(file))
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := r.checkMdbox(ctx, dir); !errors.Is(err, context.Canceled) {
+	if _, err := checkMdbox(ctx, dir, uint32(os.Getuid()), uint32(os.Getuid())); !errors.Is(err, context.Canceled) {
 		t.Fatal("cancel ignored")
 	}
 }

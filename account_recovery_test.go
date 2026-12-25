@@ -41,6 +41,43 @@ func TestAccountRecoveryArchive(t *testing.T) {
 	}
 }
 
+// Whoever controls the storage place can put any archive in it.
+func TestForgedAccountPackage(t *testing.T) {
+	entry := func(name string, kind byte, link string, mode int64) tar.Header {
+		return tar.Header{Name: "cpmove-alice/" + name, Typeflag: kind, Linkname: link, Mode: mode}
+	}
+	build := func(extra ...tar.Header) error {
+		var b bytes.Buffer
+		tw := tar.NewWriter(&b)
+		for _, d := range []string{"", "cp/", "homedir/"} {
+			must(t, tw.WriteHeader(&tar.Header{Name: "cpmove-alice/" + d, Typeflag: tar.TypeDir}))
+		}
+		must(t, tw.WriteHeader(&tar.Header{Name: "cpmove-alice/cp/alice", Typeflag: tar.TypeReg, Size: 1}))
+		_, err := tw.Write([]byte("X"))
+		must(t, err)
+		for _, h := range extra {
+			must(t, tw.WriteHeader(&h))
+		}
+		must(t, tw.Close())
+		return checkAccountPackage(&b, "alice")
+	}
+	must(t, build(entry("homedir/access-logs", tar.TypeSymlink, "/etc/apache2/logs/domlogs/alice", 0777), entry("homedir/\xe1.html", tar.TypeReg, "", 0644)))
+	for name, bad := range map[string][]tar.Header{
+		"link beside the home": {entry("mysql.sql", tar.TypeSymlink, "/etc/shadow", 0777)},
+		"folder link":          {entry("mysql", tar.TypeSymlink, "/root", 0777), entry("mysql/x.sql", tar.TypeReg, "", 0600)},
+		"written through link": {entry("homedir/x", tar.TypeSymlink, "/etc", 0777), entry("homedir/x/cron.d", tar.TypeReg, "", 0600)},
+		"link replaced":        {entry("homedir/x", tar.TypeSymlink, "/etc/passwd", 0777), entry("homedir/x", tar.TypeReg, "", 0600)},
+		"hard link":            {entry("homedir/passwd", tar.TypeLink, "/etc/passwd", 0644)},
+		"program of its owner": {entry("homedir/su", tar.TypeReg, "", 04755)},
+		"device":               {entry("homedir/disk", tar.TypeBlock, "", 0600)},
+		"odd name beside home": {entry("mysql/a\nb.sql", tar.TypeReg, "", 0600)},
+	} {
+		if build(bad...) == nil {
+			t.Errorf("accepted: %s", name)
+		}
+	}
+}
+
 func TestAccountRecoveryAdmission(t *testing.T) {
 	a := Account{ID: token(), Identity: Identity{Name: "alice", UID: 1001}, Held: &recoveryHold{Snapshot: token()}}
 	r := Repository{Account: a, Work: t.TempDir()}

@@ -161,6 +161,10 @@ sub new { bless {} }
 sub header { "[cpanel header $_[1]]\n" }
 sub footer { "[cpanel footer]\n" }
 sub end { print "\n[liveapi closed]" }
+sub uapi {
+ die unless "@_[1,2] $_[3]{name}" eq 'Features has_feature thebackup';
+ return { cpanelresult => { result => { status => 1, data => -e '/tmp/no-feature' ? 0 : 1 } } };
+}
 1;
 PM
 for user in partner root; do
@@ -181,6 +185,17 @@ grep -q '<title>TheBackup' /tmp/page
 test "$(tail -n 1 /tmp/page)" = '[liveapi closed]'
 if grep -q 'whm header' /tmp/page;then exit 1;fi
 if REMOTE_USER=root REQUEST_METHOD=GET perl /tmp/index.live.pl >/dev/null 2>&1;then exit 1;fi
+# A team user with a limited role can type the address.
+touch /tmp/no-feature
+for view in '' view=panel;do
+ su -s /bin/sh alice -c "REMOTE_USER=alice REQUEST_METHOD=GET QUERY_STRING=$view SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example perl /tmp/index.live.pl" >/tmp/page
+ grep -q '^Status: 403 Forbidden' /tmp/page
+ if grep -q '<' /tmp/page;then exit 1;fi
+done
+printf %s "$payload" | su -s /bin/sh alice -c "REMOTE_USER=alice REQUEST_METHOD=POST SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example HTTPS=on HTTP_ORIGIN=https://lab.example HTTP_X_THEBACKUP=1 CONTENT_LENGTH=${#payload} CONTENT_TYPE=application/json perl /tmp/index.live.pl" >/tmp/response
+grep -q '^Status: 403 Forbidden' /tmp/response
+if grep -q '"Role"' /tmp/response;then exit 1;fi
+rm /tmp/no-feature
 # cpsrvd removes Origin and the port. Accept only a same-origin referrer.
 referred(){
  printf %s "$payload" | su -s /bin/sh alice -c "REMOTE_USER=alice REQUEST_METHOD=POST SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example SERVER_PORT=2087 HTTPS=on $1 HTTP_X_THEBACKUP=1 CONTENT_LENGTH=${#payload} CONTENT_TYPE=application/json perl /packaging/panel.pl" >/tmp/response

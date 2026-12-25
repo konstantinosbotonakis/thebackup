@@ -104,6 +104,8 @@ test -s exim-incoming.conf
 cmp exim-incoming.conf /packaging/exim-incoming.conf
 test ! -e /var/lib/thebackup-incoming
 test -x "$cpanel/base/frontend/jupiter/thebackup/index.live.pl"
+# A program that its user cannot read cannot be read in memory either.
+test "$(stat -c '%a' /usr/local/thebackup/thebackup)" = 711
 test -x "$cpanel/whostmgr/docroot/cgi/addon_thebackup.cgi"
 test "$(/usr/local/thebackup/thebackup version)" = 0.1.0
 grep -q 'enable --now' /tmp/service-log

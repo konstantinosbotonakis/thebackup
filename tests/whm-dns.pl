@@ -18,6 +18,10 @@ if ($input->{'cpanel.module'} eq 'DomainInfo') {
  die unless $fn eq 'list_domains' && $input->{hide_temporary_domains} eq '1';
  reply({main_domain=>(-e '/tmp/reassigned'?'elsewhere.test':'example.test'),addon_domains=>['addon.test'],parked_domains=>[],sub_domains=>[]},1);
 }
+if ($input->{'cpanel.module'} eq 'Features') {
+ die unless $fn eq 'has_feature' && $input->{name} eq 'zoneedit';
+ reply(1,-e '/tmp/no-zoneedit'?0:1);
+}
 die unless $input->{'cpanel.module'} eq 'DNS' && $input->{zone} eq 'example.test';
 my $path='/tmp/example.test.db';
 open my $f,'<',$path or die;

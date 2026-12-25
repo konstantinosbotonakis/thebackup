@@ -304,11 +304,13 @@ func (s *Service) createReturned(ctx context.Context, t *Tenant, id string) erro
 	}
 }
 
-func pause(ctx context.Context) bool {
+func pause(ctx context.Context) bool { return pauseFor(ctx, time.Second) }
+
+func pauseFor(ctx context.Context, d time.Duration) bool {
 	select {
 	case <-ctx.Done():
 		return false
-	case <-time.After(time.Second):
+	case <-time.After(d):
 		return true
 	}
 }

@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"maps"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -28,11 +30,7 @@ func (r Repository) filterMdbox(ctx context.Context, tmp, dir string) error {
 	}
 	defer os.RemoveAll(work)
 	for _, part := range []string{"home", "source", "output"} {
-		path := filepath.Join(work, part)
-		if err = os.Mkdir(path, 0700); err != nil {
-			return err
-		}
-		if err = os.Chown(path, int(r.UID), int(r.GID)); err != nil {
+		if err = os.Mkdir(filepath.Join(work, part), 0700); err != nil {
 			return err
 		}
 	}
@@ -43,15 +41,23 @@ func (r Repository) filterMdbox(ctx context.Context, tmp, dir string) error {
 		}
 	}
 	source := filepath.Join(work, "source")
-	size, err := r.checkMdbox(ctx, source)
+	size, err := checkMdbox(ctx, source, 0, r.UID)
 	if err != nil {
 		return err
 	}
 	if err = checkSpace(tmp, size); err != nil {
 		return err
 	}
-	// Only the child gets this descriptor. The enclosing capture stays
-	// root-only, including while Dovecot is updating the detached indexes.
+	worker, err := spareUser()
+	if err != nil {
+		return err
+	}
+	if err = giveTree(work, worker, worker); err != nil {
+		return err
+	}
+	// Any process of the same user can open what the child has open. The child
+	// therefore runs as a user that no account has, and the enclosing capture
+	// stays root-only while Dovecot updates the detached indexes.
 	fd, err := os.Open(work)
 	if err != nil {
 		return err
@@ -66,7 +72,7 @@ func (r Repository) filterMdbox(ctx context.Context, tmp, dir string) error {
 		cmd := mailCommand(ctx, doveadm, append(opts, args...)...)
 		cmd.Env = append(cmd.Env, "USER="+r.Name, "HOME="+base+"home", "XDG_CACHE_HOME="+base+"home")
 		cmd.ExtraFiles = []*os.File{fd}
-		cmd.SysProcAttr.Credential = &syscall.Credential{Uid: r.UID, Gid: r.GID, Groups: []uint32{}}
+		cmd.SysProcAttr.Credential = &syscall.Credential{Uid: worker, Gid: worker, Groups: []uint32{}}
 		return cmd
 	}
 	folders := func(tree string) (map[string]bool, error) {
@@ -149,7 +155,10 @@ func (r Repository) filterMdbox(ctx context.Context, tmp, dir string) error {
 		return invalid
 	}
 	output := filepath.Join(work, "output")
-	if _, err = r.checkMdbox(ctx, output); err != nil {
+	if _, err = checkMdbox(ctx, output, worker, worker); err != nil {
+		return err
+	}
+	if err = giveTree(output, r.UID, r.GID); err != nil {
 		return err
 	}
 	for _, part := range trees {
@@ -160,9 +169,34 @@ func (r Repository) filterMdbox(ctx context.Context, tmp, dir string) error {
 	return nil
 }
 
+// spareUser finds a user number without a name. systemd leaves this range free.
+func spareUser() (uint32, error) {
+	for id := 61183; id > 61100; id-- {
+		var noUser user.UnknownUserIdError
+		var noGroup user.UnknownGroupIdError
+		_, u := user.LookupId(strconv.Itoa(id))
+		_, g := user.LookupGroupId(strconv.Itoa(id))
+		if errors.As(u, &noUser) && errors.As(g, &noGroup) {
+			return uint32(id), nil
+		}
+	}
+	return 0, errors.New("no free user number for the mail filter")
+}
+
+// giveTree changes the owner of a tree that only root can reach.
+func giveTree(root string, uid, gid uint32) error {
+	return filepath.WalkDir(root, func(p string, _ os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		return os.Lchown(p, int(uid), int(gid))
+	})
+}
+
 // Never let indexing write through a link from an account package. The
-// rebuilt storage must also consist solely of that account's own files.
-func (r Repository) checkMdbox(ctx context.Context, path string) (int64, error) {
+// rebuilt storage must also consist solely of files of the expected user. The
+// top folder can have a different owner.
+func checkMdbox(ctx context.Context, path string, top, owner uint32) (int64, error) {
 	var total int64
 	err := filepath.WalkDir(path, func(p string, entry os.DirEntry, err error) error {
 		if err != nil {
@@ -176,7 +210,11 @@ func (r Repository) checkMdbox(ctx context.Context, path string) (int64, error) 
 			return err
 		}
 		stat := st.Sys().(*syscall.Stat_t)
-		if stat.Uid != r.UID || !st.IsDir() && (!st.Mode().IsRegular() || stat.Nlink != 1) {
+		want := owner
+		if p == path {
+			want = top
+		}
+		if stat.Uid != want || !st.IsDir() && (!st.Mode().IsRegular() || stat.Nlink != 1) {
 			return unsafeTarget
 		}
 		if !st.IsDir() {

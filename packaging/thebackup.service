@@ -14,7 +14,7 @@ RestartSec=10
 Nice=10
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7
-LimitNOFILE=4096
+LimitNOFILE=16384
 # NoNewPrivileges stays off. Exim, cPanel's sendmail and the account packager
 # change to other users and groups, and mail would never leave the server.
 NoNewPrivileges=no

@@ -53,6 +53,9 @@ func (a Account) pgClient(ctx context.Context, tool, db string, in io.Reader, ou
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Dir = "/"
 	cmd.Env = []string{"LANG=C", "HOME=/nonexistent", "PGPASSFILE=/dev/null", "PGCONNECT_TIMEOUT=8", "PGAPPNAME=thebackup"}
+	if tool == "psql" {
+		cmd.Env = append(cmd.Env, "PGOPTIONS=-c search_path=pg_catalog")
+	}
 	cmd.SysProcAttr = accountProcess(&syscall.Credential{Uid: a.UID, Gid: a.GID, Groups: []uint32{}})
 	cmd.Stdin, cmd.Stdout = in, out
 	isolate(cmd)

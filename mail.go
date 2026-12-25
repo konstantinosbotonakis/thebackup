@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"os"
 	"path"
 	"path/filepath"
@@ -13,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 const mailRoot = "homedir/mail/"
@@ -146,6 +149,43 @@ func (t *Tenant) reviewMail(ctx context.Context, id string, uid uint32) (mailRev
 	return m, err
 }
 
+// discardTree removes a folder that an account's own processes could reach
+// while Dovecot worked in it. Root first takes every folder back, from the top
+// down, so that nobody can keep adding files faster than they are removed.
+func discardTree(dir string) {
+	fd, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err == nil {
+		err = sealTree(os.NewFile(uintptr(fd), dir))
+	}
+	if err = errors.Join(err, os.RemoveAll(dir)); err != nil {
+		log.Printf("staged mail cleanup: %v", err)
+	}
+}
+
+func sealTree(dir *os.File) error {
+	defer dir.Close()
+	if err := errors.Join(dir.Chown(0, 0), dir.Chmod(0700)); err != nil {
+		return err
+	}
+	entries, err := dir.ReadDir(-1)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		fd, err := unix.Openat(int(dir.Fd()), entry.Name(), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		if err != nil {
+			return err
+		}
+		if err = sealTree(os.NewFile(uintptr(fd), entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Keep the entire tree private to the service until it contains only
 // physical directories and regular files. Never trust owners in a dump.
 func (r Repository) stageMail(ctx context.Context, src io.Reader, p, dir string) (string, error) {
@@ -167,9 +207,16 @@ func (r Repository) stageMail(ctx context.Context, src io.Reader, p, dir string)
 	defer root.Close()
 	prefix := strings.TrimPrefix(p, "homedir/")
 	var writer guardedFile
+	entries := 0
 	err = walkSelection(src, Node{Type: "dir", Path: "/" + p}, func(name string, h *tar.Header, data io.Reader) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		// Small files use up the disk's file entries before its space.
+		if entries++; entries%1000 == 1 {
+			if err := checkSpace(dir, 0); err != nil {
+				return err
+			}
 		}
 		if name == prefix && h.Typeflag == tar.TypeDir {
 			return nil
@@ -237,7 +284,7 @@ func (r Repository) prepareMail(ctx context.Context, j *Job, n Node, f *os.File)
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(dir)
+	defer discardTree(dir)
 	format, err := r.stageMail(ctx, f, j.Path, dir)
 	if err != nil {
 		return err

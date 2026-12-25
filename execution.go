@@ -49,11 +49,16 @@ func (t *Tenant) claim(parent context.Context, id string, now time.Time) (func()
 	if j.usesBackupWorker() && j.LimitMinutes > 0 && j.LimitMinutes <= maxMonitorMinutes {
 		limit = j.LimitMinutes
 	}
+	// An account can hold up the programs that run under its own user.
+	if j.UID != 0 && !j.usesBackupWorker() {
+		limit = guestMinutes
+	}
 	ctx, cancel := context.WithTimeout(parent, time.Duration(limit)*time.Minute)
 	t.cancel = cancel
 	return func() {
 		defer cancel()
-		points, err := t.execute(ctx, &j)
+		points, err := []Point(nil), errors.New("internal fault")
+		survive("job "+j.ID, func() { points, err = t.execute(ctx, &j) })
 		t.finish(parent, ctx, j, points, err)
 	}, nil
 }
@@ -118,6 +123,8 @@ func problem(j Job, err error) string {
 		return "Check SSL permissions, domain ownership and certificate eligibility in cPanel."
 	case errors.Is(err, cronRejected):
 		return "Cron could not read or install the table. Check access and schedule syntax."
+	case errors.Is(err, cronShell):
+		return cronShell.Error()
 	case errors.Is(err, badCron):
 		return "The cron table has an unsupported entry. Review it before trying again."
 	case errors.Is(err, badZone):

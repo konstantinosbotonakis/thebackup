@@ -157,7 +157,15 @@ func receiveClone(ctx context.Context, origin string, w cloneWire) error {
 	if err = reply("verified"); err != nil {
 		return err
 	}
-	if err = w.expect(q.Run, "apply"); err != nil {
+	// Every account restore on this server waits for the lock held here.
+	applied := make(chan error, 1)
+	go func() { applied <- w.expect(q.Run, "apply") }()
+	select {
+	case err = <-applied:
+	case <-time.After(cloneApplyLimit):
+		err = errors.New("the source did not confirm the transfer in time")
+	}
+	if err != nil {
 		return err
 	}
 	fresh, err := permitFor(origin)
@@ -184,6 +192,8 @@ func receiveClone(ctx context.Context, origin string, w cloneWire) error {
 	}
 	return reply("created")
 }
+
+var cloneApplyLimit = 5 * time.Minute
 
 func waitCloneHandoff(ctx context.Context) (*os.File, error) {
 	timer := time.NewTicker(time.Second)

@@ -107,7 +107,12 @@ func (t *Tenant) swapAllowed(ctx context.Context, uid uint32, p dbPair) error {
 			return dbSwapUnsupported
 		}
 	}
-	rows, err := t.repo.databases(ctx, p.Engine)
+	return t.repo.ownsPair(ctx, p)
+}
+
+// ownsPair asks cPanel again. Never rely on the name of a database.
+func (a Account) ownsPair(ctx context.Context, p dbPair) error {
+	rows, err := a.databases(ctx, p.Engine)
 	if err != nil {
 		return err
 	}

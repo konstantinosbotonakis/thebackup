@@ -38,7 +38,18 @@ func (r Repository) restoreMissing(ctx context.Context, id, accepted string) err
 	if err := r.checkOfflineConditions(id, accepted, true); err != nil {
 		return err
 	}
-	dest, err := r.restoreTree(ctx, id, "cpmove-"+r.Name, true)
+	points, err := r.snapshots(ctx)
+	if err != nil {
+		return err
+	}
+	pt, ok := findPoint(points, id)
+	if !ok {
+		return missing
+	}
+	if !fullPackage(pt) {
+		return errors.New("full account restore requires a complete account snapshot")
+	}
+	dest, err := r.stageAccount(ctx, pt, token())
 	if err != nil {
 		return err
 	}

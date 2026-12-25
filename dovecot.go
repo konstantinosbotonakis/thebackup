@@ -53,6 +53,8 @@ type doveMessage struct {
 	From                      string `json:"hdr.from"`
 }
 
+const maxMessageRow = 4 << 20
+
 func eachMessage(cmd *exec.Cmd, visit func(doveMessage) error) error {
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
@@ -61,13 +63,16 @@ func eachMessage(cmd *exec.Cmd, visit func(doveMessage) error) error {
 	if err = cmd.Start(); err != nil {
 		return errors.New("could not run Dovecot")
 	}
-	d := json.NewDecoder(pipe)
+	// Senders choose the headers. Limit what one message can make us hold.
+	rows := &io.LimitedReader{R: pipe, N: maxMessageRow}
+	d := json.NewDecoder(rows)
 	start, err := d.Token()
 	if err == nil && start != json.Delim('[') {
 		err = invalid
 	}
 	for err == nil && d.More() {
 		var row doveMessage
+		rows.N = maxMessageRow
 		if err = d.Decode(&row); err == nil {
 			err = visit(row)
 		}
@@ -260,7 +265,7 @@ func (t *Tenant) restoreMail(ctx context.Context, j *Job) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(dir)
+	defer discardTree(dir)
 	format, err := r.stageMail(ctx, f, j.Path, dir)
 	if err != nil {
 		return err

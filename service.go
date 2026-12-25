@@ -342,6 +342,10 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 			return res, busy
 		}
 		defer func() { <-t.browsing }()
+		if !s.readers.enter(uid, cap(s.reads)) {
+			return res, busy
+		}
+		defer s.readers.exit(uid)
 		select {
 		case s.reads <- struct{}{}:
 			defer func() { <-s.reads }()
@@ -945,7 +949,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, deletedPaused, deletedNoMail, accountOff, foundWrongKey, foundUnreadable, accountPackageInvalid, locationTaken, locationOverlap, locationInvalid, locationOffline, locationHost, locationLogin, locationFolder, locationBucket, locationLocal, orphanUnsafe, orphanStorage, activityInvalid, scheduleInvalid, routeUnavailable, cloneInvalid, dbSwapUnsupported, dbSwapCopyBusy, lockLifecycle, lockWindow, lockRequired, lockReview, lockInvalid, lockUnverified, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
+		case invalid, deletedPaused, deletedNoMail, accountOff, foundWrongKey, foundUnreadable, accountPackageInvalid, locationTaken, locationOverlap, locationInvalid, locationOffline, locationHost, locationLogin, locationFolder, locationBucket, locationLocal, orphanUnsafe, orphanStorage, activityInvalid, scheduleInvalid, routeUnavailable, cloneInvalid, dbSwapUnsupported, dbSwapCopyBusy, lockLifecycle, lockWindow, lockRequired, lockReview, lockInvalid, lockUnverified, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, cronShell, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
 		case accountOn, deletedChanged, deletedUnavailable, orphanChanged, orphanUnavailable, markChanged, activityUnavailable, activityChanged, routeChanged, scheduleInUse, cloneChanged, cloneUnavailable, dbSwapBusy, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, filterChanged, filterInUse, dbUsersChanged, ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)
@@ -1109,14 +1113,10 @@ func serve(ctx context.Context, pilots []string) error {
 	if err = os.Chmod(socket, 0666); err != nil {
 		return err
 	}
+	guests := &fairListener{UnixListener: listener, users: map[uint32]int{}}
 	server := http.Server{Handler: &svc, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Minute, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192,
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
-			uid, err := peer(c.(*net.UnixConn))
-			if err != nil {
-				c.Close()
-				return ctx
-			}
-			return context.WithValue(ctx, peerKey{}, uid)
+			return context.WithValue(ctx, peerKey{}, c.(*peerConn).uid)
 		}}
 	run, stop := context.WithCancel(ctx)
 	defer stop()
@@ -1155,7 +1155,7 @@ func serve(ctx context.Context, pilots []string) error {
 	}()
 	go func() { svc.work(run); close(done) }()
 	go func() { <-ctx.Done(); server.Close() }()
-	err = server.Serve(listener)
+	err = server.Serve(guests)
 	stop()
 	<-done
 	<-vaultDone

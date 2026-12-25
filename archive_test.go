@@ -231,7 +231,7 @@ func TestArchivePathAndStreamSafety(t *testing.T) {
 		kind       byte
 	}{
 		{"../escape", "", tar.TypeReg}, {"/root", "", tar.TypeReg}, {"homedir/.//file", "", tar.TypeReg},
-		{"homedir/link", "", tar.TypeSymlink}, {"homedir/link", "two\nlines", tar.TypeSymlink}, {"homedir/fifo", "", tar.TypeFifo}, {"other", "", tar.TypeReg},
+		{"homedir/link", "", tar.TypeSymlink}, {"homedir\n/x", "", tar.TypeReg}, {"homedir/fifo", "", tar.TypeFifo}, {"other", "", tar.TypeReg},
 	} {
 		var b bytes.Buffer
 		tw := tar.NewWriter(&b)
@@ -239,6 +239,32 @@ func TestArchivePathAndStreamSafety(t *testing.T) {
 		must(t, tw.Close())
 		if err := packageTar(&b, io.Discard, "home-alice", Point{}, plainTar, true); !errors.Is(err, archiveUnsafe) {
 			t.Fatalf("%v %v", item, err)
+		}
+	}
+	// Names from old websites, and only below the home folder.
+	for _, name := range []string{"homedir/\xe1\xf1\xf7\xe5\xdf\xef.html", "homedir/a\\b", "homedir/two\nlines"} {
+		var in, out bytes.Buffer
+		tw := tar.NewWriter(&in)
+		must(t, tw.WriteHeader(&tar.Header{Name: "homedir/", Typeflag: tar.TypeDir}))
+		must(t, tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg}))
+		must(t, tw.WriteHeader(&tar.Header{Name: name + "-link", Linkname: name, Typeflag: tar.TypeSymlink}))
+		must(t, tw.Close())
+		must(t, packageTar(&in, &out, "home-alice", Point{}, plainTar, true))
+		if tr := tar.NewReader(&out); true {
+			_, err := tr.Next()
+			must(t, err)
+			h, err := tr.Next()
+			must(t, err)
+			if h.Name != "home-alice/"+strings.TrimPrefix(name, "homedir/") {
+				t.Fatalf("%q became %q", name, h.Name)
+			}
+		}
+		in.Reset()
+		tw = tar.NewWriter(&in)
+		must(t, tw.WriteHeader(&tar.Header{Name: strings.TrimPrefix(name, "homedir/"), Typeflag: tar.TypeReg}))
+		must(t, tw.Close())
+		if err := packageTar(&in, io.Discard, "cpmove-alice", Point{Account: true}, plainTar, false); err != archiveUnsafe {
+			t.Fatalf("%q beside the home folder: %v", name, err)
 		}
 	}
 	if err := streamArchive(func(w io.Writer) error { _, err := w.Write(make([]byte, 1024)); return err }, func(r io.Reader) error { return denied }); !errors.Is(err, denied) {

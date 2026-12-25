@@ -96,9 +96,12 @@ func mysqlLocal(ctx context.Context, dump string, query string, output io.Writer
 	return nil
 }
 
+// Stopping the client does not stop its query. Let the server end it.
+const mysqlTimeLimit = `SET @tb=IF(VERSION() LIKE '%MariaDB%','SET SESSION max_statement_time=110','SET SESSION max_execution_time=110000'); PREPARE tb_limit FROM @tb; EXECUTE tb_limit; DEALLOCATE PREPARE tb_limit; `
+
 func mysqlQuery(ctx context.Context, query string) (string, error) {
 	var buf bounded
-	err := mysqlLocal(ctx, "", query, &buf)
+	err := mysqlLocal(ctx, "", mysqlTimeLimit+query, &buf)
 	return strings.TrimSuffix(buf.String(), "\n"), err
 }
 
@@ -274,8 +277,13 @@ func switchMySQL(ctx context.Context, a Account, p dbPair, info dbInspection) (d
 		return info, err
 	}
 	for attempt := range mysqlAttempts {
-		if attempt > 0 && !pause(ctx) {
-			return info, ctx.Err()
+		if attempt > 0 {
+			if !pause(ctx) {
+				return info, ctx.Err()
+			}
+			if e := a.ownsPair(ctx, p); e != nil {
+				return info, errors.Join(err, e)
+			}
 		}
 		live, staged, e := mysqlTables(ctx, p, catalog)
 		if e != nil {

@@ -24,21 +24,36 @@ func checkSpace(dir string, need int64) error {
 		return err
 	}
 	size := uint64(st.Bsize)
-	if need < 0 || !fits(uint64(st.Bavail)*size, uint64(st.Blocks)*size, uint64(need)) {
+	if need < 0 || !fits(uint64(st.Bavail)*size, uint64(st.Blocks)*size, uint64(need)) || st.Files > 0 && uint64(st.Ffree) < uint64(st.Files)/50 {
 		return lowSpace
 	}
 	return nil
 }
 
+// guestReserve is extra space that exports started by an account leave for
+// the backups of everybody else.
+func guestReserve(dir string) int64 {
+	var st syscall.Statfs_t
+	if syscall.Statfs(dir, &st) != nil {
+		return 0
+	}
+	return int64(min(max(uint64(st.Blocks)*uint64(st.Bsize)/20, 1<<30), 20<<30))
+}
+
 type guardedFile struct {
-	file *os.File
-	left int
+	file  *os.File
+	left  int
+	guest bool
 }
 
 func (g *guardedFile) Write(p []byte) (int, error) {
 	if len(p) > g.left {
 		g.left = max(len(p), 8<<20)
-		if err := checkSpace(g.file.Name(), int64(g.left)); err != nil {
+		need := int64(g.left)
+		if g.guest {
+			need += guestReserve(g.file.Name())
+		}
+		if err := checkSpace(g.file.Name(), need); err != nil {
 			return 0, err
 		}
 	}

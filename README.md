@@ -14,7 +14,7 @@ These parts have only been tested in containers with simulated cPanel programs, 
 - PostgreSQL databases and reseller access
 - Removal, and installation on a fresh server. There is no update command yet
 
-The service runs as root and nobody has reviewed its security independently. [Compatibility and release status](#compatibility-and-release-status) lists what is missing.
+The service runs as root. The code had an internal security review in December 2026, not an independent one. [Compatibility and release status](#compatibility-and-release-status) lists what is missing.
 
 ## What you can do
 
@@ -226,6 +226,8 @@ A clone job reads the current accounts on the source server and creates or updat
 
 #### Pair two hosts
 
+Pair only servers that you control. A paired source chooses the hosting plan and the owner of the accounts that it creates here.
+
 Install the same TheBackup build on both hosts. In this example, `east` identifies the source on the receiver, `my-ssh-alias` is the source administrator’s SSH alias for the receiver and `standby` is the name WHM will show.
 
 1. As root on the receiver, run `thebackup clone-allow east --refresh alice`. The usernames after the source label form the complete allowlist. Omit `--refresh` for creation only. Repeating the command replaces that source’s allowlist and refresh permission.
@@ -341,6 +343,17 @@ Automatic retries start disabled. Set up to three additional attempts for eligib
 
 Set a run time or full backup age to show warnings in **Queue**. A partial backup cannot clear an overdue full backup warning. These warnings use the local catalogue. If you have changed a repository outside the service, refresh its catalogue in **Settings**.
 
+### Fair use between accounts
+
+One account cannot use up what all accounts share:
+
+- Each user can have 32 open connections to the service. Root has no limit.
+- One worker stays free for the administrator's jobs and the schedule, if there are at least two. A customer or reseller gets one worker at a time.
+- Restores and downloads that a customer or reseller starts stop after three hours. The administrator's jobs keep the usual limit.
+- Customer downloads leave more free disk space than backups do.
+
+Backups read files by name, and restic takes those names as arguments. On a server without CageFS or `hidepid=2`, other users can see them in the process list while a restore runs.
+
 ### Recent jobs and history retention
 
 WHM server administrators can open **Activity → Whole server** to search finished operations by username, job name or ID. Choose **Needs attention** to find failures, interrupted operations, clone handoffs awaiting review and hook issues. Select the account to open its activity. The initial window shows the last 48 hours.
@@ -443,7 +456,7 @@ An automation client can instead pass one fresh code over a private pipe on file
 
 For multiple requests, a client can send `mfaUnlock` with `Auth.Code` over standard input, then include the returned `Security.Session` as `Session` on each request. Keep the token in memory and end it with `mfaLock`. A response with status 428 and a `Security` object means verification or setup is required. Privacy notices and restore conditions can still apply afterwards. A browser session cannot be reused by `ctl`.
 
-The service relies on the Linux peer identity. Any process running as the same user shares that identity. Protect the hosting account itself and never expose an active token to an application. Root can manage the host, access repository keys and run offline recovery commands outside the panel. This verification step cannot protect a compromised server administrator.
+The service relies on the Linux peer identity. Any process running as the same user shares that identity. Two-step verification makes stolen passwords useless, but it cannot fully protect against a program that already runs as the account. Protect the hosting account itself and never expose an active token to an application. Root can manage the host, access repository keys and run offline recovery commands outside the panel. This verification step cannot protect a compromised server administrator.
 
 #### Lost device or replacement host
 
@@ -812,7 +825,7 @@ For command-line setup of a secondary, run `./thebackup add-copy labuser mirror 
 
 An absolute local directory works for testing. Enrolment creates a new key and initialises a repository. It does not import an existing backup set. Add `--reseller` only if you intend to give the current reseller access. Restarting interrupts active work, so enrol accounts before scheduling jobs.
 
-Keep `/etc/thebackup` and `/var/lib/thebackup` root-owned with mode 0700. Preserve credentials and keys separately from the account data. Never share them in an issue. The service identifies local callers by Linux UID. Without two-step verification, any process running as the enrolled user can use that user's recovery permissions, including hosted applications. Hiding a menu item does not revoke those permissions.
+Keep `/etc/thebackup` and `/var/lib/thebackup` root-owned with mode 0700. Preserve credentials and keys separately from the account data. Never share them in an issue. The service identifies local callers by Linux UID. Without two-step verification, any process running as the enrolled user can use that user's recovery permissions, including hosted applications. Hiding a menu item does not revoke those permissions. Turning the `thebackup` feature off hides the icon and closes the cPanel page, also for team users whose role leaves it out. To end access completely, switch the account off or remove its permissions in WHM.
 
 A capture uses cPanel's `pkgacct --incremental` in a fresh private directory. Plan space for the full source package on every run. Restic deduplicates stored blocks. Preflight checks use the last known size, so allow for growth and the initial capture. Keep extra free space for exports and restores.
 
@@ -959,7 +972,7 @@ For offline activation, run `./thebackup recovery status` with the service stopp
 
 Automatic expiry stays suspended after activation. In WHM, review each account’s retention and protected recovery points, especially any changes since the vault backup. Match missing protections to current copies before releasing the hold. Link the vault again on the replacement server and capture its updated configuration.
 
-The experimental `restore-missing` command delegates account creation to cPanel's [restricted restore](https://docs.cpanel.net/whm/scripts/the-restorepkg-script/). It refuses an existing account and requires an explicit creation flag. It passes the verified archive to cPanel for an archive job, or the verified package directory for an incremental point. Restricted restore may skip components, including addon domains. Review the cPanel report and verify files, databases, mail, DNS, access and account ownership separately. Do not treat process exit as proof of recovery.
+The experimental `restore-missing` command delegates account creation to cPanel's [restricted restore](https://docs.cpanel.net/whm/scripts/the-restorepkg-script/). It refuses an existing account and requires an explicit creation flag. It always builds the package from the stored files, checks every entry and passes the result to cPanel. It refuses packages with links outside the home folder, hard links, devices or the name of another account. Restricted restore may skip components, including addon domains. Review the cPanel report and verify files, databases, mail, DNS, access and account ownership separately. Do not treat process exit as proof of recovery.
 
 With restore conditions enabled, running `./thebackup restore-missing labuser "$POINT" --confirm-new-account` displays the conditions and exits before staging the account. After reviewing every item, repeat the command with `--accept-conditions "$APPROVAL"` using the displayed `Approval` value. The value is specific to the account, repository, recovery point and terms. Without enabled conditions, the creation flag is sufficient. Staging files for inspection with `recover` and `archive` does not create an account.
 

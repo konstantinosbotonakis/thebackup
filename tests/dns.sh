@@ -81,6 +81,11 @@ denied partner "$zones"
 denied bob "$zones"
 denied alice "$(printf '{"Account":"alice","Action":"dnsReview","Target":"sibling.test","ID":"%s"}' "$point")"
 denied alice "$(printf '{"Account":"alice","Action":"dnsReview","Target":"addon.test","ID":"%s"}' "$point")"
+# The hosting plan can leave the zone editor out. The administrator still works.
+touch /tmp/no-zoneedit
+denied alice "$review"
+ctl root "$review" >/dev/null
+rm /tmp/no-zoneedit
 ctl alice "$zones" | perl -MJSON::PP -0777 -ne 'die unless join(",",@{decode_json($_)->{Zones}}) eq "example.test"'
 selection(){
  ctl alice "$review" | POINT="$point" perl -MJSON::PP -0777 -ne '

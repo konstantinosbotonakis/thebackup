@@ -290,9 +290,7 @@ func (t *Tenant) recoverDatabase(ctx context.Context, j *Job, f *os.File) (err e
 		return errors.New("database ownership not confirmed")
 	}
 	password := "Tb8!" + token()[:32]
-	if err = a.mysqlAPI(ctx, "create_user", map[string]string{"name": login, "password": password}, nil); err != nil {
-		return err
-	}
+	// Record the login first. A lost answer must not leave it behind.
 	j.CleanupUser = login
 	defer func() {
 		if e := a.revoke(ctx, j, password); e != nil {
@@ -300,6 +298,9 @@ func (t *Tenant) recoverDatabase(ctx context.Context, j *Job, f *os.File) (err e
 		}
 	}()
 	if err = t.checkpoint(*j); err != nil {
+		return err
+	}
+	if err = a.mysqlAPI(ctx, "create_user", map[string]string{"name": login, "password": password}, nil); err != nil {
 		return err
 	}
 	const privileges = "ALTER,CREATE,CREATE TEMPORARY TABLES,DELETE,DROP,INDEX,INSERT,LOCK TABLES,REFERENCES,SELECT,UPDATE"

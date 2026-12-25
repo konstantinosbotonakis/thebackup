@@ -98,7 +98,7 @@ func (t *Tenant) mailMessages(ctx context.Context, q Request, uid uint32) (messa
 	if err != nil {
 		return page, err
 	}
-	defer os.RemoveAll(dir)
+	defer discardTree(dir)
 	format, err := t.repo.stageMail(ctx, f, j.Path, dir)
 	if err != nil {
 		return page, err

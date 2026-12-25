@@ -12,6 +12,18 @@ my $live;
 if ($account) {
     require Cpanel::LiveAPI;
     $live = Cpanel::LiveAPI->new();
+
+    # The icon follows this feature, but anybody who is signed in can type the
+    # address. cPanel answers for the person, including team users whose role
+    # leaves this feature out.
+    my $answer = $live->uapi('Features', 'has_feature', { name => 'thebackup' });
+    if (!$answer->{cpanelresult}{result}{data}) {
+        print "Status: 403 Forbidden\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\n\r\n",
+          "Your account or your role does not include TheBackup.\n",
+          "Ο λογαριασμός ή ο ρόλος σας δεν περιλαμβάνει το TheBackup.\n";
+        $live->end();
+        exit;
+    }
 }
 
 # WHM and cPanel supply the header and menu. A same-origin frame keeps their

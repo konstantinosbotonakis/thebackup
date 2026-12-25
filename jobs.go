@@ -239,6 +239,7 @@ type Service struct {
 	tenants     map[string]*Tenant
 	wake        chan struct{}
 	reads       chan struct{}
+	readers     readSlots
 }
 
 var exportLimit = errors.New("three downloads or previews are queued or ready. Cancel a waiting job or let an export expire")
@@ -288,6 +289,14 @@ func openTenant(r Repository) (*Tenant, error) {
 			}
 		}
 		if j.State != "Running" {
+			// An earlier cleanup failed. The login still exists.
+			if j.Action == "restoreDatabase" && j.CleanupUser != "" && !j.active() {
+				if err := r.revoke(context.Background(), j, ""); err != nil {
+					log.Printf("job %s still needs database login cleanup: %v", j.ID, err)
+				} else {
+					interrupted = true
+				}
+			}
 			continue
 		}
 		interrupted = true
@@ -884,6 +893,7 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 		return nil, t.createAccount(ctx, j)
 	}
 	r := t.storageRepo()
+	r.guest = j.UID != 0
 	if r.Held != nil || r.role(j.UID) == "" || !t.liveGrant(*j) || j.Grant != "" && j.capture() && !t.permits(j.UID, "backup", t.view().OnDemand) {
 		return nil, denied
 	}
@@ -999,7 +1009,13 @@ func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
 				return nil, missing
 			}
 			if j.Action == "restoreDatabase" {
-				return nil, t.restoreSQLCopy(ctx, j, tmp)
+				// The import runs as the account. It must not get a file it can write to.
+				dump, err := os.Open(tmp.Name())
+				if err != nil {
+					return nil, err
+				}
+				defer dump.Close()
+				return nil, t.restoreSQLCopy(ctx, j, dump)
 			}
 		}
 		if j.Action == "copy" || j.Action == "previewFiles" {

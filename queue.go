@@ -242,6 +242,7 @@ type queueItem struct {
 	Account string
 	Job     Job
 	Slow    bool
+	uid     uint32
 }
 type queueView struct {
 	Critical int
@@ -296,6 +297,7 @@ func queueItems(tenants map[string]*Tenant, now time.Time) []queueItem {
 			if !j.active() {
 				continue
 			}
+			uid := j.UID
 			j.UID = 0
 			j.Grant = ""
 			j.DBStamp = ""
@@ -314,7 +316,7 @@ func queueItems(tenants map[string]*Tenant, now time.Time) []queueItem {
 				j.Target = ""
 			}
 			j.Path, j.Folder, j.Result, j.MessageKey, j.CleanupUser = "", "", "", "", ""
-			rows = append(rows, queueItem{Account: name, Job: j, Slow: j.slow(state.QueuePolicy, now)})
+			rows = append(rows, queueItem{Account: name, Job: j, Slow: j.slow(state.QueuePolicy, now), uid: uid})
 		}
 	}
 	slices.SortFunc(rows, func(a, b queueItem) int {
@@ -374,7 +376,7 @@ func (s *Service) queueAction(q Request, uid uint32) (Result, error) {
 func (s *Service) work(ctx context.Context) {
 	var workers sync.WaitGroup
 	defer workers.Wait()
-	running := make(map[*Tenant]bool)
+	running := make(map[*Tenant]runningJob)
 	var wholeWorker string
 	done := make(chan *Tenant, maxWorkers)
 	timer := time.NewTimer(0)
@@ -419,9 +421,9 @@ func (s *Service) work(ctx context.Context) {
 		next := nextSweep
 		captures := 0
 		creating := false
-		for tenant, capture := range running {
+		for tenant, job := range running {
 			creating = creating || tenant.repo.Held != nil
-			if capture {
+			if job.capture {
 				captures++
 			}
 		}
@@ -433,7 +435,7 @@ func (s *Service) work(ctx context.Context) {
 			wholeWorker = id
 			used++
 			workers.Go(func() {
-				run()
+				survive("shared job", run)
 				select {
 				case done <- nil:
 				case <-ctx.Done():
@@ -457,7 +459,7 @@ func (s *Service) work(ctx context.Context) {
 			if creating && t.repo.Held != nil {
 				continue
 			}
-			if j.usesBackupWorker() && captures >= limits.BackupWorkers {
+			if j.usesBackupWorker() && captures >= limits.BackupWorkers || !guestMayRun(row.uid, limits.Workers, running) {
 				continue
 			}
 			run, err := t.claim(ctx, j.ID, now)
@@ -469,13 +471,13 @@ func (s *Service) work(ctx context.Context) {
 				continue
 			}
 			creating = creating || t.repo.Held != nil
-			running[t] = j.usesBackupWorker()
+			running[t] = runningJob{j.usesBackupWorker(), row.uid}
 			used++
 			if j.usesBackupWorker() {
 				captures++
 			}
 			workers.Go(func() {
-				run()
+				survive("job "+j.ID, run)
 				select {
 				case done <- t:
 				case <-ctx.Done():
@@ -486,10 +488,10 @@ func (s *Service) work(ctx context.Context) {
 			if _, exists := running[t]; exists || limits.Paused || used >= limits.Workers || !t.comingBack() {
 				continue
 			}
-			running[t] = false
+			running[t] = runningJob{}
 			used++
 			workers.Go(func() {
-				s.finishReturn(ctx, t)
+				survive("return of "+t.repo.Name, func() { s.finishReturn(ctx, t) })
 				select {
 				case done <- t:
 				case <-ctx.Done():

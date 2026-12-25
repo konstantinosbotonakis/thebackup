@@ -250,7 +250,15 @@ func call(ctx context.Context, body io.Reader, panelID string) (*http.Response, 
 		req.Header.Set("X-TheBackup-Panel", panelID)
 	}
 	tr := http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", socket)
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		for {
+			c, err := new(net.Dialer).DialContext(ctx, "unix", socket)
+			// The waiting line is full. Somebody else may be flooding it.
+			if !errors.Is(err, syscall.EAGAIN) || !pauseFor(ctx, 5*time.Millisecond) {
+				return c, err
+			}
+		}
 	}}
 	return tr.RoundTrip(req)
 }

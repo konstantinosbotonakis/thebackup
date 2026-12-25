@@ -43,6 +43,15 @@ func (t *Tenant) dnsAccess(uid uint32, s State) bool {
 	return t.permits(uid, "dns", s.DNSRecovery)
 }
 
+// authorizeDNS also asks cPanel. The administrator can take the zone editor
+// away from a hosting plan.
+func (t *Tenant) authorizeDNS(ctx context.Context, uid uint32) error {
+	if !t.dnsAccess(uid, t.view()) || uid != 0 && t.repo.uapi(ctx, "Features", "has_feature", map[string]string{"name": "zoneedit"}, nil) != nil {
+		return denied
+	}
+	return nil
+}
+
 func (a Account) dnsDomains(ctx context.Context) (map[string]bool, error) {
 	var list struct {
 		Main   string   `json:"main_domain"`
@@ -166,8 +175,11 @@ func (t *Tenant) dnsPreview(ctx context.Context, uid uint32, point, zone string)
 	var empty dnsReview
 	s := t.view()
 	p, ok := findPoint(s.Points, point)
-	if !t.dnsAccess(uid, s) || !zoneName(zone) || !ok || !p.supports("dns") {
+	if !zoneName(zone) || !ok || !p.supports("dns") {
 		return empty, dnsZone{}, denied
+	}
+	if err := t.authorizeDNS(ctx, uid); err != nil {
+		return empty, dnsZone{}, err
 	}
 	backup, err := t.repo.backupZone(ctx, point, zone)
 	if err != nil {
@@ -326,6 +338,9 @@ func (t *Tenant) restoreDNS(ctx context.Context, j *Job) error {
 		if err = writeJSON(path, history); err != nil {
 			return err
 		}
+	}
+	if err = t.authorizeDNS(ctx, j.UID); err != nil {
+		return err
 	}
 	// No automatic retries. Once cPanel starts the write, finish the
 	// read-back even if the user closes the panel or cancels the job.

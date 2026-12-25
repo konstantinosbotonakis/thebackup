@@ -29,7 +29,9 @@ restic=${1:?Supply the absolute path to the patched restic build from packaging/
 printf '%s  %s\n' '426c9f343d03c92593a9f22224faafe2d3ae6f1b6b217bedc6340cc27f4285c9' "$restic" | sha256sum --check --status
 install -d -m 0755 "$bin" "$ui"
 install -d -m 0700 /etc/thebackup /var/lib/thebackup
-install -m 0755 thebackup "$bin/"
+# Nobody else may read the program. Linux then also keeps other processes of the
+# same user out of its memory, where a verified session is for a moment.
+install -m 0711 thebackup "$bin/"
 install -m 0755 "$restic" "$bin/restic"
 install -m 0644 thebackup.conf plugin.tar.gz "$bin/"
 install -m 0755 panel.pl "$whm/cgi/addon_thebackup.cgi"

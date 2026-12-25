@@ -31,6 +31,7 @@ mkdir -p "$dest"/{homedir/public_html,homedir/mail,mysql,cp}
 cp /home/alice/index.php "$dest/homedir/public_html/"
 if test -d /home/alice/payload;then cp -R /home/alice/payload "$dest/homedir/public_html/";fi
 cp /home/alice/message "$dest/homedir/mail/"
+if test -f /lab/names;then while IFS= read -r -d '' name;do echo old >"$dest/homedir/public_html/$name";done </lab/names;ln -s $'\341\361\367' "$dest/homedir/public_html/old-link";fi
 ln -s /etc/apache2/logs/domlogs/alice "$dest/homedir/access-logs"
 cp /var/cpanel/users/alice "$dest/cp/alice"
 echo 'SELECT 42;' >"$dest/mysql/alice_shop.sql"
@@ -63,6 +64,8 @@ chown -R alice:alice /home/alice
 sed 's/STARTDATE=123/STARTDATE=555/' "$src/cp/alice" >/var/cpanel/users/alice
 SCRIPT
 chmod 755 /usr/local/cpanel/scripts/{pkgacct,restorepkg}
+# File names that old websites and careless uploads leave behind.
+printf 'back\\slash\0two\nlines\0\341\361\367\345\337\357.html\0' >/lab/names
 thebackup enrol alice /tmp/primary --reseller
 thebackup add-copy alice mirror /tmp/mirror
 ctl(){ printf '%s' "$2"|su -s /bin/sh "$1" -c '/usr/local/thebackup/thebackup ctl'; }
@@ -293,6 +296,9 @@ deny ctl alice '{"Action":"status","Account":"alice"}'
 deny ctl partner '{"Action":"status","Account":"alice"}'
 cmp /lab/former/index.php /home/alice/public_html/index.php
 cmp /lab/former/message /home/alice/mail/message
+while IFS= read -r -d '' name;do test "$(cat "/home/alice/public_html/$name")" = old;done </lab/names
+test "$(readlink /home/alice/public_html/old-link)" = $'\341\361\367'
+echo 'PASS: files with unusual names came back'
 test "$(stat -c %U /home/alice/public_html/index.php)" = alice
 grep -qx sibling /home/bob/unchanged
 test -z "$(find /var/lib/thebackup -name 'creating-*' -print -quit)"

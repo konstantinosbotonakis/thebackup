@@ -157,7 +157,28 @@ func (t *Tenant) cronPreview(ctx context.Context, uid uint32, point string) (cro
 	if err != nil {
 		return cronReview{}, err
 	}
-	return compareCron(t.repo.ID, point, uid, live, backup)
+	review, err := compareCron(t.repo.ID, point, uid, live, backup)
+	if err == nil && uid != 0 {
+		login, e := loginShell(t.repo.Name)
+		if e != nil {
+			return cronReview{}, e
+		}
+		review.otherShell = !keepsShell(live, backup, login)
+	}
+	return review, err
+}
+
+func loginShell(name string) (string, error) {
+	data, err := os.ReadFile("/etc/passwd")
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if fields := strings.Split(line, ":"); len(fields) == 7 && fields[0] == name {
+			return fields[6], nil
+		}
+	}
+	return "", missing
 }
 
 type cronHistory struct {

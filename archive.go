@@ -17,7 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 type archiveFormat string
@@ -103,7 +102,7 @@ func streamArchive(write func(io.Writer) error, read func(io.Reader) error) erro
 // outside the home. A link is only dangerous when something is written through
 // it, so callers refuse any entry below one instead of judging where it leads.
 func validLink(dest string) bool {
-	return dest != "" && len(dest) <= 4096 && utf8.ValidString(dest) && !strings.ContainsAny(dest, "\x00\r\n")
+	return dest != "" && len(dest) <= 4096 && !strings.Contains(dest, "\x00")
 }
 
 // A portable package is built from the immutable, already filtered tree.
@@ -134,7 +133,8 @@ func packageTar(reader io.Reader, output io.Writer, root string, pt Point, forma
 			return archiveIncomplete
 		}
 		name := strings.TrimSuffix(h.Name, "/")
-		if !validPath(name) || !utf8.ValidString(name) {
+		// cPanel chooses the names beside the home folder.
+		if !safeName(name) || !strings.HasPrefix(name, "homedir/") && !validPath(name) {
 			return archiveUnsafe
 		}
 		if name == "homedir" && h.Typeflag == tar.TypeDir {
@@ -146,7 +146,7 @@ func packageTar(reader io.Reader, output io.Writer, root string, pt Point, forma
 		if home {
 			var ok bool
 			name, ok = strings.CutPrefix(name, "homedir/")
-			if !ok || !validPath(name) {
+			if !ok || !safeName(name) {
 				return archiveUnsafe
 			}
 		}
@@ -159,6 +159,8 @@ func packageTar(reader io.Reader, output io.Writer, root string, pt Point, forma
 		switch h.Typeflag {
 		case tar.TypeReg:
 			files++
+			// Restored programs never run with the rights of their owner.
+			h.Mode &^= 06000
 			if h.Size < 0 || h.Size > 1<<63-1-total {
 				return archiveIncomplete
 			}
@@ -266,7 +268,7 @@ func (r Repository) archiveTo(ctx context.Context, pt Point, format archiveForma
 	if format == "" || !format.valid() {
 		return "", invalid
 	}
-	w := &guardedFile{file: out}
+	w := &guardedFile{file: out, guest: r.guest}
 	name := r.archiveRoot(pt, home) + "." + string(format)
 	if !home && pt.Archive != nil && pt.Archive.Format == format {
 		if err := checkSpace(r.Work, pt.Archive.Bytes); err != nil {

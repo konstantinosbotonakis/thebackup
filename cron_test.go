@@ -202,3 +202,30 @@ func TestCronAccessHistoryAndRestart(t *testing.T) {
 		t.Fatal("automatic retry")
 	}
 }
+
+func TestCronKeepsShell(t *testing.T) {
+	const jail = "SHELL=\"/usr/local/cpanel/bin/jailshell\"\n"
+	job := "0 5 * * * /bin/true\n"
+	for _, tc := range []struct {
+		live, saved, login string
+		want               bool
+	}{
+		{jail + job, "SHELL=/bin/bash\n" + job, "/usr/local/cpanel/bin/jailshell", false},
+		{jail + job, job, "/usr/local/cpanel/bin/jailshell", false},
+		{jail + job, job + jail, "/usr/local/cpanel/bin/jailshell", false},
+		{jail + job, jail + "MAILTO=a@example.test\n" + job, "/usr/local/cpanel/bin/jailshell", true},
+		{"", jail + job, "/bin/bash", true},
+		{"", "SHELL=/bin/bash\n" + job, "/bin/bash", true},
+		{"", "SHELL=/bin/bash\n" + job, "/usr/local/cpanel/bin/noshell", false},
+		{"", "# note\n" + job, "/usr/local/cpanel/bin/noshell", true},
+		{"SHELL=/bin/bash\n" + job, "SHELL='/bin/bash'\n0 6 * * * /bin/true\n", "", true},
+	} {
+		if got := keepsShell(cronTable{true, tc.live}, cronTable{true, tc.saved}, tc.login); got != tc.want {
+			t.Errorf("%q -> %q (%s): %v", tc.live, tc.saved, tc.login, got)
+		}
+	}
+	review := cronReview{Revision: token(), Current: cronTable{true, jail}, Backup: cronTable{true, job}, otherShell: true}
+	if _, err := review.selected(&cronSelection{Revision: review.Revision, Confirm: true}, true); err != cronShell {
+		t.Fatal(err)
+	}
+}
