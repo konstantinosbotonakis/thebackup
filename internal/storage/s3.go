@@ -152,27 +152,59 @@ func (r Repository) OpenObjects() (*objectStore, error) {
 	return s, nil
 }
 
-func (s *objectStore) send(ctx context.Context, method, key string, q url.Values, body []byte, headers http.Header) (*http.Response, error) {
+func (s *objectStore) send(ctx context.Context, method, key string, q url.Values, payload []byte, headers http.Header) (*http.Response, error) {
 	endpoint := s.endpoint
 	if key != "" {
 		endpoint.Path += "/" + s.prefix + key
 	}
 	endpoint.RawQuery = q.Encode()
-	req, err := http.NewRequestWithContext(ctx, method, endpoint.String(), bytes.NewReader(body))
+	ctx, stop := context.WithCancel(ctx)
+	req, err := http.NewRequestWithContext(ctx, method, endpoint.String(), bytes.NewReader(payload))
 	if err != nil {
+		stop()
 		return nil, err
 	}
 	if headers != nil {
 		req.Header = headers.Clone()
 	}
-	sum := sha256.Sum256(body)
+	sum := sha256.Sum256(payload)
 	req.Header.Set("X-Amz-Content-Sha256", hex.EncodeToString(sum[:]))
 	if method == http.MethodPut {
 		// S3 mandates Content-MD5 for retention requests. SigV4 authenticates the request.
-		checksum := md5.Sum(body)
+		checksum := md5.Sum(payload)
 		req.Header.Set("Content-MD5", base64.StdEncoding.EncodeToString(checksum[:]))
 	}
-	return s.Client.Do(signer.SignV4(*req, s.access, s.secret, s.session, s.region))
+	resp, err := s.Client.Do(signer.SignV4(*req, s.access, s.secret, s.session, s.region))
+	if err != nil {
+		stop()
+		return nil, err
+	}
+	body := &idleBody{ReadCloser: resp.Body, timer: time.AfterFunc(objectIdle, stop), stop: stop}
+	body.timer.Stop()
+	resp.Body = body
+	return resp, nil
+}
+
+// objectIdle is how long a provider may send nothing in the middle of a file.
+var objectIdle = 30 * time.Second
+
+// idleBody ends a transfer that stands still. A slow one goes on, and so does
+// one that waits for this server's disk.
+type idleBody struct {
+	io.ReadCloser
+	timer *time.Timer
+	stop  context.CancelFunc
+}
+
+func (b *idleBody) Read(p []byte) (int, error) {
+	b.timer.Reset(objectIdle)
+	defer b.timer.Stop()
+	return b.ReadCloser.Read(p)
+}
+
+func (b *idleBody) Close() error {
+	defer b.stop()
+	return b.ReadCloser.Close()
 }
 
 func (s *objectStore) request(ctx context.Context, method, key string, q url.Values, body []byte, headers http.Header) (*http.Response, error) {
