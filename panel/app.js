@@ -1178,6 +1178,17 @@ function settings() {
         btn(t("switch_backups_on"), () => chooseAccounts(active.Name), "primary"),
       ),
     );
+  else if (active.Suspended)
+    $("view").append(
+      div(
+        "panel off-note",
+        div(
+          "",
+          el("strong", "", t("suspended_backups_paused")),
+          el("p", "muted", t("suspended_what_happens")),
+        ),
+      ),
+    );
   const schedule = calendarEditor(state.Schedule, state.Calendar);
   const format = formatEditor(state.Format);
   const retention = retentionEditor(state.Retention, state.LockDays);

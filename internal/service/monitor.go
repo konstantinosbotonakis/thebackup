@@ -72,15 +72,22 @@ func monitorJobs(tenants map[string]*Tenant, groups []groups.GroupJob, now time.
 		if state.Off {
 			continue
 		}
-		targets := shared[name]
+		var own []monitor.Target
 		if monitor.Enabled(state.Monitor) {
-			targets = append(targets, monitor.Target{Plan: plan.BackupPlan{Monitor: state.Monitor}, Binding: t.repo.ID, Since: state.MonitorSince})
+			own = append(own, monitor.Target{Plan: plan.BackupPlan{Monitor: state.Monitor}, Binding: t.repo.ID, Since: state.MonitorSince})
 		}
 		for _, plan := range state.Plans {
 			if !plan.Disabled && monitor.Enabled(plan.Monitor) {
-				targets = append(targets, monitor.Target{Plan: plan, Binding: t.repo.ID, Since: plan.MonitorSince})
+				own = append(own, monitor.Target{Plan: plan, Binding: t.repo.ID, Since: plan.MonitorSince})
 			}
 		}
+		if len(own) > 0 && t.suspended(now) {
+			own = nil
+		}
+		for i := range own {
+			own[i].Resumed = t.resumedAt()
+		}
+		targets := append(shared[name], own...)
 		if len(targets) == 0 {
 			continue
 		}

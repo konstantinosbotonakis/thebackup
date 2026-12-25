@@ -144,6 +144,7 @@ function accountHealth(a) {
   if (a.Missing) return deletedHealth(a);
   if (a.Active) return ["busy", t("working_now")];
   if (a.Off) return ["none", t("backups_are_off")];
+  if (a.Suspended) return ["none", t("suspended_backups_paused")];
   if (a.Failed) return ["bad", t("the_last_job_needs_attention")];
   if (!a.Latest) return ["none", t("no_backup_yet")];
   if (!a.Full) return ["warn", t("partial_backups_only")];
@@ -214,6 +215,8 @@ function accountMenu() {
   button.after(box);
 }
 
+const mayBackUp = () =>
+  !active.Off && !active.Suspended && !active.HoldApproval && (isAdmin() || state.OnDemand);
 // Say only what the recorded results support. Customers never see advice
 // about storage they cannot change.
 function safety() {
@@ -234,9 +237,8 @@ function safety() {
   const away = !localMain || copies.some((c) => c.Kind !== "local");
   const next = info.Next ? t("next_one", { time: soon(info.Next) }) : "";
   const say = (...sentences) => sentences.filter(Boolean).join(" ");
-  const mayBackUp = !active.Off && !active.HoldApproval && (admin || state.OnDemand);
   const backUp = (label = t("back_up_now")) =>
-    mayBackUp && btn(label, () => confirmTask("backup"), "backs-up");
+    mayBackUp() && btn(label, () => confirmTask("backup"), "backs-up");
   const progress = () =>
     btn(t("see_progress"), () => {
       tab = "activity";
@@ -269,6 +271,7 @@ function safety() {
       admin && !active.Pilot && btn(t("switch_backups_on"), () => chooseAccounts(active.Name)),
       "off",
     );
+  if (active.Suspended) return view(t("suspended_backups_paused"), t("suspended_what_happens"), false, "off");
   if (failed)
     return view(
       t("the_last_backup_failed"),
@@ -596,14 +599,13 @@ function points() {
   const groups = new Map();
   for (const p of files) groups.set(pointGroup(p), (groups.get(pointGroup(p)) || 0) + 1);
   const comparable = files.filter((p) => groups.get(pointGroup(p)) > 1);
-  const mayBackUp = !active.Off && !active.HoldApproval && (isAdmin() || state.OnDemand);
   $("view").append(
     div(
       "list-head",
       div("", el("h2", "", t("backups_of", { name: active.Name })), el("p", "muted", t("go_back_to"))),
       div(
         "actions",
-        ...(mayBackUp && !now.action?.classList.contains("backs-up") && !working()
+        ...(mayBackUp() && !now.action?.classList.contains("backs-up") && !working()
           ? [btn(t("back_up_now"), () => confirmTask("backup"), "", "plus")]
           : []),
         ...moreMenu(

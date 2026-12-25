@@ -88,7 +88,7 @@ done
 refuse 'invalid request' "$(on alice "${nightly/04:00/4:00}")"
 refuse 'changed' "$(on alice "${nightly/$approval/$(printf %064d 0)}")"
 test ! -e /etc/thebackup/alice.json
-refuse 'denied' "$(on parked)"
+refuse 'suspended in WHM' "$(on parked)"
 # Two accounts start. The other two stay untouched.
 ctl "$(on alice)" >/dev/null
 ctl "$(on bob)" >/dev/null

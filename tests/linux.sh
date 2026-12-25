@@ -16,7 +16,7 @@ all=(mail-rules deleted orphan-retention recovery-history database-users mail-md
  orphan-sftp forwarders orphan-absent mail-maildir mail-restrictions storage bringback archives monitor linked-jobs
  plans location bringback-refuse groups databases account-incremental panels reseller switch-mysql dns cron mail-pages
  hooks switch-mariadb choose job-hooks account-scale account-recovery history-batch postgres mail-filter object-lock
- storage-capacity pilot mfa filter-library account-powerloss sftp conditions files mail-scale clone ftp-quota
+ storage-capacity pilot suspended mfa filter-library account-powerloss sftp conditions files mail-scale clone ftp-quota
  switch-postgres activity fairness cron-alma group-scale install mail-alerts s3 history-scale root-files)
 
 # Run a program in the test image. Programs that a suite needs go into options.

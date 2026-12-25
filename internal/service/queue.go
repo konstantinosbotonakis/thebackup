@@ -250,9 +250,11 @@ func queueWarnings(tenants map[string]*Tenant, now time.Time) []queueWarning {
 				latest = pt.Time
 			}
 		}
-		if latest.IsZero() || now.Sub(latest) >= time.Duration(hours)*time.Hour {
-			warnings = append(warnings, queueWarning{name, latest, hours})
+		old := func(since time.Time) bool { return now.Sub(since) >= time.Duration(hours)*time.Hour }
+		if !old(latest) || t.suspended(now) || !old(t.resumedAt()) {
+			continue
 		}
+		warnings = append(warnings, queueWarning{name, latest, hours})
 	}
 	slices.SortFunc(warnings, func(a, b queueWarning) int { return cmp.Compare(a.Account, b.Account) })
 	return warnings
@@ -435,7 +437,7 @@ func (s *Service) work(ctx context.Context) {
 			if sweep {
 				t.expire(now)
 			}
-			if !t.due(now) || t.repo.MissingAccount() {
+			if !t.due(now) || t.repo.MissingAccount() || t.suspended(now) {
 				continue
 			}
 			owed = true

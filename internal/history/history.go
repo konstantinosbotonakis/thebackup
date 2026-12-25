@@ -72,14 +72,6 @@ type View struct {
 	Destinations                      []Destination `json:",omitempty"`
 }
 
-func ChangedIdentity(a account.Account) bool {
-	if a.Directory != "" || a.UID == 0 {
-		return false
-	}
-	who, _, err := account.Metadata(a.Name)
-	return err == nil && who != a.Identity
-}
-
 func (v *View) ReadDestinations() error {
 	if !v.Changed || v.Suspended || v.Busy || slices.ContainsFunc(v.Entries, func(h Identity) bool { return h.Matches }) {
 		return nil

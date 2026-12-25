@@ -351,3 +351,19 @@ test("an error without a reason still says something", async () => {
   await p.run('api("backup").catch(report)');
   assert.match(text(p, "#notice"), /Request failed \(500\)/);
 });
+
+both("a suspended account says so and offers no backup", async (lang) => {
+  const parked = account("parkedshop", { Suspended: true, Failed: true });
+  const p = await start(lang, service([account("cedarstore"), parked], { Protection: { Old: true } }));
+  const paused = await say(p, "suspended_backups_paused");
+  await p.run('load("parkedshop", "accounts")');
+  const rows = p.document.querySelectorAll(".account-row");
+  assert.ok(!rows[0].textContent.includes(paused));
+  assert.ok(rows[1].textContent.includes(paused));
+  await p.run('load("parkedshop", "history")');
+  assert.ok(text(p).includes(paused));
+  assert.ok(text(p).includes(await say(p, "suspended_what_happens")));
+  assert.equal(p.button(await say(p, "back_up_now"), p.document.querySelector("#view")), undefined);
+  await p.run('load("parkedshop", "policy")');
+  assert.ok(text(p, ".off-note").includes(paused));
+});

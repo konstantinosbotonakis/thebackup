@@ -82,7 +82,7 @@ func (t *Tenant) claim(parent context.Context, id string, now time.Time) (func()
 // Only fixed descriptions reach the panel. Command output can contain
 // secrets, repository addresses or filenames private to another operator.
 func problem(j job.Job, err error) string {
-	for _, issue := range []error{database.Limit, mail.RouteUnavailable, mail.RouteRejected, clone.Unavailable, clone.Conflict, groups.CloneChanged, clone.Unconfirmed, groups.CloneInvalid, database.SwapUnsupported, database.SwapBusy, database.SwapCopyBusy, database.SwapDenied, database.SwapConflict, database.SwapCopyChanged, database.UndoChanged, storage.LockLifecycle, storage.LockRequired, storage.LockUnverified, storage.LockInvalid, database.UsersUnavailable, refuse.AccountPackageInvalid, account.Present, refuse.AccountChanged, mail.FilterFailed, database.PostgresUnavailable, database.PostgresImportFailed, plan.DatabaseEmpty, plan.DatabaseUnavailable, plan.DatabaseChanged, plan.DatabaseDumpMissing} {
+	for _, issue := range []error{account.Suspended, database.Limit, mail.RouteUnavailable, mail.RouteRejected, clone.Unavailable, clone.Conflict, groups.CloneChanged, clone.Unconfirmed, groups.CloneInvalid, database.SwapUnsupported, database.SwapBusy, database.SwapCopyBusy, database.SwapDenied, database.SwapConflict, database.SwapCopyChanged, database.UndoChanged, storage.LockLifecycle, storage.LockRequired, storage.LockUnverified, storage.LockInvalid, database.UsersUnavailable, refuse.AccountPackageInvalid, account.Present, refuse.AccountChanged, mail.FilterFailed, database.PostgresUnavailable, database.PostgresImportFailed, plan.DatabaseEmpty, plan.DatabaseUnavailable, plan.DatabaseChanged, plan.DatabaseDumpMissing} {
 		if errors.Is(err, issue) {
 			return issue.Error()
 		}
@@ -207,6 +207,10 @@ func outcome(j *job.Job, now time.Time, ctxErr, err error) {
 		j.State = "Partial"
 		j.Unconfirmed = true
 		j.Problem = storage.LockUnverified.Error()
+	case j.Action == "scheduled" && errors.Is(err, account.Suspended):
+		// WHM suspended the account while the job waited or ran. Nobody has to act.
+		j.State = "Cancelled"
+		j.Problem = problem(*j, err)
 	case errors.Is(err, refuse.GroupChanged) && j.Stage == "replicate":
 		j.State = "Partial"
 		j.Problem = "The primary backup was published. Group membership changed before replication could finish."
@@ -353,7 +357,10 @@ func (t *Tenant) finish(parent, ctx context.Context, j job.Job, points []storage
 	if err == nil && j.Action == "check" {
 		s.Checked = now
 	}
-	alert := s.AlertEmail != "" && (j.State == "Failed" || j.State == "Partial") && now.Sub(s.LastAlert) >= time.Hour
+	if j.Action == "scheduled" && j.GroupVersion == "" && errors.Is(err, account.Suspended) {
+		s.Owe(j.PlanID)
+	}
+	alert := s.AlertEmail != "" && !errors.Is(err, account.Suspended) && (j.State == "Failed" || j.State == "Partial") && now.Sub(s.LastAlert) >= time.Hour
 	if alert {
 		s.LastAlert = now
 	}
@@ -405,7 +412,30 @@ func (t *Tenant) captureJob(ctx context.Context, j *job.Job) ([]storage.Point, e
 			return points, refuse.Missing
 		}
 	}
+	check := func() error {
+		if j.Grant != "" && !t.liveGrant(*j) {
+			return refuse.Denied
+		}
+		if j.GroupVersion != "" {
+			_, err := t.liveGroup(ctx, *j)
+			return err
+		}
+		live, _, err := account.Identify(r.Name)
+		if errors.Is(err, account.Suspended) {
+			return err
+		}
+		if err != nil || live != r.Identity {
+			return refuse.Denied
+		}
+		return nil
+	}
 	if j.Stage == "capture" {
+		// Ask before the hooks and before the storage place is busy.
+		if j.GroupVersion == "" && r.Directory == "" {
+			if err = check(); err != nil {
+				return nil, err
+			}
+		}
 		if plan.LockDays > 0 && r.RequireProtection(ctx) != nil {
 			return nil, storage.LockRequired
 		}
@@ -424,20 +454,6 @@ func (t *Tenant) captureJob(ctx context.Context, j *job.Job) ([]storage.Point, e
 		}
 		if err = system.CheckSpace(r.Work, need); err != nil {
 			return nil, err
-		}
-		check := func() error {
-			if j.Grant != "" && !t.liveGrant(*j) {
-				return refuse.Denied
-			}
-			if j.GroupVersion != "" {
-				_, err := t.liveGroup(ctx, *j)
-				return err
-			}
-			live, _, err := account.Identify(r.Name)
-			if err != nil || live != r.Identity {
-				return refuse.Denied
-			}
-			return nil
 		}
 		if err = t.beforeHooks(ctx, j); err != nil {
 			return nil, err

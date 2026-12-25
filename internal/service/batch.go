@@ -119,7 +119,13 @@ func (s *Service) batch(ctx context.Context, q Request, uid uint32) (Result, err
 			copy.Scope = scope
 			request.Plan = &copy
 		}
-		err := tenants[name].request(request, uid, "Administrator", time.Now())
+		var err error
+		if request.Action == "backup" {
+			err = tenants[name].refuseSuspended()
+		}
+		if err == nil {
+			err = tenants[name].request(request, uid, "Administrator", time.Now())
+		}
 		switch {
 		case err == nil:
 			item.Queued = template == nil
@@ -128,6 +134,8 @@ func (s *Service) batch(ctx context.Context, q Request, uid uint32) (Result, err
 			item.Reason = "Job name already in use"
 		case errors.Is(err, refuse.Busy):
 			item.Reason = "Already busy"
+		case errors.Is(err, account.Suspended):
+			item.Reason = "Suspended in WHM. Backups are paused."
 		default:
 			item.Reason = "Could not save job"
 		}

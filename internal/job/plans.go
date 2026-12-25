@@ -30,6 +30,24 @@ func (s *State) slot(c plan.Calendar, now time.Time, clock, last string) string 
 	return slot
 }
 
+// Owe gives back the run times of a job that was in the queue and could not
+// start. The next look at the schedules finds the newest of them again.
+func (s *State) Owe(id string) {
+	if id == "" {
+		s.LastScheduled = ""
+		return
+	}
+	i := slices.IndexFunc(s.Plans, func(p plan.BackupPlan) bool { return p.ID == id })
+	if i < 0 {
+		return
+	}
+	s.Plans = slices.Clone(s.Plans)
+	s.Plans[i].Times = slices.Clone(s.Plans[i].Times)
+	for k := range s.Plans[i].Times {
+		s.Plans[i].Times[k].Last = ""
+	}
+}
+
 // Coalesce overlapping schedules within a plan. The next worker pass
 // picks up any other plans due at the same time. Only save slot markers
 // in the same durable state update as the queued job.

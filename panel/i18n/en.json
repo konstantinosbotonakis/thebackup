@@ -2084,6 +2084,8 @@
   "suspended": "Suspended",
   "suspended_2": "{value} suspended",
   "suspended_accounts": "Suspended accounts",
+  "suspended_backups_paused": "Suspended in WHM. Backups are paused.",
+  "suspended_what_happens": "The backups you have stay, and nothing is deleted. New ones start again by themselves when the account is active.",
   "switch_backups_on": "Switch on",
   "switching_and_verifying_both_databases": "Switching and verifying both databases",
   "sync_copies": "Sync copies",

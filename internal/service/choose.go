@@ -187,6 +187,8 @@ func (s *Service) accountChoices(ctx context.Context) (*choiceView, error) {
 			c.Known, c.On, c.Count = true, !state.Off, len(state.Points)
 			if t.repo.Held != nil || err != nil || who != t.repo.Identity {
 				c.Issue = "Needs a review first. Open the account."
+			} else if state.Off && details.Suspended {
+				c.Issue = "Suspended in WHM. Unsuspend it first."
 			}
 		} else if err != nil {
 			continue
@@ -274,6 +276,9 @@ func (n *newAccountStore) signal() {
 // start queues the first backup at once. An account that comes back keeps its
 // own retention, so switching it on never removes an older backup.
 func (t *Tenant) start(b backupStart, first bool, now time.Time) error {
+	if err := t.refuseSuspended(); err != nil {
+		return err
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.repo.Held != nil || t.repo.Directory != "" {

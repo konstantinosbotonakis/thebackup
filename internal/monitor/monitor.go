@@ -46,6 +46,7 @@ type Target struct {
 	Shared  bool
 	Binding string
 	Since   time.Time
+	Resumed time.Time // The account was suspended in WHM until then.
 }
 
 func (v *View) Check(target Target, name string, last time.Time, j job.Job) {
@@ -76,6 +77,9 @@ func (v *View) Check(target Target, name string, last time.Time, j job.Job) {
 	base := last
 	if base.IsZero() {
 		base = target.Since
+	}
+	if target.Resumed.After(base) {
+		base = target.Resumed
 	}
 	reason := "missing"
 	if target.Clone {

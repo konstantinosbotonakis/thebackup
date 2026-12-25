@@ -35,6 +35,7 @@ type Tenant struct {
 	repo                         storage.Repository
 	mu                           sync.Mutex
 	state                        job.State
+	suspension                   suspension
 	cancel                       context.CancelFunc
 	browsing                     chan struct{}
 	previewWaiting               atomic.Bool

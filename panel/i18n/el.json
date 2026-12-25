@@ -2084,6 +2084,8 @@
   "suspended": "Σε αναστολή",
   "suspended_2": "{value}, σε αναστολή",
   "suspended_accounts": "Λογαριασμοί σε αναστολή",
+  "suspended_backups_paused": "Σε αναστολή στο WHM. Τα αντίγραφα είναι σε παύση.",
+  "suspended_what_happens": "Τα αντίγραφα που υπάρχουν μένουν και τίποτα δεν διαγράφεται. Νέα γίνονται ξανά μόνα τους μόλις ενεργοποιηθεί ο λογαριασμός.",
   "switch_backups_on": "Ενεργοποίηση",
   "switching_and_verifying_both_databases": "Αλλαγή και επαλήθευση των δύο βάσεων",
   "sync_copies": "Ενημέρωση αντιγράφων",

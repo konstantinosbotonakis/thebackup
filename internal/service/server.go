@@ -194,6 +194,7 @@ func Serve(ctx context.Context, pilots []string) error {
 			return fmt.Errorf("account %s: %w", name, err)
 		}
 		t.state.Seen = seen
+		t.suspended(time.Now())
 		svc.tenants[name] = t
 	}
 	if err = svc.orphans.open(orphanFile); err != nil {

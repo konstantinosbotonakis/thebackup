@@ -142,6 +142,12 @@ restic -r "$ADDRESS" --insecure-no-password restore latest --target /root/recove
 
 The restored folder contains the cPanel account package, with the home folder and the database dumps.
 
+## Accounts suspended in WHM
+
+While an account is suspended, its own schedules pause. There is no job, no email and no alarm about the age of its backups. The backups stay, and none of them expires. **Accounts** and the account's page say that backups are paused, and a backup by hand is refused with the same reason.
+
+Once the account is active again, its schedules continue by themselves. One run that was missed is made up within a minute or two, and the age of the last backup counts from that moment. Shared jobs keep their own choice of active or suspended accounts.
+
 ## Accounts deleted from cPanel
 
 When an account no longer exists in cPanel, its backups stay and its schedules stop. **Accounts** shows it as deleted. From there you can bring it back, keep its backups forever or delete them at once.

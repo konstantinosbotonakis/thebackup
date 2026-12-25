@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"thebackup/internal/plan"
 	"thebackup/internal/refuse"
@@ -54,10 +55,13 @@ func Identify(name string) (Identity, string, error) {
 	return who, details.Owner, err
 }
 
+// Suspended is also the answer to everything else that needs an active account.
+var Suspended = refuse.New(http.StatusConflict, "This account is suspended in WHM, so its backups are paused. Unsuspend it first.")
+
 func InspectAccount(name string) (Identity, Details, error) {
 	who, details, err := Metadata(name)
 	if details.Suspended {
-		return Identity{}, Details{}, refuse.Denied
+		return Identity{}, Details{}, Suspended
 	}
 	return who, details, err
 }
@@ -78,12 +82,32 @@ func Metadata(name string) (Identity, Details, error) {
 	if e1 != nil || e2 != nil || uid == 0 || gid == 0 || !filepath.IsAbs(u.HomeDir) || u.HomeDir == "/" {
 		return Identity{}, Details{}, refuse.Denied
 	}
-	f, err := os.Open("/var/cpanel/users/" + name)
+	details, created, err := readDetails(name)
 	if err != nil {
 		return Identity{}, Details{}, err
 	}
+	return Identity{name, uint32(uid), uint32(gid), u.HomeDir, created}, details, nil
+}
+
+func suspension(name string) string { return "/var/cpanel/suspended/" + name }
+
+// SuspendedNow tells whether WHM suspended the account, and since when if it
+// says so. It leaves out the search for the login, so that the queue and the
+// monitors can ask often.
+func SuspendedNow(name string) (time.Time, bool) {
+	if mark, err := os.Lstat(suspension(name)); err == nil {
+		return mark.ModTime(), true
+	}
+	details, _, err := readDetails(name)
+	return time.Time{}, err == nil && details.Suspended
+}
+
+func readDetails(name string) (details Details, created string, err error) {
+	f, err := os.Open("/var/cpanel/users/" + name)
+	if err != nil {
+		return Details{}, "", err
+	}
 	defer f.Close()
-	var created string
 	s := bufio.NewScanner(f)
 	for s.Scan() {
 		k, v, _ := strings.Cut(s.Text(), "=")
@@ -104,19 +128,19 @@ func Metadata(name string) (Identity, Details, error) {
 				details.Suspended = true
 			case "0", "":
 			default:
-				return Identity{}, Details{}, refuse.Denied
+				return Details{}, "", refuse.Denied
 			}
 		}
 	}
 	if s.Err() != nil || created == "" || details.Owner == "" {
-		return Identity{}, Details{}, refuse.Denied
+		return Details{}, "", refuse.Denied
 	}
-	if _, err := os.Lstat("/var/cpanel/suspended/" + name); err == nil {
+	if _, err := os.Lstat(suspension(name)); err == nil {
 		details.Suspended = true
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return Identity{}, Details{}, refuse.Denied
+		return Details{}, "", refuse.Denied
 	}
-	return Identity{name, uint32(uid), uint32(gid), u.HomeDir, created}, details, nil
+	return details, created, nil
 }
 
 // Recheck the live account generation. Neither a reused UID nor a stale

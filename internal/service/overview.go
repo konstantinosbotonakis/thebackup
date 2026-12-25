@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"thebackup/internal/history"
+	"thebackup/internal/account"
 	"thebackup/internal/refuse"
 	"thebackup/internal/storage"
 )
@@ -26,6 +26,7 @@ type Overview struct {
 	Count                   int
 	Latest, Full            *storage.Point
 	Active, Failed          bool
+	Suspended               bool `json:",omitempty"` // In WHM. The account's own schedule waits.
 }
 
 // listAccounts shows every caller the accounts that belong to them.
@@ -53,7 +54,12 @@ func (s *Service) listAccounts(_ context.Context, q Request, uid uint32) (Result
 			item.Held = t.repo.Held != nil
 			item.Missing = t.repo.MissingAccount()
 			item.HistoryCount = len(r.History)
-			item.Changed = !item.Missing && history.ChangedIdentity(r.Account)
+			if !item.Missing && t.repo.Directory == "" {
+				if who, details, err := account.Metadata(r.Name); err == nil {
+					item.Changed, item.Suspended = who != r.Identity, details.Suspended
+					t.note(details.Suspended, time.Time{}, time.Now())
+				}
+			}
 			item.ExpiryHold = state.ExpiryHold
 			for _, cp := range t.storageRepo().Copies {
 				item.Copies = append(item.Copies, cp.Label)

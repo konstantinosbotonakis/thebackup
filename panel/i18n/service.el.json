@@ -332,6 +332,8 @@
   "Backups are off for this account. Switch them on first.": "Τα αντίγραφα είναι κλειστά για αυτόν τον λογαριασμό. Ενεργοποιήστε τα πρώτα.",
   "Backups are already on for this account. Refresh the list.": "Τα αντίγραφα είναι ήδη ενεργά για αυτόν τον λογαριασμό. Ανανεώστε τη λίστα.",
   "Suspended in WHM. Unsuspend it first.": "Σε αναστολή στο WHM. Άρετε πρώτα την αναστολή.",
+  "Suspended in WHM. Backups are paused.": "Σε αναστολή στο WHM. Τα αντίγραφα είναι σε παύση.",
+  "This account is suspended in WHM, so its backups are paused. Unsuspend it first.": "Ο λογαριασμός είναι σε αναστολή στο WHM, γι’ αυτό τα αντίγραφά του είναι σε παύση. Άρετε πρώτα την αναστολή.",
   "Needs a review first. Open the account.": "Χρειάζεται πρώτα έλεγχο. Ανοίξτε τον λογαριασμό.",
   "The hosting plan allows no more databases, and a restore needs one more. Delete a database you no longer need or ask for a higher limit, then try again.": "Το πακέτο φιλοξενίας δεν επιτρέπει άλλες βάσεις δεδομένων και η επαναφορά χρειάζεται μία ακόμη. Διαγράψτε μια βάση που δεν χρειάζεστε ή ζητήστε μεγαλύτερο όριο και δοκιμάστε ξανά.",
   "Another program uses the second database. Close it, for example phpMyAdmin, then try again.": "Ένα άλλο πρόγραμμα χρησιμοποιεί τη δεύτερη βάση. Κλείστε το, για παράδειγμα το phpMyAdmin, και δοκιμάστε ξανά.",
