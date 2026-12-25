@@ -15,6 +15,8 @@ Nice=10
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7
 LimitNOFILE=16384
+# When the server runs out of memory, only the job that needed it fails.
+OOMPolicy=continue
 # NoNewPrivileges stays off. Exim, cPanel's sendmail and the account packager
 # change to other users and groups, and mail would never leave the server.
 NoNewPrivileges=no
