@@ -34,10 +34,17 @@ type activityView struct {
 	Approval string         `json:",omitempty"`
 }
 type activityStore struct {
-	mu          sync.Mutex
+	mu          sync.Mutex // One cleanup at a time. It can write a thousand files.
+	shown       sync.Mutex // Protects a change of the policy, so that pages need not wait for a cleanup.
 	policy      job.ActivityPolicy
 	unavailable bool
 	last        *cleanupResult
+}
+
+func (a *activityStore) queueHours() int {
+	a.shown.Lock()
+	defer a.shown.Unlock()
+	return a.policy.QueueHours
 }
 
 func (s *Service) activityAction(ctx context.Context, q Request, uid uint32) (Result, error) {
@@ -89,7 +96,9 @@ func (s *Service) activityAction(ctx context.Context, q Request, uid uint32) (Re
 	if err != nil {
 		return Result{}, err
 	}
+	a.shown.Lock()
 	a.policy = policy
+	a.shown.Unlock()
 	result := s.activityPass(ctx, policy, now, true)
 	a.last = &result.Counts
 	return Result{Activity: &result}, nil

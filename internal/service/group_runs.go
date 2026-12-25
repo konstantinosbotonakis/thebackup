@@ -413,8 +413,12 @@ func (s *Service) runHistory() []groupRun {
 	return rows
 }
 
-func (s *Service) stopMembers(id string) error {
-	for _, t := range s.registry() {
+// stopMembers cancels some of the waiting accounts of a run and tells how many.
+// The queue and its page wait meanwhile, so the rest follows in the next pass.
+func (s *Service) stopMembers(id string) int {
+	const most = 50
+	stopped := 0
+	for name, t := range s.registry() {
 		for _, j := range t.view().Jobs {
 			if j.GroupRun != id || !j.Pending() {
 				continue
@@ -422,12 +426,18 @@ func (s *Service) stopMembers(id string) error {
 			t.mu.Lock()
 			err := t.changeJob(t.state, Request{ID: j.ID, Action: "cancel"}, 0, time.Now())
 			t.mu.Unlock()
-			if err != nil && err != refuse.Missing {
-				return err
+			if err != nil {
+				if err != refuse.Missing {
+					log.Printf("shared run %s: cannot cancel the job of %s: %v", id, name, err)
+				}
+				continue
+			}
+			if stopped++; stopped == most {
+				return stopped
 			}
 		}
 	}
-	return nil
+	return stopped
 }
 
 func (s *Service) currentRun(r groupRun) bool {
@@ -479,7 +489,7 @@ func (s *Service) advanceRuns(ctx context.Context, now time.Time, busyID string,
 			r.Counts, r.Bytes, r.Files = p.totals, p.bytes, p.files
 			ended := finished(r.Counts) == r.Counts.Queued
 			if r.Phase == "Blocked" && !ended {
-				if err := s.stopMembers(r.ID); err == nil {
+				if s.stopMembers(r.ID) > 0 {
 					s.signal()
 				}
 				continue

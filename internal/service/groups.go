@@ -22,24 +22,34 @@ import (
 // Group definitions are immutable after publication. An account stores
 // only its queue receipt and the version that authorised the request.
 type groupStore struct {
+	mu      sync.Mutex // One change at a time. Starting a job for many accounts holds it for long.
+	shown   sync.Mutex // Protects the two lists below. Pages only need this one.
 	filters []groups.SavedFilter
-	mu      sync.Mutex
 	jobs    []groups.GroupJob
 	wake    chan struct{}
 }
 
-func (gs *groupStore) snapshot() []groups.GroupJob {
-	gs.mu.Lock()
-	defer gs.mu.Unlock()
-	return gs.jobs
+func (gs *groupStore) snapshot() []groups.GroupJob { return gs.book().Jobs }
+
+func (gs *groupStore) book() groups.Book {
+	gs.shown.Lock()
+	defer gs.shown.Unlock()
+	return groups.Book{Schema: 1, Filters: gs.filters, Jobs: gs.jobs}
+}
+
+// save writes the new lists first. Only the holder of mu calls it.
+func (gs *groupStore) save(b groups.Book) error {
+	if err := b.Save(system.ConfigDir); err != nil {
+		return err
+	}
+	gs.shown.Lock()
+	defer gs.shown.Unlock()
+	gs.filters, gs.jobs = b.Filters, b.Jobs
+	return nil
 }
 
 func (gs *groupStore) publish(jobs []groups.GroupJob) error {
-	if err := (groups.Book{Schema: 1, Filters: gs.filters, Jobs: jobs}).Save(system.ConfigDir); err != nil {
-		return err
-	}
-	gs.jobs = jobs
-	return nil
+	return gs.save(groups.Book{Schema: 1, Filters: gs.filters, Jobs: jobs})
 }
 
 func (gs *groupStore) update(g groups.GroupJob, remove bool) error {

@@ -12,12 +12,6 @@ import (
 	"thebackup/internal/system"
 )
 
-func (gs *groupStore) book() groups.Book {
-	gs.mu.Lock()
-	defer gs.mu.Unlock()
-	return groups.Book{Schema: 1, Filters: gs.filters, Jobs: gs.jobs}
-}
-
 // Compare the saved selection and the proposed one against the same
 // account data, with at most one quota lookup per account for all jobs.
 func impact(ctx context.Context, b groups.Book, tenants map[string]*Tenant, next groups.Book, item groups.SavedFilter) (groups.FilterImpact, error) {
@@ -128,7 +122,7 @@ func (s *Service) filterAction(ctx context.Context, q Request, uid uint32) (Resu
 	defer gs.mu.Unlock()
 	// Reports and schedules can advance during a preview. Reapply the edit
 	// to their latest state, and reject concurrent definition changes.
-	current := groups.Book{Schema: 1, Filters: gs.filters, Jobs: gs.jobs}
+	current := gs.book()
 	if current.DefinitionVersion() != b.DefinitionVersion() {
 		return Result{}, groups.FilterChanged
 	}
@@ -141,10 +135,9 @@ func (s *Service) filterAction(ctx context.Context, q Request, uid uint32) (Resu
 		return Result{}, err
 	}
 	defer lock.Close()
-	if err = next.Save(system.ConfigDir); err != nil {
+	if err = gs.save(next); err != nil {
 		return Result{}, err
 	}
-	gs.filters, gs.jobs = next.Filters, next.Jobs
 	select {
 	case gs.wake <- struct{}{}:
 	default:

@@ -34,9 +34,7 @@ func (s *Service) recentJobs(q Request, uid uint32, now time.Time) (Result, erro
 	if utf8.RuneCountInString(q.Search) > 80 || !slices.Contains([]string{"", "attention", "completed", "cancelled"}, q.Target) {
 		return Result{}, refuse.Invalid
 	}
-	s.activity.mu.Lock()
-	hours := s.activity.policy.QueueHours
-	s.activity.mu.Unlock()
+	hours := s.activity.queueHours()
 	cutoff := now.Add(-time.Duration(hours) * time.Hour)
 	term := strings.ToLower(strings.TrimSpace(q.Search))
 	out := recentPage{Hours: hours}
