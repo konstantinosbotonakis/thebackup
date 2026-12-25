@@ -12,9 +12,40 @@ These parts have only been tested in containers with simulated cPanel programs, 
 - Second copies on SFTP and S3 storage
 - Restoring DNS records, certificates, FTP accounts, cron jobs and forwarders one by one
 - PostgreSQL databases and reseller access
-- Removal, and installation on a fresh server. There is no update command yet
+- Removal, and the first installation on a fresh server
 
 The service runs as root. The code had an internal security review in December 2026, not an independent one. [Compatibility and release status](#compatibility-and-release-status) lists what is missing.
+
+## Install
+
+You need a server with cPanel, WHM and the Jupiter theme, on a 64-bit Intel or AMD processor. Run this as root:
+
+```sh
+cd "$(mktemp -d)"
+url=https://github.com/konstantinosbotonakis/thebackup/releases/latest/download/thebackup-linux-amd64.tar.gz
+curl -fsSLO "$url" && curl -fsSLO "$url.sha256" && sha256sum -c thebackup-linux-amd64.tar.gz.sha256 &&
+  tar -xzf thebackup-linux-amd64.tar.gz && ./thebackup-*/install.sh
+```
+
+The package contains everything, including the backup engine. Then open WHM, search for **TheBackup** and choose the accounts. No account has backups until you choose it. JetBackup and other backup tools can stay installed.
+
+### Update
+
+```sh
+/usr/local/thebackup/thebackup update
+```
+
+Add `--check` to only see whether a new version exists. The command downloads the newest release from GitHub and compares it with its checksum. Accounts, settings, keys and backups stay as they are.
+
+- If a backup or restore is running, the update stops and changes nothing. Add `--now` to interrupt the running work instead.
+- If the new version does not start, the previous one is put back and started again.
+- The service itself never connects to GitHub. It only happens when you run this command.
+
+Running `install.sh` of a newer or the same package does the same without a download. It also repairs damaged program files.
+
+### Remove
+
+`/usr/local/thebackup/uninstall.sh` removes the program and its pages. Settings, keys and backups stay in `/etc/thebackup`, `/var/lib/thebackup` and your storage places.
 
 ## What you can do
 
@@ -733,7 +764,7 @@ bash packaging/build.sh
 bash packaging/restic.sh
 ```
 
-Set `TEST_PERFORMANCE=1` to include the 64 MiB storage test and a 16 MiB comparison of archive size, additional packed bytes and verification time. The comparison uses the same mix of repetitive and random data for each format. Without `TEST_RESTIC`, Go skips repository integration tests. The build writes a Linux x86-64 archive under `dist/`. The restic executable is a separate dependency. The second script builds [restic 0.20.0](https://github.com/restic/restic/releases/tag/v0.20.0) with Go 1.27.5 and security updates to the SFTP, networking and crypto dependencies. It writes `dist/restic-linux-amd64`. The installer verifies that build's digest. The upstream release binary has a different digest. Restic and its dependencies retain their own licences.
+Set `TEST_PERFORMANCE=1` to include the 64 MiB storage test and a 16 MiB comparison of archive size, additional packed bytes and verification time. The comparison uses the same mix of repetitive and random data for each format. Without `TEST_RESTIC`, Go skips repository integration tests. The build writes the complete Linux x86-64 package under `dist/`, including the backup engine and all licences. The second script builds that engine, [restic 0.20.0](https://github.com/restic/restic/releases/tag/v0.20.0) with Go 1.27.5 and security updates to the SFTP, networking and crypto dependencies. It writes `dist/restic-linux-amd64`, and the package build accepts only that exact file. `packaging/release.sh` publishes a version on GitHub. The upstream release binary has a different digest. Restic and its dependencies retain their own licences.
 
 For the isolated Linux tests, run `bash tests/linux.sh`. Set `TEST_RCLONE` to an absolute path to the Linux amd64 rclone 1.76.1 executable to include the authenticated, loopback-only S3 test. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, scoped jobs, account filters, repository recovery and the install scripts. Test doubles stand in for cPanel registration, UAPI, systemd and the account packager.
 
@@ -803,7 +834,7 @@ A separate drill uses two containers. Only the test repositories and a separatel
 
 ## Lab setup
 
-Use a fresh, licensed x86-64 cPanel host with Jupiter, systemd and synthetic accounts. Extract the archive in a private directory. Run the included `install.sh` as root with the absolute path to the patched restic executable as its argument. It checks the binary digest, installs under `/usr/local/thebackup`, registers the WHM and Jupiter entries and starts the service. Review any partial installation before retrying.
+Use a fresh, licensed x86-64 cPanel host with Jupiter, systemd and synthetic accounts, and [install](#install) TheBackup there. The installer checks every file of the package, installs under `/usr/local/thebackup`, registers the WHM and Jupiter entries and starts the service. Review any partial installation before retrying.
 
 The installer stops if a plugin file, WHM icon or service path is already occupied. It records the installed files and WHM registration in `/usr/local/thebackup/installed.sha256`. The included `uninstall.sh` checks the manifest before stopping the service. If a file changed, inspect the difference before proceeding. Removal keeps account configuration, keys and repositories. The local coexistence test uses a simulated neighbouring plugin and an independent encrypted repository. TheBackup also runs alongside JetBackup on one licensed host.
 

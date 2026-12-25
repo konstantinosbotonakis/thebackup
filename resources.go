@@ -24,7 +24,7 @@ func checkSpace(dir string, need int64) error {
 		return err
 	}
 	size := uint64(st.Bsize)
-	if need < 0 || !fits(uint64(st.Bavail)*size, uint64(st.Blocks)*size, uint64(need)) || st.Files > 0 && uint64(st.Ffree) < uint64(st.Files)/50 {
+	if need < 0 || !fits(uint64(st.Bavail)*size, uint64(st.Blocks)*size, uint64(need)) || uint64(st.Ffree) < min(uint64(st.Files)/50, 100_000) {
 		return lowSpace
 	}
 	return nil

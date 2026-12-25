@@ -11,7 +11,7 @@ refuse(){
 # Check the complete installation before stopping the service. A symlink
 # could point to a different plugin even if the contents happen to match.
 [[ ! -L $bin && ! -L $cpanel/base/frontend/jupiter/thebackup && -f $manifest && ! -L $manifest && -O $manifest ]] || refuse
-[[ $(stat -c '%a' "$manifest") = 600 && $(wc -l <"$manifest") = 9 ]] || refuse
+[[ $(stat -c '%a' "$manifest") = 600 && $(wc -l <"$manifest") -ge 9 ]] || refuse
 while read -r hash path;do
  [[ -f $path && ! -L $path ]] || refuse
 done <"$manifest"
@@ -26,7 +26,8 @@ for user in /var/cpanel/users/*;do
 done
 "$cpanel/scripts/uninstall_plugin" "$bin/plugin.tar.gz" --theme=jupiter
 rm -f -- "$cpanel/whostmgr/docroot/cgi/addon_thebackup.cgi" "$cpanel/whostmgr/docroot/addon_plugins/thebackup.png" "$cpanel/base/frontend/jupiter/thebackup/index.live.pl" /etc/systemd/system/thebackup.service
-rm -f -- "$manifest" "$bin/thebackup" "$bin/restic" "$bin/thebackup.conf" "$bin/plugin.tar.gz"
+rm -f -- "$manifest" "$bin/thebackup" "$bin/restic" "$bin/thebackup.conf" "$bin/plugin.tar.gz" "$bin/uninstall.sh"
+rm -rf -- "$bin/previous"
 "$cpanel/bin/unregister_appconfig" /var/cpanel/apps/thebackup.conf
 rmdir -- "$bin" "$cpanel/base/frontend/jupiter/thebackup"
 systemctl daemon-reload

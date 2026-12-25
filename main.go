@@ -34,7 +34,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: thebackup version | panel | ctl [--verify|--code-fd 3] | serve | clone-add LABEL SSH_ALIAS | clone-disable LABEL | clone-allow SOURCE [--refresh] USER... | clone-deny SOURCE | clone-status SOURCE USER | clone-resolve SOURCE USER RUN --confirm-verified|--confirm-no-account | reset-root-mfa --confirm-lost-device | enrol USER REPOSITORY [--reseller] [--encrypt] | enrol-directory NAME PATH REPOSITORY [--encrypt] | add-copy USER LABEL REPOSITORY [--encrypt] | locked-sets USER [LABEL] | locked-points USER SET [LABEL] | recover-locked USER SET SNAPSHOT [LABEL] | points USER [LABEL] | recover USER SNAPSHOT [LABEL] | archive USER SNAPSHOT [LABEL] [--tar|--gzip] | restore-missing USER SNAPSHOT [LABEL] --confirm-new-account [--accept-conditions REVIEW] | vault init|backup|points|inspect|recover|import REPO PASSWORD_FILE [SNAPSHOT] [--confirm-empty-host] | vault schedule REPO PASSWORD_FILE HH:MM|off | vault status | recovery status | recovery rebuild NAME LABEL --confirm-new-primary | recovery activate NAME --confirm-resume|--confirm-rebind REVIEW")
+		return errors.New("usage: thebackup version | update [--check|--now] | panel | ctl [--verify|--code-fd 3] | serve | clone-add LABEL SSH_ALIAS | clone-disable LABEL | clone-allow SOURCE [--refresh] USER... | clone-deny SOURCE | clone-status SOURCE USER | clone-resolve SOURCE USER RUN --confirm-verified|--confirm-no-account | reset-root-mfa --confirm-lost-device | enrol USER REPOSITORY [--reseller] [--encrypt] | enrol-directory NAME PATH REPOSITORY [--encrypt] | add-copy USER LABEL REPOSITORY [--encrypt] | locked-sets USER [LABEL] | locked-points USER SET [LABEL] | recover-locked USER SET SNAPSHOT [LABEL] | points USER [LABEL] | recover USER SNAPSHOT [LABEL] | archive USER SNAPSHOT [LABEL] [--tar|--gzip] | restore-missing USER SNAPSHOT [LABEL] --confirm-new-account [--accept-conditions REVIEW] | vault init|backup|points|inspect|recover|import REPO PASSWORD_FILE [SNAPSHOT] [--confirm-empty-host] | vault schedule REPO PASSWORD_FILE HH:MM|off | vault status | recovery status | recovery rebuild NAME LABEL --confirm-new-primary | recovery activate NAME --confirm-resume|--confirm-rebind REVIEW")
 	}
 	switch args[0] {
 	case "version":
@@ -83,6 +83,8 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	switch args[0] {
+	case "update":
+		return updateCommand(ctx, args[1:])
 	case "clone-receive", "clone-allow", "clone-deny", "clone-add", "clone-disable", "clone-status", "clone-resolve":
 		return cloneCLI(ctx, args)
 	case "reset-root-mfa":
