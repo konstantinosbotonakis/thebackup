@@ -1,6 +1,15 @@
 #!/bin/bash
 source /tests/mail-lab.sh
 touch /lab/alias
+# An older Greek mail program, and folder names that Dovecot reads as patterns.
+old=/home/alice/mail/example.test/_info
+number=0
+for folder in '' '.Offers 50%' '.Offers 500' '.-Why?';do
+ mkdir -p "$old/$folder"/{cur,new,tmp}
+ number=$((number+1))
+ printf 'From: =?windows-1253?Q?=C3=E9=FE=F1=E3=EF=F2?= <g@example.test>\nSubject: =?iso-8859-7?B?1Ons7+v84+nv?= %s\n\nSynthetic\n' "$number" >"$old/$folder/cur/170406720$number.M$number.lab:2,S"
+done
+chown -R alice:alice "$old"
 ctl root '{"Action":"backup","Account":"alice"}' >/dev/null
 waitjob Completed
 point=$(printf %s "$status" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
@@ -80,6 +89,24 @@ waitjob Completed
 test "$(value Reused)" = 1
 test "$(doveadm search -u "$shop" all | wc -l)" = 5
 echo 'PASS: merge recovered only three missing messages, preserved newer mail and skipped duplicates'
+ctl alice "$(request prepareMail "$point" homedir/mail/example.test/_info)" >/dev/null
+waitjob Completed
+greek=$(value ID)
+test "$(value Messages)" = 4
+ctl alice "$(printf '{"Action":"mailMessages","Account":"alice","ID":"%s","Folder":"Offers 50%%","Search":"ΤΙΜΟΛ"}' "$greek")" | perl -MJSON::PP -0777 -ne '
+ use utf8;my @m=@{decode_json($_)->{Page}{Messages}};
+ die unless @m==1 && $m[0]{Subject} eq "Τιμολόγιο 2" && $m[0]{From}=~/^Γιώργος /;'
+for folder in 'Offers 50%' '-Why?';do
+ ctl alice "$(request restoreMail "$greek" '' "$target" "$folder")" >/dev/null
+ waitjob Completed
+ test "$(value Messages)" = 1
+ test "$(doveadm search -u "$target" mailbox "$(value Result).*" | wc -l)" = 1
+done
+ctl alice "$(request restoreMail "$greek" '' "$target")" >/dev/null
+waitjob Completed
+test "$(value Messages)" = 4
+rm /var/lib/thebackup/*/maildata-"$greek" # Only three prepared mailboxes may wait at a time.
+echo 'PASS: Greek subjects in older encodings and folders named like patterns'
 prepare removed mdbox
 ctl alice "$(request restoreMail "$preview" '' "$target")" >/dev/null
 waitjob Completed

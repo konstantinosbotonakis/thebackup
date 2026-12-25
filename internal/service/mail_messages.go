@@ -18,13 +18,16 @@ import (
 func add(p *mail.MessagePage, row mail.DoveMessage, q Request, sep string) error {
 	uid, e := strconv.ParseUint(row.UID, 10, 32)
 	size, err := strconv.ParseInt(row.Size, 10, 64)
-	if e != nil || uid == 0 || err != nil || size < 0 || row.GUID == "" || row.Mailbox != q.Folder {
+	if e != nil || uid == 0 || err != nil || size < 0 || row.GUID == "" {
 		return refuse.Invalid
+	}
+	if row.Mailbox != q.Folder {
+		return nil
 	}
 	if q.Cursor != 0 && uint32(uid) >= q.Cursor {
 		return nil
 	}
-	h := mail.MessageHeader{UID: uint32(uid), Subject: mail.CleanHeader(row.Subject), From: mail.CleanHeader(row.From), Bytes: size}
+	h := mail.MessageHeader{UID: uint32(uid), Subject: mail.ReadableHeader(row.SubjectText, row.Subject), From: mail.ReadableHeader(row.FromText, row.From), Bytes: size}
 	if q.Search != "" && !strings.Contains(strings.ToLower(h.Subject+" "+h.From), q.Search) {
 		return nil
 	}
@@ -66,7 +69,7 @@ func (t *Tenant) mailMessages(ctx context.Context, q Request, uid uint32) (mail.
 	if err != nil {
 		return page, err
 	}
-	cmd, sep, err := mail.FetchMail(ctx, t.repo, filepath.Join(dir, "source"), format, q.Folder, "mailbox uid guid size.virtual date.received.unixtime hdr.subject hdr.from")
+	cmd, sep, err := mail.FetchMail(ctx, t.repo, filepath.Join(dir, "source"), format, q.Folder, "mailbox uid guid size.virtual date.received.unixtime hdr.subject hdr.from hdr.subject.utf8 hdr.from.utf8")
 	if err != nil {
 		return page, err
 	}

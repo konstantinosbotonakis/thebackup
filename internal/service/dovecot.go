@@ -85,7 +85,7 @@ func (t *Tenant) restoreMail(ctx context.Context, j *job.Job) error {
 	if j.Folder == "" {
 		args = append(args, "ALL")
 	} else {
-		args = append(args, "mailbox", j.Folder)
+		args = append(args, source.Only(j.Folder)...)
 		if j.MessageKey != "" {
 			args = append(args, "UID", source.Messages[0].UID)
 		}

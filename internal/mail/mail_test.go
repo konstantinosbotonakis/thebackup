@@ -1,7 +1,13 @@
 package mail
 
 import (
+	"context"
+	"os/exec"
+	"slices"
+	"strings"
 	"testing"
+
+	"thebackup/internal/testkit"
 )
 
 func TestMailBoundary(t *testing.T) {
@@ -10,12 +16,21 @@ func TestMailBoundary(t *testing.T) {
 			t.Errorf("accepted %q", s)
 		}
 	}
-	for _, s := range []string{"", "..", "-u", "a\x00b", "a/b/../inbox", "*", "INBOX.%", "inbox?", "a\nb"} {
+	for _, s := range []string{"", "a\x00b", "a\nb", "\xff", strings.Repeat("a", 1025)} {
 		if SafeFolder(s) {
 			t.Errorf("allowed unsafe folder %q", s)
 		}
 	}
-	if !SafeFolder("Αρχεία/2026") || !ValidMailbox("support+returns@example.test") {
+	// These are real folder names, but Dovecot would read them as an option,
+	// a path or a pattern.
+	id := strings.Repeat("0a", 16)
+	for _, s := range []string{"..", "-u", "a/b/../inbox", "*", "INBOX.%", "inbox?", "Offers 50%", "a\\b"} {
+		index := Index{byFolder: map[string]Folder{s: {Name: s, id: id}}}
+		if !SafeFolder(s) || !slices.Equal(index.Only(s), []string{"mailbox-guid", id}) {
+			t.Errorf("folder %q reaches Dovecot as a name", s)
+		}
+	}
+	if !SafeFolder("Αρχεία/2026") || !slices.Equal(Index{}.Only("Αρχεία/2026"), []string{"mailbox", "Αρχεία/2026"}) || !ValidMailbox("support+returns@example.test") || !ValidMailbox("_info@example.test") {
 		t.Fatal("valid selection denied")
 	}
 	for _, p := range []string{"homedir/mail/a/../x", "mail/example.test/user", "homedir/mail/example.test/user/cur", "homedir/mail/example.test/.bad"} {
@@ -32,5 +47,39 @@ func TestMissingMailMultiplicity(t *testing.T) {
 	remaining := missingMail(src, dst)
 	if len(remaining["INBOX"]) != 1 || remaining["INBOX"][0] != "5" || dst.signatures[key] != 1 {
 		t.Fatal("message multiplicity changed")
+	}
+}
+
+func TestMailIndexFolders(t *testing.T) {
+	read := func(only, rows string) (Index, error) {
+		return readMailIndex(exec.CommandContext(context.Background(), "/bin/echo", rows), "", ".", only, true)
+	}
+	const rows = `[{"mailbox":"Offers 50%","mailbox-guid":"0123456789abcdef0123456789abcdef","uid":"1","guid":"a","size.virtual":"5"},
+{"mailbox":"Offers 500","mailbox-guid":"0123456789abcdef0123456789abcdee","uid":"1","guid":"b","size.virtual":"7"}]`
+	all, err := read("", rows)
+	testkit.Must(t, err)
+	if all.Count != 2 || len(all.folders()) != 2 {
+		t.Fatal("one unusual folder name hides the mailbox", all)
+	}
+	one, err := read("Offers 50%", rows)
+	testkit.Must(t, err)
+	if one.Count != 1 || one.Messages[0].Folder != "Offers 50%" || one.Only("Offers 50%")[1] != "0123456789abcdef0123456789abcdef" {
+		t.Fatal("wrong folder", one)
+	}
+	if _, err = read("", strings.Replace(rows, "0123456789abcdef0123456789abcdef", "ALL", 1)); err == nil {
+		t.Fatal("folder number not checked")
+	}
+}
+
+func TestReadableHeader(t *testing.T) {
+	for _, tc := range [][3]string{
+		{"Τιμολόγιο", "=?iso-8859-7?B?1Ons7+v84+nv?=", "Τιμολόγιο"},
+		{"", "=?UTF-8?Q?a=20b?=", "a b"},
+		{"a\n\tb\u202e", "", "a  b"},
+		{"=?UTF-8?Q?kept?=", "x", "=?UTF-8?Q?kept?="},
+	} {
+		if got := ReadableHeader(tc[0], tc[1]); got != tc[2] {
+			t.Errorf("%q: %q", tc, got)
+		}
 	}
 }

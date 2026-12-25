@@ -9,11 +9,13 @@ import (
 	"io"
 	"maps"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"unicode"
+	"unicode/utf8"
 
 	"thebackup/internal/job"
 	"thebackup/internal/refuse"
@@ -44,19 +46,42 @@ func (m Index) folders() []Folder {
 	return list
 }
 
+// SafeFolder accepts the folder names that a mail program can create. A name
+// like "Offers 50%" must not keep a whole mailbox from being restored.
 func SafeFolder(name string) bool {
-	return system.ValidPath(name) && len(name) <= 1024 && !strings.HasPrefix(name, "-") && !strings.ContainsAny(name, "*%?\\") && strings.IndexFunc(name, unicode.IsControl) < 0
+	return name != "" && len(name) <= 1024 && utf8.ValidString(name) && strings.IndexFunc(name, unicode.IsControl) < 0
+}
+
+var folderID = regexp.MustCompile("^[0-9a-f]{32}$")
+
+// plainFolder tells if Dovecot takes the name literally. In a search "50%"
+// also finds "50 euro".
+func plainFolder(name string) bool {
+	return system.ValidPath(name) && !strings.HasPrefix(name, "-") && !strings.ContainsAny(name, "*%?")
+}
+
+// Only selects one folder of an inspected mailbox in a Dovecot search.
+func (m Index) Only(folder string) []string {
+	if plainFolder(folder) {
+		return []string{"mailbox", folder}
+	}
+	return []string{"mailbox-guid", m.byFolder[folder].id}
 }
 
 type DoveMessage struct {
 	Mailbox, GUID, UID, Flags string
+	FolderID                  string `json:"mailbox-guid"`
 	Size                      string `json:"size.virtual"`
 	Received                  string `json:"date.received.unixtime"`
 	Subject                   string `json:"hdr.subject"`
 	From                      string `json:"hdr.from"`
+	SubjectText               string `json:"hdr.subject.utf8"`
+	FromText                  string `json:"hdr.from.utf8"`
 }
 
-const maxMessageRow = 4 << 20
+// Exim accepts 1 MiB of headers. Escaped control characters make six out of
+// one, and the row holds the original and the readable text.
+const maxMessageRow = 16 << 20
 
 func EachMessage(cmd *exec.Cmd, visit func(DoveMessage) error) error {
 	pipe, err := cmd.StdoutPipe()
@@ -105,9 +130,12 @@ func (m Message) Selector() string {
 
 // Compare identities per folder. The normal verification pass never
 // retrieves message headers or bodies.
-func readMailIndex(cmd *exec.Cmd, root, separator string, collect bool) (Index, error) {
+func readMailIndex(cmd *exec.Cmd, root, separator, only string, collect bool) (Index, error) {
 	result := Index{byFolder: map[string]Folder{}, signatures: map[[32]byte]int{}}
 	err := EachMessage(cmd, func(row DoveMessage) error {
+		if only != "" && row.Mailbox != only {
+			return nil
+		}
 		folder, ok := strings.CutPrefix(row.Mailbox, root)
 		if row.Mailbox == "INBOX" && root == "INBOX"+separator {
 			folder, ok = "INBOX", true
@@ -117,7 +145,10 @@ func readMailIndex(cmd *exec.Cmd, root, separator string, collect bool) (Index, 
 			return refuse.Invalid
 		}
 		f := result.byFolder[folder]
-		f.Name = folder
+		if row.FolderID != "" && !folderID.MatchString(row.FolderID) || f.Messages > 0 && f.id != row.FolderID {
+			return refuse.Invalid
+		}
+		f.Name, f.id = folder, row.FolderID
 		f.Messages++
 		f.Bytes += size
 		result.byFolder[folder] = f
@@ -167,10 +198,11 @@ func FetchMail(ctx context.Context, r storage.Repository, dir, format, folder, f
 		return nil, "", refuse.Denied
 	}
 	args := []string{"-O", "-o", "mail_driver=" + format, "-o", "mail_path=" + dir, "-o", "mail_home=" + dir, "-o", "mailbox_list_layout=" + LayoutFor(format), "-f", "json", "fetch", "--no-userdb-lookup", fields}
-	if folder != "" {
-		if !SafeFolder(folder) {
-			return nil, "", refuse.Invalid
-		}
+	// With a special name the caller picks its rows from the whole mailbox.
+	if folder != "" && !SafeFolder(folder) {
+		return nil, "", refuse.Invalid
+	}
+	if folder != "" && plainFolder(folder) {
 		args = append(args, "mailbox", folder)
 	} else {
 		args = append(args, "all")
@@ -186,11 +218,11 @@ func FetchMail(ctx context.Context, r storage.Repository, dir, format, folder, f
 }
 
 func InspectMail(ctx context.Context, r storage.Repository, dir, format, folder string, collect bool) (Index, error) {
-	cmd, sep, err := FetchMail(ctx, r, dir, format, folder, "mailbox uid guid size.virtual")
+	cmd, sep, err := FetchMail(ctx, r, dir, format, folder, "mailbox mailbox-guid uid guid size.virtual")
 	if err != nil {
 		return Index{}, err
 	}
-	return readMailIndex(cmd, "", sep, collect)
+	return readMailIndex(cmd, "", sep, folder, collect)
 }
 
 func Destination(ctx context.Context, r storage.Repository, j job.Job) (string, string, error) {
@@ -237,7 +269,7 @@ func CheckImported(ctx context.Context, target, parent, sep string, want Index) 
 		return false, nil
 	}
 	cmd := Command(ctx, Doveadm, "-f", "json", "fetch", "-u", target, "mailbox guid size.virtual", "mailbox", parent+"*")
-	got, err := readMailIndex(cmd, parent+sep, sep, false)
+	got, err := readMailIndex(cmd, parent+sep, sep, "", false)
 	if err != nil {
 		return false, err
 	}
@@ -265,7 +297,7 @@ func missingMail(source, live Index) map[string][]string {
 func MergeMail(ctx context.Context, j *job.Job, source Index, dir, format, prefix, sep string) error {
 	current := func() (Index, error) {
 		cmd := Command(ctx, Doveadm, "-f", "json", "fetch", "-u", j.Target, "mailbox guid size.virtual", "all")
-		return readMailIndex(cmd, prefix, sep, false)
+		return readMailIndex(cmd, prefix, sep, "", false)
 	}
 	live, err := current()
 	if err != nil {
@@ -284,8 +316,9 @@ func MergeMail(ctx context.Context, j *job.Job, source Index, dir, format, prefi
 		ids := missing[folder]
 		for len(ids) > 0 {
 			n := min(len(ids), 500)
-			cmd := Command(ctx, Doveadm, "import", "-u", j.Target, "-p", "mailbox_list_layout="+LayoutFor(format), format+":"+dir, parent, "mailbox", folder, "UID", strings.Join(ids[:n], ","))
-			if err = cmd.Run(); err != nil {
+			args := []string{"import", "-u", j.Target, "-p", "mailbox_list_layout=" + LayoutFor(format), format + ":" + dir, parent}
+			args = append(append(args, source.Only(folder)...), "UID", strings.Join(ids[:n], ","))
+			if err = Command(ctx, Doveadm, args...).Run(); err != nil {
 				return errors.New("could not merge recovered messages")
 			}
 			j.Messages += n

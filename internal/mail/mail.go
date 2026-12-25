@@ -29,12 +29,22 @@ import (
 
 const mailRoot = "homedir/mail/"
 
-var mailLocal = regexp.MustCompile(`^[a-z0-9][a-z0-9_.+-]{0,63}$`)
+var mailLocal = regexp.MustCompile(`^[a-z0-9_][a-z0-9_.+-]{0,63}$`)
+
+// cPanel accepts more characters before the @ than we do. Such a mailbox is
+// left out, without hiding the others.
+var otherLocal = regexp.MustCompile("^[a-z0-9_.+!#$&'*=?^{|}~-]{1,64}$")
+
+func leftOut(address string) bool {
+	local, _, _ := strings.Cut(address, "@")
+	return !MailboxName(address) && local != "cpanel" && otherLocal.MatchString(local)
+}
 
 type Folder struct {
 	Name     string
 	Messages int
 	Bytes    int64
+	id       string
 }
 type Review struct {
 	Format  string

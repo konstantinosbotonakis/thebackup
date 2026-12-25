@@ -19,11 +19,24 @@ type MessagePage struct {
 	Next     uint32
 }
 
+// ReadableHeader prefers the text from Dovecot, which knows the older Greek and
+// other encodings. A version without that text leaves it empty.
+func ReadableHeader(text, raw string) string {
+	if text != "" {
+		return printable(text)
+	}
+	return CleanHeader(raw)
+}
+
 func CleanHeader(value string) string {
 	decoded, err := new(mime.WordDecoder).DecodeHeader(value)
 	if err == nil {
 		value = decoded
 	}
+	return printable(value)
+}
+
+func printable(value string) string {
 	var b strings.Builder
 	for _, c := range value {
 		if b.Len() >= 512 {
@@ -40,7 +53,7 @@ func CleanHeader(value string) string {
 func (m Index) SelectMessage(key string) (Index, error) {
 	for _, msg := range m.Messages {
 		if msg.Selector() == key {
-			return Index{Count: 1, Messages: []Message{msg}, signatures: map[[32]byte]int{msg.Key: 1}}, nil
+			return Index{Count: 1, Messages: []Message{msg}, byFolder: m.byFolder, signatures: map[[32]byte]int{msg.Key: 1}}, nil
 		}
 	}
 	return Index{}, refuse.Missing
