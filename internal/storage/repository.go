@@ -58,6 +58,8 @@ type Node struct {
 	Name, Type, Path string
 	Size             int64
 	Modified         time.Time `json:"mtime"`
+	// The name is not valid text. Restic can only bring back its whole folder.
+	WholeFolder bool `json:",omitempty"`
 }
 
 func For(a account.Account) (Repository, error) {
@@ -365,7 +367,7 @@ func AllowedPath(uid uint32, action, p string) bool {
 	if uid == 0 && p == "" && action == "browse" {
 		return true
 	}
-	if !system.ValidPath(p) {
+	if !system.ExactPath(p) {
 		return false
 	}
 	if system.HomePath(p) {
@@ -375,7 +377,7 @@ func AllowedPath(uid uint32, action, p string) bool {
 }
 
 func (r Repository) Browse(ctx context.Context, id, p string) (Node, []Node, error) {
-	if !system.Digest.MatchString(id) || (p != "" && !system.ValidPath(p)) {
+	if !system.Digest.MatchString(id) || (p != "" && !system.ExactPath(p)) {
 		return Node{}, nil, refuse.Invalid
 	}
 	var b system.Bounded
@@ -399,7 +401,10 @@ func (r Repository) Browse(ctx context.Context, id, p string) (Node, []Node, err
 			current = n
 			continue
 		}
-		if system.Single(n.Name) && path.Dir(n.Path) == "/"+p && n.Path == path.Join("/", p, n.Name) && system.ValidPath(strings.TrimPrefix(n.Path, "/")) {
+		if path.Dir(n.Path) == "/"+p && n.Path == path.Join("/", p, n.Name) && system.ExactPath(strings.TrimPrefix(n.Path, "/")) {
+			// Restic lists bytes that are no text as this sign, and then does
+			// not find the name again.
+			n.WholeFolder = strings.ContainsRune(n.Name, utf8.RuneError)
 			nodes = append(nodes, n)
 		}
 	}
@@ -534,7 +539,7 @@ func (r Repository) Compare(ctx context.Context, before, after string) ([]Change
 		if !strings.HasPrefix(name, "/") || !system.SafeName("homedir"+name) {
 			return nil, refuse.Invalid
 		}
-		if !system.ValidPath("homedir" + name) {
+		if !system.ExactPath("homedir" + name) {
 			row.Path = ShownName(row.Path)
 		}
 		changes = append(changes, row.Change)

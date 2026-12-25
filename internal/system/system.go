@@ -92,8 +92,12 @@ func (b *Bounded) Write(p []byte) (int, error) {
 	return b.Buffer.Write(p)
 }
 
-func ValidPath(p string) bool {
-	return fs.ValidPath(p) && p != "." && len(p) <= 4096 && !strings.ContainsAny(p, "\x00\r\n\\")
+func ValidPath(p string) bool { return ExactPath(p) && !strings.ContainsAny(p, "\r\n\\") }
+
+// ExactPath accepts every relative path that JSON carries unchanged. Files in
+// a home folder can have line breaks and backslashes in their names.
+func ExactPath(p string) bool {
+	return fs.ValidPath(p) && p != "." && len(p) <= 4096 && !strings.Contains(p, "\x00")
 }
 
 // SafeName accepts every relative name that Linux allows. Old websites have

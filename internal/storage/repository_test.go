@@ -5,13 +5,15 @@ import (
 )
 
 func TestPathBoundary(t *testing.T) {
-	for _, p := range []string{"", "/homedir", "homedir/../mysql", "homedir//a", "homedir/a/..", "homedir/a\nb", "homedir2", "homedir/./a", "homedir/x\\y", "homedir/."} {
+	for _, p := range []string{"", "/homedir", "homedir/../mysql", "homedir//a", "homedir/a/..", "homedir2", "homedir/./a", "homedir/.", "homedir/a\x00b", "homedir/\xff", "homedir\\x", "homedir\n/a"} {
 		if AllowedPath(22, "browse", p) {
 			t.Errorf("accepted %q", p)
 		}
 	}
-	if !AllowedPath(22, "browse", "homedir/website/[v1] ένα.php") {
-		t.Fatal("valid filename rejected")
+	for _, p := range []string{"homedir/website/[v1] ένα.php", "homedir/a\nb", "homedir/x\\y"} {
+		if !AllowedPath(22, "browse", p) {
+			t.Errorf("refused %q", p)
+		}
 	}
 }
 

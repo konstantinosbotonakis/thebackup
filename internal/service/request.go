@@ -118,7 +118,7 @@ func (t *Tenant) allowsExport(uid uint32, s job.State, action, p string) bool {
 		return t.mailAccess(uid, s) && mail.Address(p) != ""
 	}
 	if action == "previewFiles" {
-		return t.fileAccess(uid, s) && system.ValidPath(p) && system.HomePath(p) && !files.ManagedMailPath(strings.TrimPrefix(p, "homedir/"))
+		return t.fileAccess(uid, s) && system.ExactPath(p) && system.HomePath(p) && !files.ManagedMailPath(strings.TrimPrefix(p, "homedir/"))
 	}
 	if action == "restoreDatabase" || action == "downloadDatabase" {
 		return t.databasePermission(uid, s, database.DumpEngine(p), action == "downloadDatabase")

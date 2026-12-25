@@ -16,7 +16,7 @@ var Omitted = errors.New("skipped links or special files")
 // Runs without privileges. The child receives only a read-only stream and
 // writes beneath a new directory in its own home, never over a live file.
 func Extract(src io.Reader, folder, kind, selected string) error {
-	if !strings.HasPrefix(folder, "TheBackup-") || !Single(folder) || !ValidPath(selected) || !HomePath(selected) {
+	if !strings.HasPrefix(folder, "TheBackup-") || !Single(folder) || !ExactPath(selected) || !HomePath(selected) {
 		return refuse.Invalid
 	}
 	if err := os.Mkdir(folder, 0700); err != nil {

@@ -99,7 +99,7 @@ func (s *Service) historyRead(ctx context.Context, t *Tenant, q Request, uid uin
 		res.Entries = entries
 		return res, nil, "", nil
 	}
-	if q.Action != "historyDownload" || q.Path != "" && !system.ValidPath(q.Path) {
+	if q.Action != "historyDownload" || q.Path != "" && !system.ExactPath(q.Path) {
 		return res, nil, "", refuse.Invalid
 	}
 	file, name, err := historyExport(ctx, r, point, q.Path)

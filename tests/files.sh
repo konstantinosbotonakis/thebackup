@@ -30,6 +30,10 @@ ln -s /etc/passwd "$dest/link"
 chmod 0751 "$dest/empty"
 mkdir -p "$dest/../transaction/z"
 echo old >"$dest/../transaction/a"
+mkdir "$dest/../odd"
+echo break >"$dest/../odd/$(printf 'line\nbreak')"
+echo slash >"$dest/../odd/back\\slash"
+echo bytes >"$dest/../odd/$(printf '\341\361')"
 echo old >"$dest/../transaction/z/b"
 SCRIPT
 chmod 755 /usr/local/cpanel/scripts/pkgacct
@@ -139,4 +143,32 @@ test "$(cat /home/alice/transaction/z/b)" = live
 folder=$(value Result)
 test "$(cat "/home/alice/$folder/transaction/a")" = old
 echo 'PASS: failed second replacement rolled back the first exchange'
+# Names with line breaks and backslashes come back one by one. Bytes that are
+# no text come back with their folder, and the list says so.
+ctl alice "$(request browse "$point" homedir/odd)"|perl -MJSON::PP -0777 -ne '
+ my %n=map {$_->{Name}=>$_->{WholeFolder}?1:0} @{decode_json($_)->{Entries}};
+ die unless keys %n==3 && !$n{"line\nbreak"} && !$n{"back\\slash"} && 1==grep {$_} values %n;'
+ctl alice "$(request copy "$point" 'homedir/odd/line\nbreak')" >/dev/null
+waitjob Completed
+test "$(cat "/home/alice/$(value Result)/$(printf 'line\nbreak')")" = break
+su -s /bin/sh alice -c 'mkdir ~/odd; echo live >"$HOME/odd/back\\slash"'
+odd='/home/alice/odd/back\slash'
+test "$(cat "$odd")" = live
+ctl alice "$(request previewFiles "$point" 'homedir/odd/back\\slash')" >/dev/null
+waitjob Completed
+ctl alice "$(request applyFiles "$(value ID)" '' true)" >/dev/null
+waitjob Completed
+test "$(cat "$odd")" = slash
+test "$(stat -c %U "$odd")" = alice
+ctl alice "$(request undoFiles "$(value ID)")" >/dev/null
+waitjob Completed
+test "$(cat "$odd")" = live
+denied alice "$(request copy "$point" 'homedir/odd/../../mysql')"
+denied alice "$(request copy "$point" 'homedir/odd\u0000')"
+ctl alice "$(request copy "$point" 'homedir/odd/\ufffd\ufffd')" >/dev/null
+waitjob Failed
+ctl alice "$(request copy "$point" homedir/odd)" >/dev/null
+waitjob Completed
+test "$(cat "/home/alice/$(value Result)/odd/$(printf '\341\361')")" = bytes
+echo 'PASS: names with line breaks and backslashes restored one by one, other bytes with their folder'
 echo 'PASS: file preview, owner opt-in, symlink exclusion, overwrite, restart, undo, replay and stale preview'

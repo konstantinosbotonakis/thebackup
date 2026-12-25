@@ -60,7 +60,7 @@ func DirectoryFD(root int, dir string, create bool) (int, error) {
 		return fd, nil
 	}
 	for _, part := range strings.Split(dir, "/") {
-		if !system.Single(part) {
+		if !system.SafeName(part) {
 			unix.Close(fd)
 			return -1, refuse.Invalid
 		}
@@ -124,7 +124,7 @@ func stampAt(parent int, name string) (fileStamp, error) {
 }
 
 func stamp(root int, p string) (fileStamp, error) {
-	if !system.ValidPath(p) {
+	if !system.ExactPath(p) {
 		return fileStamp{}, refuse.Invalid
 	}
 	fd, err := DirectoryFD(root, path.Dir(p), false)
@@ -143,7 +143,7 @@ func stamp(root int, p string) (fileStamp, error) {
 
 func WalkSelection(src io.Reader, n storage.Node, visit func(string, *tar.Header, io.Reader) error) error {
 	selected := strings.TrimPrefix(n.Path, "/")
-	if !system.ValidPath(selected) || !system.HomePath(selected) {
+	if !system.ExactPath(selected) || !system.HomePath(selected) {
 		return refuse.Invalid
 	}
 	if n.Type == "file" && selected != "homedir" {
@@ -216,7 +216,7 @@ func PreviewFiles(root int, src io.Reader, n storage.Node) (Plan, error) {
 		seen[p] = true
 		// The plan is JSON, which cannot hold every name. Copies and full
 		// recoveries still bring these files back.
-		if !system.ValidPath(p) {
+		if !system.ExactPath(p) {
 			plan.Items = append(plan.Items, Change{Path: storage.ShownName(p), Action: "skip"})
 			return nil
 		}
@@ -410,7 +410,7 @@ func ApplyFiles(home int, folder string, plan Plan, src io.Reader, overwrite, un
 	var edits []Change
 	var dirs []Change
 	for _, item := range plan.Items {
-		if !system.ValidPath(item.Path) || (strings.HasPrefix(item.Path, UndoPrefix) || ManagedMailPath(item.Path)) && item.Action != "skip" {
+		if !system.ExactPath(item.Path) || (strings.HasPrefix(item.Path, UndoPrefix) || ManagedMailPath(item.Path)) && item.Action != "skip" {
 			return refuse.Invalid
 		}
 		if item.Action == "mkdir" && !undo {
