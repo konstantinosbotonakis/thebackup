@@ -3,6 +3,7 @@ package groups
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -45,7 +46,11 @@ func LoadGroups(dir string) (Book, error) {
 	if err != nil {
 		return Book{}, err
 	}
-	return ParseGroupBook(raw)
+	b, err := ParseGroupBook(raw)
+	if err != nil {
+		return b, fmt.Errorf("%s: %w", path, err)
+	}
+	return b, nil
 }
 func ParseGroupBook(raw []byte) (Book, error) {
 	var b Book
@@ -66,26 +71,28 @@ func ParseGroupBook(raw []byte) (Book, error) {
 	seen := map[string]bool{}
 	for i := range b.Filters {
 		f := &b.Filters[i]
-		key := strings.ToLower(f.Name)
-		if !system.Digest.MatchString(f.ID) || !system.Digest.MatchString(f.Version) || seen[f.ID] || seen["filter/"+key] || f.Prepare() != nil {
+		// Compare names exactly like the editor does. A stricter rule here would
+		// keep the service from starting with names that it accepted before.
+		taken := slices.ContainsFunc(b.Filters[:i], func(old SavedFilter) bool { return strings.EqualFold(old.Name, f.Name) })
+		if !system.Digest.MatchString(f.ID) || !system.Digest.MatchString(f.Version) || seen[f.ID] || taken || f.Prepare() != nil {
 			return Book{}, refuse.Invalid
 		}
-		seen[f.ID], seen["filter/"+key] = true, true
+		seen[f.ID] = true
 	}
 	for i := range b.Jobs {
 		g := &b.Jobs[i]
 		id := g.Plan.ID
-		name := strings.ToLower(g.Plan.Name)
+		taken := slices.ContainsFunc(b.Jobs[:i], func(old GroupJob) bool { return strings.EqualFold(old.Plan.Name, g.Plan.Name) })
 		if g.Enrol != "" && (!system.Username.MatchString(g.Enrol) || !system.Digest.MatchString(g.Profile) || g.Filter.Status == "suspended") || g.Enrol == "" && g.Profile != "" {
 			return Book{}, refuse.Invalid
 		}
-		if !g.ValidClone() || !system.Digest.MatchString(id) || !system.Digest.MatchString(g.Version) || seen[id] || seen["job/"+name] || g.Filter.Bind(b.Filters) != nil {
+		if !g.ValidClone() || !system.Digest.MatchString(id) || !system.Digest.MatchString(g.Version) || seen[id] || taken || g.Filter.Bind(b.Filters) != nil {
 			return Book{}, refuse.Invalid
 		}
 		if _, err := plan.ChangePlan([]plan.BackupPlan{g.Plan}, g.Plan, false); err != nil {
 			return Book{}, refuse.Invalid
 		}
-		seen[id], seen["job/"+name] = true, true
+		seen[id] = true
 	}
 	if !validLinks(b.Jobs) {
 		return Book{}, refuse.Invalid
