@@ -17,7 +17,7 @@ all=(install-faults install-alma mail-rules deleted orphan-retention recovery-hi
  plans location bringback-refuse groups databases account-incremental panels reseller switch-mysql dns cron mail-pages
  hooks switch-mariadb choose job-hooks account-scale account-recovery history-batch postgres mail-filter object-lock
  storage-capacity pilot suspended damaged mfa filter-library account-powerloss sftp conditions files mail-scale clone ftp-quota
- switch-postgres activity fairness cron-alma group-scale install mail-alerts s3 history-scale root-files)
+ switch-postgres switch-postgres-10 activity fairness cron-alma group-scale install mail-alerts s3 history-scale root-files)
 
 # Run a program in the test image. Programs that a suite needs go into options.
 options=(--pull=never)
@@ -39,6 +39,7 @@ run(){
   recovery-history) bash tests/recovery.sh history;;
   postgres) bash tests/postgres-run.sh;;
   switch-postgres) TEST_DATABASE_SWITCH=1 bash tests/postgres-run.sh;;
+  switch-postgres-10) TEST_DATABASE_SWITCH=1 TEST_POSTGRES=10 bash tests/postgres-run.sh;;
   switch-mariadb) TEST_DATABASE_SWITCH=1 TEST_IMAGES=mariadb:10.11 bash tests/database-users.sh;;
   switch-mysql) TEST_DATABASE_SWITCH=1 TEST_IMAGES=mysql:8.0 bash tests/database-users.sh;;
   cron-alma)

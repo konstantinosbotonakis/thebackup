@@ -1,6 +1,7 @@
 package database
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 
 	"thebackup/internal/account"
@@ -59,9 +61,36 @@ func pgMaintenance(ctx context.Context, query string, out io.Writer) error {
 	cmd.Stdout = out
 	system.Isolate(cmd)
 	if cmd.Run() != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return SwapUnsupported
 	}
 	return nil
+}
+
+// pgStates describes both databases. A worker of the server that tidies up a
+// database has no user. It gives way to a rename, so it is not a connection.
+func pgStates(ctx context.Context, p Pair) ([]pgDBState, error) {
+	const metadata = `SELECT json_agg(row_to_json(result)) FROM (
+ SELECT datname AS name,d.oid::bigint AS id,pg_get_userbyid(datdba) AS owner,pg_encoding_to_char(encoding) AS encoding,datcollate AS collation,datctype AS ctype,dattablespace::text AS space,coalesce(datacl::text,'') AS acl,
+ EXISTS(SELECT 1 FROM pg_stat_activity WHERE datid=d.oid AND usesysid IS NOT NULL) AS connected,
+ NOT datallowconn OR datistemplate OR datconnlimit<>-1 OR EXISTS(SELECT 1 FROM pg_db_role_setting WHERE setdatabase=d.oid)
+ OR EXISTS(SELECT 1 FROM pg_shdepend WHERE dbid=d.oid AND refclassid='pg_authid'::regclass
+ AND refobjid<>datdba AND refobjid NOT IN (SELECT oid FROM pg_roles WHERE rolname='pg_database_owner') AND deptype IN ('a','i','o')) AS unsafe,
+ (SELECT json_agg(json_build_object('role',CASE WHEN g.grantee=0 THEN '' ELSE pg_get_userbyid(g.grantee) END,
+ 'right',g.privilege_type,'grantable',g.is_grantable,'owned',g.grantor=d.datdba) ORDER BY g.grantee,g.privilege_type)
+ FROM aclexplode(coalesce(d.datacl,acldefault('d',d.datdba))) g) AS grants
+ FROM pg_database d WHERE d.datname IN ('%s','%s')) result;`
+	var result system.Bounded
+	if err := pgMaintenance(ctx, fmt.Sprintf(metadata, p.Live, p.Copy), &result); err != nil {
+		return nil, err
+	}
+	var rows []pgDBState
+	if json.Unmarshal(result.Bytes(), &rows) != nil || len(rows) != 2 {
+		return nil, SwapUnsupported
+	}
+	return rows, nil
 }
 
 func InspectPG(ctx context.Context, a account.Account, p Pair) (Inspection, error) {
@@ -69,23 +98,13 @@ func InspectPG(ctx context.Context, a account.Account, p Pair) (Inspection, erro
 	if !system.Username.MatchString(a.Name) || p.Engine != plan.PostgresEngine || !p.Valid() {
 		return info, refuse.Denied
 	}
-	const metadata = `SELECT json_agg(row_to_json(result)) FROM (
- SELECT datname AS name,d.oid::bigint AS id,pg_get_userbyid(datdba) AS owner,pg_encoding_to_char(encoding) AS encoding,datcollate AS collation,datctype AS ctype,dattablespace::text AS space,coalesce(datacl::text,'') AS acl,
- EXISTS(SELECT 1 FROM pg_stat_activity WHERE datid=d.oid) AS connected,
- NOT datallowconn OR datistemplate OR datconnlimit<>-1 OR EXISTS(SELECT 1 FROM pg_db_role_setting WHERE setdatabase=d.oid)
- OR EXISTS(SELECT 1 FROM pg_shdepend WHERE dbid=d.oid AND refclassid='pg_authid'::regclass
- AND refobjid<>datdba AND refobjid<>'pg_database_owner'::regrole AND deptype IN ('a','i','o')) AS unsafe,
- (SELECT json_agg(json_build_object('role',CASE WHEN g.grantee=0 THEN '' ELSE pg_get_userbyid(g.grantee) END,
- 'right',g.privilege_type,'grantable',g.is_grantable,'owned',g.grantor=d.datdba) ORDER BY g.grantee,g.privilege_type)
- FROM aclexplode(coalesce(d.datacl,acldefault('d',d.datdba))) g) AS grants
- FROM pg_database d WHERE d.datname IN ('%s','%s')) result;`
-	var result system.Bounded
-	if err := pgMaintenance(ctx, fmt.Sprintf(metadata, p.Live, p.Copy), &result); err != nil {
-		return info, err
+	rows, err := pgStates(ctx, p)
+	// A program that just finished can still be on its way out.
+	for try := 0; err == nil && try < 2 && slices.ContainsFunc(rows, func(r pgDBState) bool { return r.Connected }) && system.Pause(ctx); try++ {
+		rows, err = pgStates(ctx, p)
 	}
-	var rows []pgDBState
-	if json.Unmarshal(result.Bytes(), &rows) != nil || len(rows) != 2 {
-		return info, SwapUnsupported
+	if err != nil {
+		return info, err
 	}
 	info.pgACL = make(map[uint32]string, 2)
 	var baseline string
@@ -140,16 +159,54 @@ func InspectPG(ctx context.Context, a account.Account, p Pair) (Inspection, erro
 			return info, SwapUnsupported
 		}
 		slices.Sort(image.Names)
-		// Suppress the per-run random framing in this hash-only export. No
-		// command or file ever receives the resulting SQL, only the digest.
-		err = image.fingerprint(func(w io.Writer) error {
-			return pgClient(ctx, a, "pg_dump", row.Name, nil, w, "--format=plain", "--restrict-key=TheBackupCheck", "--lock-wait-timeout=5s")
-		})
-		if err != nil {
-			return info, err
-		}
 	}
 	info.Access = baseline
+	args := []string{"--format=plain", "--lock-wait-timeout=5s"}
+	// Newer versions frame every export with a random key. Suppress it in this
+	// hash-only export. No command or file ever receives the SQL, only the digest.
+	var help system.Bounded
+	if err = pgClient(ctx, a, "pg_dump", "", nil, &help, "--help"); err != nil {
+		return info, SwapUnsupported
+	}
+	if strings.Contains(help.String(), "--restrict-key") {
+		args = append(args, "--restrict-key=TheBackupCheck")
+	}
+	// The website stands still meanwhile, so read both at the same time.
+	var wg sync.WaitGroup
+	var live, prepared error
+	read := func(db string, image *dbImage) error {
+		return image.fingerprint(func(w io.Writer) error { return pgClient(ctx, a, "pg_dump", db, nil, w, args...) })
+	}
+	wg.Go(func() { live = read(p.Live, &info.Live) })
+	wg.Go(func() { prepared = read(p.Copy, &info.Copy) })
+	wg.Wait()
+	return info, cmp.Or(live, prepared)
+}
+
+// LocatePG tells where the two databases are now. Their internal numbers prove
+// it even when applications are connected again and nobody can compare the
+// content. The exchange and its grants are one transaction, so the rest follows
+// from the state before it.
+func LocatePG(ctx context.Context, p Pair, before Inspection) (Inspection, error) {
+	if p.Engine != plan.PostgresEngine || !p.Valid() {
+		return before, refuse.Denied
+	}
+	var out system.Bounded
+	if err := pgMaintenance(ctx, fmt.Sprintf("SELECT datname,oid FROM pg_database WHERE datname IN ('%s','%s');", p.Live, p.Copy), &out); err != nil {
+		return before, err
+	}
+	return before.located(p, strings.Fields(out.String()))
+}
+
+func (info Inspection) located(p Pair, rows []string) (Inspection, error) {
+	at := func(live, prepared dbImage) bool {
+		return len(rows) == 2 && slices.Contains(rows, p.Live+"|"+live.Identity) && slices.Contains(rows, p.Copy+"|"+prepared.Identity)
+	}
+	if at(info.Copy, info.Live) {
+		info.Live, info.Copy = info.Copy, info.Live
+	} else if !at(info.Live, info.Copy) {
+		return info, SwapUnknown
+	}
 	return info, nil
 }
 

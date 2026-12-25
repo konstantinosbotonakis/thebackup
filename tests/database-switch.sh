@@ -154,7 +154,7 @@ test "$(live "$db")" = newer
 test "$(live "$copy")" = saved
 neighbour
 echo "PASS: $engine actor and target binding, separate grants, disabled feature, stale live edit and sibling isolation"
-if test "$engine" = mysql;then source /tests/database-live.sh;fi
+if test "$engine" = mysql;then source /tests/database-live.sh;else source /tests/postgres-busy.sh;fi
 before=$(date +%s%3N)
 switch=$(request_switch alice "$stage" false)
 ctl alice "$switch" >/dev/null

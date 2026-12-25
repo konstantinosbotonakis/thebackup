@@ -99,7 +99,7 @@ Open **Backups → MySQL** to download an SQL dump or restore a copy. The servic
 
 WHM administrators have access by default. To enable self-service, choose **Settings → Allow the account to download and restore MySQL backups**. This gives local processes running under the account access to its database dumps. A reseller's home-directory grant does not include database access.
 
-The importer supports plain and gzip-compressed SQL files in the package's `mysql` directory and a local MySQL or MariaDB Unix socket. It requires a free database slot and a free database user slot. Dumps that require global privileges, another schema or a privileged definer may fail. Check the activity result and application data before relying on a copy.
+The importer supports plain and gzip-compressed SQL files in the package's `mysql` directory and a local MySQL or MariaDB Unix socket. It requires a free database slot and a free database user slot. The temporary login can create tables only. A dump with views, triggers, events, stored programs, another schema or a privileged definer fails, and **Activity** names the reason. Import such a dump in phpMyAdmin. The import stops before the disk of the database server is full. Check the activity result and application data before relying on a copy.
 
 ## PostgreSQL recovery
 
@@ -107,7 +107,7 @@ Choose **Backups → PostgreSQL** and select **Download** or **Restore a copy**.
 
 The recovery worker reads PostgreSQL tar archives, including gzip-compressed archives, from the package’s `psql` or `pgsql` directory. It asks cPanel to create a new database, confirms ownership and runs `pg_restore` as the account’s Unix user in a single transaction. It skips ownership and privilege statements. Check the new name and table count in **Activity** and verify your data before switching applications.
 
-The server needs local `psql` and `pg_restore` tools, a free database slot and a restricted PostgreSQL login matching the account. The login must work without a password prompt through the local PostgreSQL socket on port 5432. Recovery stops if it cannot confirm ownership or detects elevated role privileges. An archive with no user tables fails verification. A failed operation may leave a new database for inspection. TheBackup never drops it automatically.
+The server needs local `psql` and `pg_restore` tools, a free database slot and a restricted PostgreSQL login matching the account. The login must work without a password prompt through the local PostgreSQL socket on port 5432. Recovery stops if it cannot confirm ownership or detects elevated role privileges. An archive with no user tables fails verification. An extension that only a superuser may add, such as PostGIS, also stops the restore. A failed operation may leave a new database for inspection. TheBackup never drops it automatically.
 
 ## Replace a live database or undo a replacement
 
@@ -125,10 +125,10 @@ If you only need to inspect a backup, use **Restore a copy**.
 
 Only the operator who prepared the copy can apply it. After a successful replacement, the same operator can choose **Review undo**. Each action is available for up to 24 hours while its source job remains in Activity. Undo requires the previous data and the permissions to match the verified result. On MySQL and MariaDB, new data on the website does not prevent undo. It moves to the second database. On PostgreSQL, any new write prevents automatic undo. Both databases remain on the account even after the review expires.
 
-The service compares streamed SQL exports and database metadata. For a live MySQL or MariaDB database it uses the internal table numbers instead of the content, because the content keeps changing. It refuses to exchange empty databases or sets above 4,096 tables per database. On PostgreSQL, a change during the short interval between the checks and the switch can leave a result that needs manual verification.
+The service compares streamed SQL exports and database metadata. For a live MySQL or MariaDB database it uses the internal table numbers instead of the content, because the content keeps changing. It refuses to exchange empty databases or sets above 4,096 tables per database. On PostgreSQL, a change during the short interval between the checks and the switch can prevent undo.
 
 - **MySQL and MariaDB** require a local server, a trusted administrative socket login and a native dump client. The service exchanges InnoDB tables in one rename statement. It checks for MySQL 8 or later or MariaDB 10.6.2 or later, case-sensitive names and ordinary tables. Views, routines, events, triggers, foreign keys and table or column grants prevent replacement. Database privileges stay with each name. The import itself uses the restricted login described above.
-- **PostgreSQL** requires local peer access, a `pg_dump` client with `--restrict-key` support, matching database settings and the hosting account as owner. A maintenance connection to `postgres` exchanges database names and reapplies supported database grants in a single transaction. The service refuses unsupported privileges and ownership. Only the account login reads or imports the database contents.
+- **PostgreSQL** requires local peer access, PostgreSQL 10 or later, matching database settings and the hosting account as owner. A maintenance connection to `postgres` exchanges database names and reapplies supported database grants in a single transaction. The service refuses unsupported privileges and ownership. Only the account login reads or imports the database contents.
 
 ## Database users and grants
 

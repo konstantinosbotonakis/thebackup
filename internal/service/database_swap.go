@@ -182,7 +182,11 @@ func (t *Tenant) switchDatabase(ctx context.Context, j *job.Job) error {
 	// The database server can be on its way back, or somebody looks at the
 	// second database. Without a proof there is no undo, so do not hurry.
 	for start := time.Now(); check != nil && time.Since(start) < time.Minute && system.Pause(finish); {
-		after, check = t.inspectPair(finish, j.UID, p, false)
+		if p.Engine == plan.PostgresEngine {
+			after, check = database.LocatePG(finish, p, before)
+		} else {
+			after, check = t.inspectPair(finish, j.UID, p, false)
+		}
 	}
 	if check != nil {
 		return database.SwapUnknown
