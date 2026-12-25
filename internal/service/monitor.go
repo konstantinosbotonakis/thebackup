@@ -35,6 +35,13 @@ func monitorMembers(g groups.GroupJob, tenants map[string]*Tenant, preview group
 		}
 		out = append(out, m)
 	}
+	// cPanel did not answer for these, so their backup did not run. That is no
+	// reason to stop watching them.
+	for _, name := range preview.Unavailable {
+		if m, ok := previous[name]; ok {
+			out = append(out, m)
+		}
+	}
 	return out
 }
 

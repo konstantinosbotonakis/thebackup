@@ -122,6 +122,11 @@ func TestMonitorGroupMembers(t *testing.T) {
 	if v := view(); v.Critical != 1 || v.Rows[0].Account != "bob" {
 		t.Fatal(v)
 	}
+	// A night without an answer from cPanel must not end the watch.
+	g.Report.Members = monitorMembers(g, tenants, groups.Preview{Unavailable: []string{"alice", "bob", "carol"}}, now.Add(time.Hour))
+	if v := view(); v.Critical != 1 || v.Rows[0].Account != "bob" || len(v.Rows) != 2 {
+		t.Fatal("unavailable accounts are not watched", v)
+	}
 	tenants["alice"].repo.ID = system.Token()
 	if view().Critical != 2 {
 		t.Fatal("replacement account hid missing backup")
