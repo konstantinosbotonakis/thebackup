@@ -1,6 +1,7 @@
 package job
 
 import (
+	"cmp"
 	"slices"
 	"time"
 
@@ -18,6 +19,15 @@ func (s State) Plan(id string) (plan.BackupPlan, error) {
 		}
 	}
 	return plan.BackupPlan{}, refuse.Missing
+}
+
+// slot is the run that a schedule still owes, or empty.
+func (s *State) slot(c plan.Calendar, now time.Time, clock, last string) string {
+	slot := cmp.Or(c.Slot(now, clock), c.Missed(s.Seen, now, clock))
+	if last >= slot {
+		return ""
+	}
+	return slot
 }
 
 // Coalesce overlapping schedules within a plan. The next worker pass
@@ -40,8 +50,8 @@ func (s *State) Due(now time.Time) (string, bool) {
 			continue
 		}
 		if pos == 0 {
-			slot := s.Calendar.Slot(now, s.Schedule)
-			if slot == "" || s.LastScheduled >= slot {
+			slot := s.slot(s.Calendar, now, s.Schedule, s.LastScheduled)
+			if slot == "" {
 				continue
 			}
 			s.LastScheduled = slot
@@ -52,8 +62,8 @@ func (s *State) Due(now time.Time) (string, bool) {
 			}
 			due := false
 			for k, tr := range p.Times {
-				slot := tr.Calendar.Slot(now, tr.At)
-				if slot == "" || tr.Last >= slot {
+				slot := s.slot(tr.Calendar, now, tr.At, tr.Last)
+				if slot == "" {
 					continue
 				}
 				if !due {

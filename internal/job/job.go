@@ -210,6 +210,7 @@ type CloneStamp struct {
 }
 
 type State struct {
+	Seen                                   time.Time                 `json:"-"`          // The last look at the schedules.
 	Off                                    bool                      `json:",omitempty"` // No new backups.
 	Copied                                 map[string]time.Time      `json:",omitempty"`
 	RoutingEpoch                           map[plan.RouteKind]string `json:",omitempty"`

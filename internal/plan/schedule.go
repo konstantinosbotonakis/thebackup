@@ -2,6 +2,7 @@ package plan
 
 import (
 	"fmt"
+	"sync"
 	"time"
 	_ "time/tzdata" // Small servers have no time zone list of their own.
 
@@ -17,11 +18,29 @@ type Calendar struct {
 	MonthDay   int
 }
 
+// zones keeps every zone in use. The queue looks at all schedules again after
+// each job, and reading a zone takes longer than everything else in that look.
+var zones sync.Map
+
+type zone struct {
+	place *time.Location
+	read  time.Time
+}
+
 func (c Calendar) Location() (*time.Location, error) {
 	if c.Zone == "Local" || len(c.Zone) > 100 {
 		return nil, refuse.Invalid
 	}
-	return time.LoadLocation(c.Zone)
+	// Countries change their clocks. A service that runs for months reads an
+	// updated list within the hour.
+	if known, ok := zones.Load(c.Zone); ok && time.Since(known.(zone).read) < time.Hour {
+		return known.(zone).place, nil
+	}
+	place, err := time.LoadLocation(c.Zone)
+	if err == nil {
+		zones.Store(c.Zone, zone{place, time.Now()})
+	}
+	return place, err
 }
 
 func (c Calendar) Valid() bool {
@@ -37,6 +56,7 @@ func (c Calendar) Valid() bool {
 	return err == nil
 }
 
+// Slot is the newest run time of the present day, or empty before the first.
 func (c Calendar) Slot(now time.Time, clock string) string {
 	start, err := time.Parse("15:04", clock)
 	if err != nil {
@@ -67,4 +87,27 @@ func (c Calendar) Slot(now time.Time, clock string) string {
 	}
 	// A repeated hour on a daylight-saving transition has one wall-clock slot.
 	return fmt.Sprintf("%sT%02d:%02d", now.Format(time.DateOnly), at/60, at%60)
+}
+
+// Missed is the newest run time after seen on the days before the present one.
+// It finds what a server that was off over midnight, or for days, left out.
+func (c Calendar) Missed(seen, now time.Time, clock string) string {
+	loc, err := c.Location()
+	if err != nil || seen.IsZero() {
+		return ""
+	}
+	seen, now = seen.In(loc), now.In(loc)
+	for back := 1; back <= 366; back++ {
+		evening := time.Date(now.Year(), now.Month(), now.Day()-back, 23, 59, 59, 0, loc)
+		if evening.Before(seen) {
+			return ""
+		}
+		if slot := c.Slot(evening, clock); slot != "" {
+			if slot < seen.Format("2006-01-02T15:04") {
+				return ""
+			}
+			return slot
+		}
+	}
+	return ""
 }
