@@ -58,7 +58,7 @@ func (s *Service) discover() (Result, error) {
 	existing := s.registry()
 	for _, file := range files {
 		name := file.Name()
-		if !file.Type().IsRegular() || existing[name] != nil {
+		if !file.Type().IsRegular() || existing[name] != nil || configured(name) {
 			continue
 		}
 		who, owner, err := account.Identify(name)
@@ -94,6 +94,9 @@ func (s *Service) provision(ctx context.Context, q Request) error {
 	defer lock.Close()
 	if s.registry()[q.Account] != nil {
 		return refuse.Busy
+	}
+	if err = s.mayEnrol(q.Account); err != nil {
+		return err
 	}
 	dests, err := storage.Profiles()
 	if err != nil {

@@ -313,22 +313,31 @@ func (s *Service) attachRuns(rows []groupRun) error {
 		}
 	}
 	for _, t := range s.registry() {
+		stale := false
 		for i := range t.state.Jobs {
 			j := &t.state.Jobs[i]
 			if j.GroupRun == "" {
 				continue
 			}
 			r := byID[j.GroupRun]
-			if r == nil || r.gate.Load() == job.GateSettled {
-				if j.Active() {
-					return refuse.Invalid
+			if r != nil && j.PlanID == r.PlanID && j.GroupVersion == r.Version && j.UID == 0 && j.UsesBackupWorker() && (j.Action == "clone") == (r.Event == "cloneJob") {
+				j.GroupGate = r.gate
+				if r.gate.Load() != job.GateSettled {
+					continue
 				}
-				continue
 			}
-			if j.PlanID != r.PlanID || j.GroupVersion != r.Version || j.UID != 0 || !j.UsesBackupWorker() || (j.Action == "clone") != (r.Event == "cloneJob") {
-				return refuse.Invalid
+			// The run is over or unknown. That happens to an account whose files
+			// could not be read for a while. Never start it late.
+			if j.Active() {
+				j.GroupGate = nil
+				j.State, j.Finished, j.Paused, j.RetryAt = "Cancelled", time.Now(), false, time.Time{}
+				stale = true
 			}
-			j.GroupGate = r.gate
+		}
+		if stale {
+			if err := t.save(t.state); err != nil {
+				log.Printf("cannot record the end of a shared job for %s: %v", t.repo.Name, err)
+			}
 		}
 	}
 	if changed {
@@ -480,6 +489,11 @@ func (s *Service) advanceRuns(ctx context.Context, now time.Time, busyID string,
 			p := progress[r.ID]
 			if r.Phase == "Blocked" && r.Status == "Interrupted" && r.Counts.Queued == 0 {
 				p.totals.Queued = p.seen
+			}
+			if lost := p.totals.Queued - p.seen; lost > 0 && lost <= len(s.damaged) {
+				// Nobody can read what became of it. The others must not wait.
+				p.totals.Interrupted += lost
+				p.seen = p.totals.Queued
 			}
 			if p.seen != p.totals.Queued {
 				// Do not infer completion from an absent receipt.

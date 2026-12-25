@@ -9,7 +9,7 @@ function canOpen(key) {
   if (!active) return setupTabs.includes(key);
   if (adminTabs.includes(key) && !isAdmin()) return false;
   if (active.Pilot) return ["history", "activity", "queue", "policy", "storage", "vault"].includes(key);
-  if (active.Held || active.Changed)
+  if (active.Held || active.Changed || active.Damaged)
     return ["accounts", "history", "vault", "queue", "storage"].includes(key);
   return key !== "accounts" || accounts.length > 1 || isAdmin();
 }
@@ -139,6 +139,7 @@ const shortTime = (time) =>
 
 // One plain sentence per account, worst news first.
 function accountHealth(a) {
+  if (a.Damaged) return ["bad", t("damaged_account")];
   if (a.Held) return ["bad", t("recovery_on_hold")];
   if (a.Changed) return ["bad", t("username_reused")];
   if (a.Missing) return deletedHealth(a);

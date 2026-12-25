@@ -93,14 +93,23 @@ func TestGroupRunAdmission(t *testing.T) {
 	if run, err := tenant.claim(t.Context(), job.ID, now); err != nil || run != nil || !job.PinnedRun() {
 		t.Fatal("account started before durable admission")
 	}
-	if err = s.attachRuns(nil); err != refuse.Invalid {
-		t.Fatal("accepted orphaned pending work")
-	}
+	// Work without its run never starts, and never keeps the service from starting.
 	other := r
 	other.Version = system.Token()
-	if err = s.attachRuns([]groupRun{other}); err != refuse.Invalid {
-		t.Fatal("accepted changed job version")
+	waiting := tenant.view()
+	for name, rows := range map[string][]groupRun{"no run": nil, "changed job": {other}} {
+		testkit.Must(t, tenant.save(waiting))
+		testkit.Must(t, s.attachRuns(rows))
+		if j := tenant.view().Jobs[0]; j.State != "Cancelled" || released(j) || j.PinnedRun() {
+			t.Fatal("orphaned work still waits", name, j.State)
+		}
+		reopened, err := openTenant(tenant.repo)
+		testkit.Must(t, err)
+		if active(reopened.view()) {
+			t.Fatal("not saved", name)
+		}
 	}
+	testkit.Must(t, tenant.save(waiting))
 	if err = s.attachRuns([]groupRun{r, r}); err != refuse.Invalid {
 		t.Fatal("accepted duplicate run")
 	}

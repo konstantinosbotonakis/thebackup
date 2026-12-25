@@ -111,7 +111,7 @@ func (s *Service) findAccounts(ctx context.Context, base string) ([]foundAccount
 	found := []foundAccount{}
 	for _, folder := range folders {
 		if name, ok := foundName(folder); ok {
-			present := s.failedReturn(name, base+"/"+folder) == nil && (s.registry()[name] != nil || (account.Account{Identity: account.Identity{Name: name, UID: 1, Home: "/home/" + name}}).Vacant() != nil)
+			present := s.failedReturn(name, base+"/"+folder) == nil && (s.registry()[name] != nil || configured(name) || (account.Account{Identity: account.Identity{Name: name, UID: 1, Home: "/home/" + name}}).Vacant() != nil)
 			found = append(found, foundAccount{Folder: folder, Name: name, Present: present})
 		}
 	}
@@ -224,6 +224,9 @@ func (s *Service) bringBack(ctx context.Context, base string, q Request) error {
 	}
 	if s.registry()[name] != nil {
 		return account.Present
+	}
+	if err := s.mayEnrol(name); err != nil {
+		return err
 	}
 	r, done, err := foundRepository(repo, q.Key)
 	if err != nil {

@@ -556,6 +556,8 @@
   "daily_email_summary": "Daily email summary",
   "daily_then_weekly": "Daily, then weekly",
   "daily_vault_backup_scheduled": "Daily vault backup scheduled.",
+  "damaged_account": "Its files cannot be read. Backups have stopped.",
+  "damaged_what_to_do": "Nothing is changed or deleted. The service log names the damaged file. Repair it, then restart the service.",
   "data_and_users": "Data and users",
   "database_dumps_can_contain_private_information": "Database dumps can contain private information. Only you can download this copy from Activity. The link expires after 30 minutes.",
   "database_names_use_each_accounts_cpanel": "Database names use each account’s cPanel prefix. Accounts without a matching database are skipped.",

@@ -106,6 +106,14 @@ Monitor email delivery starts disabled on the replacement host. Review the saved
 
 Keep approved hook programs and their dependencies separately. The vault restores hook registrations disabled and does not install executables. Recreate the service user, verify each program and check its scope before enabling it on the new host.
 
+## When the files of one account are damaged
+
+If the settings, key or job history of an account cannot be read, the service starts without it. All other accounts keep working. **Accounts** marks the account with **Its files cannot be read**, and the service log names the file. Show the log with `journalctl -u thebackup`.
+
+Nothing touches the account in this state. It cannot be enrolled or switched on again, it gets no new key, and no rule removes its backups. The recovery vault reports a failure instead of saving a copy without the account, and storage places cannot be removed. Repair the file, for example from the recovery vault, and run `systemctl restart thebackup`. The account continues with its backups.
+
+Two accounts that use the same key are different. The service does not start, because each could remove the backups of the other. The log names both.
+
 ## Recover to a clean host
 
 Use a fresh installation for this procedure. Make the vault and credentials available, then list and inspect a specific recovery point as root.

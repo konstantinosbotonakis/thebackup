@@ -79,6 +79,9 @@ func (s *Service) removeLocation(book storage.Book, q Request) error {
 	if !ok || p.Root != "" || p.Name == "local" || q.Approval != p.Version {
 		return refuse.StorageChanged
 	}
+	if len(s.damaged) > 0 {
+		return damagedMayUseThis
+	}
 	for _, entry := range s.storageView(book).Profiles {
 		if entry.Name == p.Name && (entry.Accounts != 0 || entry.Groups != 0) || entry.Root == p.Name {
 			return storage.InUse

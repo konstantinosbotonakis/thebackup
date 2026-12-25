@@ -197,6 +197,9 @@ func (s *Service) orphanAction(ctx context.Context, q Request, uid uint32) (Resu
 
 func (s *Service) expireOrphan(ctx context.Context, rule orphanRule) {
 	t := s.registry()[rule.Account]
+	if s.damaged[rule.Account] {
+		return
+	}
 	if t == nil {
 		rule.State, rule.Next = "Blocked", time.Time{}
 		if err := s.orphans.commit(&rule); err != nil {

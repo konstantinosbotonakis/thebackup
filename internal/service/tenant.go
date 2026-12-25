@@ -130,8 +130,9 @@ func openTenant(r storage.Repository) (*Tenant, error) {
 		}
 	}
 	if interrupted {
+		// On a full disk the next start comes to the same result.
 		if err := t.save(t.state); err != nil {
-			return nil, err
+			log.Printf("cannot record the interrupted jobs in %s: %v", r.Work, err)
 		}
 	}
 	return t, nil

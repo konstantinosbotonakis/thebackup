@@ -353,6 +353,7 @@ async function vaultView() {
         el("p", "", t("this_saves_keys_destinations_schedules_access")),
         el("p", "", t("keep_the_vault_password_and_ssh")),
         factLine(t("last_attempt") + " " + when(v.LastAttempt), said(v.Status)),
+        ...(v.Problem ? [el("p", "bad", said(v.Problem))] : []),
       ),
     ),
   );

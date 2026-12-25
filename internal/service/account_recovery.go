@@ -81,9 +81,11 @@ func openHeld(r storage.Repository) (*Tenant, error) {
 		changed = true
 	}
 	if changed {
-		err = t.save(t.state)
+		if err := t.save(t.state); err != nil {
+			log.Printf("cannot record the interrupted jobs in %s: %v", r.Work, err)
+		}
 	}
-	return t, err
+	return t, nil
 }
 
 func (s *Service) holdMissing(t *Tenant, q Request) error {

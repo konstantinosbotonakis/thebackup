@@ -323,8 +323,8 @@ async function load(name = active?.Name ?? lastView().account, next = tab || las
     summary = await api("list");
     if (seq !== revision) return;
     list = summary.Accounts || [];
-    chosen = list.find((a) => a.Name === name) || list[0];
-    if (chosen) detail = await (chosen.Name === name ? early : api("status", {}, chosen.Name));
+    chosen = list.find((a) => a.Name === name) || list.find((a) => !a.Damaged) || list[0];
+    if (chosen && !chosen.Damaged) detail = await (chosen.Name === name ? early : api("status", {}, chosen.Name));
   } catch (error) {
     if (seq !== revision) return;
     if (error.status === 403 && !active && error.message === said("access denied")) return nothingHere();
@@ -436,6 +436,7 @@ function drawPage() {
     queueView().catch(report);
     return;
   }
+  if (active.Damaged && tab !== "accounts") return empty(t("damaged_account"), t("damaged_what_to_do"));
   if (active.Held && tab !== "accounts") {
     recoveryReview(state.Recovery);
     return;
@@ -677,6 +678,7 @@ function compare(list) {
     output,
   );
 }
+const openable = (a) => !a.Held && !a.Missing && !a.Changed && !a.Damaged;
 const findable = (a) => (a.Name + " " + (a.Domain || "")).toLowerCase();
 // A long list of accounts appears in parts.
 const listStep = 100;
@@ -733,8 +735,7 @@ function overview() {
   })) {
     filter.append(new Option(text, key, false, key === filterState));
   }
-  const chosen = () =>
-    accounts.filter((a) => !a.Held && !a.Missing && !a.Changed && selected.has(a.Name)).map((a) => a.Name);
+  const chosen = () => accounts.filter((a) => openable(a) && selected.has(a.Name)).map((a) => a.Name);
   const action = btn(t("manage_selected"), () => batch(chosen()), "primary");
   const clear = btn(
     t("clear"),
@@ -745,7 +746,7 @@ function overview() {
     "link",
   );
   const pick = btn(t("select_all"), () => {
-    const targets = visible().filter((a) => !a.Active && !a.Held && !a.Missing && !a.Changed);
+    const targets = visible().filter((a) => !a.Active && openable(a));
     if (targets.length > 200) {
       notice(t("narrow_the_list_to_200_accounts"), true);
       return;
@@ -772,7 +773,7 @@ function overview() {
           missing: a.Missing,
           held: a.Held,
           expiry: a.ExpiryHold,
-          empty: !a.Latest && !a.Held,
+          empty: !a.Latest && !a.Held && !a.Damaged,
           partial: a.Latest && !a.Full,
           stale: a.Full && Date.now() - Date.parse(a.Full.Time) > 86400000,
           busy: a.Active,
@@ -787,8 +788,8 @@ function overview() {
     for (const a of list.slice(0, shownAccounts)) {
       const check = el("input", "");
       check.type = "checkbox";
-      check.disabled = !!(a.Held || a.Missing || a.Changed);
-      check.checked = !a.Held && !a.Missing && !a.Changed && selected.has(a.Name);
+      check.disabled = !openable(a);
+      check.checked = openable(a) && selected.has(a.Name);
       check.setAttribute("aria-label", t("select", { name: a.Name }));
       check.onchange = () => {
         if (check.checked) selected.add(a.Name);
@@ -802,24 +803,7 @@ function overview() {
           div(
             "grow",
             el("strong", "", a.Name),
-            el(
-              "small",
-              "",
-              ...addressParts(
-                [
-                  a.Domain,
-                  a.Directory && t("server_folder"),
-                  a.Held ? t("review_required") : t("backups_2", { count: a.Count }),
-                  a.Copies?.length
-                    ? t("and_copies", { place: storageKind(a.Destination), count: a.Copies.length })
-                    : storageKind(a.Destination),
-                  a.ExpiryHold && t("expiry_suspended"),
-                  a.HistoryCount && t("histories", { count: a.HistoryCount + 1 }),
-                ]
-                  .filter(Boolean)
-                  .join(" · "),
-              ),
-            ),
+            el("small", "", ...addressParts(accountFacts(a))),
             ...(deletedItem(a)?.Issue ? [el("small", "bad", said(deletedItem(a).Issue))] : []),
           ),
           healthLine(a),
@@ -866,6 +850,21 @@ function overview() {
   draw();
   $("view").append(div("actions filters", query, filter, ...(isAdmin() ? [pick, clear, action] : [])), rows);
 }
+function accountFacts(a) {
+  if (a.Damaged) return t("damaged_what_to_do");
+  return [
+    a.Domain,
+    a.Directory && t("server_folder"),
+    a.Held ? t("review_required") : t("backups_2", { count: a.Count }),
+    a.Copies?.length
+      ? t("and_copies", { place: storageKind(a.Destination), count: a.Copies.length })
+      : storageKind(a.Destination),
+    a.ExpiryHold && t("expiry_suspended"),
+    a.HistoryCount && t("histories", { count: a.HistoryCount + 1 }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 function accountActions(a) {
   if (a.Missing && !a.Held && deletedItem(a)) return deletedActions(a);
   const histories = async () => {
@@ -877,7 +876,7 @@ function accountActions(a) {
       ? [btn(t("histories_2"), histories, "", "history")]
       : []),
     btn(
-      a.Held || a.Missing || a.Changed ? t("review") : t("open"),
+      openable(a) ? t("open") : t("review"),
       () => load(a.Name, "history"),
       "",
       "arrow",

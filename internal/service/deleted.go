@@ -331,7 +331,8 @@ func (s *Service) deletedAction(ctx context.Context, q Request, uid uint32) (Res
 			changed := b.deletedRule != *q.Deleted
 			b.deletedRule = *q.Deleted
 			for name, a := range b.Accounts {
-				keep := slices.Contains(q.Targets, name)
+				// The page cannot show an account that nobody can read.
+				keep := slices.Contains(q.Targets, name) || a.Keep && s.damaged[name]
 				// Another rule, or an account that is no longer kept, starts
 				// with a new email and a full week.
 				if changed || a.Keep && !keep {
@@ -482,6 +483,12 @@ func (s *Service) followDeleted(now time.Time) {
 	for name, t := range s.registry() {
 		if t.repo.MissingAccount() {
 			missing[name] = t.repo.ID
+		}
+	}
+	// Nobody knows about these. Their clock and the choice to keep them stay.
+	for name, a := range s.deleted.snapshot().Accounts {
+		if s.damaged[name] {
+			missing[name] = a.ID
 		}
 	}
 	err := s.deleted.change(func(b *deletedBook) error { b.follow(missing, now.UTC()); return nil })

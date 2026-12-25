@@ -53,7 +53,7 @@ func groupNames(tenants map[string]*Tenant, discover bool) ([]string, error) {
 		for _, f := range files {
 			name := f.Name()
 			// cPanel keeps its own defaults in a file named system.
-			if f.Type().IsRegular() && system.Username.MatchString(name) && name != "root" && name != "system" && tenants[name] == nil {
+			if f.Type().IsRegular() && system.Username.MatchString(name) && name != "root" && name != "system" && tenants[name] == nil && !configured(name) {
 				names = append(names, name)
 			}
 		}
@@ -73,6 +73,9 @@ func (s *Service) enrolMember(ctx context.Context, g groups.GroupJob, who accoun
 	defer lock.Close()
 	if s.registry()[who.Name] != nil {
 		return nil, refuse.GroupChanged
+	}
+	if err = s.mayEnrol(who.Name); err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()

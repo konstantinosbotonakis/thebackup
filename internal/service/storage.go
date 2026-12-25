@@ -102,6 +102,9 @@ func (s *Service) editStorage(book storage.Book, q Request) error {
 		if !exists || current.Root == "" {
 			return refuse.Invalid
 		}
+		if len(s.damaged) > 0 {
+			return damagedMayUseThis
+		}
 		if current.LockDays != 0 {
 			return storage.LockReview
 		}

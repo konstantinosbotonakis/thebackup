@@ -367,3 +367,34 @@ both("a suspended account says so and offers no backup", async (lang) => {
   await p.run('load("parkedshop", "policy")');
   assert.ok(text(p, ".off-note").includes(paused));
 });
+
+both("an account with damaged files is explained and cannot be used", async (lang) => {
+  const broken = { Name: "brokenshop", Role: "Administrator", Damaged: true };
+  const refused = (request) =>
+    request.Action === "status" && request.Account === "brokenshop" && plain("access denied", 403);
+  const answer = service([broken, account("cedarstore")]);
+  const p = await start(lang, (request) => refused(request) || answer(request));
+  assert.equal(await p.run("active.Name"), "cedarstore");
+  const label = await say(p, "damaged_account");
+  await p.run('load("brokenshop", "accounts")');
+  const [row, other] = p.document.querySelectorAll(".account-row");
+  assert.ok(row.textContent.includes(label) && !other.textContent.includes(label));
+  assert.equal(row.querySelector("input").disabled, true);
+  for (const tab of ["history", "activity", "policy", "plans"]) {
+    await p.run(`load("brokenshop", "${tab}")`);
+    assert.equal(text(p, "#notice"), "");
+  }
+  await p.run('load("brokenshop", "history")');
+  assert.ok(text(p).includes(await say(p, "damaged_what_to_do")));
+  assert.equal(p.button(await say(p, "back_up_now"), p.document.querySelector("#view")), undefined);
+});
+
+both("the vault names the account it cannot save", async (lang) => {
+  const Problem = "The vault cannot be saved while the files of these accounts cannot be read: brokenshop";
+  const Vault = { Configured: true, Status: "Failed", Schedule: "", LastAttempt: hours(1), Problem };
+  const p = await start(lang, service(undefined, {}, { vaultStatus: () => ({ Vault }) }));
+  await p.run('load("cedarstore", "vault")');
+  await p.settle();
+  assert.match(text(p), /brokenshop/);
+  if (lang === "el") assert.ok(!text(p).includes("The vault cannot"));
+});

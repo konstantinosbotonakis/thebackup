@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"maps"
 	"net"
@@ -24,7 +23,6 @@ import (
 	"thebackup/internal/monitor"
 	"thebackup/internal/plan"
 	"thebackup/internal/refuse"
-	"thebackup/internal/storage"
 	"thebackup/internal/system"
 )
 
@@ -48,6 +46,7 @@ type Service struct {
 	vaultWake   chan struct{}
 	registryMu  sync.Mutex
 	tenants     map[string]*Tenant
+	damaged     map[string]bool // Set before anything else runs.
 	wake        chan struct{}
 	reads       chan struct{}
 	readers     readSlots
@@ -58,38 +57,6 @@ func (s *Service) signal() {
 	case s.wake <- struct{}{}:
 	default:
 	}
-}
-
-// openAccount reads one account at the start. No key may belong to two of them.
-func (s *Service) openAccount(name string, ids map[string]bool) (*Tenant, error) {
-	a, err := account.LoadAccount(name)
-	if err != nil {
-		return nil, err
-	}
-	if err = system.Private(account.KeyPath(a), false); err != nil {
-		return nil, err
-	}
-	for _, generation := range a.Generations() {
-		for _, id := range generation.KeyIDs() {
-			if ids[id] {
-				return nil, errors.New("duplicate repository identity")
-			}
-			ids[id] = true
-		}
-	}
-	r, err := storage.For(a)
-	if err != nil {
-		return nil, err
-	}
-	t, err := s.managedTenant(r)
-	if err != nil {
-		return nil, err
-	}
-	who := s.pilot[name]
-	if s.pilot != nil && (who != (account.Identity{}) && (a.Identity != who || a.Held != nil) || a.Directory != "" || a.Reseller != nil || len(a.History) != 0 || len(t.state.Plans) != 0) {
-		return nil, refuse.Denied
-	}
-	return t, nil
 }
 
 // newServer has no time limit for a whole answer. Each connection limits how
@@ -106,7 +73,7 @@ func Serve(ctx context.Context, pilots []string) error {
 	if err != nil {
 		return err
 	}
-	svc := Service{deleted: deletedStore{wake: make(chan struct{}, 1)}, newAccounts: newAccountStore{wake: make(chan struct{}, 1)}, limits: limits, vaultWake: make(chan struct{}, 1), tenants: map[string]*Tenant{}, wake: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
+	svc := Service{deleted: deletedStore{wake: make(chan struct{}, 1)}, newAccounts: newAccountStore{wake: make(chan struct{}, 1)}, limits: limits, vaultWake: make(chan struct{}, 1), tenants: map[string]*Tenant{}, damaged: map[string]bool{}, wake: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
 	policy, err := mfa.LoadFactors(system.ConfigDir)
 	if err != nil {
 		return errors.New("invalid or unreadable two-factor policy")
@@ -184,18 +151,20 @@ func Serve(ctx context.Context, pilots []string) error {
 			return refuse.Denied
 		}
 	}
+	names := make([]string, 0, len(files))
+	for _, file := range files {
+		names = append(names, strings.TrimSuffix(filepath.Base(file), ".json"))
+	}
 	seen := lastSeen(seenPath)
-	ids := map[string]bool{}
-	for _, p := range files {
-		name := strings.TrimSuffix(filepath.Base(p), ".json")
-		t, err := svc.openAccount(name, ids)
-		if err != nil {
-			// The log has to name the account. There can be a thousand of them.
-			return fmt.Errorf("account %s: %w", name, err)
+	if err = svc.openAccounts(names); err != nil {
+		return err
+	}
+	for name, t := range svc.tenants {
+		who, a := svc.pilot[name], t.repo.Account
+		if svc.pilot != nil && (who != (account.Identity{}) && (a.Identity != who || a.Held != nil) || a.Directory != "" || a.Reseller != nil || len(a.History) != 0 || len(t.state.Plans) != 0) {
+			return refuse.Denied
 		}
-		t.state.Seen = seen
 		t.suspended(time.Now())
-		svc.tenants[name] = t
 	}
 	if err = svc.orphans.open(orphanFile); err != nil {
 		svc.orphans.unavailable = true

@@ -18,6 +18,7 @@ type VaultStatus struct {
 	Configured               bool
 	Schedule, Status         string
 	LastAttempt, LastSuccess time.Time
+	Problem                  string `json:",omitempty"` // Only in answers, never saved.
 }
 type VaultSchedule struct {
 	Repo, Key, LastSlot string

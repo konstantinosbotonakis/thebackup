@@ -26,6 +26,7 @@ type Overview struct {
 	Count                   int
 	Latest, Full            *storage.Point
 	Active, Failed          bool
+	Damaged                 bool `json:",omitempty"` // Its saved files cannot be read.
 	Suspended               bool `json:",omitempty"` // In WHM. The account's own schedule waits.
 }
 
@@ -78,6 +79,11 @@ func (s *Service) listAccounts(_ context.Context, q Request, uid uint32) (Result
 	}
 	if len(res.Accounts) == 0 && uid != 0 {
 		return res, refuse.Denied
+	}
+	if uid == 0 {
+		for name := range s.damaged {
+			res.Accounts = append(res.Accounts, Overview{Name: name, Role: "Administrator", Damaged: true})
+		}
 	}
 	if uid == 0 && s.pilot == nil {
 		// Only a hint on the page. The window reads and reports the list itself.
