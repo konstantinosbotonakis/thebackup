@@ -122,6 +122,48 @@ done
 view|perl -MJSON::PP -0777 -ne 'my $m=decode_json($_)->{Monitoring};die unless !$m->{Critical} && @{$m->{Recent}}==3'
 test "$(wc -c </lab/captured)" = "$count"
 echo 'PASS: another full backup cannot hide a missed job, restart suppression and real recovery clear the correct issues'
+# The recovery vault uses the same address. It writes once when it stops and
+# once when it works again, also with a restart in between.
+(umask 077;head -c 36 /dev/urandom|base64 >/lab/vault.key)
+thebackup vault init /lab/vault /lab/vault.key
+thebackup vault schedule /lab/vault /lab/vault.key off
+vault(){
+ ctl root '{"Action":"vaultBackup"}' >/dev/null
+ for n in $(seq 120);do if [[ $(ctl root '{"Action":"vaultStatus"}') = *"\"Status\":\"$1\""* ]];then sleep 1;return;fi;sleep .25;done
+ exit 1
+}
+letters(){ grep -c "The recovery vault was $1updated at" /lab/captured||:; }
+vault Completed
+test "$(letters '')$(letters 'not ')" = 00
+mv /lab/vault /lab/vault-away
+vault Failed
+test "$(letters 'not ')" = 1
+grep -q 'the recovery vault was not updated: restic .* failed (exit status' /lab/log
+if grep -E 'vault.key|/lab/vault' /lab/captured;then exit 1;fi
+stop;start
+vault Failed
+test "$(letters 'not ')" = 1
+mv /lab/vault-away /lab/vault
+vault Completed
+test "$(letters '')$(letters 'not ')" = 11
+vault Completed
+test "$(letters '')" = 1
+# A disk that cannot save the status must not hide the failure on the page.
+mv /var/lib/thebackup/vault-schedule.json /lab/schedule
+mkdir /var/lib/thebackup/vault-schedule.json
+sleep 1
+stop;start
+for n in $(seq 40);do if [[ $(letters 'not ') = 2 ]];then break;fi;sleep .25;done
+test "$(letters 'not ')" = 2
+rmdir /var/lib/thebackup/vault-schedule.json
+mv /lab/schedule /var/lib/thebackup/vault-schedule.json
+[[ $(ctl root '{"Action":"vaultStatus"}') = *'"Status":"Failed"'* ]]
+stop;start
+for n in $(seq 40);do if [[ $(letters '') = 2 ]];then break;fi;sleep .25;done
+test "$(letters '')$(letters 'not ')" = 22
+[[ $(ctl root '{"Action":"vaultStatus"}') = *'"Status":"Completed"'* ]]
+echo 'PASS: one message when the recovery vault stops, one when it works again, and the reason in the log'
+count=$(wc -c </lab/captured)
 # Corrupt only the synthetic alert journal. Backups must still work
 # without replaying mail or replacing the operator's recovery evidence.
 stop

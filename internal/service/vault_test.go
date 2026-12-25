@@ -2,14 +2,17 @@ package service
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"thebackup/internal/access"
 	"thebackup/internal/account"
 	"thebackup/internal/job"
+	"thebackup/internal/monitor"
 	"thebackup/internal/plan"
 	"thebackup/internal/recovery"
 	"thebackup/internal/refuse"
@@ -59,6 +62,65 @@ func TestVaultSchedule(t *testing.T) {
 		if _, err := s.vaultAction(Request{Action: action}, 1000); err != refuse.Denied {
 			t.Fatal("non-admin vault access")
 		}
+	}
+}
+
+func TestVaultNews(t *testing.T) {
+	now := time.Date(2026, 12, 24, 2, 30, 0, 0, time.UTC)
+	file := filepath.Join(t.TempDir(), "vault-failure")
+	var sent []string
+	var refused error
+	send := func(_ context.Context, mail string) error {
+		if refused == nil {
+			sent = append(sent, mail)
+		}
+		return refused
+	}
+	news := newVaultNews(file, send)
+	step := func(name, to, status string, after time.Duration, want int) {
+		t.Helper()
+		_ = news.tell(t.Context(), to, status, now, now.Add(after))
+		if len(sent) != want {
+			t.Fatalf("%s: %d messages, want %d", name, len(sent), want)
+		}
+	}
+	const ops = "ops@example.invalid"
+	step("a vault that works", ops, "Completed", 0, 0)
+	step("nobody to tell", "", "Failed", 0, 0)
+	step("the first failure", ops, "Failed", 0, 1)
+	step("the same failure", ops, "Failed", time.Minute, 1)
+	step("the next night", ops, "Failed", 24*time.Hour, 1)
+	step("an update under way", ops, "Running", 48*time.Hour, 1)
+	news = newVaultNews(file, send)
+	step("after a restart", ops, "Failed", 48*time.Hour, 1)
+	step("works again", ops, "Completed", 49*time.Hour, 2)
+	step("still works", ops, "Completed", 72*time.Hour, 2)
+	if !strings.Contains(sent[0], "was not updated at 2026-12-24T02:30:00Z") || !strings.Contains(sent[0], "δεν ενημερώθηκε (2026-12-24T02:30:00Z)") || !strings.Contains(sent[1], "was updated at") || !strings.HasPrefix(sent[1], "To: "+ops) {
+		t.Fatalf("%q", sent)
+	}
+	refused = errors.New("spool is full")
+	step("mail refused", ops, "Failed", 73*time.Hour, 2)
+	refused = nil
+	step("too early for another try", ops, "Failed", 73*time.Hour+time.Minute, 2)
+	step("another try", ops, "Failed", 73*time.Hour+5*time.Minute, 3)
+	step("the address is gone", "", "Completed", 74*time.Hour, 3)
+	step("a new failure", ops, "Failed", 75*time.Hour, 4)
+	// A full disk cannot save the note. The running service remembers.
+	news = newVaultNews(filepath.Join(t.TempDir(), "missing", "vault-failure"), send)
+	step("first failure on a full disk", ops, "Failed", 76*time.Hour, 5)
+	step("same failure on a full disk", ops, "Failed", 77*time.Hour, 5)
+	step("space again", ops, "Completed", 78*time.Hour, 6)
+}
+
+func TestVaultMailStaysOff(t *testing.T) {
+	var m monitorService
+	m.config = monitor.Delivery{Email: "ops@example.invalid"}
+	if m.recipient() != "" {
+		t.Fatal("wrote to the address of the old server after an import")
+	}
+	m.config.Frequency = "daily"
+	if m.recipient() != m.config.Email {
+		t.Fatal("no recipient")
 	}
 }
 

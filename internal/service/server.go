@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"thebackup/internal/access"
@@ -44,6 +45,7 @@ type Service struct {
 	queueMu     sync.Mutex
 	limits      plan.QueueLimits
 	vaultWake   chan struct{}
+	vaultStuck  atomic.Bool // The saved status hides a failure.
 	registryMu  sync.Mutex
 	tenants     map[string]*Tenant
 	damaged     map[string]bool // Set before anything else runs.
