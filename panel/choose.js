@@ -78,8 +78,7 @@ async function chooseAccounts(name) {
       (how !== first || target.Name !== rule.Destination || encryption.box.checked !== !!rule.Encrypted));
   const accountsEnd = () => ({
     symbol: "site",
-    title:
-      chosen().length === 1 ? t("one_account_chosen") : t("accounts_in_picture", { count: chosen().length }),
+    title: t("accounts_in_picture", { count: chosen().length }),
     note: t("of_all_accounts", { all: rows.length }),
   });
   const storageEnd = () => ({
@@ -222,13 +221,9 @@ async function chooseAccounts(name) {
         line("plus", later ? t("new_accounts_start_with_backups") : t("new_accounts_start_without_backups")),
       );
     const title = on.length
-      ? on.length === 1
-        ? t("start_backups_for_one")
-        : t("start_backups_for", { count: on.length })
+      ? t("start_backups_for", { count: on.length })
       : off.length
-        ? off.length === 1
-          ? t("stop_backups_for_one")
-          : t("stop_backups_for", { count: off.length })
+        ? t("stop_backups_for", { count: off.length })
         : facts.length
           ? t("change_new_accounts")
           : t("nothing_changes");
@@ -319,11 +314,7 @@ async function chooseAccounts(name) {
     picture.from(accountsEnd());
     picture.phase(failed.length ? "" : "live");
     show(
-      failed.length
-        ? t("some_accounts_need_attention")
-        : count === 1
-          ? t("one_account_has_backups")
-          : t("accounts_have_backups", { count }),
+      failed.length ? t("some_accounts_need_attention") : t("accounts_have_backups", { count }),
       ...(on.length + failed.length
         ? [
             div(

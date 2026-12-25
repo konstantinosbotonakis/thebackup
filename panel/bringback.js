@@ -253,7 +253,7 @@ function accountRow(r, update) {
       (size.textContent =
         bytes(r.points.find((p) => p.ID === r.point).Bytes) +
         " · " +
-        (r.points.length === 1 ? t("one_backup") : t("backups_2", { count: r.points.length })));
+        t("backups_2", { count: r.points.length }));
     measure();
     dates.onchange = () => {
       r.point = dates.value;

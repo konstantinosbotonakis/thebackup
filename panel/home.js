@@ -485,9 +485,7 @@ function pointDetails(p) {
         active.Name,
         pointLabel(p),
         bytes(p.Bytes),
-        p.Files === 1
-          ? t("file", { files: p.Files.toLocaleString(locale) })
-          : t("files_2", { files: p.Files.toLocaleString(locale) }),
+        t("files_2", { files: p.Files }),
         t("code", { id: p.ID.slice(0, 12) }),
       ].join(" · "),
     ),

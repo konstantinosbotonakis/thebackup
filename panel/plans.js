@@ -36,7 +36,7 @@ function calendarEditor(at = "", rule = {}, required = false) {
     Object.fromEntries(
       [0, 1, 2, 3, 4, 6, 8, 12].map((h) => [
         h,
-        h === 0 ? t("no_once_is_enough") : h === 1 ? t("every_hour") : t("every_hours", { n: h }),
+        h === 0 ? t("no_once_is_enough") : t("every_hours", { n: h }),
       ]),
     ),
     rule.EveryHours || 0,
@@ -331,11 +331,7 @@ function describeTime(time) {
   const cycle = rule.MonthDay ? t("day", { monthDay: rule.MonthDay }) : weekdays.join(", ") || t("daily");
   return [
     t("at_3", { cycle, at: time.At, zone: rule.Zone || "UTC" }),
-    rule.EveryHours === 1
-      ? t("every_hour")
-      : rule.EveryHours
-        ? t("every_hours_2", { everyHours: rule.EveryHours })
-        : "",
+    rule.EveryHours ? t("every_hours", { n: rule.EveryHours }) : "",
   ]
     .filter(Boolean)
     .join(" · ");

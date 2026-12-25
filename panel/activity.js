@@ -91,7 +91,7 @@ async function manageActivity(done) {
       if (!current()) return;
       const c = review.Counts;
       const cleaning = !Activity.Paused && (Activity.LogDays > 0 || Activity.AlertDays > 0);
-      const age = (n) => (n ? (n === 1 ? t("day_2", { n }) : t("days_3", { n })) : t("off"));
+      const age = (n) => (n ? t("days_3", { n }) : t("off"));
       modal(
         "history",
         t("review_history_retention"),

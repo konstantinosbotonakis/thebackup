@@ -2,7 +2,7 @@ const ftpLimit = (n) => {
   if (n === 0) return t("unlimited");
   if (n === -1) return t("no_quota_support");
   if (n < 0) return t("quota_unavailable");
-  return t("mb", { n: n.toLocaleString(locale) });
+  return t("mb", { n });
 };
 const ftpPath = (user) => (user.Folder ? "~/" + user.Folder : t("directory_unavailable"));
 

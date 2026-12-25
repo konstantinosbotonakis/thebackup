@@ -1,6 +1,6 @@
 const dbRights = (values) => (values?.length ? values.join(", ") : t("no_access"));
 const dbAll = (values) => values?.includes("ALL PRIVILEGES");
-const dbGrantCount = (n) => (n === 1 ? t("database", { n }) : t("databases_4", { n }));
+const dbGrantCount = (n) => t("databases_4", { n });
 
 function dbGrantRow(name, before, after) {
   return div(

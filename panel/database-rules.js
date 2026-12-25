@@ -7,7 +7,7 @@ function describeDatabaseRule(rule) {
         ? t("selected_2", { count: rule.Names.length })
         : t("excluded", { count: rule.Names.length }),
     );
-  if (rule.MaxMiB) parts.push(t("up_to_mib_each", { maxMiB: rule.MaxMiB.toLocaleString(locale) }));
+  if (rule.MaxMiB) parts.push(t("up_to_mib_each", { maxMiB: rule.MaxMiB }));
   return " (" + parts.join(", ") + ")";
 }
 

@@ -91,7 +91,7 @@ function removeDeletedAccount(d) {
   modal(
     "bin",
     t("delete_backups_of", { name: d.Name }),
-    el("p", "", d.Count === 1 ? t("one_backup_goes") : t("backups_go", { count: d.Count })),
+    el("p", "", t("backups_go", { count: d.Count })),
     el(
       "label",
       "encryption-choice choice-later",
@@ -126,12 +126,7 @@ async function deletedAccounts() {
   };
   const start = {
     symbol: "site",
-    title:
-      rows.length === 1
-        ? t("one_account_gone")
-        : rows.length
-          ? t("accounts_gone", { count: rows.length })
-          : t("an_account"),
+    title: rows.length ? t("accounts_in_picture", { count: rows.length }) : t("an_account"),
     note: rows.length ? t("no_longer_in_cpanel") : t("is_deleted_from_cpanel"),
   };
   const picture = linkPicture(start, ends[mode](), "clock");

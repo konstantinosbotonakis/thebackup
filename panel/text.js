@@ -1,7 +1,15 @@
 // Every visible text lives in panel/i18n. The page carries the chosen language.
 const language = document.documentElement.lang;
 const locale = { el: "el-GR", en: "en-GB" }[language];
-const t = (key, values = {}) => texts[key].replace(/\{(\w+)\}/g, (_, name) => values[name]);
+// "one backup|many backups" follows the first number, and numbers are written
+// the way the language does it. Pass an identifier as text to keep it as it is.
+const t = (key, values = {}) => {
+  const [one, many = one] = texts[key].split("|");
+  const form = Object.values(values).find(Number.isFinite) === 1 ? one : many;
+  return form.replace(/\{(\w+)\}/g, (_, name) =>
+    Number.isFinite(values[name]) ? values[name].toLocaleString(locale) : values[name],
+  );
+};
 const amount = (n, unit) => n.toLocaleString(locale, { style: "unit", unit, unitDisplay: "long" });
 
 // Customers choose file names. A hidden character must not make a name look

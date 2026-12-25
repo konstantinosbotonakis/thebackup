@@ -90,13 +90,7 @@ function selectAccountBackup(info) {
         results.replaceChildren();
         if (catalog.Skipped)
           results.append(
-            el(
-              "p",
-              "muted",
-              catalog.Skipped === 1
-                ? t("partial_or_incomplete_backup_excluded", { skipped: catalog.Skipped })
-                : t("partial_or_incomplete_backups_excluded", { skipped: catalog.Skipped }),
-            ),
+            el("p", "muted", t("partial_or_incomplete_backups_excluded", { skipped: catalog.Skipped })),
           );
         if (!points.length) {
           results.append(el("p", "", t("no_full_account_backups_are_available")));

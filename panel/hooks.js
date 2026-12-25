@@ -27,10 +27,7 @@ function hookStatus(run) {
   return el(
     "small",
     style,
-    said(run.Status) +
-      (active || run.Status === "Skipped"
-        ? ""
-        : " · " + t("ms", { millis: run.Millis.toLocaleString(locale) })),
+    said(run.Status) + (active || run.Status === "Skipped" ? "" : " · " + t("ms", { millis: run.Millis })),
   );
 }
 function hookProgress(job) {

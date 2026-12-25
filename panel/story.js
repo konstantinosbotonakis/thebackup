@@ -394,11 +394,7 @@ function serverStory() {
       page = offset;
       newer.hidden = !page;
       older.hidden = !r.Next;
-      const period = r.Hours
-        ? r.Hours === 1
-          ? t("last_hour", { hours: r.Hours })
-          : t("last_hours_2", { hours: r.Hours })
-        : t("all_retained_activity");
+      const period = r.Hours ? t("last_hours_2", { hours: r.Hours }) : t("all_retained_activity");
       status.textContent = rows.length
         ? period + " · " + t("of_2", { count: page + 1, count2: page + rows.length, total: r.Total })
         : t("no_finished_jobs_match_this_view");

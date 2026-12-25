@@ -115,7 +115,7 @@ async function manageConditions() {
     );
     function update() {
       const n = [...text.value.trim()].length;
-      counter.textContent = t("of_1_000_characters", { n: n.toLocaleString(locale) });
+      counter.textContent = t("of_1_000_characters", { n });
       text.setCustomValidity(
         !n ? t("enter_a_condition") : n > 1000 ? t("shorten_the_condition_to_1_000") : "",
       );
@@ -228,9 +228,7 @@ function conditionReceipt(job) {
   return el(
     "small",
     "",
-    (Count === 1
-      ? t("accepted_condition", { role: said(Role), count: Count })
-      : t("accepted_conditions", { role: said(Role), count: Count })) +
+    t("accepted_conditions", { role: said(Role), count: Count }) +
       " · " +
       t("version_2", { version: Version.slice(0, 12) }),
   );

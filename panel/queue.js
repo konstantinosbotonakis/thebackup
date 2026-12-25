@@ -82,12 +82,7 @@ function jobProgress(j) {
       const c = j.Clone;
       if (j.State === "Review") lines.push(c.Refresh ? t("refreshed") : t("created"));
       lines.push(t("of_sent", { bytes: bytes(c.Sent), bytes2: bytes(c.Bytes) }));
-      if (c.Skipped)
-        lines.push(
-          c.Skipped === 1
-            ? t("unsafe_link_or_special_file_skipped", { skipped: c.Skipped })
-            : t("unsafe_links_or_special_files_skipped", { skipped: c.Skipped }),
-        );
+      if (c.Skipped) lines.push(t("unsafe_links_or_special_files_skipped", { skipped: c.Skipped }));
     }
   }
   if (inProgress(j) && j.Stage === "applyAccount") lines.push(t("creating_the_account_in_cpanel"));
@@ -283,9 +278,7 @@ async function queueView(again = false) {
     $("view").append(
       div(
         "why band-alert",
-        Critical === 1
-          ? t("job_needs_attention", { critical: Critical })
-          : t("jobs_need_attention", { critical: Critical }),
+        t("jobs_need_attention", { critical: Critical }),
         btn(t("review_alerts"), monitorScreen, "link"),
       ),
     );

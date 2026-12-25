@@ -8,12 +8,8 @@ function forwardResult(job) {
     job.State === "Completed" ? "ok" : "",
     [
       job.Action === "restoreForwarders"
-        ? count === 1
-          ? t("forwarder_added_and_verified", { count })
-          : t("forwarders_added_and_verified", { count })
-        : count === 1
-          ? t("forwarder_removed_and_verified", { count })
-          : t("forwarders_removed_and_verified", { count }),
+        ? t("forwarders_added_and_verified", { count })
+        : t("forwarders_removed_and_verified", { count }),
       until,
     ]
       .filter(Boolean)

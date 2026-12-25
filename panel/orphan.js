@@ -10,11 +10,7 @@ function orphanSummary(rule) {
     el(
       "small",
       "muted",
-      !rule.Days
-        ? t("every_backup_goes")
-        : rule.Days === 1
-          ? t("keep_for_day_from_each_backup", { days: rule.Days })
-          : t("keep_for_days_from_each_backup", { days: rule.Days }),
+      !rule.Days ? t("every_backup_goes") : t("keep_for_days_from_each_backup", { days: rule.Days }),
     ),
     ...(rule.Next
       ? [
@@ -251,15 +247,7 @@ function orphanEditor(history, entry) {
         el("p", "", savedIdentity({ ...p.Saved, Domain: p.Domain })),
         el("code", "history-id", p.ID),
       ),
-      el(
-        "p",
-        "",
-        t("retention") +
-          " · " +
-          (p.Days === 1
-            ? t("day_from_each_backup_sizes_show", { days: p.Days })
-            : t("days_from_each_backup_sizes_show", { days: p.Days })),
-      ),
+      el("p", "", t("retention") + " · " + t("days_from_each_backup_sizes_show", { days: p.Days })),
       list,
       el(
         "p",

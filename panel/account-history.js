@@ -8,9 +8,7 @@ function historyOriginLine(origin) {
           "history-origin",
           t("original_account") +
             " · " +
-            [origin.Domain, t("uid", { uid: origin.UID }), creationDate(origin.Created)]
-              .filter(Boolean)
-              .join(" · "),
+            [origin.Domain, uidText(origin.UID), creationDate(origin.Created)].filter(Boolean).join(" · "),
         ),
       ]
     : [];
@@ -70,7 +68,7 @@ async function accountHistories() {
             [
               h.Domain,
               t("owner_2", { owner: h.Owner }),
-              t("uid", { uid: h.Live.UID }),
+              uidText(h.Live.UID),
               t("created_3", { date: creationDate(h.Live.Created) }),
             ]
               .filter(Boolean)
@@ -111,20 +109,11 @@ async function accountHistories() {
       "grow",
       el("small", entry.Matches ? "ok" : entry.Current ? "scope-label" : "", label),
       el("strong", "", name),
-      el(
-        "small",
-        "",
-        t("created_3", { date: creationDate(entry.Created) }) + " · " + t("uid", { uid: entry.UID }),
-      ),
+      el("small", "", t("created_3", { date: creationDate(entry.Created) }) + " · " + uidText(entry.UID)),
       ...historyOriginLine(entry.Origin),
       el("code", "history-id", entry.ID.slice(0, 12)),
     );
-    const count =
-      entry.Count < 0
-        ? t("check_storage")
-        : entry.Count === 1
-          ? t("recovery_point_3", { count: entry.Count.toLocaleString(locale) })
-          : t("recovery_points_3", { count: entry.Count.toLocaleString(locale) });
+    const count = entry.Count < 0 ? t("check_storage") : t("recovery_points_3", { count: entry.Count });
     const stats = div("history-stats", el("strong", "", count));
     if (entry.Latest) stats.append(el("small", "", t("last_backup_3") + " · " + when(entry.Latest)));
     if (entry.Archived) stats.append(el("small", "", t("set_aside") + " · " + when(entry.Archived)));
@@ -149,11 +138,7 @@ function historyContext(h, entry) {
   return div(
     "history-private",
     el("strong", "", h.Name + " · " + (entry.Domain || t("history", { id: entry.ID.slice(0, 12) }))),
-    el(
-      "p",
-      "muted",
-      t("uid", { uid: entry.UID }) + " · " + t("created_3", { date: creationDate(entry.Created) }),
-    ),
+    el("p", "muted", uidText(entry.UID) + " · " + t("created_3", { date: creationDate(entry.Created) })),
     ...historyOriginLine(entry.Origin),
     el("code", "history-id", entry.ID),
   );

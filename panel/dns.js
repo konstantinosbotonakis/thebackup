@@ -1,7 +1,4 @@
-const dnsCount = (n) =>
-  n === 1
-    ? t("record_set", { n: n.toLocaleString(locale) })
-    : t("record_sets", { n: n.toLocaleString(locale) });
+const dnsCount = (n) => t("record_sets", { n });
 const dnsAction = (c) => (!c.Current?.length ? t("add_2") : c.Backup?.length ? t("replace") : t("remove_2"));
 
 async function dnsZones(point) {
@@ -59,7 +56,7 @@ function dnsChoice(point, dns) {
       " · " +
       t("managed_records_kept", { protected: dns.Protected }) +
       " · " +
-      t("current_serial", { serial: dns.Serial }),
+      t("current_serial", { serial: String(dns.Serial) }),
   );
   if (!changes.length) {
     modal(

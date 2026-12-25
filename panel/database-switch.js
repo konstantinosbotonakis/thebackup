@@ -86,9 +86,7 @@ function switchColumn(title, name, tables, size, unique) {
     el(
       "span",
       "",
-      (tables === 1
-        ? t("table", { tables: tables.toLocaleString(locale) })
-        : t("tables", { tables: tables.toLocaleString(locale) })) +
+      t("tables", { tables }) +
         // A busy website can prevent the measurement.
         (size ? " · " + t("export", { bytes: bytes(size) }) : ""),
     ),
@@ -98,7 +96,7 @@ function switchColumn(title, name, tables, size, unique) {
       el(
         "details",
         "",
-        el("summary", "", t("only_here", { count: unique.length.toLocaleString(locale) })),
+        el("summary", "", t("only_here", { count: unique.length })),
         el("ul", "", ...unique.map((table) => el("li", "", el("code", "", table)))),
       ),
     );

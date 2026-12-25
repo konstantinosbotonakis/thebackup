@@ -209,7 +209,8 @@ function editFilter(initial = {}) {
               el(
                 "p",
                 "",
-                (jobs === 1 ? t("linked_job", { jobs }) + " " : t("linked_jobs_2", { jobs }) + " ") +
+                t("linked_jobs_2", { jobs }) +
+                  " " +
                   (v.RulesChanged
                     ? t("changing_rules_invalidates_waiting_captures_and")
                     : t("the_membership_rules_are_unchanged_queued")),

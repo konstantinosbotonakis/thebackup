@@ -87,3 +87,14 @@ both("a backup offers the mail rules it holds", async (lang) => {
   await p.run('load("cedarstore", "history")');
   assert.equal(await p.run("mailRuleChoice({ MailRules: { Global: true } }).length"), 1);
 });
+
+test("counts have the right form and the separators of the language", async () => {
+  const en = await start("en", service()),
+    el = await start("el", service());
+  assert.equal(await en.run('t("backups_2", { count: 1 })'), "1 backup");
+  assert.equal(await en.run('t("backups_2", { count: 1200 })'), "1,200 backups");
+  assert.equal(await el.run('t("backups_2", { count: 1 })'), "1 αντίγραφο");
+  assert.equal(await el.run('t("backups_2", { count: 1200 })'), "1.200 αντίγραφα");
+  assert.equal(await el.run('t("days", { lockDays: 1 })'), "1 ημέρα");
+  assert.equal(await el.run("uidText(1044)"), "UID 1044");
+});

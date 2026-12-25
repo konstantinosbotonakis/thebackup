@@ -5,7 +5,7 @@ function reassignable(a) {
 }
 
 function savedIdentity(e) {
-  return [e.Domain, t("uid", { uid: e.UID }), creationDate(e.Created)].filter(Boolean).join(" · ");
+  return [e.Domain, uidText(e.UID), creationDate(e.Created)].filter(Boolean).join(" · ");
 }
 
 async function reassignHistories() {
@@ -320,12 +320,7 @@ async function reassignHistories() {
         choices.delete(name);
         if (e) {
           choices.set(name, { Account: name, ID: e.ID, Approval: e.Select, Latest: useLatest });
-          const count =
-            e.Count < 0
-              ? t("count_unavailable")
-              : e.Count === 1
-                ? t("recovery_point_3", { count: e.Count })
-                : t("recovery_points_3", { count: e.Count });
+          const count = e.Count < 0 ? t("count_unavailable") : t("recovery_points_3", { count: e.Count });
           detail.append(
             el(
               "small",

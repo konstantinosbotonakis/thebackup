@@ -36,7 +36,7 @@ async function mailboxSettings(point) {
   const list = div("ftp-list");
   const count = el("span", "muted");
   count.setAttribute("role", "status");
-  const quota = (n) => (n === 0 ? t("unlimited") : t("mib", { n: n.toLocaleString(locale) }));
+  const quota = (n) => (n === 0 ? t("unlimited") : t("mib", { n }));
   let start = 0,
     page = first,
     pending,

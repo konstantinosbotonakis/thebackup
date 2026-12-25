@@ -57,9 +57,7 @@ async function editTags() {
 function showMembers(preview, library = false) {
   const list = div("group-members");
   const count = preview.Members?.length || 0;
-  list.append(
-    el("strong", "", count === 1 ? t("matching_account", { count }) : t("matching_accounts", { count })),
-  );
+  list.append(el("strong", "", t("matching_accounts", { count })));
   if (preview.Unavailable?.length)
     list.append(
       el(
@@ -620,21 +618,14 @@ function renderRun(row, r) {
     [c.Unavailable, t("unavailable")],
   ]
     .filter(([n]) => n)
-    .map(([n, label]) => n.toLocaleString(locale) + " " + label);
+    .map(([n, label]) => label + ": " + n.toLocaleString(locale));
   const postFailed = r.Hooks?.some(
     (h) => h.When === "after" && !["Waiting", "Running", "Completed", "Skipped"].includes(h.Status),
   );
   const detail = row.lastElementChild;
-  const volume = [
-    c.Attempts === 1 ? t("attempt", { attempts: c.Attempts }) : t("attempts", { attempts: c.Attempts }),
-  ];
+  const volume = [t("attempts", { attempts: c.Attempts })];
   if (r.Bytes) volume.push(bytes(r.Bytes));
-  if (r.Files)
-    volume.push(
-      r.Files === 1
-        ? t("file", { files: r.Files.toLocaleString(locale) })
-        : t("files_2", { files: r.Files.toLocaleString(locale) }),
-    );
+  if (r.Files) volume.push(t("files_2", { files: r.Files }));
   detail.replaceChildren(
     el("p", "", totals.join(" · ") || (c.Queued ? t("no_accounts_finished_yet") : t("no_matching_accounts"))),
     el("small", "", volume.join(" · ")),
@@ -703,9 +694,7 @@ async function sharedHistory(id = "") {
       ? t("no_shared_jobs_have_run_yet")
       : !matches.length
         ? t("no_matching_runs_clear_the_filters")
-        : (matches.length === 1
-            ? t("run_3", { count: matches.length })
-            : t("runs", { count: matches.length })) +
+        : t("runs", { count: matches.length }) +
           " · " +
           t("updated_2", {
             time: new Date().toLocaleTimeString(locale, { timeStyle: "short", hourCycle: "h23" }),

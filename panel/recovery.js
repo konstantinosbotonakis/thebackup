@@ -34,7 +34,7 @@ function recoveryReview(info) {
         "",
         t("saved_account") +
           " · " +
-          t("uid_2", { previousUID: info.PreviousUID }) +
+          uidText(info.PreviousUID) +
           " · " +
           info.PreviousHome +
           " · " +
@@ -48,7 +48,7 @@ function recoveryReview(info) {
           "",
           t("current_account") +
             " · " +
-            t("uid_3", { currentUID: info.CurrentUID }) +
+            uidText(info.CurrentUID) +
             " · " +
             info.CurrentHome +
             " · " +
@@ -170,7 +170,7 @@ function confirmRecovery(info) {
                 " · " +
                 (info.PreviousDomain || info.Name) +
                 " · " +
-                t("uid_2", { previousUID: info.PreviousUID }) +
+                uidText(info.PreviousUID) +
                 " · " +
                 creationDate(info.PreviousCreated),
             ),
@@ -181,7 +181,7 @@ function confirmRecovery(info) {
                 " · " +
                 (info.Domain || info.Name) +
                 " · " +
-                t("uid_3", { currentUID: info.CurrentUID }) +
+                uidText(info.CurrentUID) +
                 " · " +
                 creationDate(info.CurrentCreated),
             ),
@@ -254,15 +254,7 @@ function expiryNotice() {
     modal(
       "history",
       t("review_automatic_expiry"),
-      el(
-        "p",
-        "modal-note",
-        target +
-          " · " +
-          (count === 1
-            ? t("protected_recovery_point", { count })
-            : t("protected_recovery_points", { count })),
-      ),
+      el("p", "modal-note", target + " · " + t("protected_recovery_points", { count })),
       ...(unmatched
         ? [
             el("p", "bad", t("the_catalogue_could_not_match_saved", { unmatched })),

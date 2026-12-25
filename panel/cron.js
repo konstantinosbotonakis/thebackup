@@ -1,11 +1,10 @@
-const cronCount = (n) =>
-  n === 1 ? t("job", { n: n.toLocaleString(locale) }) : t("jobs", { n: n.toLocaleString(locale) });
+const cronCount = (n) => t("jobs", { n });
 const cronStatus = {
   present: t("already_scheduled"),
   duplicate: t("duplicate_in_backup"),
   environment: t("different_settings"),
   rescheduled: t("runs_at_another_time"),
-  missing: t("missing"),
+  missing: t("missing_job"),
 };
 
 function cronTableView(label, table) {

@@ -160,7 +160,7 @@ function askWhen(box, points) {
   const rest = points.length - 10;
   if (rest < 1) return;
   const more = btn(
-    rest === 1 ? t("show_older_backup", { count: rest }) : t("show_older_backups", { count: rest }),
+    t("show_older_backups", { count: rest }),
     () => {
       draw(true);
       more.remove();
@@ -429,11 +429,7 @@ function filesReady(card, job, end) {
     "folder",
     "",
     Replace ? t("replace_changed_files_too") : t("bring_the_missing_files_back"),
-    el(
-      "p",
-      "",
-      t("files_found", { missing: missing.toLocaleString(locale), changed: Replace.toLocaleString(locale) }),
-    ),
+    el("p", "", t("files_found", { missing, changed: Replace })),
     el("p", "muted", t("replaced_files_are_kept_for_a_day")),
     div(
       "actions",

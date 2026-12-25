@@ -207,9 +207,7 @@ function storageCapacity(p) {
     const description = object
       ? (budget ? t("of", { bytes: bytes(used), bytes2: bytes(budget) }) : bytes(used) + "") +
         " · " +
-        (Objects === 1
-          ? t("object", { objects: Objects.toLocaleString(locale) })
-          : t("objects", { objects: Objects.toLocaleString(locale) }))
+        t("objects", { objects: Objects })
       : t("used", { count: Math.floor(percent) }) +
         " · " +
         t("free", { bytes: bytes(Available) }) +
@@ -315,12 +313,8 @@ async function protectedHistory(repo) {
     ? t("compliance") +
       " · " +
       (rule.Days
-        ? rule.Days === 1
-          ? t("bucket_default_day", { days: rule.Days })
-          : t("bucket_default_days", { days: rule.Days })
-        : rule.Years === 1
-          ? t("bucket_default_year", { years: rule.Years })
-          : t("bucket_default_years", { years: rule.Years }))
+        ? t("bucket_default_days", { days: rule.Days })
+        : t("bucket_default_years", { years: rule.Years }))
     : t("bucket_compliance_unverified_check_s3_defaults");
   const context = () =>
     el("p", "lock-private modal-note", repo.Account + " · " + (repo.Label || t("primary_2")) + " · S3");
@@ -524,9 +518,7 @@ function storageMap(stores, profiles) {
   );
   return [
     band(
-      stores.length === 1
-        ? t("kept_in_one_place", { name: active.Name })
-        : t("kept_in_places", { name: active.Name, count: stores.length }),
+      t("kept_in_places", { name: active.Name, count: stores.length }),
       advice,
       behind && btn(t("update_the_copies"), () => confirmTask("sync")),
       map,
@@ -665,16 +657,10 @@ function storagePlaces(profiles) {
     const stats = [
       p.Name === "local" ? "" : storageKind(p.Type),
       p.Root ? t("under", { root: p.Root }) : "",
-      p.Accounts === 1
-        ? t("used_by_backup", { accounts: p.Accounts })
-        : t("used_by_backups", { accounts: p.Accounts }),
+      t("used_by_backups", { accounts: p.Accounts }),
       p.Groups ? t("shared_jobs", { groups: p.Groups }) : "",
       p.Limits.LockDays ? t("object_lock") + " · " + t("days", { lockDays: p.Limits.LockDays }) : "",
-      p.Limits.Connections
-        ? p.Limits.Connections === 1
-          ? t("connection", { connections: p.Limits.Connections })
-          : t("connections", { connections: p.Limits.Connections })
-        : "",
+      p.Limits.Connections ? t("connections", { connections: p.Limits.Connections }) : "",
     ]
       .filter(Boolean)
       .join(" · ");

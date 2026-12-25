@@ -40,7 +40,7 @@ async function manageNotices() {
           ? t("shorten_this_notice_to_6_000")
           : t("remove_control_or_hidden_formatting_characters")
         : size
-          ? t("of_6_000_bytes", { size: size.toLocaleString(locale) })
+          ? t("of_6_000_bytes", { size })
           : t("off") + " · " + t("leave_blank_to_hide_this_notice");
       if (bad) valid = false;
       if (value(key) !== Privacy[key]) changed = true;

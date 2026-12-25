@@ -167,15 +167,7 @@ async function reviewMailRules(source, kind, undo = false, back) {
     el("p", "routing-private modal-note", account + " · " + when(undo ? source.Finished : source.Time));
   const skipped = () =>
     review.Skipped
-      ? [
-          el(
-            "p",
-            "muted",
-            review.Skipped === 1
-              ? t("disabled_or_unsupported_rule_needs_manual", { skipped: review.Skipped })
-              : t("disabled_or_unsupported_rules_need_manual", { skipped: review.Skipped }),
-          ),
-        ]
+      ? [el("p", "muted", t("disabled_or_unsupported_rules_need_manual", { skipped: review.Skipped }))]
       : [];
   const search = el("input", "");
   search.type = "search";

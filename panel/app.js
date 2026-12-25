@@ -126,6 +126,7 @@ const labels = {
   restoreFTP: t("restore_ftp_account"),
   undoFTP: t("undo_ftp_settings"),
 };
+const uidText = (uid) => t("uid", { uid: String(uid) });
 const jobTitle = (j) => (j.PrepareSwap ? t("prepare_database_replacement") : j.PlanName || labels[j.Action]);
 const tabs = {
   accounts: t("accounts"),
@@ -510,9 +511,7 @@ function compare(list) {
       el(
         "p",
         "",
-        (changes.length === 1
-          ? t("change", { count: changes.length })
-          : t("changes", { count: changes.length })) +
+        t("changes", { count: changes.length }) +
           " · " +
           before.ID.slice(0, 8) +
           " → " +
@@ -696,15 +695,9 @@ function overview() {
               "",
               [
                 a.Directory && t("server_folder"),
-                a.Held
-                  ? t("review_required")
-                  : a.Count === 1
-                    ? t("backup_2", { count: a.Count })
-                    : t("backups_2", { count: a.Count }),
+                a.Held ? t("review_required") : t("backups_2", { count: a.Count }),
                 a.Copies?.length
-                  ? a.Copies.length === 1
-                    ? t("and_copy", { place: storageKind(a.Destination), count: a.Copies.length })
-                    : t("and_copies", { place: storageKind(a.Destination), count: a.Copies.length })
+                  ? t("and_copies", { place: storageKind(a.Destination), count: a.Copies.length })
                   : storageKind(a.Destination) + "",
                 a.ExpiryHold && t("expiry_suspended"),
                 a.HistoryCount && t("histories", { count: a.HistoryCount + 1 }),
@@ -725,13 +718,7 @@ function overview() {
           "row",
           div(
             "grow",
-            el(
-              "strong",
-              "",
-              others === 1
-                ? t("one_account_without_backups")
-                : t("accounts_without_backups", { count: others }),
-            ),
+            el("strong", "", t("accounts_without_backups", { count: others })),
             el("small", "", t("they_stay_off_until_you_choose")),
           ),
           chooseButton("link"),
@@ -792,9 +779,7 @@ function batch(targets) {
   }
   modal(
     "accounts",
-    targets.length === 1
-      ? t("manage_account", { count: targets.length })
-      : t("manage_accounts", { count: targets.length }),
+    t("manage_accounts", { count: targets.length }),
     el("p", "modal-note", targets.join(", ")),
     el("p", "", t("the_servers_queue_limits_apply_busy")),
     div(
@@ -952,13 +937,9 @@ function databaseResult(job) {
       el(
         "small",
         "ok",
-        job.Tables === 1
-          ? job.Path.startsWith("mysql/")
-            ? t("table_restored_review_the_copy_in", { tables: job.Tables.toLocaleString(locale) })
-            : t("table_restored_review_the_copy_in_2", { tables: job.Tables.toLocaleString(locale) })
-          : job.Path.startsWith("mysql/")
-            ? t("tables_restored_review_the_copy_in", { tables: job.Tables.toLocaleString(locale) })
-            : t("tables_restored_review_the_copy_in_2", { tables: job.Tables.toLocaleString(locale) }),
+        job.Path.startsWith("mysql/")
+          ? t("tables_restored_review_the_copy_in", { tables: job.Tables })
+          : t("tables_restored_review_the_copy_in_2", { tables: job.Tables }),
       ),
     );
   } else if (job.State !== "Running") {
@@ -1449,8 +1430,7 @@ async function submit(action, data) {
   if (isCustomer()) return follow(reply, action);
   await load(active.Name, action === "restoreMissing" ? "history" : "activity");
 }
-const messageCount = (n) =>
-  n === 1 ? t("message", { n: n.toLocaleString(locale) }) : t("messages", { n: n.toLocaleString(locale) });
+const messageCount = (n) => t("messages", { n });
 function mailResult(job) {
   if (job.Action === "prepareMail") {
     if (job.State !== "Completed") return el("small", "", "");
@@ -1709,7 +1689,7 @@ async function databases(point, Engine) {
           ...(resellerCan(Engine + "Restore")
             ? [
                 btn(
-                  t("restore_a_copy"),
+                  t("restore_a_database"),
                   () => confirmTask("restoreDatabase", data, point),
                   "primary",
                   "database",
