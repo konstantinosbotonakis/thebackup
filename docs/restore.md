@@ -111,7 +111,7 @@ The server needs local `psql` and `pg_restore` tools, a free database slot and a
 
 ## Replace a live database or undo a replacement
 
-**MySQL and MariaDB** can stay in use. One statement moves every table, so a query sees either the current data or the backup. It waits up to three seconds for running queries, which can hold up the website for that long, and tries four times. If a long query keeps a table busy, nothing changes. Use maintenance mode if you cannot afford to lose an order placed at that moment.
+**MySQL and MariaDB** can stay in use. One statement moves every table, so a query sees either the current data or the backup. It first waits up to half a minute for long queries to finish, which the website does not notice. The change itself waits up to three seconds for running queries, which can hold up the website for that long, and is tried at most four times. If a long query keeps a table busy, nothing changes. Use maintenance mode if you cannot afford to lose an order placed at that moment.
 
 **PostgreSQL** needs a maintenance window. TheBackup checks for open connections but cannot stop applications, scheduled jobs or other operators from writing. Pause all writers, close database connections and keep them paused through verification.
 

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"thebackup/internal/account"
 	"thebackup/internal/plan"
@@ -125,18 +126,24 @@ func mysqlCatalog(version string) (string, error) {
 	return "", SwapUnsupported
 }
 
-// The website may keep using the live database. RENAME waits for the queries
-// that run on its tables. Nothing else may use the other one.
+// mysqlSwitchGuard sets @tb_access and @tb_plain. The website may keep using the
+// live database. RENAME waits for the queries that run on its tables. Nothing
+// else may use the other one.
+//
+// Every statement reads either the grant tables or information_schema. MariaDB
+// passes over a table that somebody empties at that moment when the statement
+// already reads a grant table. Otherwise it waits for the answer.
 func mysqlSwitchGuard(a account.Account, p Pair) string {
 	dbs := "('" + p.Live + "','" + p.Copy + "')"
-	return `(SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE DB='` + p.Copy + `' AND ID<>CONNECTION_ID())=0
+	return `SET @tb_access=(SELECT COUNT(*) FROM mysql.tables_priv WHERE Db IN ` + dbs + `)=0
+ AND (SELECT COUNT(*) FROM mysql.columns_priv WHERE Db IN ` + dbs + `)=0
+ AND (SELECT COUNT(*) FROM mysql.db WHERE '` + p.Copy + `' LIKE Db AND User<>'` + a.Name + `')=0;
+SET @tb_plain=(SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE DB='` + p.Copy + `' AND ID<>CONNECTION_ID())=0
  AND (SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA IN ` + dbs + `)=0
  AND (SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA IN ` + dbs + `)=0
  AND (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA IN ` + dbs + `)=0
- AND (SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE REFERENCED_TABLE_SCHEMA IS NOT NULL AND (TABLE_SCHEMA IN ` + dbs + ` OR REFERENCED_TABLE_SCHEMA IN ` + dbs + `))=0
- AND (SELECT COUNT(*) FROM mysql.tables_priv WHERE Db IN ` + dbs + `)=0
- AND (SELECT COUNT(*) FROM mysql.columns_priv WHERE Db IN ` + dbs + `)=0
- AND (SELECT COUNT(*) FROM mysql.db WHERE '` + p.Copy + `' LIKE Db AND User<>'` + a.Name + `')=0`
+ AND (SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE REFERENCED_TABLE_SCHEMA IS NOT NULL AND (TABLE_SCHEMA IN ` + dbs + ` OR REFERENCED_TABLE_SCHEMA IN ` + dbs + `))=0;
+`
 }
 
 // mysqlTables lists both databases with the internal number of every table. A
@@ -200,8 +207,7 @@ func InspectMySQL(ctx context.Context, a account.Account, p Pair, measure bool) 
 		return info, err
 	}
 	schemas := "('" + p.Live + "','" + p.Copy + "')"
-	guard := mysqlSwitchGuard(a, p)
-	checks, err := mysqlQuery(ctx, "SELECT ("+guard+"),(SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE DB='"+p.Copy+"' AND ID<>CONNECTION_ID());")
+	checks, err := mysqlQuery(ctx, mysqlSwitchGuard(a, p)+"SELECT @tb_access AND @tb_plain,(SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE DB='"+p.Copy+"' AND ID<>CONNECTION_ID());")
 	if err != nil {
 		return info, err
 	}
@@ -264,7 +270,13 @@ func mysqlRename(p Pair, info Inspection) (string, error) {
 	return "RENAME TABLE " + strings.Join(append(moves, finish...), ", "), nil
 }
 
-const mysqlAttempts = 4
+// Every RENAME can hold up the website for three seconds, so there are only four.
+// Waiting for a good moment costs the website nothing. When the patience is over,
+// one last RENAME finds out whether the long query is in the way at all.
+const (
+	mysqlRenames  = 4
+	mysqlPatience = 30 * time.Second
+)
 
 // SwitchMySQL returns the table set that it moved. A busy website can hold a
 // table for longer than the wait, or add a table between the listing and the
@@ -281,15 +293,8 @@ func SwitchMySQL(ctx context.Context, a account.Account, p Pair, info Inspection
 	if err != nil {
 		return info, err
 	}
-	for attempt := range mysqlAttempts {
-		if attempt > 0 {
-			if !system.Pause(ctx) {
-				return info, ctx.Err()
-			}
-			if e := OwnsPair(ctx, a, p); e != nil {
-				return info, errors.Join(err, e)
-			}
-		}
+	start, renames := time.Now(), 0
+	for {
 		live, staged, e := mysqlTables(ctx, p, catalog)
 		if e != nil {
 			return info, errors.Join(err, e)
@@ -300,34 +305,62 @@ func SwitchMySQL(ctx context.Context, a account.Account, p Pair, info Inspection
 			return info, err
 		}
 		info.Live.Names, info.Live.tables = live.Names, live.tables
-		if err = exchangeMySQL(ctx, a, p, info, catalog); err == nil {
+		patient := time.Since(start) < mysqlPatience
+		var renamed bool
+		if renamed, err = exchangeMySQL(ctx, a, p, info, catalog, patient); err == nil {
 			return info, nil
 		}
+		if renamed {
+			renames++
+		}
+		if renames == mysqlRenames || !patient {
+			return info, err
+		}
+		if !system.Pause(ctx) {
+			return info, ctx.Err()
+		}
+		if e := OwnsPair(ctx, a, p); e != nil {
+			return info, errors.Join(err, e)
+		}
 	}
-	return info, err
 }
 
-func exchangeMySQL(ctx context.Context, a account.Account, p Pair, info Inspection, catalog string) error {
+// exchangeMySQL tells whether the checks passed, so that RENAME did run. With
+// patient it leaves the website alone while a long query would block RENAME.
+func exchangeMySQL(ctx context.Context, a account.Account, p Pair, info Inspection, catalog string, patient bool) (renamed bool, err error) {
 	rename, err := mysqlRename(p, info)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !system.Digest.MatchString(info.Copy.Identity) {
-		return refuse.Denied
+		return false, refuse.Denied
 	}
 	names := make([]string, len(info.Live.Names))
 	for i, name := range info.Live.Names {
 		names[i] = fmt.Sprintf("%X", name)
 	}
+	quiet := "1"
+	if patient {
+		quiet = `(SELECT COUNT(*) FROM information_schema.INNODB_TRX x JOIN information_schema.PROCESSLIST l ON l.ID=x.trx_mysql_thread_id
+ WHERE l.DB='` + p.Live + `' AND l.TIME>=3)=0`
+	}
 	// Recheck the live names and the physical InnoDB IDs of the staged tables
 	// on the same connection as RENAME. The largest supported list fits in 1 MiB.
-	guard := mysqlSwitchGuard(a, p) + fmt.Sprintf(` AND (SELECT COUNT(*)=%[1]d AND SUM(%[2]s)=%[1]d
- AND SHA2(GROUP_CONCAT(HEX(t.TABLE_NAME) ORDER BY BINARY t.TABLE_NAME),256)='%[3]s'
- FROM information_schema.TABLES t WHERE t.TABLE_SCHEMA='%[4]s')`, len(names), mysqlMovable, mysqlDigest(names), p.Live) +
-		fmt.Sprintf(` AND (SELECT COUNT(*)=%[1]d AND COUNT(i.TABLE_ID)=%[1]d
+	query := "SET SESSION autocommit=1,lock_wait_timeout=3,group_concat_max_len=1048576;\n" + mysqlSwitchGuard(a, p) +
+		fmt.Sprintf(`SET @tb_staged=(SELECT COUNT(*)=%[1]d AND COUNT(i.TABLE_ID)=%[1]d
  AND SHA2(GROUP_CONCAT(CONCAT(HEX(t.TABLE_NAME),':',i.TABLE_ID) ORDER BY BINARY t.TABLE_NAME),256)='%[2]s'
  FROM information_schema.TABLES t LEFT JOIN information_schema.%[3]s i
  ON BINARY i.NAME=BINARY REPLACE(CONCAT(t.TABLE_SCHEMA,'/',t.TABLE_NAME),'-','@002d')
- WHERE t.TABLE_SCHEMA='%[4]s')`, len(info.Copy.Names), info.Copy.Identity, catalog, p.Copy)
-	return mysqlLocal(ctx, "", "SET SESSION lock_wait_timeout=3,group_concat_max_len=1048576; SET @stmt=IF("+guard+",'"+rename+"',NULL); PREPARE tb_switch FROM @stmt; EXECUTE tb_switch;", nil)
+ WHERE t.TABLE_SCHEMA='%[4]s');
+`, len(info.Copy.Names), info.Copy.Identity, catalog, p.Copy) +
+		"SET @tb_quiet=" + quiet + ";\n" +
+		fmt.Sprintf(`SET @tb_live=(SELECT COUNT(*)=%[1]d AND SUM(%[2]s)=%[1]d
+ AND SHA2(GROUP_CONCAT(HEX(t.TABLE_NAME) ORDER BY BINARY t.TABLE_NAME),256)='%[3]s'
+ FROM information_schema.TABLES t WHERE t.TABLE_SCHEMA='%[4]s');
+`, len(names), mysqlMovable, mysqlDigest(names), p.Live) +
+		"SET @tb_stmt=IF(@tb_access AND @tb_plain AND @tb_staged AND @tb_quiet AND @tb_live,'" + rename + "',NULL);\n" +
+		"PREPARE tb_switch FROM @tb_stmt; SELECT 'rename'; EXECUTE tb_switch;"
+	var out system.Bounded
+	err = mysqlLocal(ctx, "", query, &out)
+	return out.Len() > 0, err
 }

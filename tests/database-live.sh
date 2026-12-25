@@ -1,8 +1,8 @@
 #!/bin/bash
 # Sourced by database-switch.sh. A website that never stops: one connection adds
-# orders, one empties a cache table without pause, one runs slow reports. Every
+# orders, four empty a cache table each without pause, one runs slow reports. Every
 # order that the database accepted must end up in exactly one of the databases.
-runsql "$db" "CREATE TABLE orders(id int AUTO_INCREMENT PRIMARY KEY,ref int UNIQUE);CREATE TABLE cache(id int);"
+runsql "$db" "CREATE TABLE orders(id int AUTO_INCREMENT PRIMARY KEY,ref int UNIQUE);CREATE TABLE cache1(id int);CREATE TABLE cache2(id int);CREATE TABLE cache3(id int);CREATE TABLE cache4(id int);"
 orders=/tmp/orders-accepted
 rm -f /tmp/website-stop;: >"$orders"
 website(){
@@ -16,14 +16,15 @@ website(){
 }
 caches(){
  while ! test -e /tmp/website-stop;do
-  for _ in {1..50};do echo 'INSERT INTO cache VALUES(1);TRUNCATE cache;';done | sql "$db" 2>/dev/null || sleep .05
+  for _ in {1..50};do echo "INSERT INTO $1 VALUES(1);TRUNCATE $1;";done | sql "$db" 2>/dev/null || sleep .05
  done
 }
 reports(){ while ! test -e /tmp/website-stop;do runsql "$db" 'SELECT COUNT(*),SLEEP(.4) FROM inventory' >/dev/null 2>&1||:;sleep .1;done; }
 count(){ runsql "$1" 'SELECT COUNT(*) FROM orders' 2>/dev/null||echo 0; }
-website 0 & a=$!
-caches & b=$!
-reports & c=$!
+shop=()
+website 0 & shop+=($!)
+reports & shop+=($!)
+for n in {1..4};do caches "cache$n" & shop+=($!);done
 sleep 1
 test "$(count "$db")" -gt 5
 # MySQL 8 lists a table without its number for a moment while a website empties
@@ -50,7 +51,7 @@ test "$(live "$copy")" = saved
 sleep 1
 test "$(count "$db")" -gt "$kept"
 touch /tmp/website-stop
-wait "$a" "$b" "$c"||:
+wait "${shop[@]}"||:
 runsql "$db" 'SELECT ref FROM orders ORDER BY ref' >/tmp/orders-live
 sort -n "$orders" >/tmp/orders-known
 missing=$(comm -23 <(sort /tmp/orders-known) <(sort /tmp/orders-live)|wc -l)
@@ -58,21 +59,39 @@ test "$missing" = 0
 grantcheck
 neighbour
 echo "PASS: mysql replaced and undone under a working website, $(wc -l <"$orders") accepted orders all kept"
-# A report that never ends: the website keeps its database.
-ctl alice "$prepare" >/dev/null
+# hold SECONDS starts a report that keeps its table for that long.
+hold(){
+ runsql "$db" "SELECT COUNT(*),SLEEP($1) FROM inventory" >/dev/null 2>&1 &
+ slow=$!
+ sleep .5
+}
+restage(){
+ ctl alice "$prepare" >/dev/null
+ job Completed
+ stage=$(value ID)
+ copy=$(value Result)
+ switch=$(request_switch alice "$stage" false)
+}
+restage
+hold 20
+ctl alice "$switch" >/dev/null
 job Completed
-stage=$(value ID)
-copy=$(value Result)
-switch=$(request_switch alice "$stage" false)
-runsql "$db" 'SELECT COUNT(*),SLEEP(40) FROM inventory' >/dev/null 2>&1 &
-slow=$!
-sleep .5
+applied=$(value ID)
+wait "$slow"
+test "$(live "$db")" = saved
+ctl alice "$(request_switch alice "$applied" true)" >/dev/null
+job Completed
+test "$(live "$db")" = newer
+echo 'PASS: mysql waits for a report of twenty seconds and then replaces the database'
+# A report that never ends: the website keeps its database.
+restage
+hold 100
 ctl alice "$switch" >/dev/null
 job Failed
 [[ $(value Problem) = *'nothing changed'* ]]
 test "$(live "$db")" = newer
 test "$(live "$copy")" = saved
-sql -e "SELECT CONCAT('KILL ',ID,';') FROM information_schema.PROCESSLIST WHERE INFO LIKE '%SLEEP(40)%' AND ID<>CONNECTION_ID()"|sql
+sql -e "SELECT CONCAT('KILL ',ID,';') FROM information_schema.PROCESSLIST WHERE INFO LIKE '%SLEEP(100)%' AND ID<>CONNECTION_ID()"|sql
 wait "$slow"||:
-runsql "$db" 'DROP TABLE orders,cache'
+runsql "$db" 'DROP TABLE orders,cache1,cache2,cache3,cache4'
 echo 'PASS: mysql gives up without a change while a query holds the database'
