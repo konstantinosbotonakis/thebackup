@@ -129,6 +129,24 @@ To stop, open the same window and untick the account. TheBackup cancels its wait
 
 Accounts created later also start without backups. Tick **New accounts too** to switch them on automatically with the same settings. TheBackup looks for them every five minutes and compares the creation date that cPanel records, so an account transferred with an older date stays off. A failure appears beside the account in the same window.
 
+### Accounts deleted from cPanel
+
+When an account no longer exists in cPanel, its backups stay and its schedules stop. **Accounts** shows it as deleted. From there you can bring it back, keep its backups forever or delete them at once.
+
+To let backups go by themselves, choose **Change** beside **When an account is deleted** at the end of the list. Nothing is deleted until you do.
+
+1. **Delete them after a while** removes every backup of a deleted account after 30, 90, 180 or 365 days. **Let TheBackup ask me** sends one email per deleted account and removes nothing. **Keep them forever** is how it starts.
+2. Tick deleted accounts that must stay.
+3. Check the summary and the email address, confirm and choose **Start**.
+
+The time counts from the moment TheBackup first saw that the account was gone, not from the age of the backups. It looks every five minutes. Nothing goes before the mail server accepted a warning email and seven more days have passed. If the email cannot be sent, the backups stay and the page says so. A new rule, or an account you no longer keep, starts with a new email and another seven days. If the account comes back, the clock stops and starts from zero the next time.
+
+Backups go from every storage place, second copies included. TheBackup first checks that the account and its home directory are really gone and that it can read every copy. If one storage place is offline, nothing goes anywhere, and it tries again later. Changing the rule or keeping an account also stops a removal that still waits in the queue. After an interrupted removal it continues on its own when a rule is active. Protected backups stay, and so does the account while it has any. Read-only storage and storage with Object Lock block the removal. An account that returned from another server first needs **Resume automatic expiry**.
+
+When the last backup is gone, the account leaves the list. TheBackup removes its job history and storage cache, and keeps a small record of the account in `/var/lib/thebackup/retired`, its key and the empty repository. A new account with the same username gets a new repository beside the old one. The rule is stored in `/var/lib/thebackup/deleted-accounts.json` and does not move to another server with the recovery vault.
+
+A username that cPanel already gave to a new customer is not covered. See [Expire backups from a disconnected history](#expire-backups-from-a-disconnected-history).
+
 ### What customers see in cPanel
 
 The TheBackup icon appears in cPanel under **Files** for accounts with backups. An account that was never switched on does not get the icon, and neither does one that went off before its first backup. After you switch an account off, its customer keeps the page and can still bring back older backups.
@@ -669,6 +687,7 @@ node --check panel/database-users.js
 node --check panel/reseller.js
 node --check panel/account-history.js
 node --check panel/orphan.js
+node --check panel/deleted.js
 node --check panel/reassignment.js
 node --check panel/account-recovery.js
 node --check panel/recovery.js
@@ -696,6 +715,8 @@ Set `TEST_PERFORMANCE=1` to include the 64 MiB storage test and a 16 MiB compari
 For the isolated Linux tests, run `bash tests/linux.sh`. Set `TEST_RCLONE` to an absolute path to the Linux amd64 rclone 1.76.1 executable to include the authenticated, loopback-only S3 test. The image build downloads Alpine packages. The test containers run with external networking disabled. They exercise SSH/SFTP over loopback, Linux user IDs, the Unix socket, CGI requests, scoped jobs, account filters, repository recovery and the install scripts. Test doubles stand in for cPanel registration, UAPI, systemd and the account packager.
 
 The two-step verification test runs the service, CGI and CLI with separate Linux identities. It checks enrolment, login-code replay, concurrent recovery-code use, restart, sign-out, privileged reset, protected downloads, CLI exceptions and fresh setup after vault import.
+
+`tests/deleted.sh` deletes synthetic accounts and moves their clock instead of the system time. It checks that nothing goes without a rule, without a delivered email or before seven more days, that an offline copy stops the whole removal, that a removal continues after the service was killed, and that protected backups, returning accounts and neighbours keep theirs.
 
 The orphan retention tests create fresh encrypted repositories, backdate synthetic backups and check that expiry leaves the replacement customer and neighbouring account unchanged. They exercise local and loopback SFTP repositories, read-only and disabled destinations, protected copies, archive pairs, unrelated snapshots, incomplete account removal, a returning home directory, metadata changes during a check and service interruption. The current customer browses and exports files during a stalled check on a previous history. A simulated primary failure after secondary cleanup requires a fresh review.
 
@@ -971,13 +992,13 @@ The `manageBackupJob` and `manageAccountFilter` help entries describe OR within 
 | Destinations | WHM profiles, connection limits, local and SFTP capacity checks, S3 object measurements and budgets, Compliance Object Lock, recovery from protected versions, read-only and disabled modes, repository identity checks, secondary setup and recovery | Hosted provider and lifecycle acceptance, provider-specific quotas, additional destination types and delegated permissions |
 | Account cloning | Paired SSH receivers, account filters, scheduled and manual runs, component and path exclusions, encrypted block reuse after interruption, guarded refresh, suspension, owner and package overrides, monitoring, per-account and whole-job hooks | Licensed cPanel transfer and refresh, separate database user selection, delegated management and multiple receivers per job |
 | Recovery | Home copies, original-path restore and undo, downloads, comparisons, Maildir and mdbox message recovery, guarded mailbox creation, restriction recovery, quota recovery and undo, address and domain forwarders, DNS record recovery, cron merge and replacement, website certificates with HTTPS verification, FTP subaccount recovery, guarded undo, administrator package access, offline staging and queued creation of missing accounts from primary or secondary storage | Licensed account recovery, in-place component restores, licensed mail, database, DNS, cron, SSL and FTP acceptance |
-| Previous accounts | Multiple histories per username, separate enrolment, administrator inspection and downloads, individual and bulk reassignment, verified recency selection, historical secondary copies, reviewed per-history orphan expiry and vault recovery | Licensed identity and transfer checks, server-wide orphan selection |
+| Previous accounts | Multiple histories per username, separate enrolment, administrator inspection and downloads, individual and bulk reassignment, verified recency selection, historical secondary copies, reviewed per-history orphan expiry, a server-wide rule for deleted accounts with a warning email and vault recovery | Licensed identity and transfer checks |
 | Mail rules | Default addresses, global and per-mailbox filter selection, separate grants, order checks, Exim lab tests and guarded undo | Licensed feature keys, delivery behaviour and global deletion selector, additional filter types and disabled rules |
 | Databases | MySQL, MariaDB and PostgreSQL copies, reviewed replacement and undo with the previous data retained | Licensed cPanel database mappings and grants, remote servers and additional schema layouts |
 | Database users | Separate MySQL, MariaDB and PostgreSQL inventories, login creation, selected grants, restored copies, JSON export and guarded undo | Licensed UAPI behaviour, credential portability, nonstandard role and object permissions |
 | Operations | Batch jobs, persistent queue, priorities, worker limits, automatic capture and copy retries, per-job monitoring, queue wait and backup age warnings, immediate and daily email alerts, notes, provider-defined restore conditions, per-account and whole-job hooks, shared run history, recent jobs, timed and indefinite protection, retention and integrity checks | Additional notification providers and advanced permissions |
 | Two-step verification | Authenticator setup, server policy, one-use recovery codes, protected CLI and downloads, revocation and replacement-host enrolment | Licensed WHM and cPanel session behaviour, interaction with native panel MFA |
-| Privacy | Provider agreements and privacy policies, per-user acknowledgements, fresh approval after changes or server replacement, age-based activity and cleared alert cleanup, optional encryption per storage place | Verified termination-based erasure and encryption keys managed by the account user |
+| Privacy | Provider agreements and privacy policies, per-user acknowledgements, fresh approval after changes or server replacement, age-based activity and cleared alert cleanup, optional encryption per storage place, backups removed a chosen time after account termination | Erasure of keys and account records, encryption keys managed by the account user |
 | Disaster recovery | Accounts brought back on a new server from their storage place, scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs and full server rebuild |
 | Reseller access | Explicit owner links, 25 permissions, server defaults, locked denials, account overrides and revocation | Delegated administration, licensed WHM access controls and session tests |
 | Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, panel acceptance |

@@ -287,6 +287,12 @@ func (s *Service) monitorAction(q Request, uid uint32) (Result, error) {
 	return Result{Monitoring: &monitorReport{monitorView: v, Delivery: m.config, Recent: m.journal.Recent, Last: last, Sending: m.sending, Unavailable: m.unavailable, WriteFailed: m.writeFailed}}, nil
 }
 
+func (m *monitorService) address() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.config.Email
+}
+
 func (m *monitorService) signal() {
 	select {
 	case m.wake <- struct{}{}:

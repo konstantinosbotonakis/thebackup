@@ -141,6 +141,7 @@ let sessionToken = "",
   sessionTimer;
 let accounts = [],
   others = 0,
+  departed,
   active,
   state,
   tab = "",
@@ -259,12 +260,13 @@ async function load(name = active?.Name ?? lastView().account, next = tab || las
     $("nav").inert = true;
   }
   $("view").setAttribute("aria-busy", "true");
-  let list, chosen, detail, secure, unlisted;
+  let list, chosen, detail, secure, unlisted, gone;
   try {
     const summary = await api("list");
     secure = summary.SecurityEnabled;
     list = summary.Accounts || [];
     unlisted = summary.Others || 0;
+    gone = summary.Deleted;
     if (seq !== revision) return;
     chosen = list.find((a) => a.Name === name) || list[0];
     if (chosen) chosen.PrivacyEnabled = summary.PrivacyEnabled;
@@ -283,6 +285,7 @@ async function load(name = active?.Name ?? lastView().account, next = tab || las
   keepStory = false;
   accounts = list;
   others = unlisted;
+  departed = gone;
   state = detail?.State || { Recovery: detail?.Recovery };
   state.Protection = detail?.Protection;
   if (chosen) chosen.HoldApproval = detail?.HoldApproval;
@@ -366,7 +369,7 @@ function render() {
   })[tab]();
   if (
     (working() && tab !== "policy" && tab !== "plans") ||
-    (tab === "accounts" && accounts.some((a) => a.Active))
+    (tab === "accounts" && (accounts.some((a) => a.Active) || departed?.Accounts.some((d) => d.Removing)))
   ) {
     renderLater();
   }
@@ -570,8 +573,8 @@ function overview() {
   head(
     t("accounts"),
     t("accounts_with_backups", {
-      count: accounts.filter((a) => !a.Off).length,
-      all: accounts.length + others,
+      count: accounts.filter((a) => !a.Off && !a.Missing).length,
+      all: accounts.filter((a) => !a.Missing).length + others,
     }),
     ...moreMenu(
       btn(t("refresh"), () => load()),
@@ -705,30 +708,10 @@ function overview() {
                 .filter(Boolean)
                 .join(" · "),
             ),
+            ...(deletedItem(a)?.Issue ? [el("small", "bad", said(deletedItem(a).Issue))] : []),
           ),
           healthLine(a),
-          div(
-            "actions",
-            ...((a.HistoryCount || a.Missing) && (!a.Changed || a.Held)
-              ? [
-                  btn(
-                    t("histories_2"),
-                    async () => {
-                      await load(a.Name, "history");
-                      if (active?.Name === a.Name) return accountHistories();
-                    },
-                    "",
-                    "history",
-                  ),
-                ]
-              : []),
-            btn(
-              a.Held || a.Missing || a.Changed ? t("review") : t("open"),
-              () => load(a.Name, "history"),
-              "",
-              "arrow",
-            ),
-          ),
+          div("actions", ...accountActions(a)),
         ),
       );
     }
@@ -750,6 +733,7 @@ function overview() {
           chooseButton("link"),
         ),
       );
+    if (departed && filterState === "all" && !filterName) rows.append(deletedRuleRow());
     update();
   }
   query.oninput = () => {
@@ -762,6 +746,24 @@ function overview() {
   };
   draw();
   $("view").append(div("actions filters", query, filter, ...(isAdmin() ? [pick, clear, action] : [])), rows);
+}
+function accountActions(a) {
+  if (a.Missing && !a.Held && deletedItem(a)) return deletedActions(a);
+  const histories = async () => {
+    await load(a.Name, "history");
+    if (active?.Name === a.Name) return accountHistories();
+  };
+  return [
+    ...((a.HistoryCount || a.Missing) && (!a.Changed || a.Held)
+      ? [btn(t("histories_2"), histories, "", "history")]
+      : []),
+    btn(
+      a.Held || a.Missing || a.Changed ? t("review") : t("open"),
+      () => load(a.Name, "history"),
+      "",
+      "arrow",
+    ),
+  ];
 }
 function healthLine(a) {
   const [mood, text] = accountHealth(a);

@@ -4416,6 +4416,9 @@ button > svg:last-child:not(:first-child) {
     background 0.16s ease,
     border-color 0.16s ease;
 }
+.choice-cards.single {
+  grid-template-columns: minmax(0, 1fr);
+}
 .choice-card input {
   position: absolute;
   opacity: 0;
@@ -4451,6 +4454,13 @@ button > svg:last-child:not(:first-child) {
   gap: 6px;
   margin-top: 14px;
   font-weight: 600;
+}
+.health + .actions {
+  min-width: 144px;
+  justify-content: flex-end;
+}
+.deleted-side {
+  text-align: right;
 }
 .return-facts .bad {
   color: var(--bad);

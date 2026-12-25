@@ -190,7 +190,7 @@ func (r Repository) orphanPoints(ctx context.Context) ([]Point, error) {
 // Restic copies have distinct IDs. Use the original snapshot identity to
 // apply a protection across destinations, including after a mirror rebuild.
 func (p *orphanPlan) prepare(now time.Time) error {
-	if p.view.Days < 1 || p.view.Days > 36500 || len(p.stores) == 0 {
+	if p.view.Days < 0 || p.view.Days > 36500 || len(p.stores) == 0 {
 		return invalid
 	}
 	origins := map[string]string{}
@@ -275,7 +275,7 @@ func (p *orphanPlan) prepare(now time.Time) error {
 
 func (s *Service) orphanInventory(ctx context.Context, t *Tenant, id, revision string, days int) (orphanPlan, error) {
 	var p orphanPlan
-	if days < 1 || days > 36500 || !digest.MatchString(id) {
+	if days < 0 || days > 36500 || !digest.MatchString(id) {
 		return p, invalid
 	}
 	src, err := s.orphanSource(t, id)
@@ -312,4 +312,37 @@ func (s *Service) orphanInventory(ctx context.Context, t *Tenant, id, revision s
 		return p, orphanChanged
 	}
 	return p, nil
+}
+
+// reviewOrphan reads every copy while nobody else uses the account. Without
+// days, all backups are due except the protected ones.
+func (s *Service) reviewOrphan(ctx context.Context, t *Tenant, id, revision string, days int) (orphanPlan, error) {
+	if !t.beginRead(ctx, "previewOrphan") {
+		return orphanPlan{}, busy
+	}
+	defer func() { <-t.browsing }()
+	select {
+	case s.reads <- struct{}{}:
+		defer func() { <-s.reads }()
+	default:
+		return orphanPlan{}, busy
+	}
+	read, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	return s.orphanInventory(read, t, id, revision, days)
+}
+
+// schedule turns a reviewed plan into work. The worker compares the binding and
+// the inventory with a fresh reading before it removes anything.
+func (p orphanPlan) schedule(old orphanRule) orphanRule {
+	return orphanRule{orphanStatus: orphanStatus{Account: p.view.Account, ID: p.view.ID, Revision: old.Revision, Days: p.view.Days, Next: p.view.Next, State: "Scheduled", Removed: old.Removed, Checked: old.Checked}, Binding: p.source.binding, Inventory: p.inventory}
+}
+
+func orphanProblem(err error) string {
+	for _, known := range []error{orphanUnsafe, orphanChanged, orphanStorage, storagePaused, storageProtected, storageUnknown, storageMismatch, accountPresent, busy} {
+		if errors.Is(err, known) {
+			return known.Error()
+		}
+	}
+	return "The removal stopped before it finished. Check the service log."
 }

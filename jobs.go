@@ -19,6 +19,7 @@ import (
 
 type Request struct {
 	OrphanDays                                  int             `json:",omitempty"`
+	Deleted                                     *deletedRule    `json:",omitempty"`
 	PreviousMark                                *Annotation     `json:",omitempty"`
 	PinDays                                     int             `json:",omitempty"`
 	Activity                                    *activityPolicy `json:",omitempty"`
@@ -217,6 +218,7 @@ type Tenant struct {
 	previewWaiting               atomic.Bool
 }
 type Service struct {
+	deleted     deletedStore
 	newAccounts newAccountStore
 	pilot       pilotAccounts
 	orphans     orphanStore
@@ -577,7 +579,7 @@ func (t *Tenant) request(q Request, uid uint32, role string, now time.Time) erro
 			return busy
 		}
 		id, due := s.due(now)
-		if !due {
+		if !due || t.repo.missingAccount() {
 			return nil
 		}
 		var err error

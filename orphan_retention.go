@@ -17,7 +17,10 @@ const orphanFile = dataDir + "/orphan-retention"
 
 type orphanStatus struct {
 	Account, ID, Revision, State string
-	Days, Removed                int
+	Days, Removed                int       // Without days, every backup goes.
+	Kept                         int       `json:",omitempty"` // Protected backups after the last run.
+	Until                        time.Time `json:",omitzero"`  // When the next of these protections ends.
+	Problem                      string    `json:",omitempty"`
 	Next, Checked                time.Time `json:",omitzero"`
 }
 type orphanRule struct {
@@ -45,7 +48,7 @@ func (b *orphanStore) open(file string) error {
 	}
 	changed := false
 	for id, r := range b.rules {
-		if r.ID != id || !digest.MatchString(id) || !username.MatchString(r.Account) || !digest.MatchString(r.Revision) || !digest.MatchString(r.Binding) || !digest.MatchString(r.Inventory) || r.Days < 1 || r.Days > 36500 || r.Removed < 0 {
+		if r.ID != id || !digest.MatchString(id) || !username.MatchString(r.Account) || !digest.MatchString(r.Revision) || !digest.MatchString(r.Binding) || !digest.MatchString(r.Inventory) || r.Days < 0 || r.Days > 36500 || r.Removed < 0 {
 			return orphanUnavailable
 		}
 		switch r.State {
@@ -53,6 +56,7 @@ func (b *orphanStore) open(file string) error {
 			// The previous worker could have finished a forget before losing
 			// power. Reconcile from a new preview, never replay the authorization.
 			r.State, r.Next, r.Revision = "Interrupted", time.Time{}, token()
+			r.Problem = orphanProblem(nil)
 			b.rules[id] = r
 			changed = true
 		case "Scheduled":
@@ -155,7 +159,7 @@ func (s *Service) orphanAction(ctx context.Context, q Request, uid uint32) (Resu
 		return res, busy
 	}
 	if q.Action == "pauseOrphan" {
-		if rule.State != "Scheduled" {
+		if rule.State != "Scheduled" || rule.Days == 0 {
 			return res, orphanChanged
 		}
 		rule.State, rule.Next = "Paused", time.Time{}
@@ -171,42 +175,27 @@ func (s *Service) orphanAction(ctx context.Context, q Request, uid uint32) (Resu
 	if t == nil || t.repo.Directory != "" {
 		return res, denied
 	}
-	if !t.beginRead(ctx, q.Action) {
-		return res, busy
+	if q.OrphanDays < 1 {
+		return res, invalid
 	}
-	scheduled := false
-	defer func() {
-		<-t.browsing
-		if scheduled {
-			s.orphans.signal()
-		}
-	}()
-	select {
-	case s.reads <- struct{}{}:
-		defer func() { <-s.reads }()
-	default:
-		return res, busy
-	}
-	read, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
-	plan, err := s.orphanInventory(read, t, q.HistoryID, rule.Revision, q.OrphanDays)
+	plan, err := s.reviewOrphan(ctx, t, q.HistoryID, rule.Revision, q.OrphanDays)
 	if err != nil {
 		return res, err
 	}
 	if q.Action == "previewOrphan" {
 		return Result{Orphan: &plan.view}, nil
 	}
-	if read.Err() != nil || q.lease != nil && !q.lease.live(time.Now()) || q.Approval != plan.view.Approval || q.Confirmation != "EXPIRE "+q.Account+" "+q.HistoryID[:12] {
+	if ctx.Err() != nil || q.lease != nil && !q.lease.live(time.Now()) || q.Approval != plan.view.Approval || q.Confirmation != "EXPIRE "+q.Account+" "+q.HistoryID[:12] {
 		return res, orphanChanged
 	}
 	if plan.view.Next.IsZero() {
 		return res, orphanUnsafe
 	}
-	rule = orphanRule{orphanStatus: orphanStatus{Account: q.Account, ID: q.HistoryID, Revision: rule.Revision, Days: q.OrphanDays, Next: plan.view.Next, State: "Scheduled", Removed: rule.Removed, Checked: rule.Checked}, Binding: plan.source.binding, Inventory: plan.inventory}
+	rule = plan.schedule(rule)
 	if err = s.orphans.commit(&rule); err != nil {
 		return res, err
 	}
-	scheduled = true
+	s.orphans.signal()
 	return Result{OrphanRules: []orphanStatus{rule.orphanStatus}}, nil
 }
 
@@ -247,7 +236,7 @@ func (s *Service) expireOrphan(ctx context.Context, rule orphanRule) {
 		t.mu.Unlock()
 		s.signal()
 	}()
-	rule.State, rule.Next = "Running", time.Time{}
+	rule.State, rule.Next, rule.Problem = "Running", time.Time{}, ""
 	if err := s.orphans.commit(&rule); err != nil {
 		return
 	}
@@ -267,7 +256,8 @@ func (s *Service) expireOrphan(ctx context.Context, rule orphanRule) {
 		if changed {
 			rule.State = "Review"
 		}
-		log.Printf("orphan retention %s: %s, check the selected history in WHM", rule.ID, rule.State)
+		rule.Problem = orphanProblem(err)
+		log.Printf("orphan retention %s: %s, check the selected history in WHM: %v", rule.ID, rule.State, err)
 	}
 	if err = s.orphans.commit(&rule); err != nil {
 		log.Print("orphan retention receipt could not be committed")
@@ -294,6 +284,7 @@ func (s *Service) orphanLoop(ctx context.Context) {
 			s.queueMu.Unlock()
 			if !paused {
 				s.expireOrphan(ctx, rule)
+				s.deleted.signal()
 			}
 		}
 		select {

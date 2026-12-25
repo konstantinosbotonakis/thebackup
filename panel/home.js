@@ -115,7 +115,7 @@ const shortTime = (time) =>
 function accountHealth(a) {
   if (a.Held) return ["bad", t("recovery_on_hold")];
   if (a.Changed) return ["bad", t("username_reused")];
-  if (a.Missing) return ["bad", t("account_missing")];
+  if (a.Missing) return deletedHealth(a);
   if (a.Active) return ["busy", t("working_now")];
   if (a.Off) return ["none", t("backups_are_off")];
   if (a.Failed) return ["bad", t("the_last_job_needs_attention")];

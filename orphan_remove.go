@@ -28,7 +28,11 @@ func (s *Service) removeOrphans(ctx context.Context, t *Tenant, rule *orphanRule
 		if err := r.checkWrite(ctx, "forget"); err != nil {
 			return err
 		}
-		if err := r.run(ctx, r.Work, nil, "check", "--read-data"); err != nil {
+		check := []string{"check", "--read-data"}
+		if rule.Days == 0 && len(part.kept) == 0 {
+			check = check[:1] // Nothing stays, so do not read the data first.
+		}
+		if err := r.run(ctx, r.Work, nil, check...); err != nil {
 			return err
 		}
 	}
@@ -52,7 +56,8 @@ func (s *Service) removeOrphans(ctx context.Context, t *Tenant, rule *orphanRule
 	for i := len(plan.stores) - 1; i >= 0; i-- {
 		part := &plan.stores[i]
 		r := part.repo
-		if len(part.drop) == 0 {
+		// An earlier attempt may have stopped before it freed the space.
+		if len(part.drop) == 0 && rule.Days != 0 {
 			continue
 		}
 		current := part.points
@@ -126,8 +131,16 @@ func (s *Service) removeOrphans(ctx context.Context, t *Tenant, rule *orphanRule
 	if err = updated.prepare(time.Now().UTC()); err != nil {
 		return err
 	}
+	rule.Kept = 0
+	for _, part := range plan.stores {
+		rule.Kept += len(part.kept)
+	}
 	rule.Binding, rule.Inventory = next.binding, updated.inventory
 	rule.Next, rule.State = updated.view.Next, "Scheduled"
+	if rule.Days == 0 {
+		// The rule for deleted accounts decides whether there is another run.
+		rule.Until, rule.Next = rule.Next, time.Time{}
+	}
 	if rule.Next.IsZero() {
 		rule.State = "Complete"
 	}

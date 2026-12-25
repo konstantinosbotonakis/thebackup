@@ -10,9 +10,11 @@ function orphanSummary(rule) {
     el(
       "small",
       "muted",
-      rule.Days === 1
-        ? t("keep_for_day_from_each_backup", { days: rule.Days })
-        : t("keep_for_days_from_each_backup", { days: rule.Days }),
+      !rule.Days
+        ? t("every_backup_goes")
+        : rule.Days === 1
+          ? t("keep_for_day_from_each_backup", { days: rule.Days })
+          : t("keep_for_days_from_each_backup", { days: rule.Days }),
     ),
     ...(rule.Next
       ? [
@@ -32,9 +34,10 @@ function orphanSummary(rule) {
           el(
             "small",
             "bad",
-            rule.State === "Blocked"
-              ? t("account_or_storage_checks_failed_review")
-              : t("removal_may_be_incomplete_inspect_every"),
+            said(rule.Problem) ||
+              (rule.State === "Blocked"
+                ? t("account_or_storage_checks_failed_review")
+                : t("removal_may_be_incomplete_inspect_every")),
           ),
         ]
       : []),
@@ -60,7 +63,8 @@ async function orphanPolicies() {
   if (!rules.length) rows.append(el("p", "hook-help", t("no_expiry_schedules_open_account_histories")));
   for (const rule of rules) {
     const controls = div("actions");
-    if (rule.State === "Scheduled") controls.append(btn(t("pause_expiry"), () => pauseOrphan(rule)));
+    if (rule.State === "Scheduled" && rule.Days)
+      controls.append(btn(t("pause_expiry"), () => pauseOrphan(rule)));
     if (accounts.some((a) => a.Name === rule.Account))
       controls.append(
         btn(t("view_histories"), async () => {

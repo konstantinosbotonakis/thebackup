@@ -193,7 +193,7 @@ func monitorJobs(tenants map[string]*Tenant, groups []GroupJob, now time.Time) m
 		}
 	}
 	for name, t := range tenants {
-		if t.repo.Held != nil {
+		if t.repo.Held != nil || t.repo.missingAccount() {
 			continue
 		}
 		state := t.view()

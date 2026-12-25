@@ -333,5 +333,10 @@
   "Suspended in WHM. Unsuspend it first.": "Σε αναστολή στο WHM. Άρετε πρώτα την αναστολή.",
   "Needs a review first. Open the account.": "Χρειάζεται πρώτα έλεγχο. Ανοίξτε τον λογαριασμό.",
   "The hosting plan allows no more databases, and a restore needs one more. Delete a database you no longer need or ask for a higher limit, then try again.": "Το πακέτο φιλοξενίας δεν επιτρέπει άλλες βάσεις δεδομένων και η επαναφορά χρειάζεται μία ακόμη. Διαγράψτε μια βάση που δεν χρειάζεστε ή ζητήστε μεγαλύτερο όριο και δοκιμάστε ξανά.",
-  "Another program uses the second database. Close it, for example phpMyAdmin, then try again.": "Ένα άλλο πρόγραμμα χρησιμοποιεί τη δεύτερη βάση. Κλείστε το, για παράδειγμα το phpMyAdmin, και δοκιμάστε ξανά."
+  "Another program uses the second database. Close it, for example phpMyAdmin, then try again.": "Ένα άλλο πρόγραμμα χρησιμοποιεί τη δεύτερη βάση. Κλείστε το, για παράδειγμα το phpMyAdmin, και δοκιμάστε ξανά.",
+  "The list of deleted accounts changed. Open it again.": "Η λίστα των διαγραμμένων λογαριασμών άλλαξε. Ανοίξτε την ξανά.",
+  "Automatic deletion is paused for this account. Open it to allow deletion again.": "Η αυτόματη διαγραφή είναι σε παύση για αυτόν τον λογαριασμό. Ανοίξτε τον για να την επιτρέψετε ξανά.",
+  "Enter an email address for the warnings.": "Γράψτε μια διεύθυνση email για τις προειδοποιήσεις.",
+  "The rule for deleted accounts is unreadable, so nothing is deleted. Check the service log.": "Ο κανόνας για τους διαγραμμένους λογαριασμούς δεν διαβάζεται, γι' αυτό δεν διαγράφεται τίποτα. Ελέγξτε το αρχείο καταγραφής της υπηρεσίας.",
+  "The removal stopped before it finished. Check the service log.": "Η διαγραφή σταμάτησε πριν ολοκληρωθεί. Ελέγξτε το αρχείο καταγραφής της υπηρεσίας."
 }

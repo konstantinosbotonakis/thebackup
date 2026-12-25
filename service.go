@@ -37,6 +37,7 @@ type Overview struct {
 	Active, Failed          bool
 }
 type Result struct {
+	Deleted           *deletedView      `json:",omitempty"`
 	Choices           *choiceView       `json:",omitempty"`
 	Others            int               `json:",omitempty"` // cPanel accounts never switched on.
 	Protection        *protection       `json:",omitempty"`
@@ -151,6 +152,8 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 		return s.storageAction(ctx, q, uid)
 	case "accountFilters", "saveAccountFilter", "removeAccountFilter", "previewAccountFilter":
 		return s.filterAction(ctx, q, uid)
+	case "deletedAccounts", "saveDeletedRule", "keepDeleted", "releaseDeleted", "removeDeleted":
+		return s.deletedAction(ctx, q, uid)
 	case "accountChoices", "switchOn", "switchOff", "newAccountsOn", "newAccountsOff":
 		return s.chooseAction(ctx, q, uid)
 	case "clonePeers":
@@ -233,6 +236,8 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 			if names, err := groupNames(tenants, true); err == nil {
 				res.Others = len(names) - len(tenants)
 			}
+			// The window reports a rule that cannot be read.
+			res.Deleted, _ = s.deletedView(time.Now())
 		}
 		sort.Slice(res.Accounts, func(i, j int) bool { return res.Accounts[i].Name < res.Accounts[j].Name })
 		return res, nil
@@ -940,9 +945,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, accountOff, foundWrongKey, foundUnreadable, accountPackageInvalid, locationTaken, locationOverlap, locationInvalid, locationOffline, locationHost, locationLogin, locationFolder, locationBucket, locationLocal, orphanUnsafe, orphanStorage, activityInvalid, scheduleInvalid, routeUnavailable, cloneInvalid, dbSwapUnsupported, dbSwapCopyBusy, lockLifecycle, lockWindow, lockRequired, lockReview, lockInvalid, lockUnverified, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
+		case invalid, deletedPaused, deletedNoMail, accountOff, foundWrongKey, foundUnreadable, accountPackageInvalid, locationTaken, locationOverlap, locationInvalid, locationOffline, locationHost, locationLogin, locationFolder, locationBucket, locationLocal, orphanUnsafe, orphanStorage, activityInvalid, scheduleInvalid, routeUnavailable, cloneInvalid, dbSwapUnsupported, dbSwapCopyBusy, lockLifecycle, lockWindow, lockRequired, lockReview, lockInvalid, lockUnverified, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
-		case accountOn, orphanChanged, orphanUnavailable, markChanged, activityUnavailable, activityChanged, routeChanged, scheduleInUse, cloneChanged, cloneUnavailable, dbSwapBusy, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, filterChanged, filterInUse, dbUsersChanged, ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
+		case accountOn, deletedChanged, deletedUnavailable, orphanChanged, orphanUnavailable, markChanged, activityUnavailable, activityChanged, routeChanged, scheduleInUse, cloneChanged, cloneUnavailable, dbSwapBusy, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, filterChanged, filterInUse, dbUsersChanged, ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)
 		default:
 			http.Error(w, "Operation unavailable. Check the service log.", 500)
@@ -970,7 +975,7 @@ func serve(ctx context.Context, pilots []string) error {
 	if err != nil {
 		return err
 	}
-	svc := Service{newAccounts: newAccountStore{wake: make(chan struct{}, 1)}, limits: limits, vaultWake: make(chan struct{}, 1), tenants: map[string]*Tenant{}, wake: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
+	svc := Service{deleted: deletedStore{wake: make(chan struct{}, 1)}, newAccounts: newAccountStore{wake: make(chan struct{}, 1)}, limits: limits, vaultWake: make(chan struct{}, 1), tenants: map[string]*Tenant{}, wake: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
 	policy, err := loadFactors(configDir)
 	if err != nil {
 		return errors.New("invalid or unreadable two-factor policy")
@@ -1000,6 +1005,10 @@ func serve(ctx context.Context, pilots []string) error {
 	if err = svc.newAccounts.open(); err != nil {
 		svc.newAccounts.rule = nil
 		log.Printf("new accounts stay off. Their saved setting is unreadable: %v", err)
+	}
+	if err = svc.deleted.open(deletedPath); err != nil {
+		svc.deleted.unavailable = true
+		log.Printf("the rule for deleted accounts is unreadable, nothing is deleted: %v", err)
 	}
 	svc.hooks.book, err = loadHooks(configDir)
 	if err != nil {
@@ -1127,6 +1136,13 @@ func serve(ctx context.Context, pilots []string) error {
 		}
 		close(newDone)
 	}()
+	deletedDone := make(chan struct{})
+	go func() {
+		if svc.pilot == nil {
+			svc.deletedLoop(run)
+		}
+		close(deletedDone)
+	}()
 	activityDone := make(chan struct{})
 	go func() { svc.activityLoop(run); close(activityDone) }()
 	monitorDone := make(chan struct{})
@@ -1148,6 +1164,7 @@ func serve(ctx context.Context, pilots []string) error {
 	<-activityDone
 	<-orphanDone
 	<-newDone
+	<-deletedDone
 	if err != http.ErrServerClosed {
 		return err
 	}
