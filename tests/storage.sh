@@ -163,6 +163,32 @@ ctl root "$(policy archive '' active 0 0)" >/dev/null
 run sync
 inspect second|grep -q '"Points":2'
 echo 'PASS: live secondary attachment, parent restriction, primary preserved on failure and resynchronisation'
+# Two failed backups from an earlier version, one of them from today, and one of another host.
+keyid=$(perl -MJSON::PP -0777 -ne 'print decode_json($_)->{ID}' /etc/thebackup/alice.json)
+engine(){ RESTIC_PASSWORD_FILE="/etc/thebackup/$keyid.key" RESTIC_REPOSITORY=/srv/primary/alice restic "$@"; }
+saved(){ engine snapshots --json --no-lock|perl -MJSON::PP -0777 -ne 'print join " ",sort map {$_->{id}} @{decode_json($_)}'; }
+published=$(saved)
+echo 'half a backup' >/lab/left
+before_yesterday=$(perl -MPOSIX=strftime -e 'print strftime("%Y-%m-%d %H:%M:%S",gmtime(time-2*86400))')
+(cd /lab;engine backup --quiet --host "$keyid" --tag account left)
+(cd /lab;engine backup --quiet --host "$(printf 'a%.0s' {1..64})" --tag account --time "$before_yesterday" left)
+kept=$(saved)
+(cd /lab;engine backup --quiet --host "$keyid" --tag account --time "$before_yesterday" left)
+all=$(saved)
+test "$(wc -w <<<"$published $kept $all")" = 11
+mirror=$(find /srv/secondary -type f ! -path '*/locks/*'|sort|xargs sha256sum)
+ctl root "$(policy primary '' readonly 0 1)" >/dev/null
+run compact Failed
+test "$(saved)" = "$all"
+ctl root "$(policy primary '' active 0 3)" >/dev/null
+deny ctl alice '{"Action":"compact","Account":"alice"}'
+deny ctl partner '{"Action":"compact","Account":"alice"}'
+run compact
+test "$(saved)" = "$kept"
+test "$(thebackup points alice|perl -MJSON::PP -0777 -ne 'print join " ",sort map {$_->{ID}} @{decode_json($_)}')" = "$published"
+test "$mirror" = "$(find /srv/secondary -type f ! -path '*/locks/*'|sort|xargs sha256sum)"
+grep -q 'alice: removed leftovers of failed backups: 1$' /lab/service.log
+echo 'PASS: freeing up space removed one old failed backup, and kept published, fresh and foreign ones, a read-only place and the second copy'
 ctl root "$(policy sftpstore ssh active 0 2 ssh)" >/dev/null
 attach sftpstore sshcopy >/dev/null
 if test -x /rclone;then

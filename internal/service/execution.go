@@ -519,6 +519,13 @@ func (t *Tenant) execute(ctx context.Context, j *job.Job) ([]storage.Point, erro
 		if err := r.CheckWrite(ctx, "prune"); err != nil {
 			return nil, err
 		}
+		removed, err := job.RemoveLeftovers(ctx, r, t.view(), time.Now())
+		if removed > 0 {
+			log.Printf("%s: removed leftovers of failed backups: %d", r.Name, removed)
+		}
+		if err != nil {
+			return nil, err
+		}
 		if err := r.Run(ctx, r.Work, nil, "prune"); err != nil {
 			return nil, err
 		}

@@ -25,6 +25,10 @@ Where backups are saved, second copies, limits and locked S3 storage.
 | Read-only | Allows inspection and recovery without writing repository locks. Blocks new captures, normal replication, expiry and compaction. An offline rebuild can read a held account’s secondary into a fresh primary. |
 | Disabled | Stops repository access and removes the destination from enrolment choices. Files already prepared for download retain their usual expiry. |
 
+### Free up space
+
+**Free up space** removes data from the primary that no recovery point needs. It also removes what failed backups left behind, once that is older than 24 hours. Published, protected and locked recovery points stay, and so does anything TheBackup did not mark itself. Second copies receive finished backups only. The service log says how many leftovers were removed.
+
 ### Check capacity and limit new writes
 
 Only WHM administrators can measure remote usage or set limits. Opening **Storage** reads local configuration and disk usage. Remote checks run on request or before a write with an active limit.

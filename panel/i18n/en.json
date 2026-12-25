@@ -2229,7 +2229,7 @@
   "this_partial_archive_cannot_recreate_a": "This partial archive cannot recreate a complete account.",
   "this_pauses_customer_and_reseller_access": "This pauses customer and reseller access, schedules and automatic expiry for the selected accounts. You will review access before activation.",
   "this_pauses_schedules_automatic_expiry_and": "This pauses schedules, automatic expiry and access to backup history. It also removes the former reseller’s access. Recovery points stay in storage.",
-  "this_permanently_removes_data_no_longer": "This permanently removes data no longer referenced by any recovery point. It may take several hours.",
+  "this_permanently_removes_data_no_longer": "This permanently removes data that no recovery point needs, and what failed backups left behind more than a day ago. It may take several hours.",
   "this_point_stays_protected_until_you": "This point stays protected until you remove protection.",
   "this_profile_changed_review_the_destination": "This profile changed. Review the destination before saving.",
   "this_provider_has_no_lifecycle_api": "This provider has no lifecycle API. Verify manually that automatic expiry and transitions are off.",
