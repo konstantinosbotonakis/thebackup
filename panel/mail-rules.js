@@ -1,7 +1,8 @@
+// The part, the name of its permission in the service, and what it holds.
 const mailRuleKinds = [
-  ["defaultAddresses", t("defaults"), t("mail_sent_to_an_address_that")],
-  ["globalFilters", t("global"), t("filters_for_incoming_mail_across_this")],
-  ["mailboxFilters", t("mailbox"), t("filters_for_individual_mailboxes")],
+  ["defaultAddresses", "Defaults", t("mail_sent_to_an_address_that")],
+  ["globalFilters", "Global", t("filters_for_incoming_mail_across_this")],
+  ["mailboxFilters", "Mailbox", t("filters_for_individual_mailboxes")],
 ];
 
 function mailRuleChoice(point) {

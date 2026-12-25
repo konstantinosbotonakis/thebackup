@@ -7,6 +7,7 @@ import (
 	gotoken "go/token"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -161,5 +162,22 @@ func TestFieldNames(t *testing.T) {
 	}
 	if blocks < 3 {
 		t.Fatalf("the search only finds %d lists", blocks)
+	}
+}
+
+// Open the page in both languages and use it like a person would.
+func TestPage(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("Node.js is not installed")
+	}
+	pages, err := json.Marshal(map[string]string{"en": Page("n", "en"), "el": Page("n", "el")})
+	testkit.Must(t, err)
+	file := filepath.Join(t.TempDir(), "pages.json")
+	testkit.Must(t, os.WriteFile(file, pages, 0600))
+	run := exec.Command(node, "--test", "--test-reporter=spec", "page_test.mjs")
+	run.Env = append(os.Environ(), "PAGES="+file)
+	if out, err := run.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
 	}
 }
