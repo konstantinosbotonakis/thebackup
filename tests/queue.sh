@@ -153,3 +153,24 @@ a=$(submit alice backup)
 waitjob alice "$a" Completed
 test "$(points alice)" = 2
 echo 'PASS: retention preserved a queued download source and released it after completion'
+touch /tmp/block-alice
+a=$(submit alice backup)
+waitjob alice "$a" Running
+stop
+rm /tmp/block-alice
+start
+waitjob alice "$a" Interrupted 1
+echo 'PASS: a stopped service does not look like a cancelled backup'
+count(){ ctl '{"Action":"status","Account":"carol"}' | perl -MJSON::PP -0777 -ne 'print scalar grep {$_->{Action} eq "scheduled"} @{decode_json($_)->{State}{Jobs}}'; }
+ctl '{"Action":"policy","Account":"carol","Schedule":"23:30"}' >/dev/null
+stop
+test "$(stat -c %a /var/lib/thebackup/schedules-seen)" = 600
+touch -d "@$(($(date +%s)-172800))" /var/lib/thebackup/schedules-seen
+start
+for n in $(seq 100);do if test "$(count)" = 1;then break;fi;sleep .1;done
+c=$(ctl '{"Action":"status","Account":"carol"}' | get ID)
+waitjob carol "$c" Completed 1
+stop;start
+sleep 1
+test "$(count)" = 1
+echo 'PASS: a run time that passed while the service was off is made up once'
