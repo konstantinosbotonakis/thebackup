@@ -147,6 +147,8 @@ if [[ $doing = update ]];then
   mv -- "$keep.new" "$keep"
  fi
  stage || stop 'The new files could not be copied. Nothing was changed.'
+ # A lost connection right after this note would leave it behind.
+ trap '' HUP INT TERM PIPE
  echo update >"$marker"
  sync "$marker"
  attempt switch

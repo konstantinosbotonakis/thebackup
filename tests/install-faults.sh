@@ -114,16 +114,14 @@ complete "1.0.$at"
 echo "PASS: an update continues or goes back after a stop at any of $(cat /tmp/step) steps"
 
 last=$at
-for signal in HUP INT TERM;do
- # Every third step is enough, each signal starts at a different one.
- for ((at=${#signal}+last%2;;at+=3));do
-  old=$(version)
-  last=$((last+1))
-  package "1.0.$last"
-  if ! interrupted $at $signal /tmp/pkg/install.sh;then break;fi
-  complete "$(version)"
-  [[ $(version) = "$old" || $(version) = "1.0.$last" ]]
- done
+signals=(HUP INT TERM)
+for ((at=1;;at++));do
+ old=$(version)
+ last=$((last+1))
+ package "1.0.$last"
+ if ! interrupted $at ${signals[at%3]} /tmp/pkg/install.sh;then break;fi
+ complete "$(version)"
+ [[ $(version) = "$old" || $(version) = "1.0.$last" ]]
 done
 echo 'PASS: a lost connection leaves the old or the new version, never a mixture'
 
