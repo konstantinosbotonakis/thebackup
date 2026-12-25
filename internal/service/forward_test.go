@@ -132,14 +132,30 @@ func TestChangesStopBeforeTheTimeLimit(t *testing.T) {
 	p := pace{deadline: start.Add(5 * time.Minute)}
 	done := 0
 	// 32 changes of 20 seconds each do not fit in five minutes.
-	for now := start; done < 32 && p.next(now); now = now.Add(20 * time.Second) {
+	for now := start; done < 32 && p.next(true, now) == nil; now = now.Add(20 * time.Second) {
 		done++
 	}
 	if done != 13 {
 		t.Fatal("changes started", done)
 	}
 	p = pace{deadline: start.Add(5 * time.Minute)}
-	if !p.next(start) || !p.next(start.Add(time.Minute)) || p.next(start.Add(3*time.Minute)) {
+	if p.next(true, start) != nil || p.next(true, start.Add(time.Minute)) != nil || p.next(true, start.Add(3*time.Minute)) != mail.StopTime {
 		t.Fatal("the slowest change decides")
+	}
+	if (&pace{deadline: start.Add(time.Hour)}).next(false, start) != mail.StopDenied {
+		t.Fatal("no permission")
+	}
+}
+
+// The person reads why it stopped, and the finished changes are not in doubt.
+func TestStoppedChangesSayWhy(t *testing.T) {
+	seen := map[string]bool{}
+	for _, reason := range []error{mail.StopRefused, mail.StopDenied, mail.StopTime, mail.StopChanged} {
+		j := job.Job{Action: "restoreForwarders"}
+		outcome(&j, time.Now(), nil, reason)
+		if j.State != "Partial" || j.Unconfirmed || j.Problem != reason.Error() || seen[j.Problem] {
+			t.Fatal(j)
+		}
+		seen[j.Problem] = true
 	}
 }

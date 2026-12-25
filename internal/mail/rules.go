@@ -25,7 +25,6 @@ var (
 	RouteUnavailable = refuse.New(http.StatusBadRequest, "cPanel could not verify the mail rules. Check the email features, domains and mailboxes.")
 	RouteChanged     = refuse.New(http.StatusConflict, "Mail settings or ownership changed. Review the current rules again.")
 	RouteUnverified  = errors.New("The last mail rule change could not be verified. Check delivery settings in cPanel before continuing.")
-	RoutePartial     = errors.New("Only some mail rules were restored. Check Activity and review the remaining rules in cPanel.")
 	RouteRejected    = errors.New("cPanel refused the change. The reviewed mail rules are still in place.")
 )
 

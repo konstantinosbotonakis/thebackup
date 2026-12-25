@@ -236,6 +236,7 @@ echo 'PASS: Exim address and domain routing, existing recipient preserved, encry
 touch /lab/reject-sales
 ctl alice "$(restore alice "$help,$sales")" >/dev/null
 waitjob Partial
+[[ $status = *'Then cPanel refused one.'* ]]
 partial=$(jobid)
 test "$(routes help@example.test)" = support@other.test
 test "$(routes sales@example.test)" = leads@example.test

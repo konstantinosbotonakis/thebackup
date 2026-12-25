@@ -18,7 +18,17 @@ import (
 const ForwardUndoLifetime = 24 * time.Hour
 const MaxForwardChanges = 32
 
-var ForwardPartial = errors.New("only part of the selected forwarding changes was applied")
+// Stopped says why a series of changes ended before the last one. Everything
+// up to there is verified and keeps its undo.
+type Stopped struct{ error }
+
+var (
+	StopRefused = Stopped{errors.New("Some of the changes were made. Then cPanel refused one. Check the remaining ones in cPanel.")}
+	StopDenied  = Stopped{errors.New("Some of the changes were made. Then the permission or the conditions for this restore changed. Check them before you restore the rest.")}
+	StopTime    = Stopped{errors.New("Some of the changes were made. Then the time for this job was over. Start the remaining ones again.")}
+	StopChanged = Stopped{errors.New("Some of the changes were made. Then the mail settings changed or could not be read. Compare them again before you restore the rest.")}
+)
+
 var FeatureName = regexp.MustCompile("^[a-z][a-z0-9_]{0,63}$")
 
 type forwardComparison struct {

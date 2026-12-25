@@ -143,12 +143,13 @@ func (t *Tenant) restoreForwarders(ctx context.Context, j *job.Job) error {
 	deadline, _ := finish.Deadline()
 	pace := pace{deadline: deadline}
 	var applied []mail.ForwardRule
+	var stop error
 	for _, r := range changes {
 		if !mail.Allows(p.Grants, r) || !live.Domains[mail.RoutingDomain(r.From)] || live.Protected[r.From] {
 			return mail.ForwardUnverified
 		}
 		// The verified changes keep their undo when the permission or the time ends here.
-		if !mail.Allows(t.forwardAccess(j.UID, t.view()), r) || !pace.next(time.Now()) {
+		if stop = pace.next(mail.Allows(t.forwardAccess(j.UID, t.view()), r), time.Now()); stop != nil {
 			if len(applied) == 0 {
 				return refuse.Denied
 			}
@@ -165,6 +166,7 @@ func (t *Tenant) restoreForwarders(ctx context.Context, j *job.Job) error {
 			if len(applied) == 0 {
 				return mail.ForwardRejected
 			}
+			stop = mail.StopRefused
 			break
 		}
 		// cPanel reads the list that the mail server uses. If exactly this
@@ -182,11 +184,11 @@ func (t *Tenant) restoreForwarders(ctx context.Context, j *job.Job) error {
 		live = after
 	}
 	if undo {
-		if len(applied) < len(changes) {
+		if stop != nil {
 			if err = mail.SaveForwardUndo(t.repo, j.Parent, mail.ForwardHistory{After: live.Fingerprint(), Rules: changes[len(applied):]}); err != nil {
 				return mail.ForwardUnverified
 			}
-			return mail.ForwardPartial
+			return stop
 		}
 		if err = os.Remove(filepath.Join(t.repo.Work, "forwardundo-"+j.Parent)); err != nil {
 			return mail.ForwardUnverified
@@ -197,10 +199,7 @@ func (t *Tenant) restoreForwarders(ctx context.Context, j *job.Job) error {
 			return mail.ForwardUnverified
 		}
 	}
-	if len(applied) != len(changes) {
-		return mail.ForwardPartial
-	}
-	return nil
+	return stop
 }
 
 // pace ends a series of changes while there is still time to confirm the next
@@ -210,10 +209,17 @@ type pace struct {
 	longest           time.Duration
 }
 
-func (p *pace) next(now time.Time) bool {
+// next returns the reason if no other change may start.
+func (p *pace) next(allowed bool, now time.Time) error {
+	if !allowed {
+		return mail.StopDenied
+	}
 	if !p.started.IsZero() {
 		p.longest = max(p.longest, now.Sub(p.started))
 	}
 	p.started = now
-	return p.deadline.Sub(now) > 2*p.longest
+	if p.deadline.Sub(now) <= 2*p.longest {
+		return mail.StopTime
+	}
+	return nil
 }

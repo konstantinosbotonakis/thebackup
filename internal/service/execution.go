@@ -191,6 +191,7 @@ func outcome(j *job.Job, now time.Time, ctxErr, err error) {
 		return
 	}
 	j.Unconfirmed = errors.Is(err, refuse.PublicationUnknown)
+	var stopped mail.Stopped
 	switch {
 	case errors.Is(err, clone.Unconfirmed):
 		j.State = "Partial"
@@ -227,9 +228,9 @@ func outcome(j *job.Job, now time.Time, ctxErr, err error) {
 		j.State = "Partial"
 		j.Unconfirmed = true
 		j.Problem = mail.RouteUnverified.Error()
-	case errors.Is(err, mail.RoutePartial):
+	case errors.As(err, &stopped):
 		j.State = "Partial"
-		j.Problem = mail.RoutePartial.Error()
+		j.Problem = stopped.Error()
 	case errors.Is(err, mail.ForwardChanged):
 		j.State = "Conflict"
 		j.Problem = "The account or its forwarding rules changed. Review them again."
@@ -237,9 +238,6 @@ func outcome(j *job.Job, now time.Time, ctxErr, err error) {
 		j.State = "Partial"
 		j.Unconfirmed = true
 		j.Problem = "Check the live forwarders in cPanel. The last change could not be verified."
-	case errors.Is(err, mail.ForwardPartial):
-		j.State = "Partial"
-		j.Problem = "cPanel rejected a later change. Review the remaining forwarders in cPanel."
 	case errors.Is(err, mail.MailboxChanged):
 		j.State = "Conflict"
 		j.Problem = "Mailbox settings changed after review. Compare the mailboxes again."

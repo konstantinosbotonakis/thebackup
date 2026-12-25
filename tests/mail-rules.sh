@@ -281,9 +281,28 @@ ctl alice "$(request alice defaultAddresses example.test,other.test)" >/dev/null
 job Partial
 test "$(value Routes)" = 1
 test "$(value CanUndo)" = 1
+[[ $(value Problem) = *'Then cPanel refused one.'* ]]
 rm refuse-other.test
 ctl alice "$(request alice defaultAddresses example.test "$(value ID)")" >/dev/null
 job Completed
+# Set a new condition for restores while the first of two changes is being written.
+terms(){ ctl root '{"Action":"restoreConditions"}'|field "Conditions.$1"; }
+touch hold-write
+ctl alice "$(request alice defaultAddresses other.test,shop.test)" >/dev/null
+for i in $(seq 400);do if test -f handed-off;then break;fi;sleep .1;done
+ctl root "$(printf '{"Action":"saveCondition","Approval":"%s","Condition":{"Text":"Ask first."}}' "$(terms Revision)")" >/dev/null
+rm hold-write handed-off
+job Partial
+ctl root "$(printf '{"Action":"removeCondition","Approval":"%s","Condition":{"ID":"%s"}}' "$(terms Revision)" "$(terms Items.0.ID)")" >/dev/null
+test "$(value Routes)" = 1
+test -z "$(value Unconfirmed)"
+[[ $(value Problem) = *'Then the permission or the conditions'* ]]
+grep -qx 'other.test: :blackhole:' defaults
+grep -qx 'shop.test: alice' defaults
+ctl alice "$(request alice defaultAddresses other.test "$(value ID)")" >/dev/null
+job Completed
+grep -qx 'other.test: alice' defaults
+echo 'PASS: a condition set halfway stops the rest, says so, and keeps the finished change with its undo'
 touch no-ack
 ctl alice "$(request alice defaultAddresses example.test)" >/dev/null
 job Completed

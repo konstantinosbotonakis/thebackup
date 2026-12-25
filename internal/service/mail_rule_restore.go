@@ -48,8 +48,10 @@ func (t *Tenant) restoreRouting(ctx context.Context, j *job.Job) error {
 	deadline, _ := finish.Deadline()
 	pace := pace{deadline: deadline}
 	var applied []mail.Route
+	var stop error
 	for _, change := range changes {
-		if !t.liveGrant(*j) || !t.routeGranted(j.UID, k) || t.checkConditions(*j) != nil || !pace.next(time.Now()) {
+		allowed := t.liveGrant(*j) && t.routeGranted(j.UID, k) && t.checkConditions(*j) == nil
+		if stop = pace.next(allowed, time.Now()); stop != nil {
 			if len(applied) == 0 {
 				return refuse.Denied
 			}
@@ -64,6 +66,7 @@ func (t *Tenant) restoreRouting(ctx context.Context, j *job.Job) error {
 			if len(applied) == 0 {
 				return err
 			}
+			stop = mail.StopChanged
 			break
 		}
 		fn, params, err := change.Params(k, t.repo.Name, undo)
@@ -77,7 +80,7 @@ func (t *Tenant) restoreRouting(ctx context.Context, j *job.Job) error {
 		}
 		writeErr := t.repo.UAPI(finish, "Email", fn, params, nil)
 		after, readErr := mail.RouteInventory(finish, t.repo.Account, k, scopes)
-		if readErr != nil || !t.liveGrant(*j) || !t.routeGranted(j.UID, k) {
+		if readErr != nil {
 			return mail.RouteUnverified
 		}
 		now := after.Stamp(scopes)
@@ -85,7 +88,7 @@ func (t *Tenant) restoreRouting(ctx context.Context, j *job.Job) error {
 			if len(applied) == 0 {
 				return mail.RouteRejected
 			}
-			live = after
+			stop = mail.StopRefused
 			break
 		}
 		// A default address is read from the list that the mail server uses.
@@ -97,7 +100,7 @@ func (t *Tenant) restoreRouting(ctx context.Context, j *job.Job) error {
 		j.Routes = len(applied)
 		live = after
 	}
-	if undo && len(applied) == len(changes) {
+	if undo && stop == nil {
 		if os.Remove(filepath.Join(t.repo.Work, "routingundo-"+id)) != nil {
 			return mail.RouteUnverified
 		}
@@ -115,8 +118,5 @@ func (t *Tenant) restoreRouting(ctx context.Context, j *job.Job) error {
 	if t.repo.SaveUndo("routing", historyID, h) != nil {
 		return mail.RouteUnverified
 	}
-	if len(applied) != len(changes) {
-		return mail.RoutePartial
-	}
-	return nil
+	return stop
 }
