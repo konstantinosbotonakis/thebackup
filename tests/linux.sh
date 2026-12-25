@@ -17,7 +17,7 @@ all=(install-faults install-alma mail-rules deleted orphan-retention recovery-hi
  plans location bringback-refuse groups databases account-incremental panels reseller switch-mysql dns cron mail-pages
  hooks switch-mariadb choose job-hooks account-scale account-recovery history-batch postgres mail-filter object-lock
  storage-capacity pilot damaged mfa filter-library account-powerloss sftp conditions files mail-scale clone ftp-quota
- switch-postgres switch-postgres-10 activity fairness cron-alma group-scale install mail-alerts s3 history-scale root-files)
+ switch-postgres switch-postgres-10 activity fairness answers cron-alma group-scale install mail-alerts s3 history-scale root-files)
 
 # Run a program in the test image. Programs that a suite needs go into options.
 options=(--pull=never)
@@ -32,6 +32,7 @@ run(){
  case $1 in
   storage*|s3) options+=(-v "$PWD/dist/rclone:/rclone:ro");;
   object-lock) options+=(--memory=1g -v "$PWD/dist/versitygw:/vgw:ro");;
+  answers) options+=(-e TEST_ANSWERS=1 --tmpfs /etc/thebackup --tmpfs /var/lib/thebackup);;
   mail-*) options+=(--memory=768m --hostname lab.example.test --add-host lab.example.test:127.0.0.1);;
  esac
  case $1 in
@@ -63,6 +64,7 @@ run(){
   history-batch) suite hooks history-batch;;
   job-hooks) suite hooks whole;;
   linked-jobs) suite hooks linked;;
+  answers) suite go service TestAnswers;;
   root-files) for t in 'service TestVaultFileIntegrity' 'service TestHookVaultImport' 'service TestOrphanClaim' 'service TestNewsSurvivesRestart' 'service TestDamagedHistoryNeverExpires' 'storage TestStoragePolicyFile';do suite go ${t/ */} ${t/* /};done;;
   *) suite "$1";;
  esac
