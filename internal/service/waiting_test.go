@@ -29,8 +29,8 @@ func TestPagesDoNotWaitForLongChanges(t *testing.T) {
 	go func() {
 		s.accountStatus(tenant, 0, "Administrator", Result{})
 		s.monitorView(time.Now())
-		s.groupAction(t.Context(), Request{Action: "groupJobs"}, 0)
-		_, err := s.recentJobs(Request{}, 0, time.Now())
+		s.showGroups(t.Context(), nil, noInput{})
+		_, err := s.recentJobs(t.Context(), new(call), jobSearch{})
 		done <- err
 	}()
 	select {

@@ -2,6 +2,7 @@ package service
 
 import (
 	"cmp"
+	"context"
 	"slices"
 	"strings"
 	"time"
@@ -26,10 +27,13 @@ type recentPage struct {
 	Rows         []recentJob
 }
 
-func (s *Service) recentJobs(q Request, uid uint32, now time.Time) (Result, error) {
-	if uid != 0 {
-		return Result{}, refuse.Denied
-	}
+type jobSearch struct {
+	Search, Target string // Target is a group of outcomes.
+	Cursor         uint32
+}
+
+func (s *Service) recentJobs(_ context.Context, c *call, q jobSearch) (Result, error) {
+	now := c.now()
 	if utf8.RuneCountInString(q.Search) > 80 || !slices.Contains([]string{"", "attention", "completed", "cancelled"}, q.Target) {
 		return Result{}, refuse.Invalid
 	}

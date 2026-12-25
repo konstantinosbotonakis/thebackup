@@ -60,7 +60,14 @@ type newAccountStore struct {
 	problems map[string]string
 }
 
-func (q Request) start() (backupStart, error) {
+type startInput struct {
+	Destination, Approval, Schedule string
+	Encrypted                       bool
+	Calendar                        plan.Calendar
+	Retention                       plan.Retention
+}
+
+func (q startInput) start() (backupStart, error) {
 	b := backupStart{Destination: q.Destination, Approval: q.Approval, Encrypted: q.Encrypted, Schedule: q.Schedule, Calendar: q.Calendar, Retention: q.Retention}
 	return b, b.validate()
 }
@@ -96,70 +103,84 @@ func (n *newAccountStore) open() error {
 	return rule.validate()
 }
 
-func (s *Service) chooseAction(ctx context.Context, q Request, uid uint32) (Result, error) {
-	var res Result
-	if uid != 0 {
-		return res, refuse.Denied
+func (s *Service) showChoices(ctx context.Context, _ *call, _ noInput) (Result, error) {
+	profiles, err := profileApprovals()
+	if err != nil {
+		return Result{}, err
+	}
+	choices, err := s.accountChoices(ctx)
+	return Result{GroupProfiles: profiles, Choices: choices}, err
+}
+
+// profileApprovals name the storage places. The digest changes with the
+// address, so nobody chooses a place that has moved since.
+func profileApprovals() (map[string]string, error) {
+	dests, err := storage.Profiles()
+	if err != nil {
+		return nil, err
+	}
+	approvals := make(map[string]string, len(dests))
+	for label, path := range dests {
+		approvals[label] = system.ReviewDigest([]string{label, path})
+	}
+	return approvals, nil
+}
+
+func (s *Service) switchAccountOn(ctx context.Context, c *call, in startInput) (Result, error) {
+	start, err := in.start()
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{}, s.switchOn(ctx, c.account, start)
+}
+
+func (s *Service) switchAccountOff(_ context.Context, c *call, _ noInput) (Result, error) {
+	t := s.registry()[c.account]
+	if t == nil {
+		return Result{}, refuse.Missing
+	}
+	if err := t.switchOff(time.Now()); err != nil {
+		return Result{}, err
+	}
+	s.newAccounts.signal()
+	return Result{}, nil
+}
+
+func (s *Service) newAccountsOn(_ context.Context, _ *call, in startInput) (Result, error) {
+	start, err := in.start()
+	if err != nil {
+		return Result{}, err
+	}
+	profiles, err := profileApprovals()
+	if err != nil {
+		return Result{}, err
+	}
+	if approval, ok := profiles[start.Destination]; !ok || start.Approval != approval {
+		return Result{}, refuse.StorageChanged
 	}
 	n := &s.newAccounts
-	switch q.Action {
-	case "accountChoices":
-		dests, err := storage.Profiles()
-		if err != nil {
-			return res, err
-		}
-		res.GroupProfiles = make(map[string]string, len(dests))
-		for label, path := range dests {
-			res.GroupProfiles[label] = system.ReviewDigest([]string{label, path})
-		}
-		res.Choices, err = s.accountChoices(ctx)
-		return res, err
-	case "switchOn":
-		start, err := q.start()
-		if err != nil {
-			return res, err
-		}
-		return res, s.switchOn(ctx, q.Account, start)
-	case "switchOff":
-		t := s.registry()[q.Account]
-		if t == nil {
-			return res, refuse.Missing
-		}
-		if err := t.switchOff(time.Now()); err != nil {
-			return res, err
-		}
-		n.signal()
-	case "newAccountsOn":
-		start, err := q.start()
-		if err != nil {
-			return res, err
-		}
-		dests, err := storage.Profiles()
-		if err != nil {
-			return res, err
-		}
-		if path, ok := dests[start.Destination]; !ok || start.Approval != system.ReviewDigest([]string{start.Destination, path}) {
-			return res, refuse.StorageChanged
-		}
-		start.Since = time.Now().UTC()
-		n.mu.Lock()
-		defer n.mu.Unlock()
-		if n.rule != nil {
-			start.Since = n.rule.Since
-		}
-		if err = system.WriteJSON(newAccountsPath, start); err != nil {
-			return res, err
-		}
-		n.rule = &start
-	case "newAccountsOff":
-		n.mu.Lock()
-		defer n.mu.Unlock()
-		if err := os.Remove(newAccountsPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return res, err
-		}
-		n.rule, n.problems = nil, nil
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	start.Since = time.Now().UTC()
+	if n.rule != nil {
+		start.Since = n.rule.Since
 	}
-	return res, nil
+	if err = system.WriteJSON(newAccountsPath, start); err != nil {
+		return Result{}, err
+	}
+	n.rule = &start
+	return Result{}, nil
+}
+
+func (s *Service) newAccountsOff(context.Context, *call, noInput) (Result, error) {
+	n := &s.newAccounts
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if err := os.Remove(newAccountsPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return Result{}, err
+	}
+	n.rule, n.problems = nil, nil
+	return Result{}, nil
 }
 
 func (s *Service) accountChoices(ctx context.Context) (*choiceView, error) {
@@ -256,7 +277,7 @@ func (s *Service) switchOn(ctx context.Context, name string, start backupStart) 
 			return err
 		}
 		for {
-			err := s.provisionWith(ctx, Request{Account: name, Destination: start.Destination, Encrypted: start.Encrypted, Approval: start.Approval}, first)
+			err := s.provision(ctx, name, enrolment{Destination: start.Destination, Encrypted: start.Encrypted, Approval: start.Approval}, first)
 			if err == nil {
 				break
 			}

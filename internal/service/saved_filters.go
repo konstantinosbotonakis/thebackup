@@ -73,60 +73,94 @@ func impact(ctx context.Context, b groups.Book, tenants map[string]*Tenant, next
 	return v, nil
 }
 
-func (s *Service) filterAction(ctx context.Context, q Request, uid uint32) (Result, error) {
-	if uid != 0 {
-		return Result{}, refuse.Denied
+type filterInput struct {
+	SavedFilter *groups.SavedFilter
+	Approval    string
+}
+
+// prepared is the filter as it will be saved.
+func (in filterInput) prepared() (groups.SavedFilter, error) {
+	if in.SavedFilter == nil {
+		return groups.SavedFilter{}, refuse.Invalid
 	}
-	gs := &s.groups
-	b := gs.book()
-	if q.Action == "accountFilters" {
-		return Result{Filters: b.Entries()}, nil
+	item := *in.SavedFilter
+	item.Name = strings.TrimSpace(item.Name)
+	return item, item.Prepare()
+}
+
+func (s *Service) showFilters(context.Context, *call, noInput) (Result, error) {
+	return Result{Filters: s.groups.book().Entries()}, nil
+}
+
+// filterImpact compares the accounts of every job before and after an edit.
+func (s *Service) filterImpact(ctx context.Context, b, next groups.Book, item groups.SavedFilter) (groups.FilterImpact, error) {
+	select {
+	case s.reads <- struct{}{}:
+		defer func() { <-s.reads }()
+	default:
+		return groups.FilterImpact{}, refuse.Busy
 	}
-	if q.SavedFilter == nil {
-		return Result{}, refuse.Invalid
-	}
-	item := *q.SavedFilter
-	remove := q.Action == "removeAccountFilter"
-	if !remove {
-		item.Name = strings.TrimSpace(item.Name)
-		if err := item.Prepare(); err != nil {
-			return Result{}, err
-		}
-	}
-	next, err := b.EditFilter(item, remove, time.Now())
+	return impact(ctx, b, s.registry(), next, item)
+}
+
+func (s *Service) previewFilter(ctx context.Context, _ *call, in filterInput) (Result, error) {
+	item, err := in.prepared()
 	if err != nil {
 		return Result{}, err
 	}
-	if !remove && (q.Action == "previewAccountFilter" || slices.ContainsFunc(b.Jobs, func(job groups.GroupJob) bool { return job.Filter.Uses(item.ID) })) {
-		select {
-		case s.reads <- struct{}{}:
-			defer func() { <-s.reads }()
-		default:
-			return Result{}, refuse.Busy
-		}
-		v, err := impact(ctx, b, s.registry(), next, item)
+	b := s.groups.book()
+	next, err := b.EditFilter(item, false, time.Now())
+	if err != nil {
+		return Result{}, err
+	}
+	v, err := s.filterImpact(ctx, b, next, item)
+	return Result{FilterImpact: &v}, err
+}
+
+func (s *Service) saveFilter(ctx context.Context, _ *call, in filterInput) (Result, error) {
+	item, err := in.prepared()
+	if err != nil {
+		return Result{}, err
+	}
+	b := s.groups.book()
+	next, err := b.EditFilter(item, false, time.Now())
+	if err != nil {
+		return Result{}, err
+	}
+	if slices.ContainsFunc(b.Jobs, func(job groups.GroupJob) bool { return job.Filter.Uses(item.ID) }) {
+		v, err := s.filterImpact(ctx, b, next, item)
 		if err != nil {
 			return Result{}, err
 		}
-		if q.Action == "previewAccountFilter" {
-			return Result{FilterImpact: &v}, nil
-		}
-		if q.Action != "saveAccountFilter" {
-			return Result{}, refuse.Invalid
-		}
-		if len(v.Jobs) > 0 && q.Approval != v.Approval {
+		if len(v.Jobs) > 0 && in.Approval != v.Approval {
 			return Result{}, groups.FilterChanged
 		}
 	}
+	return s.publishFilter(b, item, false)
+}
+
+func (s *Service) removeFilter(_ context.Context, _ *call, in filterInput) (Result, error) {
+	if in.SavedFilter == nil {
+		return Result{}, refuse.Invalid
+	}
+	b := s.groups.book()
+	if _, err := b.EditFilter(*in.SavedFilter, true, time.Now()); err != nil {
+		return Result{}, err
+	}
+	return s.publishFilter(b, *in.SavedFilter, true)
+}
+
+// publishFilter applies the edit to the latest state. Reports and schedules
+// can advance during a preview, but nobody may have changed a definition.
+func (s *Service) publishFilter(reviewed groups.Book, item groups.SavedFilter, remove bool) (Result, error) {
+	gs := &s.groups
 	gs.mu.Lock()
 	defer gs.mu.Unlock()
-	// Reports and schedules can advance during a preview. Reapply the edit
-	// to their latest state, and reject concurrent definition changes.
 	current := gs.book()
-	if current.DefinitionVersion() != b.DefinitionVersion() {
+	if current.DefinitionVersion() != reviewed.DefinitionVersion() {
 		return Result{}, groups.FilterChanged
 	}
-	next, err = current.EditFilter(item, remove, time.Now())
+	next, err := current.EditFilter(item, remove, time.Now())
 	if err != nil {
 		return Result{}, err
 	}

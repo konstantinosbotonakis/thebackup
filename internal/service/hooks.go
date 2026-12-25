@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -78,69 +79,92 @@ func (s *Service) hookOptions() hooks.View {
 	return view
 }
 
-func hookBookChange(b hooks.Book, q Request, view hooks.View) (hooks.Book, error) {
-	if q.Approval != b.Revision {
-		return b, hooks.Changed
+type hookChange struct {
+	Approval string
+	Hook     *hooks.Definition
+}
+
+// hookEdit changes the copied list at pos, which is -1 for a new hook.
+type hookEdit func(items []hooks.Definition, pos int, h hooks.Definition) ([]hooks.Definition, error)
+
+func removeHook(items []hooks.Definition, pos int, _ hooks.Definition) ([]hooks.Definition, error) {
+	if pos < 0 {
+		return nil, refuse.Missing
 	}
-	if q.Hook == nil {
-		return b, refuse.Invalid
+	return slices.Delete(items, pos, pos+1), nil
+}
+
+func disableHook(items []hooks.Definition, pos int, _ hooks.Definition) ([]hooks.Definition, error) {
+	if pos < 0 {
+		return nil, refuse.Missing
 	}
-	h := *q.Hook
-	next := hooks.Book{Revision: system.Token(), Items: slices.Clone(b.Items)}
-	pos := slices.IndexFunc(b.Items, func(old hooks.Definition) bool { return old.ID == h.ID })
-	if pos < 0 && (h.ID != "" || q.Action != "saveHook") {
-		return b, refuse.Missing
-	}
-	switch q.Action {
-	case "removeHook":
-		next.Items = slices.Delete(next.Items, pos, pos+1)
-	case "disableHook":
-		next.Items[pos].Disabled = true
-	case "saveHook":
+	items[pos].Disabled = true
+	return items, nil
+}
+
+func saveHook(view hooks.View) hookEdit {
+	return func(items []hooks.Definition, pos int, h hooks.Definition) ([]hooks.Definition, error) {
+		if pos < 0 && h.ID != "" {
+			return nil, refuse.Missing
+		}
 		if err := view.Check(h); err != nil {
-			return b, err
+			return nil, err
 		}
 		h.Name = strings.TrimSpace(h.Name)
 		h.Fields = plan.Normalized(h.Fields)
 		if pos < 0 {
 			h.ID = system.Token()
-			next.Items = append(next.Items, h)
-		} else {
-			next.Items[pos] = h
+			return append(items, h), nil
 		}
-	default:
+		items[pos] = h
+		return items, nil
+	}
+}
+
+func (in hookChange) apply(b hooks.Book, edit hookEdit) (hooks.Book, error) {
+	if in.Approval != b.Revision {
+		return b, hooks.Changed
+	}
+	if in.Hook == nil {
 		return b, refuse.Invalid
 	}
+	pos := slices.IndexFunc(b.Items, func(old hooks.Definition) bool { return old.ID == in.Hook.ID })
+	items, err := edit(slices.Clone(b.Items), pos, *in.Hook)
+	if err != nil {
+		return b, err
+	}
+	next := hooks.Book{Revision: system.Token(), Items: items}
 	if !next.Valid() {
 		return b, hooks.Invalid
 	}
 	return next, nil
 }
 
-func (s *Service) hookAction(q Request, uid uint32) (Result, error) {
-	if uid != 0 {
-		return Result{}, refuse.Denied
-	}
+func (s *Service) showHooks(context.Context, *call, noInput) (Result, error) {
 	v := s.hookOptions()
-	if q.Action == "hooks" {
+	return Result{Hooks: &v}, nil
+}
+
+func (s *Service) changeHooks(edit func(hooks.View) hookEdit) func(context.Context, *call, hookChange) (Result, error) {
+	return func(_ context.Context, _ *call, in hookChange) (Result, error) {
+		v := s.hookOptions()
+		s.hooks.mu.Lock()
+		defer s.hooks.mu.Unlock()
+		next, err := in.apply(s.hooks.book, edit(v))
+		if err != nil {
+			return Result{}, err
+		}
+		lock, err := system.Acquire("enrol.lock")
+		if err != nil {
+			return Result{}, err
+		}
+		defer lock.Close()
+		if err = system.WriteJSON(filepath.Join(system.ConfigDir, hooks.File), next); err != nil {
+			return Result{}, err
+		}
+		s.hooks.book = next
+		delete(v.Latest, in.Hook.ID)
+		v.Book = next
 		return Result{Hooks: &v}, nil
 	}
-	s.hooks.mu.Lock()
-	defer s.hooks.mu.Unlock()
-	next, err := hookBookChange(s.hooks.book, q, v)
-	if err != nil {
-		return Result{}, err
-	}
-	lock, err := system.Acquire("enrol.lock")
-	if err != nil {
-		return Result{}, err
-	}
-	defer lock.Close()
-	if err = system.WriteJSON(filepath.Join(system.ConfigDir, hooks.File), next); err != nil {
-		return Result{}, err
-	}
-	s.hooks.book = next
-	delete(v.Latest, q.Hook.ID)
-	v.Book = next
-	return Result{Hooks: &v}, nil
 }

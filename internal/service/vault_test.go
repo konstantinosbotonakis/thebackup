@@ -56,7 +56,7 @@ func TestVaultSchedule(t *testing.T) {
 	}
 	s := Service{}
 	for _, action := range []string{"vaultBackup", "vaultStatus", "vaultSchedule"} {
-		if _, err := s.vaultAction(Request{Action: action}, 1000); err != refuse.Denied {
+		if _, err := s.dispatch(t.Context(), Request{Action: action}, 1000); err != refuse.Denied {
 			t.Fatal("non-admin vault access")
 		}
 	}

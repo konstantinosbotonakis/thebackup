@@ -13,8 +13,8 @@ import (
 
 // encryptStorage switches one repository. The configuration says "open" for
 // the whole change, so an interruption can never hide an open repository.
-func (s *Service) encryptStorage(ctx context.Context, t *Tenant, q Request) error {
-	a, err := t.currentAccount(q.Account)
+func (s *Service) encryptStorage(ctx context.Context, t *Tenant, q encryptionChange) error {
+	a, err := t.currentAccount(t.repo.Name)
 	if err != nil {
 		return err
 	}

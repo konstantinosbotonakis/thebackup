@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"thebackup/internal/hooks"
 	"thebackup/internal/mfa"
 	"thebackup/internal/refuse"
 	"thebackup/internal/system"
@@ -70,19 +71,98 @@ func (s *Service) securityRoutes(all, verified group) {
 
 // serverRoutes concern the whole server or several accounts.
 func (s *Service) serverRoutes(everybody, admin group) {
+	everybody.post("list", s.listAccounts)
+	everybody.download("fetch", s.fetch)
+	everybody.download("historyDownload", s.downloadHistory) // Refuses everybody but the administrator.
+
+	// Which accounts have backups.
+	admin.post("accountChoices", s.showChoices)
+	admin.post("switchOn", s.switchAccountOn)
+	admin.post("switchOff", s.switchAccountOff)
+	admin.post("newAccountsOn", s.newAccountsOn)
+	admin.post("newAccountsOff", s.newAccountsOff)
+	admin.post("discover", s.discover)
+	admin.post("enrol", s.enrolAccount)
+
+	// Settings of the server.
+	admin.post("queue", s.showQueue)
+	admin.post("queueLimits", s.saveLimits)
+	admin.post("recentJobs", s.recentJobs)
+	admin.post("activityRetention", s.showActivityRule)
+	admin.post("previewActivityRetention", s.previewActivityRule)
+	admin.post("saveActivityRetention", s.saveActivityRule)
+	admin.post("monitoring", s.showMonitoring)
+	admin.post("saveMonitorDelivery", s.saveMonitorDelivery)
+	admin.post("hooks", s.showHooks)
+	admin.post("saveHook", s.changeHooks(saveHook))
+	admin.post("disableHook", s.changeHooks(func(hooks.View) hookEdit { return disableHook }))
+	admin.post("removeHook", s.changeHooks(func(hooks.View) hookEdit { return removeHook }))
+	admin.post("restoreConditions", s.showConditions)
+	admin.post("saveCondition", s.changeCondition(false))
+	admin.post("removeCondition", s.changeCondition(true))
+	admin.post("vaultStatus", s.showVault)
+	admin.post("vaultSchedule", s.scheduleVault)
+	admin.post("vaultBackup", s.backupVault)
+	admin.post("resellerDefaults", s.showResellerDefaults)
+	admin.post("saveResellerDefaults", s.saveResellerDefaults)
+	admin.post("resellerPermissions", s.showReseller)
+	admin.post("saveReseller", s.saveReseller)
+	admin.post("revokeReseller", s.revokeReseller)
+
+	// Jobs for several accounts.
 	admin.post("batchBackup", s.forEach("backup", (*call).queueActive))
 	admin.post("batchCheck", s.forEach("check", (*call).queueMaintenance))
 	admin.post("planTargets", s.planTargets)
 	admin.post("copyPlan", s.copyPlan)
-	everybody.download("fetch", s.fetch)
-	everybody.download("historyDownload", s.downloadHistory) // Refuses everybody but the administrator.
-	for name, a := range legacyActions {
-		if a.who == everybodyToo {
-			everybody.post(name, s.legacy)
-		} else {
-			admin.post(name, s.legacy)
-		}
-	}
+	admin.post("groupJobs", s.showGroups)
+	admin.post("groupRuns", s.showGroupRuns)
+	admin.post("groupProfiles", s.showProfiles)
+	admin.post("saveGroup", s.saveGroup)
+	admin.post("removeGroup", s.removeGroup)
+	admin.post("previewGroup", s.previewGroup)
+	admin.post("runGroup", s.runGroup)
+	admin.post("clonePeers", s.listPeers)
+	admin.post("accountFilters", s.showFilters)
+	admin.post("previewAccountFilter", s.previewFilter)
+	admin.post("saveAccountFilter", s.saveFilter)
+	admin.post("removeAccountFilter", s.removeFilter)
+
+	// Storage places, and accounts that come back from them.
+	admin.post("storage", s.showStorage)
+	admin.post("storageCapacity", s.measureStorage)
+	admin.post("saveStorage", s.changeStorage(s.saveProfile))
+	admin.post("removeStorage", s.changeStorage(s.removeProfile))
+	admin.post("probeLocation", s.probeLocation)
+	admin.post("saveLocation", s.addLocation)
+	admin.post("removeLocation", s.forgetLocation)
+	admin.post("attachStorage", s.attachStorage)
+	admin.post("encryptStorage", s.changeEncryption)
+	admin.post("checkStorage", s.checkStorage)
+	admin.post("copyPoints", s.copyPoints)
+	admin.post("lockedSets", s.showLockedSets)
+	admin.post("findAccounts", s.listFound)
+	admin.post("readFound", s.showFound)
+	admin.post("bringBack", s.returnAccount)
+
+	// Accounts that are gone, and earlier ones with the same name.
+	admin.post("deletedAccounts", s.showDeleted)
+	admin.post("saveDeletedRule", s.saveDeletedRule)
+	admin.post("keepDeleted", s.changeDeleted(s.keepDeleted))
+	admin.post("releaseDeleted", s.changeDeleted(s.releaseDeleted))
+	admin.post("removeDeleted", s.changeDeleted(s.removeDeleted))
+	admin.post("orphanRules", s.showOrphanRules)
+	admin.post("previewOrphan", s.previewOrphan)
+	admin.post("saveOrphan", s.saveOrphan)
+	admin.post("pauseOrphan", s.pauseOrphan)
+	admin.post("histories", s.showHistories)
+	admin.post("separateHistory", s.separateHistory)
+	admin.post("selectHistory", s.selectHistory)
+	admin.post("historyPoints", s.showHistoryPoints)
+	admin.post("historyBrowse", s.browseHistory)
+	admin.post("historyCandidates", s.showCandidates)
+	admin.post("historyDates", s.showHistoryDates)
+	admin.post("holdHistories", s.assignHistories("HOLD", false))
+	admin.post("activateHistories", s.assignHistories("ACTIVATE", true))
 }
 
 // accountRoutes concern one account. Its settings and upkeep belong to the

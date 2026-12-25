@@ -17,6 +17,7 @@ import (
 	"thebackup/internal/account"
 	"thebackup/internal/hooks"
 	"thebackup/internal/job"
+	"thebackup/internal/plan"
 	"thebackup/internal/recovery"
 	"thebackup/internal/refuse"
 	"thebackup/internal/storage"
@@ -171,7 +172,78 @@ func foundPoints(ctx context.Context, r *storage.Repository) ([]storage.Point, e
 	return slices.DeleteFunc(points, func(p storage.Point) bool { return !fullPackage(p) }), nil
 }
 
-func readFound(ctx context.Context, base string, q Request) (*foundAccount, error) {
+type foundPlace struct{ Destination string }
+
+// foundIn opens a storage place that may hold accounts of a lost server.
+func foundIn(ctx context.Context, book storage.Book, name, command string, work func(ctx context.Context, base string) error) error {
+	p, ok := book.Profiles[name]
+	if !ok || p.Changed || p.Base == "" {
+		return refuse.StorageChanged
+	}
+	if err := p.Limits.Allow(command); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	return work(ctx, p.Base)
+}
+
+func (s *Service) listFound(ctx context.Context, _ *call, in foundPlace) (Result, error) {
+	book, err := storageBook()
+	if err != nil {
+		return Result{}, err
+	}
+	var res Result
+	return res, foundIn(ctx, book, in.Destination, "snapshots", func(ctx context.Context, base string) error {
+		var err error
+		res.Found, err = s.findAccounts(ctx, base)
+		return err
+	})
+}
+
+type foundFolder struct{ Destination, Path, Key string }
+
+func (s *Service) showFound(ctx context.Context, _ *call, in foundFolder) (Result, error) {
+	book, err := storageBook()
+	if err != nil {
+		return Result{}, err
+	}
+	var res Result
+	return res, foundIn(ctx, book, in.Destination, "snapshots", func(ctx context.Context, base string) error {
+		// The panel reads several accounts at once. Let them take turns.
+		select {
+		case s.reads <- struct{}{}:
+		case <-ctx.Done():
+			return refuse.Busy
+		}
+		defer func() { <-s.reads }()
+		one, err := readFound(ctx, base, in)
+		if err == nil {
+			res.Found = []foundAccount{*one}
+		}
+		return err
+	})
+}
+
+type foundReturn struct {
+	Destination, Path, ID, Key, Schedule string
+	Calendar                             plan.Calendar
+}
+
+func (s *Service) returnAccount(ctx context.Context, c *call, in foundReturn) (Result, error) {
+	book, done, err := lockedBook()
+	// Accounts come back one after another. Wait for the previous one.
+	for errors.Is(err, refuse.Busy) && system.Pause(ctx) {
+		book, done, err = lockedBook()
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	defer done()
+	return Result{}, foundIn(ctx, book, in.Destination, "key", func(ctx context.Context, base string) error { return s.bringBack(ctx, base, c.account, in) })
+}
+
+func readFound(ctx context.Context, base string, q foundFolder) (*foundAccount, error) {
 	name, ok := foundName(q.Path)
 	if !ok {
 		return nil, refuse.Invalid
@@ -217,9 +289,9 @@ func foundIdentity(ctx context.Context, r storage.Repository, point, name string
 	return a, nil
 }
 
-func (s *Service) bringBack(ctx context.Context, base string, q Request) error {
+func (s *Service) bringBack(ctx context.Context, base, wanted string, q foundReturn) error {
 	name, ok := foundName(q.Path)
-	if !ok || name != q.Account || !system.Digest.MatchString(q.ID) {
+	if !ok || name != wanted || !system.Digest.MatchString(q.ID) {
 		return refuse.Invalid
 	}
 	repo := base + "/" + q.Path

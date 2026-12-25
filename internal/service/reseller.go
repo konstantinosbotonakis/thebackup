@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"log"
 	"maps"
@@ -143,91 +144,88 @@ func (t *Tenant) invalidateDelegation() {
 	}
 }
 
-func (s *Service) resellerAction(q Request, uid uint32) (Result, error) {
-	if uid != 0 {
-		return Result{}, refuse.Denied
+func (s *Service) showResellerDefaults(context.Context, *call, noInput) (Result, error) {
+	return Result{Reseller: &access.ResellerAccess{ResellerPolicy: s.resellers.snapshot()}}, nil
+}
+
+type resellerDefaults struct {
+	Approval string
+	Rules    account.ResellerRules
+}
+
+func (s *Service) saveResellerDefaults(ctx context.Context, c *call, in resellerDefaults) (Result, error) {
+	lock, err := system.Acquire("enrol.lock")
+	if err != nil {
+		return Result{}, err
 	}
-	if q.Action == "resellerDefaults" {
-		return Result{Reseller: &access.ResellerAccess{ResellerPolicy: s.resellers.snapshot()}}, nil
+	defer lock.Close()
+	old := s.resellers.snapshot()
+	if in.Approval != old.Revision {
+		return Result{}, access.ResellerChanged
 	}
-	tenants := s.registry()
-	t := tenants[q.Account]
-	if q.Action != "saveResellerDefaults" && (t == nil || t.repo.Directory != "" || t.repo.Held != nil) {
-		return Result{}, refuse.Denied
+	if in.Rules == nil || !in.Rules.Valid(true) {
+		return Result{}, access.ResellerInvalid
 	}
-	if q.Action == "resellerPermissions" {
-		v, _ := s.reviewReseller(t)
-		return Result{Reseller: &v}, nil
+	if !maps.Equal(old.Defaults, in.Rules) {
+		next := access.ResellerPolicy{Revision: system.Token(), Defaults: maps.Clone(in.Rules)}
+		if err = system.WriteJSON(filepath.Join(system.ConfigDir, access.ResellerFile), next); err != nil {
+			return Result{}, err
+		}
+		s.resellers.current.Store(&next)
+		for _, tenant := range s.registry() {
+			if tenant.storageRepo().Reseller != nil {
+				tenant.invalidateDelegation()
+			}
+		}
+		s.signal()
+	}
+	return s.showResellerDefaults(ctx, c, noInput{})
+}
+
+// resold finds an account that can belong to a reseller.
+func (s *Service) resold(name string) (*Tenant, error) {
+	t := s.registry()[name]
+	if t == nil || t.repo.Directory != "" || t.repo.Held != nil {
+		return nil, refuse.Denied
+	}
+	return t, nil
+}
+
+func (s *Service) showReseller(_ context.Context, c *call, _ noInput) (Result, error) {
+	t, err := s.resold(c.account)
+	if err != nil {
+		return Result{}, err
+	}
+	v, _ := s.reviewReseller(t)
+	return Result{Reseller: &v}, nil
+}
+
+// changeReseller saves the reviewed account after edit, unless that has
+// nothing to change.
+func (s *Service) changeReseller(name, approval string, edit func(a *account.Account, v access.ResellerAccess, owner account.Identity) (changed bool, err error)) (Result, error) {
+	t, err := s.resold(name)
+	if err != nil {
+		return Result{}, err
 	}
 	lock, err := system.Acquire("enrol.lock")
 	if err != nil {
 		return Result{}, err
 	}
 	defer lock.Close()
-	if q.Action == "saveResellerDefaults" {
-		old := s.resellers.snapshot()
-		if q.Approval != old.Revision {
-			return Result{}, access.ResellerChanged
-		}
-		if q.Rules == nil || !q.Rules.Valid(true) {
-			return Result{}, access.ResellerInvalid
-		}
-		if !maps.Equal(old.Defaults, q.Rules) {
-			next := access.ResellerPolicy{Revision: system.Token(), Defaults: maps.Clone(q.Rules)}
-			if err = system.WriteJSON(filepath.Join(system.ConfigDir, access.ResellerFile), next); err != nil {
-				return Result{}, err
-			}
-			s.resellers.current.Store(&next)
-			for _, tenant := range tenants {
-				if tenant.storageRepo().Reseller != nil {
-					tenant.invalidateDelegation()
-				}
-			}
-			s.signal()
-		}
-		return Result{Reseller: &access.ResellerAccess{ResellerPolicy: s.resellers.snapshot()}}, nil
-	}
-	a, err := account.LoadAccount(q.Account)
+	a, err := account.LoadAccount(name)
 	if err != nil || a.ID != t.repo.ID || a.Identity != t.repo.Identity || a.Held != nil || a.ResellerVersion != t.storageRepo().ResellerVersion {
 		return Result{}, access.ResellerChanged
 	}
 	v, owner := s.reviewReseller(t)
-	if v.Approval != q.Approval {
+	if v.Approval != approval {
 		return Result{}, access.ResellerChanged
 	}
-	switch q.Action {
-	case "revokeReseller":
-		if a.Reseller == nil {
-			return Result{}, refuse.Missing
-		}
-		a.Reseller = nil
-		a.ResellerRules = nil
-	case "saveReseller":
-		if v.Owner == "" || q.Target != v.Owner || q.Rules == nil || !q.Rules.Valid(false) {
-			return Result{}, access.ResellerInvalid
-		}
-		for key := range q.Rules {
-			if v.Defaults[key] == "never" {
-				return Result{}, access.ResellerInvalid
-			}
-		}
-		rules := maps.Clone(q.Rules)
-		if v.Active {
-			// Locked exceptions are suspended, not editable. Saving a different
-			// permission must not silently erase the operator's previous choice.
-			for key, prior := range a.ResellerRules {
-				if v.Defaults[key] == "never" {
-					rules[key] = prior
-				}
-			}
-			if maps.Equal(a.ResellerRules, rules) {
-				return Result{Reseller: &v}, nil
-			}
-		}
-		a.Reseller = &owner
-		a.ResellerRules = rules
-	default:
-		return Result{}, refuse.Invalid
+	changed, err := edit(&a, v, owner)
+	if err != nil {
+		return Result{}, err
+	}
+	if !changed {
+		return Result{Reseller: &v}, nil
 	}
 	a.ResellerVersion = system.Token()
 	if !a.ValidReseller() {
@@ -241,6 +239,51 @@ func (s *Service) resellerAction(q Request, uid uint32) (Result, error) {
 	s.signal()
 	v, _ = s.reviewReseller(t)
 	return Result{Reseller: &v}, nil
+}
+
+type resellerRemoval struct{ Approval string }
+
+func (s *Service) revokeReseller(_ context.Context, c *call, in resellerRemoval) (Result, error) {
+	return s.changeReseller(c.account, in.Approval, func(a *account.Account, _ access.ResellerAccess, _ account.Identity) (bool, error) {
+		if a.Reseller == nil {
+			return false, refuse.Missing
+		}
+		a.Reseller, a.ResellerRules = nil, nil
+		return true, nil
+	})
+}
+
+type resellerChange struct {
+	Target, Approval string
+	Rules            account.ResellerRules
+}
+
+func (s *Service) saveReseller(_ context.Context, c *call, in resellerChange) (Result, error) {
+	return s.changeReseller(c.account, in.Approval, func(a *account.Account, v access.ResellerAccess, owner account.Identity) (bool, error) {
+		if v.Owner == "" || in.Target != v.Owner || in.Rules == nil || !in.Rules.Valid(false) {
+			return false, access.ResellerInvalid
+		}
+		for key := range in.Rules {
+			if v.Defaults[key] == "never" {
+				return false, access.ResellerInvalid
+			}
+		}
+		rules := maps.Clone(in.Rules)
+		if v.Active {
+			// Locked exceptions are suspended, not editable. Saving a different
+			// permission must not silently erase the operator's previous choice.
+			for key, prior := range a.ResellerRules {
+				if v.Defaults[key] == "never" {
+					rules[key] = prior
+				}
+			}
+			if maps.Equal(a.ResellerRules, rules) {
+				return false, nil
+			}
+		}
+		a.Reseller, a.ResellerRules = &owner, rules
+		return true, nil
+	})
 }
 
 // Recheck configuration on every chunk and the live cPanel ownership at

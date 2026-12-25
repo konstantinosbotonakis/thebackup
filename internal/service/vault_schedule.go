@@ -18,61 +18,69 @@ import (
 
 const vaultIncomplete = "The vault cannot be saved while the files of these accounts cannot be read: {}"
 
-func (s *Service) vaultAction(q Request, uid uint32) (Result, error) {
-	var result Result
-	if uid != 0 {
-		return result, refuse.Denied
+func (s *Service) showVault(context.Context, *call, noInput) (Result, error) {
+	cfg, err := recovery.ReadVaultSchedule()
+	cfg.Problem = s.vaultProblem()
+	if s.vaultStuck.Load() {
+		cfg.Status = "Failed"
 	}
-	var notify bool
+	return Result{Vault: &cfg.VaultStatus}, err
+}
+
+type clockTime struct{ Schedule string }
+
+func (s *Service) scheduleVault(_ context.Context, _ *call, in clockTime) (Result, error) {
+	return s.changeVault(func(v *recovery.VaultStatus) error {
+		if !recovery.ValidVaultTime(in.Schedule) {
+			return refuse.Invalid
+		}
+		v.Schedule = in.Schedule
+		return nil
+	})
+}
+
+func (s *Service) backupVault(context.Context, *call, noInput) (Result, error) {
+	return s.changeVault(func(v *recovery.VaultStatus) error {
+		v.Status = "Queued"
+		return nil
+	})
+}
+
+func (s *Service) changeVault(edit func(*recovery.VaultStatus) error) (Result, error) {
+	lock, err := system.Acquire("vault.lock")
+	if err != nil {
+		return Result{}, err
+	}
+	// The loop needs the lock too. Wake it after giving the lock back.
+	saved := false
 	defer func() {
-		if notify {
+		lock.Close()
+		if saved {
 			select {
 			case s.vaultWake <- struct{}{}:
 			default:
 			}
 		}
 	}()
-	if q.Action != "vaultStatus" {
-		lock, err := system.Acquire("vault.lock")
-		if err != nil {
-			return result, err
-		}
-		defer lock.Close()
-	}
 	cfg, err := recovery.ReadVaultSchedule()
 	if err != nil {
-		return result, err
-	}
-	result.Vault = &cfg.VaultStatus
-	defer func() { cfg.Problem = s.vaultProblem() }()
-	if q.Action == "vaultStatus" {
-		if s.vaultStuck.Load() {
-			cfg.Status = "Failed"
-		}
-		return result, nil
+		return Result{}, err
 	}
 	if !cfg.Configured {
-		return result, refuse.Missing
+		return Result{}, refuse.Missing
 	}
 	if cfg.Status == "Queued" || cfg.Status == "Running" {
-		return result, refuse.Busy
+		return Result{}, refuse.Busy
 	}
-	switch q.Action {
-	case "vaultSchedule":
-		if !recovery.ValidVaultTime(q.Schedule) {
-			return result, refuse.Invalid
-		}
-		cfg.Schedule = q.Schedule
-	case "vaultBackup":
-		cfg.Status = "Queued"
-	default:
-		return result, refuse.Invalid
+	if err = edit(&cfg.VaultStatus); err != nil {
+		return Result{}, err
 	}
 	if err = system.WriteJSON(recovery.SchedulePath, cfg); err != nil {
-		return result, err
+		return Result{}, err
 	}
-	notify = true
-	return result, nil
+	saved = true
+	cfg.Problem = s.vaultProblem()
+	return Result{Vault: &cfg.VaultStatus}, nil
 }
 
 // vaultProblem explains why no vault backup can succeed. A copy without one of

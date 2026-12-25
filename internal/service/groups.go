@@ -15,7 +15,6 @@ import (
 	"thebackup/internal/job"
 	"thebackup/internal/plan"
 	"thebackup/internal/refuse"
-	"thebackup/internal/storage"
 	"thebackup/internal/system"
 )
 
@@ -86,100 +85,122 @@ func (gs *groupStore) update(g groups.GroupJob, remove bool) error {
 	return nil
 }
 
-func (s *Service) groupAction(ctx context.Context, q Request, uid uint32) (Result, error) {
-	var res Result
-	if uid != 0 {
-		return res, refuse.Denied
-	}
-	if q.Action == "groupRuns" {
-		res.GroupRuns = s.runHistory()
-		return res, nil
-	}
-	if q.Action == "groupProfiles" {
-		dests, err := storage.Profiles()
-		if err != nil {
-			return res, err
+func (s *Service) showGroupRuns(context.Context, *call, noInput) (Result, error) {
+	return Result{GroupRuns: s.runHistory()}, nil
+}
+
+func (s *Service) showProfiles(context.Context, *call, noInput) (Result, error) {
+	profiles, err := profileApprovals()
+	return Result{GroupProfiles: profiles}, err
+}
+
+func (s *Service) showGroups(context.Context, *call, noInput) (Result, error) {
+	book := s.groups.book()
+	jobs := slices.Clone(book.Jobs)
+	for i, g := range jobs {
+		if g.Report != nil && g.Report.Time.IsZero() {
+			jobs[i].Report = nil
 		}
-		res.GroupProfiles = make(map[string]string, len(dests))
-		for name, path := range dests {
-			res.GroupProfiles[name] = system.ReviewDigest([]string{name, path})
-		}
-		return res, nil
 	}
-	if q.Action == "groupJobs" {
-		book := s.groups.book()
-		res.Groups = slices.Clone(book.Jobs)
-		for i, g := range res.Groups {
-			if g.Report != nil && g.Report.Time.IsZero() {
-				res.Groups[i].Report = nil
-			}
-		}
-		res.Filters = book.Entries()
-		return res, nil
+	return Result{Groups: jobs, Filters: book.Entries()}, nil
+}
+
+func (s *Service) listPeers(context.Context, *call, noInput) (Result, error) {
+	choices, err := clone.Choices()
+	return Result{ClonePeers: choices}, err
+}
+
+type groupInput struct {
+	Group                  *groups.GroupJob
+	Approval, Confirmation string
+}
+
+func (s *Service) saveGroup(_ context.Context, _ *call, in groupInput) (Result, error) {
+	if in.Group == nil {
+		return Result{}, refuse.Invalid
 	}
-	if q.Group == nil {
-		return res, refuse.Invalid
-	}
-	g := *q.Group
-	switch q.Action {
-	case "saveGroup", "removeGroup":
-		if q.Action == "saveGroup" && g.Clone != nil && !g.Plan.Disabled {
-			if _, err := clone.Destination(g); err != nil {
-				return res, err
-			}
-			if q.Confirmation != g.Clone.Peer {
-				return res, groups.CloneInvalid
-			}
+	if g := *in.Group; g.Clone != nil && !g.Plan.Disabled {
+		if _, err := clone.Destination(g); err != nil {
+			return Result{}, err
 		}
-		return res, s.groups.update(g, q.Action == "removeGroup")
-	case "runGroup":
+		if in.Confirmation != g.Clone.Peer {
+			return Result{}, groups.CloneInvalid
+		}
+	}
+	return Result{}, s.groups.update(*in.Group, false)
+}
+
+func (s *Service) removeGroup(_ context.Context, _ *call, in groupInput) (Result, error) {
+	if in.Group == nil {
+		return Result{}, refuse.Invalid
+	}
+	return Result{}, s.groups.update(*in.Group, true)
+}
+
+func (s *Service) previewGroup(ctx context.Context, _ *call, in groupInput) (Result, error) {
+	if in.Group == nil {
+		return Result{}, refuse.Invalid
+	}
+	g := *in.Group
+	if g.Clone != nil {
 		saved, err := groups.FindGroup(s.groups.snapshot(), g.Plan.ID)
-		if err != nil || saved.Plan.Disabled || saved.Version != g.Version {
-			return res, refuse.GroupChanged
+		if err != nil || saved.Version != g.Version || saved.Clone == nil || system.ReviewDigest(saved.Clone) != system.ReviewDigest(g.Clone) {
+			return Result{}, refuse.GroupChanged
 		}
 		g = saved
-		if g.Clone != nil && q.Confirmation != g.Clone.Peer {
-			return res, groups.CloneInvalid
-		}
-		if err := bindProfile(&g); err != nil {
-			return res, err
-		}
-	case "previewGroup":
-		if g.Clone != nil {
-			saved, err := groups.FindGroup(s.groups.snapshot(), g.Plan.ID)
-			if err != nil || saved.Version != g.Version || saved.Clone == nil || system.ReviewDigest(saved.Clone) != system.ReviewDigest(g.Clone) {
-				return res, refuse.GroupChanged
-			}
-			g = saved
-		}
-		if err := bindProfile(&g); err != nil {
-			return res, err
-		}
-		if err := g.Filter.Bind(s.groups.book().Filters); err != nil {
-			return res, err
-		}
-	default:
-		return res, refuse.Invalid
 	}
-	select {
-	case s.reads <- struct{}{}:
-		defer func() { <-s.reads }()
-	default:
-		return res, refuse.Busy
+	if err := bindProfile(&g); err != nil {
+		return Result{}, err
+	}
+	if err := g.Filter.Bind(s.groups.book().Filters); err != nil {
+		return Result{}, err
+	}
+	preview, done, err := s.groupMembers(ctx, s.registry(), g)
+	if err != nil {
+		return Result{}, err
+	}
+	defer done()
+	return Result{GroupPreview: &preview}, nil
+}
+
+func (s *Service) runGroup(ctx context.Context, _ *call, in groupInput) (Result, error) {
+	if in.Group == nil {
+		return Result{}, refuse.Invalid
+	}
+	g, err := groups.FindGroup(s.groups.snapshot(), in.Group.Plan.ID)
+	if err != nil || g.Plan.Disabled || g.Version != in.Group.Version {
+		return Result{}, refuse.GroupChanged
+	}
+	if g.Clone != nil && in.Confirmation != g.Clone.Peer {
+		return Result{}, groups.CloneInvalid
+	}
+	if err = bindProfile(&g); err != nil {
+		return Result{}, err
 	}
 	tenants := s.registry()
-	preview, err := matchAccounts(ctx, tenants, g)
+	preview, done, err := s.groupMembers(ctx, tenants, g)
 	if err != nil {
-		return res, err
+		return Result{}, err
 	}
-	if q.Action == "previewGroup" {
-		res.GroupPreview = &preview
-		return res, nil
-	}
-	if preview.Approval != q.Approval || len(preview.Members) == 0 {
-		return res, refuse.GroupChanged
+	defer done()
+	if preview.Approval != in.Approval || len(preview.Members) == 0 {
+		return Result{}, refuse.GroupChanged
 	}
 	return s.dispatchGroup(ctx, tenants, g, preview, groupStart{}, time.Now())
+}
+
+// groupMembers takes a place for reading until done is called.
+func (s *Service) groupMembers(ctx context.Context, tenants map[string]*Tenant, g groups.GroupJob) (preview groups.Preview, done func(), err error) {
+	select {
+	case s.reads <- struct{}{}:
+		done = func() { <-s.reads }
+	default:
+		return preview, nil, refuse.Busy
+	}
+	if preview, err = matchAccounts(ctx, tenants, g); err != nil {
+		done()
+	}
+	return preview, done, err
 }
 
 // Keep cPanel reads bounded and ordered. Reuse the same account metadata

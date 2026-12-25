@@ -67,7 +67,7 @@ func (s *Service) verified(r *web.Request, next web.Next) *web.Response {
 		r.AfterResponse(func() { s.factors.end(lease) })
 	}
 	res := next(r)
-	if c.lease != nil && !c.lease.Live(time.Now()) {
+	if c.ended() {
 		return c.refused(sessionEnded)
 	}
 	return res

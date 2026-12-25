@@ -6,9 +6,69 @@ import (
 	"strings"
 	"time"
 
+	"thebackup/internal/access"
 	"thebackup/internal/account"
+	"thebackup/internal/groups"
+	"thebackup/internal/hooks"
+	"thebackup/internal/job"
+	"thebackup/internal/mfa"
+	"thebackup/internal/monitor"
+	"thebackup/internal/plan"
 	"thebackup/internal/refuse"
+	"thebackup/internal/storage"
 )
+
+// Request has the fields that the tests send. Each action reads its own ones
+// from the JSON, as in the service.
+type Request struct {
+	Action, Account string `json:"-"`
+	lease           *mfa.Session
+
+	Acceptance                                                            *access.ConditionAcceptance `json:",omitempty"`
+	Activity                                                              *job.ActivityPolicy         `json:",omitempty"`
+	Agree, Enqueue, Merge, OnDemand, Overwrite, Paged, PrepareSwap        bool                        `json:",omitempty"`
+	CronRecovery, DNSRecovery, DatabaseRecovery, FTPRecovery              bool                        `json:",omitempty"`
+	Approval, Before, Confirmation, Destination, Folder, HistoryID, ID    string                      `json:",omitempty"`
+	LockSet, MessageKey, Path, PlanID, Reviewed, Schedule, Search, Target string                      `json:",omitempty"`
+	Annotation                                                            plan.Annotation             `json:",omitzero"`
+	Choices                                                               []historyChoice             `json:",omitempty"`
+	Condition                                                             *access.RestoreCondition    `json:",omitempty"`
+	Cron                                                                  *job.CronSelection          `json:",omitempty"`
+	Cursor                                                                uint32                      `json:",omitempty"`
+	DBUser                                                                *job.DBUserSelection        `json:",omitempty"`
+	Delivery                                                              *monitor.Delivery           `json:",omitempty"`
+	DNS                                                                   *job.DNSSelection           `json:",omitempty"`
+	Engine                                                                plan.DatabaseEngine         `json:",omitempty"`
+	Format                                                                plan.ArchiveFormat          `json:",omitempty"`
+	Forward                                                               *job.ForwardSelection       `json:",omitempty"`
+	FTP                                                                   *job.FTPSelection           `json:",omitempty"`
+	Group                                                                 *groups.GroupJob            `json:",omitempty"`
+	Hook                                                                  *hooks.Definition           `json:",omitempty"`
+	Mailbox                                                               *job.MailboxSelection       `json:",omitempty"`
+	Monitor                                                               plan.BackupMonitor          `json:",omitzero"`
+	Plan                                                                  *plan.BackupPlan            `json:",omitempty"`
+	Retention                                                             plan.Retention              `json:",omitzero"`
+	Routing                                                               *job.RouteSelection         `json:",omitempty"`
+	SavedFilter                                                           *groups.SavedFilter         `json:",omitempty"`
+	SSL                                                                   *job.SSLSelection           `json:",omitempty"`
+	Tags, Targets                                                         []string                    `json:",omitempty"`
+
+	SSLRecovery, MailRecovery, MailboxRecovery, MailboxRestrictions, ForwardRecovery, DomainForwardRecovery, PostgresRecovery, OriginalRestore bool                    `json:",omitempty"`
+	MySQLUsers, PostgresUsers, MySQLReplace, PostgresReplace, Encrypted, Rebind, Reseller, AcknowledgeMissingPins, AcknowledgePolicy           bool                    `json:",omitempty"`
+	AlertEmail, Key, ResellerApproval                                                                                                          string                  `json:",omitempty"`
+	LockDays, OrphanDays, PinDays                                                                                                              int                     `json:",omitempty"`
+	Calendar                                                                                                                                   plan.Calendar           `json:",omitzero"`
+	Deleted                                                                                                                                    *deletedRule            `json:",omitempty"`
+	Limits                                                                                                                                     *plan.QueueLimits       `json:",omitempty"`
+	Location                                                                                                                                   *storage.Location       `json:",omitempty"`
+	MailRules                                                                                                                                  plan.RouteFlags         `json:",omitzero"`
+	Notices                                                                                                                                    *access.ProviderNotices `json:",omitempty"`
+	PreviousMark                                                                                                                               *plan.Annotation        `json:",omitempty"`
+	Priority                                                                                                                                   plan.Priority           `json:",omitempty"`
+	Profile                                                                                                                                    *storage.Policy         `json:",omitempty"`
+	QueuePolicy                                                                                                                                plan.QueuePolicy        `json:",omitzero"`
+	Rules                                                                                                                                      account.ResellerRules   `json:",omitempty"`
+}
 
 // callFor is the request as the middleware hands it to a handler.
 func callFor(q Request, uid uint32) *call {

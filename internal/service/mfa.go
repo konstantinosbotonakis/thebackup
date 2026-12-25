@@ -85,6 +85,15 @@ func (m *mfaStore) revoke(name string) {
 	}
 }
 
+func (m *mfaStore) enabled() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.policy.Mode != "off"
+}
+
 // Remove expired tickets and unfinished setup keys even if the actor
 // never returns to the panel.
 func (m *mfaStore) expire(now time.Time) {

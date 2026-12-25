@@ -65,14 +65,14 @@ func TestHookEditorAndBinding(t *testing.T) {
 	h.Binding = system.Token()
 	h.PlanID = system.Token()
 	v := hooks.View{Programs: map[string]string{h.Script: h.SHA256}, Runner: h.Runner, Targets: []hooks.Target{{Account: "alice", Binding: h.Binding, Plans: map[string]string{h.PlanID: "Site"}}}}
-	q := Request{Action: "saveHook", Hook: &h}
-	book, err := hookBookChange((hooks.Book{}), q, v)
+	q := hookChange{Hook: &h}
+	book, err := q.apply(hooks.Book{}, saveHook(v))
 	testkit.Must(t, err)
-	if _, err = hookBookChange(book, q, v); err != hooks.Changed {
+	if _, err = q.apply(book, saveHook(v)); err != hooks.Changed {
 		t.Fatal("lost update")
 	}
 	q.Approval = book.Revision
-	if _, err = hookBookChange(book, q, v); err != hooks.Invalid {
+	if _, err = q.apply(book, saveHook(v)); err != hooks.Invalid {
 		t.Fatal("duplicate name")
 	}
 	stored := book.Items[0]
@@ -83,19 +83,18 @@ func TestHookEditorAndBinding(t *testing.T) {
 		t.Fatal("matched replacement repository")
 	}
 	v.Programs[h.Script] = system.Token()
-	if _, err = hookBookChange(book, q, v); err != hooks.Changed {
+	if _, err = q.apply(book, saveHook(v)); err != hooks.Changed {
 		t.Fatal("substituted executable")
 	}
 	v.Programs = nil
-	q.Action = "disableHook"
 	q.Hook = &hooks.Definition{ID: stored.ID}
-	disabled, err := hookBookChange(book, q, v)
+	disabled, err := q.apply(book, disableHook)
 	testkit.Must(t, err)
 	if !disabled.Items[0].Disabled || book.Items[0].Disabled {
 		t.Fatal("disable changed live reader")
 	}
-	q.Action, q.Approval = "removeHook", disabled.Revision
-	empty, err := hookBookChange(disabled, q, v)
+	q.Approval = disabled.Revision
+	empty, err := q.apply(disabled, removeHook)
 	testkit.Must(t, err)
 	if len(empty.Items) != 0 || !empty.Valid() {
 		t.Fatal("last removal")

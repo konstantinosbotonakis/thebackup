@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,30 +19,33 @@ type conditionStore struct {
 	policy access.ConditionPolicy
 }
 
-func change(p access.ConditionPolicy, q Request) (access.ConditionPolicy, error) {
-	if q.Approval != p.Revision {
+type conditionChange struct {
+	Approval  string
+	Condition *access.RestoreCondition
+}
+
+// apply returns the policy with one condition saved or removed.
+func (in conditionChange) apply(p access.ConditionPolicy, remove bool) (access.ConditionPolicy, error) {
+	if in.Approval != p.Revision {
 		return p, access.StaleConditions
 	}
-	if (q.Action != "saveCondition" && q.Action != "removeCondition") || q.Condition == nil {
+	if in.Condition == nil {
 		return p, refuse.Invalid
 	}
-	item := *q.Condition
+	item := *in.Condition
 	item.Text = strings.TrimSpace(strings.ReplaceAll(item.Text, "\r\n", "\n"))
 	next := access.ConditionPolicy{Revision: system.Token(), Items: slices.Clone(p.Items)}
 	pos := slices.IndexFunc(p.Items, func(v access.RestoreCondition) bool { return v.ID == item.ID })
 	switch {
-	case q.Action == "removeCondition":
-		if pos < 0 {
-			return p, refuse.Missing
-		}
+	case pos < 0 && (remove || item.ID != ""):
+		return p, refuse.Missing
+	case remove:
 		next.Items = slices.Delete(next.Items, pos, pos+1)
 	case item.ID == "":
 		item.ID = system.Token()
 		next.Items = append(next.Items, item)
-	case pos >= 0:
-		next.Items[pos] = item
 	default:
-		return p, refuse.Missing
+		next.Items[pos] = item
 	}
 	if !next.Valid() {
 		return p, access.InvalidCondition
@@ -63,30 +67,31 @@ func view(p access.ConditionPolicy) Result {
 	return Result{Conditions: &v}
 }
 
-func (s *conditionStore) manage(q Request, uid uint32) (Result, error) {
-	if uid != 0 {
-		return Result{}, refuse.Denied
+func (s *Service) showConditions(context.Context, *call, noInput) (Result, error) {
+	return view(s.conditions.snapshot()), nil
+}
+
+func (s *Service) changeCondition(remove bool) func(context.Context, *call, conditionChange) (Result, error) {
+	return func(_ context.Context, _ *call, in conditionChange) (Result, error) {
+		store := &s.conditions
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		next, err := in.apply(store.policy, remove)
+		if err != nil {
+			return Result{}, err
+		}
+		// Serialize config publication with the vault's hard-linked view.
+		lock, err := system.Acquire("enrol.lock")
+		if err != nil {
+			return Result{}, err
+		}
+		defer lock.Close()
+		if err = system.WriteJSON(filepath.Join(system.ConfigDir, access.ConditionsFile), next); err != nil {
+			return Result{}, err
+		}
+		store.policy = next
+		return view(next), nil
 	}
-	if q.Action == "restoreConditions" {
-		return view(s.snapshot()), nil
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	next, err := change(s.policy, q)
-	if err != nil {
-		return Result{}, err
-	}
-	// Serialize config publication with the vault's hard-linked view.
-	lock, err := system.Acquire("enrol.lock")
-	if err != nil {
-		return Result{}, err
-	}
-	defer lock.Close()
-	if err = system.WriteJSON(filepath.Join(system.ConfigDir, access.ConditionsFile), next); err != nil {
-		return Result{}, err
-	}
-	s.policy = next
-	return view(next), nil
 }
 
 func (t *Tenant) activeConditions() []access.RestoreCondition {

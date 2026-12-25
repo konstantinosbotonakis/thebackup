@@ -111,7 +111,7 @@ func TestDamagedAccountIsShown(t *testing.T) {
 	if err := s.mayEnrol("alice"); !errors.Is(err, accountDamaged) || s.mayEnrol("newshop") != nil {
 		t.Fatal(err)
 	}
-	if err := s.removeLocation(storage.Book{Profiles: map[string]storage.Profile{"nas": {Policy: storage.Policy{Name: "nas"}}}}, Request{Destination: "nas"}); err != damagedMayUseThis {
+	if err := s.removeLocation(storage.Book{Profiles: map[string]storage.Profile{"nas": {Policy: storage.Policy{Name: "nas"}}}}, locationName{Destination: "nas"}); err != damagedMayUseThis {
 		t.Fatal("a place that may still be in use can go", err)
 	}
 }

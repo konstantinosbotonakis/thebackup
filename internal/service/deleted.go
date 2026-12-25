@@ -298,114 +298,132 @@ func contactAddress(file string) string {
 	return ""
 }
 
-func (s *Service) deletedAction(ctx context.Context, q Request, uid uint32) (Result, error) {
-	if uid != 0 {
-		return Result{}, refuse.Denied
-	}
-	d := &s.deleted
-	if q.Action == "saveDeletedRule" {
-		v, err := s.deletedView(time.Now())
-		if err != nil {
-			return Result{}, err
-		}
-		if q.Deleted == nil || q.Deleted.Mode == expireDeleted && !q.Agree {
-			return Result{}, refuse.Invalid
-		}
-		if err = q.Deleted.validate(); err != nil {
-			return Result{}, err
-		}
-		if q.Reviewed != v.Revision {
-			return Result{}, deletedChanged
-		}
-		s.followDeleted(time.Now())
-		rules, err := s.orphans.snapshot()
-		if err != nil {
-			return Result{}, err
-		}
-		for name, a := range d.snapshot().Accounts {
-			if slices.Contains(q.Targets, name) && rules[a.ID].Days == 0 && rules[a.ID].State == "Running" {
-				return Result{}, refuse.Busy
-			}
-		}
-		err = d.change(func(b *deletedBook) error {
-			changed := b.deletedRule != *q.Deleted
-			b.deletedRule = *q.Deleted
-			for name, a := range b.Accounts {
-				// The page cannot show an account that nobody can read.
-				keep := slices.Contains(q.Targets, name) || a.Keep && s.damaged[name]
-				// Another rule, or an account that is no longer kept, starts
-				// with a new email and a full week.
-				if changed || a.Keep && !keep {
-					a.Warned = time.Time{}
-				}
-				a.Keep = keep
-				b.Accounts[name] = a
-			}
-			return nil
-		})
-		if err != nil {
-			return Result{}, err
-		}
-		// A removal that still waits belongs to the old rule.
-		for _, a := range d.snapshot().Accounts {
-			if err = s.stopRemoval(a.ID); err != nil && err != refuse.Busy {
-				return Result{}, err
-			}
-		}
-		d.signal()
-	} else if q.Action != "deletedAccounts" {
-		t := s.registry()[q.Account]
-		if t == nil || !t.repo.MissingAccount() || t.repo.ID != q.Approval {
-			return Result{}, deletedChanged
-		}
-		if err := s.changeDeleted(ctx, t, q); err != nil {
-			return Result{}, err
-		}
-	}
+func (s *Service) showDeleted(context.Context, *call, noInput) (Result, error) {
 	v, err := s.deletedView(time.Now())
 	return Result{Deleted: v}, err
 }
 
-func (s *Service) changeDeleted(ctx context.Context, t *Tenant, q Request) error {
-	name := t.repo.Name
-	// The account may have gone since the last look. Its removal comes later.
+type deletedRuleChange struct {
+	Deleted  *deletedRule
+	Targets  []string // Accounts whose backups stay.
+	Reviewed string
+	Agree    bool
+}
+
+func (s *Service) saveDeletedRule(ctx context.Context, c *call, in deletedRuleChange) (Result, error) {
+	d := &s.deleted
+	v, err := s.deletedView(time.Now())
+	if err != nil {
+		return Result{}, err
+	}
+	if in.Deleted == nil || in.Deleted.Mode == expireDeleted && !in.Agree {
+		return Result{}, refuse.Invalid
+	}
+	if err = in.Deleted.validate(); err != nil {
+		return Result{}, err
+	}
+	if in.Reviewed != v.Revision {
+		return Result{}, deletedChanged
+	}
 	s.followDeleted(time.Now())
-	if q.Action == "removeDeleted" {
-		if q.Confirmation != name {
-			return refuse.Invalid
-		}
-		if err := t.deletedIssue(); err != nil {
-			return err
-		}
-		rule, err := s.planRemoval(ctx, t)
-		if err != nil {
-			return err
-		}
-		return s.startRemoval(rule)
+	rules, err := s.orphans.snapshot()
+	if err != nil {
+		return Result{}, err
 	}
-	keep := q.Action == "keepDeleted"
-	if keep {
-		if err := s.stopRemoval(t.repo.ID); err != nil {
-			return err
+	for name, a := range d.snapshot().Accounts {
+		if slices.Contains(in.Targets, name) && rules[a.ID].Days == 0 && rules[a.ID].State == "Running" {
+			return Result{}, refuse.Busy
 		}
 	}
+	err = d.change(func(b *deletedBook) error {
+		changed := b.deletedRule != *in.Deleted
+		b.deletedRule = *in.Deleted
+		for name, a := range b.Accounts {
+			// The page cannot show an account that nobody can read.
+			keep := slices.Contains(in.Targets, name) || a.Keep && s.damaged[name]
+			// Another rule, or an account that is no longer kept, starts
+			// with a new email and a full week.
+			if changed || a.Keep && !keep {
+				a.Warned = time.Time{}
+			}
+			a.Keep = keep
+			b.Accounts[name] = a
+		}
+		return nil
+	})
+	if err != nil {
+		return Result{}, err
+	}
+	// A removal that still waits belongs to the old rule.
+	for _, a := range d.snapshot().Accounts {
+		if err = s.stopRemoval(a.ID); err != nil && err != refuse.Busy {
+			return Result{}, err
+		}
+	}
+	d.signal()
+	return s.showDeleted(ctx, c, noInput{})
+}
+
+type deletedChoice struct{ Approval, Confirmation string }
+
+// changeDeleted decides about one deleted account.
+func (s *Service) changeDeleted(change func(context.Context, *Tenant, deletedChoice) error) func(context.Context, *call, deletedChoice) (Result, error) {
+	return func(ctx context.Context, c *call, in deletedChoice) (Result, error) {
+		t := s.registry()[c.account]
+		if t == nil || !t.repo.MissingAccount() || t.repo.ID != in.Approval {
+			return Result{}, deletedChanged
+		}
+		// The account may have gone since the last look. Its removal comes later.
+		s.followDeleted(time.Now())
+		if err := change(ctx, t, in); err != nil {
+			return Result{}, err
+		}
+		return s.showDeleted(ctx, c, noInput{})
+	}
+}
+
+func (s *Service) removeDeleted(ctx context.Context, t *Tenant, in deletedChoice) error {
+	if in.Confirmation != t.repo.Name {
+		return refuse.Invalid
+	}
+	if err := t.deletedIssue(); err != nil {
+		return err
+	}
+	rule, err := s.planRemoval(ctx, t)
+	if err != nil {
+		return err
+	}
+	return s.startRemoval(rule)
+}
+
+func (s *Service) keepDeleted(_ context.Context, t *Tenant, _ deletedChoice) error {
+	if err := s.stopRemoval(t.repo.ID); err != nil {
+		return err
+	}
+	if err := s.markDeleted(t, true); err != nil {
+		return err
+	}
+	// One can have started between the two.
+	return s.stopRemoval(t.repo.ID)
+}
+
+func (s *Service) releaseDeleted(_ context.Context, t *Tenant, _ deletedChoice) error {
+	return s.markDeleted(t, false)
+}
+
+func (s *Service) markDeleted(t *Tenant, keep bool) error {
 	defer s.deleted.signal()
-	err := s.deleted.change(func(b *deletedBook) error {
-		a, ok := b.Accounts[name]
+	return s.deleted.change(func(b *deletedBook) error {
+		a, ok := b.Accounts[t.repo.Name]
 		if !ok || a.ID != t.repo.ID {
 			return deletedChanged
 		}
 		if a.Keep != keep {
 			a.Keep, a.Warned = keep, time.Time{}
 		}
-		b.Accounts[name] = a
+		b.Accounts[t.repo.Name] = a
 		return nil
 	})
-	if err != nil || !keep {
-		return err
-	}
-	// One can have started between the two.
-	return s.stopRemoval(t.repo.ID)
 }
 
 // stopRemoval withdraws a removal that has not started.

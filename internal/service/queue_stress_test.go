@@ -130,13 +130,13 @@ func TestQueueUnderLoad(t *testing.T) {
 						s.signal()
 					}
 				case 4:
-					_, err := s.queueAction(Request{Action: "queue"}, 0)
+					_, err := s.showQueue(t.Context(), nil, noInput{})
 					if err != nil {
 						t.Error(err)
 					}
 				case 5:
 					s.accountStatus(tenant, 0, "Administrator", Result{})
-					if _, err := s.recentJobs(Request{}, 0, time.Now()); err != nil {
+					if _, err := s.recentJobs(t.Context(), new(call), jobSearch{}); err != nil {
 						t.Error(err)
 					}
 				}

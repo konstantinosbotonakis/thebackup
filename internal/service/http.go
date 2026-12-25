@@ -67,6 +67,9 @@ type common struct {
 	LockSet    string                      // A protected version of the backups.
 }
 
+// ended means that the two-step session ran out or was closed during the work.
+func (c *call) ended() bool { return c.lease != nil && !c.lease.Live(time.Now()) }
+
 func callOf(r *web.Request) *call { return r.Value(callKey{}).(*call) }
 
 // handler answers every request on the socket. The framework finds the route

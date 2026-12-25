@@ -92,7 +92,7 @@ func TestStorageEditDuringWrite(t *testing.T) {
 	b := storage.Book{Profiles: map[string]storage.Profile{"archive": {Policy: p, Base: "/srv/approved", Type: "local", Version: "old"}}}
 	svc := Service{tenants: map[string]*Tenant{"alice": {repo: storage.Repository{Account: account.Account{Repo: "/srv/approved/alice"}}, state: job.State{Jobs: []job.Job{{State: "Running"}}}}}}
 	p.Mode = storage.Disabled
-	if err := svc.editStorage(b, Request{Profile: &p, Approval: "old"}); err != refuse.Busy {
+	if err := svc.saveProfile(b, p, profileChange{Approval: "old"}); err != refuse.Busy {
 		t.Fatal("changed policy mid-write", err)
 	}
 }

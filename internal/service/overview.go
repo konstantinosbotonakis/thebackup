@@ -31,8 +31,10 @@ type Overview struct {
 }
 
 // listAccounts shows every caller the accounts that belong to them.
-func (s *Service) listAccounts(_ context.Context, q Request, uid uint32) (Result, error) {
+func (s *Service) listAccounts(_ context.Context, c *call, _ noInput) (Result, error) {
 	var res Result
+	uid := c.uid
+	res.SecurityEnabled = s.factors.enabled()
 	res.PrivacyEnabled = uid != 0 && s.notices.snapshot().Active()
 	for _, t := range s.registry() {
 		r := t.storageRepo()

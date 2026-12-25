@@ -102,16 +102,15 @@ func (s *Service) historyDates(ctx context.Context, row historyRow) (historyRow,
 	v.Entries = slices.Clone(v.Entries)
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	t := s.registry()[row.Account]
 	for i, e := range v.Entries {
-		res, _, _, err := s.historyRead(ctx, t, Request{Action: "historyPoints", Account: row.Account, HistoryID: e.ID, Approval: v.Revision}, 0)
+		points, err := s.pointsOf(ctx, row.Account, historyPlace{HistoryID: e.ID, Approval: v.Revision})
 		if err != nil {
 			return row, err
 		}
-		v.Entries[i].Count = len(res.HistoryPoints)
+		v.Entries[i].Count = len(points)
 		v.Entries[i].Latest = time.Time{}
-		if len(res.HistoryPoints) > 0 {
-			v.Entries[i].Latest = res.HistoryPoints[0].Time
+		if len(points) > 0 {
+			v.Entries[i].Latest = points[0].Time
 		}
 	}
 	row.View = &v
@@ -165,12 +164,12 @@ func (s *Service) holdChoice(ctx context.Context, c historyChoice) (recovery.Sum
 	}
 	current := row.View.Entries[0]
 	if !current.Held || current.ID != c.ID {
-		q := Request{Action: "selectHistory", Account: c.Account, ID: c.ID, Confirmation: c.Account, Approval: c.Approval}
+		q := historySwitch{ID: c.ID, Confirmation: c.Account, Approval: c.Approval}
 		t := s.registry()[c.Account]
 		if t == nil {
 			return recovery.Summary{}, refuse.AccountChanged
 		}
-		if err := s.switchHistory(ctx, t, q); err != nil {
+		if err := s.switchHistory(ctx, t, q, false); err != nil {
 			return recovery.Summary{}, err
 		}
 	} else if current.Select != c.Approval {
@@ -205,82 +204,98 @@ func (s *Service) applyChoice(ctx context.Context, c historyChoice, activate boo
 	return row
 }
 
-func (s *Service) historyBatch(ctx context.Context, q Request, uid uint32) (Result, error) {
+// duringSession stops long work as soon as the two-step session ends.
+func (c *call) duringSession(ctx context.Context) (context.Context, context.CancelFunc, error) {
+	if c.lease == nil {
+		return ctx, func() {}, nil
+	}
+	if c.ended() {
+		return nil, nil, refuse.Denied
+	}
+	session, cancel := context.WithDeadline(ctx, c.lease.Expires)
+	go func() {
+		select {
+		case <-c.lease.Done:
+			cancel()
+		case <-session.Done():
+		}
+	}()
+	return session, cancel, nil
+}
+
+type revision struct{ Approval string }
+
+func (s *Service) showHistoryDates(ctx context.Context, c *call, in revision) (Result, error) {
+	ctx, cancel, err := c.duringSession(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	defer cancel()
+	row := s.historyCandidate(c.account)
+	if row.View == nil || row.View.Revision != in.Approval {
+		return Result{}, refuse.AccountChanged
+	}
+	verified, err := s.historyDates(ctx, row)
+	return Result{HistoryRows: []historyRow{verified}}, err
+}
+
+func (s *Service) showCandidates(_ context.Context, c *call, in accountList) (Result, error) {
+	if c.ended() {
+		return Result{}, refuse.Denied
+	}
+	if len(in.Targets) == 0 || len(in.Targets) > maxReassign {
+		return Result{}, refuse.Invalid
+	}
 	var res Result
-	if uid != 0 {
-		return res, refuse.Denied
-	}
-	if q.lease != nil {
-		if !q.lease.Live(time.Now()) {
-			return res, refuse.Denied
+	for i, name := range in.Targets {
+		if !system.Username.MatchString(name) || slices.Contains(in.Targets[:i], name) {
+			return Result{}, refuse.Invalid
 		}
-		session, cancel := context.WithDeadline(ctx, q.lease.Expires)
-		defer cancel()
-		go func() {
-			select {
-			case <-q.lease.Done:
-				cancel()
-			case <-session.Done():
-			}
-		}()
-		ctx = session
-	}
-	if q.Action == "historyDates" {
-		row := s.historyCandidate(q.Account)
-		if row.View == nil || row.View.Revision != q.Approval {
-			return res, refuse.AccountChanged
-		}
-		verified, err := s.historyDates(ctx, row)
-		if err != nil {
-			return res, err
-		}
-		res.HistoryRows = []historyRow{verified}
-		return res, nil
-	}
-	if q.Action == "historyCandidates" {
-		if len(q.Targets) == 0 || len(q.Targets) > maxReassign {
-			return res, refuse.Invalid
-		}
-		for i, name := range q.Targets {
-			if !system.Username.MatchString(name) || slices.Contains(q.Targets[:i], name) {
-				return Result{}, refuse.Invalid
-			}
-			res.HistoryRows = append(res.HistoryRows, s.historyCandidate(name))
-		}
-		return res, nil
-	}
-	activate := q.Action == "activateHistories"
-	verb := "HOLD "
-	if activate {
-		verb = "ACTIVATE "
-	} else if q.Action != "holdHistories" {
-		return res, refuse.Invalid
-	}
-	if len(q.Choices) == 0 || len(q.Choices) > maxReassign || q.Confirmation != verb+strconv.Itoa(len(q.Choices)) {
-		return res, refuse.Invalid
-	}
-	seen := map[string]bool{}
-	for _, c := range q.Choices {
-		if !system.Username.MatchString(c.Account) || !system.Digest.MatchString(c.ID) || seen[c.Account] || c.Approval == "" {
-			return res, refuse.Invalid
-		}
-		seen[c.Account] = true
-	}
-	// Preflight the complete selection before any change, then repeat each
-	// check at its turn. A later interruption leaves each binding independent.
-	for _, c := range q.Choices {
-		if err := s.checkChoice(c, activate); err != nil {
-			return res, err
-		}
-	}
-	for _, c := range q.Choices {
-		if ctx.Err() != nil {
-			return Result{}, ctx.Err()
-		}
-		if q.lease != nil && !q.lease.Live(time.Now()) {
-			return Result{}, refuse.Denied
-		}
-		res.HistoryRows = append(res.HistoryRows, s.applyChoice(ctx, c, activate))
+		res.HistoryRows = append(res.HistoryRows, s.historyCandidate(name))
 	}
 	return res, nil
+}
+
+type historyChoices struct {
+	Choices      []historyChoice
+	Confirmation string
+}
+
+// assignHistories puts the chosen histories on hold, or activates them.
+func (s *Service) assignHistories(verb string, activate bool) func(context.Context, *call, historyChoices) (Result, error) {
+	return func(ctx context.Context, c *call, in historyChoices) (Result, error) {
+		ctx, cancel, err := c.duringSession(ctx)
+		if err != nil {
+			return Result{}, err
+		}
+		defer cancel()
+		if len(in.Choices) == 0 || len(in.Choices) > maxReassign || in.Confirmation != verb+" "+strconv.Itoa(len(in.Choices)) {
+			return Result{}, refuse.Invalid
+		}
+		seen := map[string]bool{}
+		for _, choice := range in.Choices {
+			if !system.Username.MatchString(choice.Account) || !system.Digest.MatchString(choice.ID) || seen[choice.Account] || choice.Approval == "" {
+				return Result{}, refuse.Invalid
+			}
+			seen[choice.Account] = true
+		}
+		// Preflight the complete selection before any change, then repeat each
+		// check at its turn. A later interruption leaves each binding independent.
+		for _, choice := range in.Choices {
+			if err := s.checkChoice(choice, activate); err != nil {
+				return Result{}, err
+			}
+		}
+		var res Result
+		for _, choice := range in.Choices {
+			if ctx.Err() != nil {
+				return Result{}, ctx.Err()
+			}
+			if c.ended() {
+				return Result{}, refuse.Denied
+			}
+			res.HistoryRows = append(res.HistoryRows, s.applyChoice(ctx, choice, activate))
+		}
+		return res, nil
+	}
 }

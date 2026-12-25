@@ -11,6 +11,47 @@ import (
 	"thebackup/internal/system"
 )
 
+type locationInput struct{ Location *storage.Location }
+
+// probeLocation tries a new address without saving it.
+func (s *Service) probeLocation(ctx context.Context, _ *call, in locationInput) (Result, error) {
+	_, done, err := lockedBook()
+	if err != nil {
+		return Result{}, err
+	}
+	defer done()
+	if in.Location == nil {
+		return Result{}, refuse.Invalid
+	}
+	check, err := in.Location.Probe(ctx)
+	return Result{LocationCheck: check}, err
+}
+
+func (s *Service) addLocation(ctx context.Context, _ *call, in locationInput) (Result, error) {
+	book, done, err := lockedBook()
+	if err != nil {
+		return Result{}, err
+	}
+	defer done()
+	if in.Location == nil {
+		return Result{}, refuse.Invalid
+	}
+	return Result{}, s.saveLocation(ctx, book, *in.Location)
+}
+
+type locationName struct{ Destination, Approval string }
+
+func (s *Service) forgetLocation(_ context.Context, _ *call, in locationName) (Result, error) {
+	book, done, err := lockedBook()
+	if err != nil {
+		return Result{}, err
+	}
+	defer done()
+	s.queueMu.Lock()
+	defer s.queueMu.Unlock()
+	return Result{}, s.removeLocation(book, in)
+}
+
 func (s *Service) saveLocation(ctx context.Context, book storage.Book, l storage.Location) error {
 	if !system.Username.MatchString(l.Name) || l.Name == "local" {
 		return refuse.Invalid
@@ -74,7 +115,7 @@ func (s *Service) saveLocation(ctx context.Context, book storage.Book, l storage
 }
 
 // removeLocation forgets an unused address. Stored data stays in place.
-func (s *Service) removeLocation(book storage.Book, q Request) error {
+func (s *Service) removeLocation(book storage.Book, q locationName) error {
 	p, ok := book.Profiles[q.Destination]
 	if !ok || p.Root != "" || p.Name == "local" || q.Approval != p.Version {
 		return refuse.StorageChanged

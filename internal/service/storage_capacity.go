@@ -6,12 +6,13 @@ import (
 
 	"thebackup/internal/refuse"
 	"thebackup/internal/storage"
-	"thebackup/internal/system"
 )
+
+type measurement struct{ Destination, Target, Approval string }
 
 // Destinations are measured through their configured SSH alias. Object
 // listings always use one enrolled repository's prefix and credentials.
-func (s *Service) measurementTarget(book storage.Book, q Request) (storage.Repository, storage.Limits, int, error) {
+func (s *Service) measurementTarget(book storage.Book, name string, q measurement) (storage.Repository, storage.Limits, int, error) {
 	var r storage.Repository
 	var l storage.Limits
 	if q.Destination != "" {
@@ -27,7 +28,7 @@ func (s *Service) measurementTarget(book storage.Book, q Request) (storage.Repos
 		}
 		return r, l, parents, l.Allow("ls")
 	}
-	t := s.registry()[q.Account]
+	t := s.registry()[name]
 	if t == nil || t.repo.Held != nil {
 		return r, l, 0, refuse.Denied
 	}
@@ -46,8 +47,13 @@ func (s *Service) measurementTarget(book storage.Book, q Request) (storage.Repos
 	}
 	return r, l, 0, l.Allow("ls")
 }
-func (s *Service) measureStorage(ctx context.Context, book storage.Book, q Request) (Result, error) {
-	r, l, parents, err := s.measurementTarget(book, q)
+
+func (s *Service) measureStorage(ctx context.Context, c *call, q measurement) (Result, error) {
+	book, err := storageBook()
+	if err != nil {
+		return Result{}, err
+	}
+	r, l, parents, err := s.measurementTarget(book, c.account, q)
 	if err != nil {
 		return Result{}, err
 	}
@@ -61,11 +67,11 @@ func (s *Service) measureStorage(ctx context.Context, book storage.Book, q Reque
 	if err != nil || storage.Backend(r.Repo) == "s3" && m.Objects == 0 {
 		return Result{}, storage.CapacityUnavailable
 	}
-	current, err := storage.At(system.ConfigDir)
+	current, err := storageBook()
 	if err != nil {
-		return Result{}, refuse.StorageUnknown
+		return Result{}, err
 	}
-	if _, _, _, err = s.measurementTarget(current, q); err != nil {
+	if _, _, _, err = s.measurementTarget(current, c.account, q); err != nil {
 		return Result{}, err
 	}
 	m.Checked = time.Now()

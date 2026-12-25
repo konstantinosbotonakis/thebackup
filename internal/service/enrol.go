@@ -35,7 +35,7 @@ func (s *Service) registry() map[string]*Tenant {
 	return s.tenants
 }
 
-func (s *Service) discover() (Result, error) {
+func (s *Service) discover(context.Context, *call, noInput) (Result, error) {
 	var res Result
 	dests, err := storage.Profiles()
 	if err != nil {
@@ -117,12 +117,18 @@ func (s *Service) usesAddress(repo string) bool {
 	return false
 }
 
-func (s *Service) provision(ctx context.Context, q Request) error {
-	return s.provisionWith(ctx, q, job.State{})
+type enrolment struct {
+	Destination, Approval, ResellerApproval string
+	Reseller, Encrypted                     bool
 }
 
-func (s *Service) provisionWith(ctx context.Context, q Request, first job.State) error {
-	if !system.Username.MatchString(q.Account) {
+func (s *Service) enrolAccount(ctx context.Context, c *call, in enrolment) (Result, error) {
+	return Result{}, s.provision(ctx, c.account, in, job.State{})
+}
+
+// provision switches an account on with its first settings and jobs.
+func (s *Service) provision(ctx context.Context, name string, q enrolment, first job.State) error {
+	if !system.Username.MatchString(name) {
 		return refuse.Invalid
 	}
 	lock, err := system.Acquire("enrol.lock")
@@ -130,10 +136,10 @@ func (s *Service) provisionWith(ctx context.Context, q Request, first job.State)
 		return err
 	}
 	defer lock.Close()
-	if s.registry()[q.Account] != nil {
+	if s.registry()[name] != nil {
 		return refuse.Busy
 	}
-	if err = s.mayEnrol(q.Account); err != nil {
+	if err = s.mayEnrol(name); err != nil {
 		return err
 	}
 	dests, err := storage.Profiles()
@@ -147,7 +153,7 @@ func (s *Service) provisionWith(ctx context.Context, q Request, first job.State)
 	if q.Approval != "" && q.Approval != system.ReviewDigest([]string{q.Destination, base}) {
 		return refuse.StorageChanged
 	}
-	a, err := enrollment(q.Account, strings.TrimSuffix(base, "/")+"/"+q.Account, q.Reseller)
+	a, err := enrollment(name, strings.TrimSuffix(base, "/")+"/"+name, q.Reseller)
 	if err != nil {
 		return err
 	}
@@ -184,7 +190,7 @@ func (s *Service) provisionWith(ctx context.Context, q Request, first job.State)
 	if err != nil {
 		return err
 	}
-	return s.reloadTenant(q.Account)
+	return s.reloadTenant(name)
 }
 
 // Startup, enrolment and vault activation must attach the same server policies.

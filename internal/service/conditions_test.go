@@ -25,7 +25,7 @@ func testConditions(t *testing.T) access.ConditionPolicy {
 	var p access.ConditionPolicy
 	for i, text := range []string{"I checked the destination.", "Unpublished text", "Επιβεβαιώνω την επιλογή μου."} {
 		var err error
-		p, err = change(p, Request{Action: "saveCondition", Approval: p.Revision, Condition: &access.RestoreCondition{Text: text, Disabled: i == 1}})
+		p, err = conditionChange{Approval: p.Revision, Condition: &access.RestoreCondition{Text: text, Disabled: i == 1}}.apply(p, false)
 		testkit.Must(t, err)
 	}
 	return p
@@ -35,28 +35,28 @@ func TestConditionsEditor(t *testing.T) {
 	p := testConditions(t)
 	item := p.Items[0]
 	item.Text = " Revised\r\ntext. "
-	q := Request{Action: "saveCondition", Approval: p.Revision, Condition: &item}
-	next, err := change(p, q)
+	q := conditionChange{Approval: p.Revision, Condition: &item}
+	next, err := q.apply(p, false)
 	testkit.Must(t, err)
 	if next.Revision == p.Revision || next.Items[0].ID != item.ID || next.Items[0].Text != "Revised\ntext." || p.Items[0].Text == next.Items[0].Text {
 		t.Fatal("invalid edit")
 	}
-	if _, err = change(next, q); err != access.StaleConditions {
+	if _, err = q.apply(next, false); err != access.StaleConditions {
 		t.Fatal("accepted stale edit")
 	}
 	for _, bad := range []string{"", "  ", "\t", "a\x00b", "a\rb", "a\u202eb", strings.Repeat("x", 1001), strings.ToUpper(p.Items[1].Text)} {
 		item.Text = bad
-		if _, err = change(p, q); err != access.InvalidCondition {
+		if _, err = q.apply(p, false); err != access.InvalidCondition {
 			t.Fatal("accepted invalid condition")
 		}
 	}
 	item.ID = system.Token()
-	if _, err = change(p, q); err != refuse.Missing {
+	if _, err = q.apply(p, false); err != refuse.Missing {
 		t.Fatal("edited unknown id")
 	}
 	for len(p.Items) > 0 {
 		prior := len(p.Items)
-		p, err = change(p, Request{Action: "removeCondition", Approval: p.Revision, Condition: &p.Items[0]})
+		p, err = conditionChange{Approval: p.Revision, Condition: &p.Items[0]}.apply(p, true)
 		testkit.Must(t, err)
 		if !p.Valid() || len(p.Items) != prior-1 {
 			t.Fatal("invalid delete")

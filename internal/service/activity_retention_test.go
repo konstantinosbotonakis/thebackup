@@ -177,13 +177,13 @@ func TestRecentJobs(t *testing.T) {
 		}
 	}
 	b.state.Jobs = append(b.state.Jobs, job.Job{ID: system.Token(), State: "Cancelled", Finished: now.Add(-12 * time.Hour)}, job.Job{State: "Running"}, job.Job{State: "Completed", Finished: now, Hooks: []job.HookReport{{When: "after", Status: "Waiting"}}})
-	get := func(q Request) *recentPage {
-		r, err := svc.recentJobs(q, 0, now)
+	get := func(q jobSearch) *recentPage {
+		r, err := svc.recentJobs(t.Context(), &call{at: now}, q)
 		testkit.Must(t, err)
 		return r.RecentJobs
 	}
-	first := get(Request{})
-	second := get(Request{Cursor: first.Next})
+	first := get(jobSearch{})
+	second := get(jobSearch{Cursor: first.Next})
 	if first.Total != 75 || first.Next != 50 || len(second.Rows) != 25 || second.Next != 0 || first.Rows[0].Account != "alice" {
 		t.Fatal("bad pages")
 	}
@@ -196,15 +196,15 @@ func TestRecentJobs(t *testing.T) {
 	}
 	data, err := json.Marshal(first)
 	testkit.Must(t, err)
-	if strings.Contains(string(data), "private") || get(Request{Target: "attention"}).Total != 1 || get(Request{Search: "BOB"}).Total != 37 || get(Request{Search: "night"}).Total != 75 {
+	if strings.Contains(string(data), "private") || get(jobSearch{Target: "attention"}).Total != 1 || get(jobSearch{Search: "BOB"}).Total != 37 || get(jobSearch{Search: "night"}).Total != 75 {
 		t.Fatal("filter or output")
 	}
 	b.state.Jobs[0].PlanName = strings.Repeat("α", 80)
-	if get(Request{Search: strings.Repeat("Α", 80)}).Total != 1 {
+	if get(jobSearch{Search: strings.Repeat("Α", 80)}).Total != 1 {
 		t.Fatal("valid non-ASCII job name was rejected")
 	}
 	svc.activity.policy.QueueHours = 0
-	if get(Request{Target: "cancelled"}).Total != 1 {
+	if get(jobSearch{Target: "cancelled"}).Total != 1 {
 		t.Fatal("zero hour filter hid history")
 	}
 }
@@ -225,7 +225,7 @@ func TestActivityScale(t *testing.T) {
 	}
 	for run := 1; run <= 3; run++ {
 		start := time.Now()
-		page, err := s.recentJobs(Request{}, 0, now)
+		page, err := s.recentJobs(t.Context(), &call{at: now}, jobSearch{})
 		testkit.Must(t, err)
 		read := time.Since(start)
 		if page.RecentJobs.Total != 100000 || len(page.RecentJobs.Rows) != 50 {

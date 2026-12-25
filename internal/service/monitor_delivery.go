@@ -38,7 +38,9 @@ func (m *monitorService) start() error {
 	return nil
 }
 
-func (m *monitorService) save(q Request, now time.Time) error {
+type deliveryChange struct{ Delivery *monitor.Delivery }
+
+func (m *monitorService) save(q deliveryChange, now time.Time) error {
 	if q.Delivery == nil || !q.Delivery.Valid() {
 		return refuse.Invalid
 	}
@@ -76,19 +78,17 @@ func (m *monitorService) save(q Request, now time.Time) error {
 	return nil
 }
 
-func (s *Service) monitorAction(q Request, uid uint32) (Result, error) {
-	if uid != 0 {
-		return Result{}, refuse.Denied
+func (s *Service) saveMonitorDelivery(ctx context.Context, c *call, in deliveryChange) (Result, error) {
+	if err := s.monitors.save(in, time.Now()); err != nil {
+		return Result{}, err
 	}
-	now := time.Now()
+	s.monitors.signal()
+	return s.showMonitoring(ctx, c, noInput{})
+}
+
+func (s *Service) showMonitoring(context.Context, *call, noInput) (Result, error) {
 	m := &s.monitors
-	if q.Action == "saveMonitorDelivery" {
-		if err := m.save(q, now); err != nil {
-			return Result{}, err
-		}
-		m.signal()
-	}
-	v := s.monitorView(now)
+	v := s.monitorView(time.Now())
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	last := m.journal.Last

@@ -143,7 +143,7 @@ func (s *Service) lockedArchive(ctx context.Context, c *call, in archiveInput) e
 	if c.uid != 0 || !system.Digest.MatchString(in.LockSet) || !system.Digest.MatchString(in.ID) {
 		return refuse.Denied
 	}
-	report, err := s.lockedSet(ctx, c.tenant, lockQuery{Target: in.Target, Approval: in.Approval, ID: in.LockSet})
+	report, err := s.lockedSets(ctx, c.account, lockQuery{Target: in.Target, Approval: in.Approval, ID: in.LockSet})
 	if err != nil {
 		return err
 	}
@@ -233,12 +233,4 @@ func (s *Service) fetch(_ context.Context, c *call, in jobInput) (*os.File, stri
 		return nil, "", noDownload
 	}
 	return file, name, nil
-}
-
-// lockedSet reads the protected versions of one repository.
-type lockQuery struct{ Target, Approval, ID string }
-
-func (s *Service) lockedSet(ctx context.Context, t *Tenant, in lockQuery) (*storage.LockReport, error) {
-	res, err := s.storageAction(ctx, Request{Action: "lockedSets", Account: t.repo.Name, Target: in.Target, Approval: in.Approval, ID: in.ID}, 0)
-	return res.Protected, err
 }

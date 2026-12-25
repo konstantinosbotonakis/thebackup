@@ -47,38 +47,78 @@ func (a *activityStore) queueHours() int {
 	return a.policy.QueueHours
 }
 
-func (s *Service) activityAction(ctx context.Context, q Request, uid uint32) (Result, error) {
-	if uid != 0 {
-		return Result{}, refuse.Denied
-	}
-	a := &s.activity
+type activityInput struct {
+	Activity *job.ActivityPolicy
+	Approval string
+}
+
+// begin locks the settings. Nobody waits for a cleanup that is running.
+func (a *activityStore) begin() error {
 	if !a.mu.TryLock() {
-		return Result{}, refuse.Busy
+		return refuse.Busy
+	}
+	if a.unavailable {
+		a.mu.Unlock()
+		return activityUnavailable
+	}
+	return nil
+}
+
+func (a *activityStore) proposed(p *job.ActivityPolicy) (job.ActivityPolicy, error) {
+	if p == nil || !p.Valid() {
+		return job.ActivityPolicy{}, refuse.ActivityInvalid
+	}
+	if p.Revision != a.policy.Revision {
+		return job.ActivityPolicy{}, activityChanged
+	}
+	return *p, nil
+}
+
+func (s *Service) activityPreview(ctx context.Context, policy job.ActivityPolicy, now time.Time) activityView {
+	preview := s.activityPass(ctx, policy, now, false)
+	preview.Last = s.activity.last
+	return preview
+}
+
+func (s *Service) showActivityRule(ctx context.Context, _ *call, _ noInput) (Result, error) {
+	a := &s.activity
+	if err := a.begin(); err != nil {
+		return Result{}, err
 	}
 	defer a.mu.Unlock()
-	if a.unavailable {
-		return Result{}, activityUnavailable
+	preview := s.activityPreview(ctx, a.policy, time.Now().UTC())
+	return Result{Activity: &preview}, nil
+}
+
+func (s *Service) previewActivityRule(ctx context.Context, _ *call, in activityInput) (Result, error) {
+	a := &s.activity
+	if err := a.begin(); err != nil {
+		return Result{}, err
 	}
-	policy := a.policy
-	if q.Action != "activityRetention" {
-		if q.Activity == nil || !q.Activity.Valid() {
-			return Result{}, refuse.ActivityInvalid
-		}
-		if q.Activity.Revision != policy.Revision {
-			return Result{}, activityChanged
-		}
-		policy = *q.Activity
+	defer a.mu.Unlock()
+	policy, err := a.proposed(in.Activity)
+	if err != nil {
+		return Result{}, err
+	}
+	preview := s.activityPreview(ctx, policy, time.Now().UTC())
+	return Result{Activity: &preview}, nil
+}
+
+func (s *Service) saveActivityRule(ctx context.Context, c *call, in activityInput) (Result, error) {
+	a := &s.activity
+	if err := a.begin(); err != nil {
+		return Result{}, err
+	}
+	defer a.mu.Unlock()
+	policy, err := a.proposed(in.Activity)
+	if err != nil {
+		return Result{}, err
 	}
 	now := time.Now().UTC()
-	preview := s.activityPass(ctx, policy, now, false)
-	preview.Last = a.last
-	if q.Action != "saveActivityRetention" {
-		return Result{Activity: &preview}, nil
-	}
-	if q.Approval != preview.Approval {
+	if in.Approval != s.activityPreview(ctx, policy, now).Approval {
 		return Result{}, activityChanged
 	}
-	if ctx.Err() != nil || q.lease != nil && !q.lease.Live(time.Now()) {
+	if ctx.Err() != nil || c.ended() {
 		return Result{}, refuse.Denied
 	}
 	lock, err := system.Acquire("enrol.lock")

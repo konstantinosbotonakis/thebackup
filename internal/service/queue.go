@@ -329,28 +329,37 @@ func queueItems(tenants map[string]*Tenant, now time.Time) []queueItem {
 	return rows
 }
 
-func (s *Service) queueAction(q Request, uid uint32) (Result, error) {
-	if uid != 0 {
-		return Result{}, refuse.Denied
-	}
+func (s *Service) showQueue(context.Context, *call, noInput) (Result, error) {
 	critical := s.monitorView(time.Now()).Critical
 	s.queueMu.Lock()
 	defer s.queueMu.Unlock()
-	if q.Action == "queueLimits" {
-		if !q.Limits.Valid() {
-			return Result{}, refuse.Invalid
-		}
-		if err := system.WriteJSON(queuePath, q.Limits); err != nil {
-			return Result{}, err
-		}
-		s.limits = q.Limits
-		s.signal()
-		if !q.Limits.Paused {
-			s.orphans.signal()
-		}
-	}
+	return s.queueReply(critical), nil
+}
+
+// queueReply needs the lock of the limits.
+func (s *Service) queueReply(critical int) Result {
 	tenants, now := s.registry(), time.Now()
-	return Result{Queue: &queueView{Critical: critical, Limits: s.limits, Items: queueItems(tenants, now), Warnings: queueWarnings(tenants, now)}}, nil
+	return Result{Queue: &queueView{Critical: critical, Limits: s.limits, Items: queueItems(tenants, now), Warnings: queueWarnings(tenants, now)}}
+}
+
+type limitChange struct{ Limits plan.QueueLimits }
+
+func (s *Service) saveLimits(_ context.Context, _ *call, in limitChange) (Result, error) {
+	critical := s.monitorView(time.Now()).Critical
+	s.queueMu.Lock()
+	defer s.queueMu.Unlock()
+	if !in.Limits.Valid() {
+		return Result{}, refuse.Invalid
+	}
+	if err := system.WriteJSON(queuePath, in.Limits); err != nil {
+		return Result{}, err
+	}
+	s.limits = in.Limits
+	s.signal()
+	if !in.Limits.Paused {
+		s.orphans.signal()
+	}
+	return s.queueReply(critical), nil
 }
 
 // seenPath changes its time with every look at the schedules. After a stop it

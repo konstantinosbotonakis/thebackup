@@ -129,67 +129,95 @@ func (b *orphanStore) commit(r *orphanRule) error {
 	return nil
 }
 
-func (s *Service) orphanAction(ctx context.Context, q Request, uid uint32) (Result, error) {
-	var res Result
-	if uid != 0 {
-		return res, refuse.Denied
-	}
+func (s *Service) showOrphanRules(context.Context, *call, noInput) (Result, error) {
 	rules, err := s.orphans.snapshot()
 	if err != nil {
-		return res, err
+		return Result{}, err
 	}
-	if q.Action == "orphanRules" {
-		for _, id := range slices.Sorted(maps.Keys(rules)) {
-			res.OrphanRules = append(res.OrphanRules, rules[id].OrphanStatus)
-		}
-		return res, nil
+	var res Result
+	for _, id := range slices.Sorted(maps.Keys(rules)) {
+		res.OrphanRules = append(res.OrphanRules, rules[id].OrphanStatus)
 	}
-	if !system.Digest.MatchString(q.HistoryID) || !system.Username.MatchString(q.Account) {
-		return res, refuse.Invalid
+	return res, nil
+}
+
+// orphanName is one earlier history of an account, as the caller last saw it.
+type orphanName struct{ HistoryID, Reviewed string }
+
+// idleRule finds the rule of a history while nothing is removed from it.
+func (s *Service) idleRule(name string, in orphanName) (orphanRule, error) {
+	rules, err := s.orphans.snapshot()
+	if err != nil {
+		return orphanRule{}, err
 	}
-	rule := rules[q.HistoryID]
-	if rule.Revision != q.Reviewed || rule.Account != "" && rule.Account != q.Account {
-		return res, orphanChanged
+	if !system.Digest.MatchString(in.HistoryID) || !system.Username.MatchString(name) {
+		return orphanRule{}, refuse.Invalid
+	}
+	rule := rules[in.HistoryID]
+	if rule.Revision != in.Reviewed || rule.Account != "" && rule.Account != name {
+		return rule, orphanChanged
 	}
 	if rule.State == "Running" {
-		return res, refuse.Busy
+		return rule, refuse.Busy
 	}
-	if q.Action == "pauseOrphan" {
-		if rule.State != "Scheduled" || rule.Days == 0 {
-			return res, orphanChanged
-		}
-		rule.State, rule.Next = "Paused", time.Time{}
-		if err = s.orphans.commit(&rule); err != nil {
-			return res, err
-		}
-		return Result{OrphanRules: []history.OrphanStatus{rule.OrphanStatus}}, nil
-	}
-	if q.Action != "previewOrphan" && q.Action != "saveOrphan" {
-		return res, refuse.Invalid
-	}
-	t := s.registry()[q.Account]
-	if t == nil || t.repo.Directory != "" {
-		return res, refuse.Denied
-	}
-	if q.OrphanDays < 1 {
-		return res, refuse.Invalid
-	}
-	plan, err := s.reviewOrphan(ctx, t, q.HistoryID, rule.Revision, q.OrphanDays)
+	return rule, nil
+}
+
+func (s *Service) pauseOrphan(_ context.Context, c *call, in orphanName) (Result, error) {
+	rule, err := s.idleRule(c.account, in)
 	if err != nil {
-		return res, err
+		return Result{}, err
 	}
-	if q.Action == "previewOrphan" {
-		return Result{Orphan: &plan.view}, nil
+	if rule.State != "Scheduled" || rule.Days == 0 {
+		return Result{}, orphanChanged
 	}
-	if ctx.Err() != nil || q.lease != nil && !q.lease.Live(time.Now()) || q.Approval != plan.view.Approval || q.Confirmation != "EXPIRE "+q.Account+" "+q.HistoryID[:12] {
-		return res, orphanChanged
+	rule.State, rule.Next = "Paused", time.Time{}
+	if err = s.orphans.commit(&rule); err != nil {
+		return Result{}, err
+	}
+	return Result{OrphanRules: []history.OrphanStatus{rule.OrphanStatus}}, nil
+}
+
+type orphanInput struct {
+	HistoryID, Reviewed, Approval, Confirmation string
+	OrphanDays                                  int
+}
+
+func (s *Service) planOrphan(ctx context.Context, name string, in orphanInput) (orphanRule, orphanPlan, error) {
+	rule, err := s.idleRule(name, orphanName{in.HistoryID, in.Reviewed})
+	if err != nil {
+		return rule, orphanPlan{}, err
+	}
+	t := s.registry()[name]
+	if t == nil || t.repo.Directory != "" {
+		return rule, orphanPlan{}, refuse.Denied
+	}
+	if in.OrphanDays < 1 {
+		return rule, orphanPlan{}, refuse.Invalid
+	}
+	plan, err := s.reviewOrphan(ctx, t, in.HistoryID, rule.Revision, in.OrphanDays)
+	return rule, plan, err
+}
+
+func (s *Service) previewOrphan(ctx context.Context, c *call, in orphanInput) (Result, error) {
+	_, plan, err := s.planOrphan(ctx, c.account, in)
+	return Result{Orphan: &plan.view}, err
+}
+
+func (s *Service) saveOrphan(ctx context.Context, c *call, in orphanInput) (Result, error) {
+	rule, plan, err := s.planOrphan(ctx, c.account, in)
+	if err != nil {
+		return Result{}, err
+	}
+	if ctx.Err() != nil || c.ended() || in.Approval != plan.view.Approval || in.Confirmation != "EXPIRE "+c.account+" "+in.HistoryID[:12] {
+		return Result{}, orphanChanged
 	}
 	if plan.view.Next.IsZero() {
-		return res, orphanUnsafe
+		return Result{}, orphanUnsafe
 	}
 	rule = plan.schedule(rule)
 	if err = s.orphans.commit(&rule); err != nil {
-		return res, err
+		return Result{}, err
 	}
 	s.orphans.signal()
 	return Result{OrphanRules: []history.OrphanStatus{rule.OrphanStatus}}, nil

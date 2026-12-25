@@ -61,7 +61,14 @@ func historySummary(a account.Account, s job.State) (history.View, error) {
 	return v, nil
 }
 
-func (s *Service) switchHistory(ctx context.Context, t *Tenant, q Request) error {
+type historySwitch struct {
+	ID, Confirmation, Approval string
+	Destination                string // Where a new history begins.
+}
+
+// switchHistory continues an account with an earlier history, or with a new
+// and empty one.
+func (s *Service) switchHistory(ctx context.Context, t *Tenant, q historySwitch, empty bool) error {
 	if q.Confirmation != t.repo.Name || !system.Digest.MatchString(q.Approval) || !system.Digest.MatchString(q.ID) {
 		return refuse.Denied
 	}
@@ -80,8 +87,8 @@ func (s *Service) switchHistory(ctx context.Context, t *Tenant, q Request) error
 	t.mu.Unlock()
 	defer func() { t.mu.Lock(); t.managing, t.switching = false, false; t.mu.Unlock(); s.signal() }()
 	r := t.storageRepo()
-	a, err := account.LoadAccount(q.Account)
-	if err != nil || s.registry()[q.Account] != t || system.ReviewDigest(r.Account) != system.ReviewDigest(a) {
+	a, err := account.LoadAccount(t.repo.Name)
+	if err != nil || s.registry()[t.repo.Name] != t || system.ReviewDigest(r.Account) != system.ReviewDigest(a) {
 		return refuse.AccountChanged
 	}
 	view, err := historySummary(a, state)
@@ -89,8 +96,7 @@ func (s *Service) switchHistory(ctx context.Context, t *Tenant, q Request) error
 		return err
 	}
 	var base string
-	switch q.Action {
-	case "separateHistory":
+	if empty {
 		if q.ID != a.ID || view.ReadDestinations() != nil || !slices.Contains(view.Destinations, history.Destination{Name: q.Destination, Approval: q.Approval}) {
 			return refuse.AccountChanged
 		}
@@ -102,12 +108,8 @@ func (s *Service) switchHistory(ctx context.Context, t *Tenant, q Request) error
 		if base == "" || q.Approval != system.ReviewDigest([]string{"new", view.Revision, q.Destination, base}) {
 			return refuse.AccountChanged
 		}
-	case "selectHistory":
-		if !slices.ContainsFunc(view.Entries, func(h history.Identity) bool { return h.ID == q.ID && h.Select == q.Approval }) {
-			return refuse.AccountChanged
-		}
-	default:
-		return refuse.Invalid
+	} else if !slices.ContainsFunc(view.Entries, func(h history.Identity) bool { return h.ID == q.ID && h.Select == q.Approval }) {
+		return refuse.AccountChanged
 	}
 	if view.Missing {
 		if err = a.Vacant(); err != nil {
@@ -158,7 +160,7 @@ func (s *Service) switchHistory(ctx context.Context, t *Tenant, q Request) error
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	latest, err := historySummary(a, t.state)
-	if err != nil || latest.Busy || t.retired || s.registry()[q.Account] != t || latest.Revision != view.Revision || ctx.Err() != nil {
+	if err != nil || latest.Busy || t.retired || s.registry()[t.repo.Name] != t || latest.Revision != view.Revision || ctx.Err() != nil {
 		return refuse.AccountChanged
 	}
 	if view.Missing && next.Vacant() != nil {
