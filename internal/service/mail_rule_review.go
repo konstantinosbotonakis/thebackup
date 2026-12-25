@@ -55,13 +55,22 @@ func (t *Tenant) routeUndo(s job.State, id string, uid uint32, now time.Time) (j
 
 func (t *Tenant) planRouting(ctx context.Context, uid uint32, id string, k plan.RouteKind, undo bool) (mail.RoutePlan, error) {
 	p := mail.RoutePlan{Undo: undo}
-	if !system.Digest.MatchString(id) || !t.routeAllowed(ctx, uid, k) {
+	if !system.Digest.MatchString(id) || !t.routeGranted(uid, k) {
 		return p, refuse.Denied
+	}
+	allowed := func() error {
+		if !t.routeAllowed(ctx, uid, k) {
+			return refuse.Denied
+		}
+		return nil
 	}
 	var idx mail.RouteIndex
 	var expected string
 	s := t.view()
 	if undo {
+		if err := allowed(); err != nil {
+			return p, err
+		}
 		job, err := t.routeUndo(s, id, uid, time.Now())
 		if err != nil || job.RouteKind != k {
 			return p, refuse.Denied
@@ -81,9 +90,7 @@ func (t *Tenant) planRouting(ctx context.Context, uid uint32, id string, k plan.
 		if !ok || !mail.Has(point.MailRules, k) || !point.Supports(string(k)) {
 			return p, refuse.Missing
 		}
-		var err error
-		idx, err = mail.SavedMailRules(ctx, t.repo, id, k)
-		if err != nil {
+		if err := system.Together(allowed, func() (err error) { idx, err = mail.SavedMailRules(ctx, t.repo, id, k); return }); err != nil {
 			return p, err
 		}
 	}

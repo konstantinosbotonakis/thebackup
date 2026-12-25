@@ -41,7 +41,7 @@ type Account struct {
 	QuotaMB       int
 }
 
-type ftpIndex struct {
+type Index struct {
 	Version int
 	Source  account.Identity
 	Entries []Account
@@ -277,11 +277,11 @@ func StageFTP(ctx context.Context, r storage.Repository, dir string, item plan.B
 		}
 		return nil
 	}
-	return system.WriteJSON(file, ftpIndex{1, r.Identity, entries})
+	return system.WriteJSON(file, Index{1, r.Identity, entries})
 }
 
-func SavedFTP(ctx context.Context, r storage.Repository, point string) (ftpIndex, []byte, error) {
-	var index ftpIndex
+func SavedFTP(ctx context.Context, r storage.Repository, point string) (Index, []byte, error) {
+	var index Index
 	_, nodes, err := r.Browse(ctx, point, "")
 	if err != nil {
 		return index, nil, err
@@ -335,7 +335,7 @@ func SavedFTP(ctx context.Context, r storage.Repository, point string) (ftpIndex
 // record. Never decode, display or include this field in a queued job.
 var ftpPasswordFormat = regexp.MustCompile("^\\$6\\$[./a-zA-Z0-9]{1,16}\\$[./a-zA-Z0-9]{86}$")
 
-func (idx ftpIndex) SavedPasswords(data []byte) map[string][]byte {
+func (idx Index) SavedPasswords(data []byte) map[string][]byte {
 	result := map[string][]byte{}
 	users := map[string]Account{}
 	for _, e := range idx.Entries {

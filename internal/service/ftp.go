@@ -65,15 +65,16 @@ func (t *Tenant) planFTP(ctx context.Context, uid uint32, id, target string) (ft
 	if !p.FTPIndex {
 		return review, chosen, ftp.NoIndex
 	}
-	live, err := t.liveFTP(ctx, uid, target)
-	if err != nil {
+	var live ftp.Live
+	var index ftp.Index
+	var data []byte
+	defer func() { clear(data) }()
+	if err := system.Together(
+		func() (err error) { live, err = t.liveFTP(ctx, uid, target); return },
+		func() (err error) { index, data, err = ftp.SavedFTP(ctx, t.repo, id); return },
+	); err != nil {
 		return review, chosen, err
 	}
-	index, data, err := ftp.SavedFTP(ctx, t.repo, id)
-	if err != nil {
-		return review, chosen, err
-	}
-	defer clear(data)
 	var passwords map[string][]byte
 	if index.Source == t.repo.Identity {
 		passwords = index.SavedPasswords(data)

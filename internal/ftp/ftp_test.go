@@ -75,7 +75,7 @@ func TestFTPInventoryRows(t *testing.T) {
 
 func TestFTPArchivePasswordBinding(t *testing.T) {
 	login := "team@example.test"
-	idx := ftpIndex{1, account.Identity{Name: "alice", UID: 1020, GID: 1021, Home: "/home/alice"}, []Account{{login, "incoming", 50}}}
+	idx := Index{1, account.Identity{Name: "alice", UID: 1020, GID: 1021, Home: "/home/alice"}, []Account{{login, "incoming", 50}}}
 	// A synthetic format fixture. Real FTPS authentication runs only in Docker.
 	fixture := "$6$example$" + strings.Repeat("x", 86)
 	record := login + ":" + fixture + ":1020:1021::/home/alice/incoming:/bin/false\n"
