@@ -83,7 +83,7 @@ echo 'PASS: four damaged accounts are named, also by mail, and the healthy one w
 
 for u in settings keyless state env;do
  refuse 'cannot be read' "{\"Action\":\"enrol\",\"Account\":\"$u\",\"Destination\":\"local\"}"
- refuse 'denied' "{\"Action\":\"status\",\"Account\":\"$u\"}"
+ refuse 'cannot be read' "{\"Action\":\"status\",\"Account\":\"$u\"}"
 done
 test -z "$(ctl '{"Action":"discover"}'|field 'join " ",map{$_->{Name}}@{$d->{Candidates}||[]}')"
 test "$(ctl '{"Action":"accountChoices"}'|field 'join " ",map{$_->{Name}}@{$d->{Choices}{Accounts}}')" = good

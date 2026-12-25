@@ -74,11 +74,11 @@ echo 'PASS: a suspended account has no jobs, no alarm and no email'
 result=$(ctl '{"Action":"batchBackup","Targets":["alice","carol"]}'|field 'join "|",map{$_->{Queued}?"queued":$_->{Reason}}@{$d->{Batch}}')
 test "$result" = 'Suspended in WHM. Backups are paused.|queued'
 until_jobs carol backup:Completed
-ctl '{"Action":"backup","Account":"alice"}' >/lab/reply 2>&1 || true
-for i in $(seq 50);do if [[ $(jobs alice) != *Queued* && $(jobs alice) != *Running* ]];then break;fi;sleep .1;done
-{ cat /lab/reply;ctl '{"Action":"status","Account":"alice"}'; }|grep -q 'This account is suspended in WHM'
+if ctl '{"Action":"backup","Account":"alice"}' >/lab/reply 2>&1;then echo 'a backup of a suspended account was accepted';exit 1;fi
+grep -q 'This account is suspended in WHM' /lab/reply
+test -z "$(jobs alice)"
 test ! -e /lab/mail
-echo 'PASS: a backup by hand names the reason'
+echo 'PASS: a backup by hand is refused with the reason'
 
 # Its own backups pause. A shared job that asks for suspended accounts does not.
 group='{"Plan":{"Name":"Parked","Scope":{"Parts":["home"]}},"Filter":{"Status":"suspended","All":true}}'

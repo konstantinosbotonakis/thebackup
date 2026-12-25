@@ -91,13 +91,6 @@ func (s *Service) forEach(action string, queue func(*call) error) func(context.C
 	}
 }
 
-func (c *call) queueActive() error {
-	if err := c.tenant.refuseSuspended(); err != nil {
-		return err
-	}
-	return c.queueBackup(backupInput{})
-}
-
 func batchResult(name string, err error, success BatchResult) BatchResult {
 	item := BatchResult{Account: name}
 	switch {

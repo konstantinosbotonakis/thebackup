@@ -103,6 +103,9 @@ func (s *Service) backup(_ context.Context, c *call, in backupInput) (Result, er
 }
 
 func (c *call) queueBackup(in backupInput) error {
+	if err := c.tenant.refuseSuspended(); err != nil {
+		return err
+	}
 	return c.queuePlan(in, job.Job{}, func(state *job.State, _ *job.Job, now time.Time) (plan.BackupPlan, error) {
 		if state.Off {
 			return plan.BackupPlan{}, accountOff

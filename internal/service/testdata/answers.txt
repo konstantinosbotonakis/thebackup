@@ -143,7 +143,8 @@ suspended {"Action":"accountPoints","Account":"alice"}
   root: 400 invalid request
   alice partner bob stranger: 403 access denied
 damaged {"Action":"accountPoints","Account":"alice"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"accountTags"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"accountTags","Tags":["vip"]}
@@ -188,7 +189,8 @@ suspended {"Action":"accountTags","Account":"alice","Tags":["vip"]}
   root: 200 {Account Protection State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"accountTags","Account":"alice","Tags":["vip"]}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"activateHistories"}
   root: 400 invalid request
   alice partner bob stranger: 403 access denied
@@ -280,7 +282,8 @@ suspended {"Action":"activateRecovery","Account":"alice","ID":"carol","Approval"
   root: 400 invalid request
   alice partner bob stranger: 403 access denied
 damaged {"Action":"activateRecovery","Account":"alice","ID":"carol","Approval":"x"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"activityRetention"}
   root: 200 {Activity}
   alice partner bob stranger: 403 access denied
@@ -364,7 +367,8 @@ suspended {"Action":"annotate","Account":"alice","ID":"<point>","Annotation":{"P
   root: 200 {Account Protection State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"annotate","Account":"alice","ID":"<point>","Annotation":{"Pinned":true,"Note":"keep"}}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"applyFiles"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"applyFiles","ID":"<files of root>","Overwrite":true}
@@ -426,7 +430,8 @@ conditions {"Action":"applyFiles","Account":"alice","ID":"<files of alice>","Ove
 suspended {"Action":"applyFiles","Account":"alice","ID":"<files of alice>","Overwrite":true}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"applyFiles","Account":"alice","ID":"<files of alice>","Overwrite":true}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"attachStorage"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"attachStorage","Destination":"local","Target":"second","Approval":"x"}
@@ -507,10 +512,11 @@ conditions {"Action":"backup","Account":"alice"}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 suspended {"Action":"backup","Account":"alice"}
-  root: 200 {Account Protection State}
+  root: 409 This account is suspended in WHM, so its backups are paused. Unsuspend it first.
   alice partner bob stranger: 403 access denied
 damaged {"Action":"backup","Account":"alice"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"batchBackup"}
   root: 400 invalid request
   alice partner bob stranger: 403 access denied
@@ -699,7 +705,8 @@ suspended {"Action":"browse","Account":"alice","ID":"<point>","Path":"homedir"}
   root: 200 {Account Entries}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"browse","Account":"alice","ID":"<point>","Path":"homedir"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"cancel"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"cancel","ID":"<waiting of root>"}
@@ -760,7 +767,8 @@ suspended {"Action":"cancel","Account":"alice","ID":"<waiting of alice>"}
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 damaged {"Action":"cancel","Account":"alice","ID":"<waiting of alice>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"check"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"check","Enqueue":true}
@@ -805,7 +813,8 @@ suspended {"Action":"check","Account":"alice","Enqueue":true}
   root: 200 {Account Protection State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"check","Account":"alice","Enqueue":true}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"checkStorage"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"checkStorage","Target":"none"}
@@ -932,7 +941,8 @@ suspended {"Action":"compact","Account":"alice","Enqueue":true}
   root: 200 {Account Protection State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"compact","Account":"alice","Enqueue":true}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"compare"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"compare","ID":"<point>","Before":"<older>"}
@@ -977,7 +987,8 @@ suspended {"Action":"compare","Account":"alice","ID":"<point>","Before":"<older>
   root: 200 {Account Changes}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"compare","Account":"alice","ID":"<point>","Before":"<older>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"copy"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"copy","ID":"<point>","Path":"homedir/site"}
@@ -1024,7 +1035,8 @@ suspended {"Action":"copy","Account":"alice","ID":"<point>","Path":"homedir/site
   root: 200 {Account Protection State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"copy","Account":"alice","ID":"<point>","Path":"homedir/site"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"copyPlan"}
   root: 400 invalid request
   alice partner bob stranger: 403 access denied
@@ -1158,7 +1170,8 @@ conditions {"Action":"cronReview","Account":"alice","ID":"<point>"}
 suspended {"Action":"cronReview","Account":"alice","ID":"<point>"}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"cronReview","Account":"alice","ID":"<point>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"databaseInventory"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"databaseInventory","Engine":"mysql"}
@@ -1203,7 +1216,8 @@ suspended {"Action":"databaseInventory","Account":"alice","Engine":"mysql"}
   root: 400 cPanel could not confirm the databases on this account
   alice partner bob stranger: 403 access denied
 damaged {"Action":"databaseInventory","Account":"alice","Engine":"mysql"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"databaseSwapReview"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"databaseSwapReview","ID":"<undo-restoreDatabase of root>"}
@@ -1266,7 +1280,8 @@ conditions {"Action":"databaseSwapReview","Account":"alice","ID":"<undo-restoreD
 suspended {"Action":"databaseSwapReview","Account":"alice","ID":"<undo-restoreDatabase of alice>"}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"databaseSwapReview","Account":"alice","ID":"<undo-restoreDatabase of alice>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"databaseUndoReview"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"databaseUndoReview","ID":"<undo-restoreDatabaseInPlace of root>"}
@@ -1329,7 +1344,8 @@ conditions {"Action":"databaseUndoReview","Account":"alice","ID":"<undo-restoreD
 suspended {"Action":"databaseUndoReview","Account":"alice","ID":"<undo-restoreDatabaseInPlace of alice>"}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"databaseUndoReview","Account":"alice","ID":"<undo-restoreDatabaseInPlace of alice>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"databaseUsers"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"databaseUsers","ID":"<point>","Engine":"mysql"}
@@ -1373,7 +1389,8 @@ suspended {"Action":"databaseUsers","Account":"alice","ID":"<point>","Engine":"m
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 damaged {"Action":"databaseUsers","Account":"alice","ID":"<point>","Engine":"mysql"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"databases"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"databases","ID":"<point>","Engine":"mysql"}
@@ -1418,7 +1435,8 @@ suspended {"Action":"databases","Account":"alice","ID":"<point>","Engine":"mysql
   root: 200 {Account Entries}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"databases","Account":"alice","ID":"<point>","Engine":"mysql"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"dbUserReview"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"dbUserReview","ID":"<point>","Engine":"mysql","Target":"alice_web"}
@@ -1462,7 +1480,8 @@ suspended {"Action":"dbUserReview","Account":"alice","ID":"<point>","Engine":"my
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 damaged {"Action":"dbUserReview","Account":"alice","ID":"<point>","Engine":"mysql","Target":"alice_web"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"dbUserUndoReview"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"dbUserUndoReview","ID":"<undo-restoreDBUser of root>"}
@@ -1524,7 +1543,8 @@ conditions {"Action":"dbUserUndoReview","Account":"alice","ID":"<undo-restoreDBU
 suspended {"Action":"dbUserUndoReview","Account":"alice","ID":"<undo-restoreDBUser of alice>"}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"dbUserUndoReview","Account":"alice","ID":"<undo-restoreDBUser of alice>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"deletedAccounts"}
   root: 200 {Deleted}
   alice partner bob stranger: 403 access denied
@@ -1693,7 +1713,8 @@ conditions {"Action":"dnsReview","Account":"alice","ID":"<point>","Target":"exam
 suspended {"Action":"dnsReview","Account":"alice","ID":"<point>","Target":"example.test"}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"dnsReview","Account":"alice","ID":"<point>","Target":"example.test"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"download"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"download","ID":"<point>","Path":"homedir/site"}
@@ -1738,7 +1759,8 @@ suspended {"Action":"download","Account":"alice","ID":"<point>","Path":"homedir/
   root: 409 three downloads or previews are queued or ready. Cancel a waiting job or let an export expire
   alice partner bob stranger: 403 access denied
 damaged {"Action":"download","Account":"alice","ID":"<point>","Path":"homedir/site"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"downloadArchive"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"downloadArchive","ID":"<point>","Path":"homedir","Format":"tar.gz"}
@@ -1783,7 +1805,8 @@ suspended {"Action":"downloadArchive","Account":"alice","ID":"<point>","Path":"h
   root: 409 three downloads or previews are queued or ready. Cancel a waiting job or let an export expire
   alice partner bob stranger: 403 access denied
 damaged {"Action":"downloadArchive","Account":"alice","ID":"<point>","Path":"homedir","Format":"tar.gz"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"downloadDatabase"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"downloadDatabase","ID":"<point>","Path":"mysql/alice_shop.sql"}
@@ -1828,7 +1851,8 @@ suspended {"Action":"downloadDatabase","Account":"alice","ID":"<point>","Path":"
   root: 409 three downloads or previews are queued or ready. Cancel a waiting job or let an export expire
   alice partner bob stranger: 403 access denied
 damaged {"Action":"downloadDatabase","Account":"alice","ID":"<point>","Path":"mysql/alice_shop.sql"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"encryptStorage"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"encryptStorage","Encrypted":true}
@@ -2045,7 +2069,8 @@ conditions {"Action":"fileReview","Account":"alice","ID":"<files of alice>"}
 suspended {"Action":"fileReview","Account":"alice","ID":"<files of alice>"}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"fileReview","Account":"alice","ID":"<files of alice>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"findAccounts"}
   root: 409 destination changed. Refresh storage and check the selection
   alice partner bob stranger: 403 access denied
@@ -2138,7 +2163,8 @@ suspended {"Action":"forwardReview","Account":"alice","ID":"<point>"}
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 damaged {"Action":"forwardReview","Account":"alice","ID":"<point>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"forwardUndoReview"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"forwardUndoReview","ID":"<undo-restoreForwarders of root>"}
@@ -2201,7 +2227,8 @@ conditions {"Action":"forwardUndoReview","Account":"alice","ID":"<undo-restoreFo
 suspended {"Action":"forwardUndoReview","Account":"alice","ID":"<undo-restoreForwarders of alice>"}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"forwardUndoReview","Account":"alice","ID":"<undo-restoreForwarders of alice>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"ftpReview"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"ftpReview","ID":"<point>"}
@@ -2238,7 +2265,8 @@ conditions {"Action":"ftpReview","Account":"alice","ID":"<point>"}
 suspended {"Action":"ftpReview","Account":"alice","ID":"<point>"}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"ftpReview","Account":"alice","ID":"<point>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"groupJobs"}
   root: 200 {}
   alice partner bob stranger: 403 access denied
@@ -2706,7 +2734,8 @@ suspended {"Action":"holdMissing","Account":"alice","Confirmation":"alice","Appr
   root: 409 The account or recovery point changed. Refresh the recovery review.
   alice partner bob stranger: 403 access denied
 damaged {"Action":"holdMissing","Account":"alice","Confirmation":"alice","Approval":"x"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"hooks"}
   root: 200 {Hooks}
   alice partner bob stranger: 403 access denied
@@ -2790,7 +2819,8 @@ suspended {"Action":"index","Account":"alice","Enqueue":true}
   root: 200 {Account Protection State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"index","Account":"alice","Enqueue":true}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"keepDeleted"}
   root: 409 The list of deleted accounts changed. Open it again.
   alice partner bob stranger: 403 access denied
@@ -2995,7 +3025,8 @@ conditions {"Action":"mailMessages","Account":"alice","ID":"<mail of alice>","Fo
 suspended {"Action":"mailMessages","Account":"alice","ID":"<mail of alice>","Folder":"INBOX"}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"mailMessages","Account":"alice","ID":"<mail of alice>","Folder":"INBOX"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"mailReview"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"mailReview","ID":"<mail of root>"}
@@ -3057,7 +3088,8 @@ conditions {"Action":"mailReview","Account":"alice","ID":"<mail of alice>"}
 suspended {"Action":"mailReview","Account":"alice","ID":"<mail of alice>"}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"mailReview","Account":"alice","ID":"<mail of alice>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"mailboxReview"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"mailboxReview","ID":"<point>","Paged":true}
@@ -3101,7 +3133,8 @@ suspended {"Action":"mailboxReview","Account":"alice","ID":"<point>","Paged":tru
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 damaged {"Action":"mailboxReview","Account":"alice","ID":"<point>","Paged":true}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"mailboxes"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"mailboxes","ID":"<point>"}
@@ -3146,7 +3179,8 @@ suspended {"Action":"mailboxes","Account":"alice","ID":"<point>"}
   root: 200 {Account Mailboxes}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"mailboxes","Account":"alice","ID":"<point>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"mfaBegin"}
   root: 200 {Security}
   alice partner bob stranger: 403 access denied
@@ -3745,7 +3779,8 @@ suspended {"Action":"pauseJob","Account":"alice","ID":"<waiting of alice>"}
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 damaged {"Action":"pauseJob","Account":"alice","ID":"<waiting of alice>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"pauseOrphan"}
   root: 400 invalid request
   alice partner bob stranger: 403 access denied
@@ -3886,7 +3921,8 @@ suspended {"Action":"policy","Account":"alice","Schedule":"01:15","OnDemand":tru
   root: 200 {Account Protection State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"policy","Account":"alice","Schedule":"01:15","OnDemand":true,"DNSRecovery":true,"Retention":{"Last":2}}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"prepareMail"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"prepareMail","ID":"<point>","Path":"homedir/mail/example.test/shop"}
@@ -3931,7 +3967,8 @@ suspended {"Action":"prepareMail","Account":"alice","ID":"<point>","Path":"homed
   root: 409 three downloads or previews are queued or ready. Cancel a waiting job or let an export expire
   alice partner bob stranger: 403 access denied
 damaged {"Action":"prepareMail","Account":"alice","ID":"<point>","Path":"homedir/mail/example.test/shop"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"previewAccountFilter"}
   root: 400 invalid request
   alice partner bob stranger: 403 access denied
@@ -4072,7 +4109,8 @@ suspended {"Action":"previewFiles","Account":"alice","ID":"<point>","Path":"home
   root: 409 three downloads or previews are queued or ready. Cancel a waiting job or let an export expire
   alice partner bob stranger: 403 access denied
 damaged {"Action":"previewFiles","Account":"alice","ID":"<point>","Path":"homedir/site"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"previewGroup"}
   root: 400 invalid request
   alice partner bob stranger: 403 access denied
@@ -4228,7 +4266,8 @@ suspended {"Action":"priority","Account":"alice","ID":"<waiting of alice>","Prio
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 damaged {"Action":"priority","Account":"alice","ID":"<waiting of alice>","Priority":"high"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"privacy"}
   root: 200 {Privacy}
   alice partner bob stranger: 403 access denied
@@ -4440,7 +4479,8 @@ suspended {"Action":"queuePolicy","Account":"alice","QueuePolicy":{"Backup":"hig
   root: 200 {Account Protection State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"queuePolicy","Account":"alice","QueuePolicy":{"Backup":"high","Retries":1}}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"readFound"}
   root: 409 destination changed. Refresh storage and check the selection
   alice partner bob stranger: 403 access denied
@@ -4917,7 +4957,8 @@ suspended {"Action":"removePlan","Account":"alice","PlanID":"<plan>"}
   root: 200 {Account Protection State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"removePlan","Account":"alice","PlanID":"<plan>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"removeStorage"}
   root: 400 invalid request
   alice partner bob stranger: 403 access denied
@@ -5122,7 +5163,8 @@ conditions {"Action":"restoreCron","Account":"alice","ID":"<point>","Overwrite":
 suspended {"Action":"restoreCron","Account":"alice","ID":"<point>","Overwrite":true,"Cron":{"Revision":"<point>","Confirm":true}}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"restoreCron","Account":"alice","ID":"<point>","Overwrite":true,"Cron":{"Revision":"<point>","Confirm":true}}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"restoreDBUser"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"restoreDBUser","ID":"<point>","Engine":"mysql","Target":"alice_web","DBUser":{"Revision":"<point>","Confirm":true}}
@@ -5166,7 +5208,8 @@ suspended {"Action":"restoreDBUser","Account":"alice","ID":"<point>","Engine":"m
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 damaged {"Action":"restoreDBUser","Account":"alice","ID":"<point>","Engine":"mysql","Target":"alice_web","DBUser":{"Revision":"<point>","Confirm":true}}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"restoreDNS"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"restoreDNS","ID":"<point>","Target":"example.test","DNS":{"Revision":"<point>","Groups":[0]}}
@@ -5209,7 +5252,8 @@ conditions {"Action":"restoreDNS","Account":"alice","ID":"<point>","Target":"exa
 suspended {"Action":"restoreDNS","Account":"alice","ID":"<point>","Target":"example.test","DNS":{"Revision":"<point>","Groups":[0]}}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"restoreDNS","Account":"alice","ID":"<point>","Target":"example.test","DNS":{"Revision":"<point>","Groups":[0]}}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"restoreDatabase"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"restoreDatabase","ID":"<point>","Path":"mysql/alice_shop.sql","PrepareSwap":true}
@@ -5253,7 +5297,8 @@ suspended {"Action":"restoreDatabase","Account":"alice","ID":"<point>","Path":"m
   root: 200 {Account Protection State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"restoreDatabase","Account":"alice","ID":"<point>","Path":"mysql/alice_shop.sql","PrepareSwap":true}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"restoreDatabaseInPlace"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"restoreDatabaseInPlace","ID":"<undo-restoreDatabase of root>","Confirmation":"alice_shop","Approval":"<point>","Overwrite":true}
@@ -5316,7 +5361,8 @@ conditions {"Action":"restoreDatabaseInPlace","Account":"alice","ID":"<undo-rest
 suspended {"Action":"restoreDatabaseInPlace","Account":"alice","ID":"<undo-restoreDatabase of alice>","Confirmation":"alice_shop","Approval":"<point>","Overwrite":true}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"restoreDatabaseInPlace","Account":"alice","ID":"<undo-restoreDatabase of alice>","Confirmation":"alice_shop","Approval":"<point>","Overwrite":true}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"restoreFTP"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"restoreFTP","ID":"<point>","Target":"web@example.test","FTP":{"Revision":"<point>","Confirm":true}}
@@ -5353,7 +5399,8 @@ conditions {"Action":"restoreFTP","Account":"alice","ID":"<point>","Target":"web
 suspended {"Action":"restoreFTP","Account":"alice","ID":"<point>","Target":"web@example.test","FTP":{"Revision":"<point>","Confirm":true}}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"restoreFTP","Account":"alice","ID":"<point>","Target":"web@example.test","FTP":{"Revision":"<point>","Confirm":true}}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"restoreForwarders"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"restoreForwarders","ID":"<point>","Forward":{"Revision":"<point>","Selected":[0],"Confirm":true}}
@@ -5398,7 +5445,8 @@ suspended {"Action":"restoreForwarders","Account":"alice","ID":"<point>","Forwar
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 damaged {"Action":"restoreForwarders","Account":"alice","ID":"<point>","Forward":{"Revision":"<point>","Selected":[0],"Confirm":true}}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"restoreMail"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"restoreMail","ID":"<mail of root>","Target":"shop@example.test","Folder":"INBOX"}
@@ -5460,7 +5508,8 @@ conditions {"Action":"restoreMail","Account":"alice","ID":"<mail of alice>","Tar
 suspended {"Action":"restoreMail","Account":"alice","ID":"<mail of alice>","Target":"shop@example.test","Folder":"INBOX"}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"restoreMail","Account":"alice","ID":"<mail of alice>","Target":"shop@example.test","Folder":"INBOX"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"restoreMailRules"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"restoreMailRules","ID":"<point>","Routing":{"Kind":"defaultAddresses","Revision":"<point>","Selected":[0],"Confirm":true}}
@@ -5505,7 +5554,8 @@ suspended {"Action":"restoreMailRules","Account":"alice","ID":"<point>","Routing
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 damaged {"Action":"restoreMailRules","Account":"alice","ID":"<point>","Routing":{"Kind":"defaultAddresses","Revision":"<point>","Selected":[0],"Confirm":true}}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"restoreMailbox"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"restoreMailbox","ID":"<point>","Target":"shop@example.test","Mailbox":{"Revision":"<point>","Confirm":true}}
@@ -5549,7 +5599,8 @@ suspended {"Action":"restoreMailbox","Account":"alice","ID":"<point>","Target":"
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 damaged {"Action":"restoreMailbox","Account":"alice","ID":"<point>","Target":"shop@example.test","Mailbox":{"Revision":"<point>","Confirm":true}}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"restoreMissing"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"restoreMissing","ID":"<point>","Confirmation":"carol","Approval":"x"}
@@ -5594,7 +5645,8 @@ suspended {"Action":"restoreMissing","Account":"alice","ID":"<point>","Confirmat
   root: 400 invalid request
   alice partner bob stranger: 403 access denied
 damaged {"Action":"restoreMissing","Account":"alice","ID":"<point>","Confirmation":"carol","Approval":"x"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"restoreSSL"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"restoreSSL","ID":"<point>","Target":"example.test","SSL":{"Revision":"<point>","Fingerprint":"<point>","Confirm":true}}
@@ -5637,7 +5689,8 @@ conditions {"Action":"restoreSSL","Account":"alice","ID":"<point>","Target":"exa
 suspended {"Action":"restoreSSL","Account":"alice","ID":"<point>","Target":"example.test","SSL":{"Revision":"<point>","Fingerprint":"<point>","Confirm":true}}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"restoreSSL","Account":"alice","ID":"<point>","Target":"example.test","SSL":{"Revision":"<point>","Fingerprint":"<point>","Confirm":true}}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"resumeExpiry"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"resumeExpiry","ID":"alice"}
@@ -5682,7 +5735,8 @@ suspended {"Action":"resumeExpiry","Account":"alice","ID":"alice"}
   root: 400 invalid request
   alice partner bob stranger: 403 access denied
 damaged {"Action":"resumeExpiry","Account":"alice","ID":"alice"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"resumeJob"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"resumeJob","ID":"<waiting of root>"}
@@ -5743,7 +5797,8 @@ suspended {"Action":"resumeJob","Account":"alice","ID":"<waiting of alice>"}
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 damaged {"Action":"resumeJob","Account":"alice","ID":"<waiting of alice>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"retryNow"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"retryNow","ID":"<waiting of root>"}
@@ -5804,7 +5859,8 @@ suspended {"Action":"retryNow","Account":"alice","ID":"<waiting of alice>"}
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 damaged {"Action":"retryNow","Account":"alice","ID":"<waiting of alice>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"revokeReseller"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"revokeReseller","Approval":"x"}
@@ -5892,7 +5948,8 @@ suspended {"Action":"routingReview","Account":"alice","ID":"<point>","Routing":{
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 damaged {"Action":"routingReview","Account":"alice","ID":"<point>","Routing":{"Kind":"defaultAddresses"}}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"routingUndoReview"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"routingUndoReview","ID":"<undo-restoreMailRules of root>","Routing":{"Kind":"defaultAddresses"}}
@@ -5945,7 +6002,8 @@ conditions {"Action":"routingUndoReview","Account":"alice","ID":"<undo-restoreMa
 suspended {"Action":"routingUndoReview","Account":"alice","ID":"<undo-restoreMailRules of alice>","Routing":{"Kind":"defaultAddresses"}}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"routingUndoReview","Account":"alice","ID":"<undo-restoreMailRules of alice>","Routing":{"Kind":"defaultAddresses"}}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"runGroup"}
   root: 400 invalid request
   alice partner bob stranger: 403 access denied
@@ -6469,7 +6527,8 @@ suspended {"Action":"savePlan","Account":"alice","Plan":{"Name":"Site","Scope":{
   root: 400 invalid request
   alice partner bob stranger: 403 access denied
 damaged {"Action":"savePlan","Account":"alice","Plan":{"Name":"Site","Scope":{"Parts":["home"]},"Times":[{"At":"05:00"}]}}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"savePrivacy"}
   root: 400 invalid request
   alice partner bob stranger: 403 access denied
@@ -6694,7 +6753,8 @@ suspended {"Action":"scheduled","Account":"alice","Enqueue":true}
   root: 200 {Account Protection State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"scheduled","Account":"alice","Enqueue":true}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"selectHistory"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"selectHistory","ID":"<point>","Confirmation":"alice","Approval":"<point>"}
@@ -6821,7 +6881,8 @@ conditions {"Action":"sslReview","Account":"alice","ID":"<point>","Target":"exam
 suspended {"Action":"sslReview","Account":"alice","ID":"<point>","Target":"example.test"}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"sslReview","Account":"alice","ID":"<point>","Target":"example.test"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"sslSites"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"sslSites","ID":"<point>"}
@@ -6864,7 +6925,8 @@ conditions {"Action":"sslSites","Account":"alice","ID":"<point>"}
 suspended {"Action":"sslSites","Account":"alice","ID":"<point>"}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"sslSites","Account":"alice","ID":"<point>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"status"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"status","Account":"alice"}
@@ -6907,7 +6969,8 @@ suspended {"Action":"status","Account":"alice"}
   root: 200 {Account Protection State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"status","Account":"alice"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"storage"}
   root: 200 {Storage}
   alice partner bob stranger: 403 access denied
@@ -7124,7 +7187,8 @@ suspended {"Action":"sync","Account":"alice","Enqueue":true}
   root: 400 invalid request
   alice partner bob stranger: 403 access denied
 damaged {"Action":"sync","Account":"alice","Enqueue":true}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"undoCron"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"undoCron","ID":"<undo-restoreCron of root>"}
@@ -7190,7 +7254,8 @@ suspended {"Action":"undoCron","Account":"alice","ID":"<undo-restoreCron of alic
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 damaged {"Action":"undoCron","Account":"alice","ID":"<undo-restoreCron of alice>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"undoDBUser"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"undoDBUser","ID":"<undo-restoreDBUser of root>"}
@@ -7253,7 +7318,8 @@ conditions {"Action":"undoDBUser","Account":"alice","ID":"<undo-restoreDBUser of
 suspended {"Action":"undoDBUser","Account":"alice","ID":"<undo-restoreDBUser of alice>"}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"undoDBUser","Account":"alice","ID":"<undo-restoreDBUser of alice>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"undoDNS"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"undoDNS","ID":"<undo-restoreDNS of root>"}
@@ -7319,7 +7385,8 @@ suspended {"Action":"undoDNS","Account":"alice","ID":"<undo-restoreDNS of alice>
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 damaged {"Action":"undoDNS","Account":"alice","ID":"<undo-restoreDNS of alice>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"undoDatabase"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"undoDatabase","ID":"<undo-restoreDatabaseInPlace of root>","Confirmation":"alice_shop","Approval":"<point>","Overwrite":true}
@@ -7382,7 +7449,8 @@ conditions {"Action":"undoDatabase","Account":"alice","ID":"<undo-restoreDatabas
 suspended {"Action":"undoDatabase","Account":"alice","ID":"<undo-restoreDatabaseInPlace of alice>","Confirmation":"alice_shop","Approval":"<point>","Overwrite":true}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"undoDatabase","Account":"alice","ID":"<undo-restoreDatabaseInPlace of alice>","Confirmation":"alice_shop","Approval":"<point>","Overwrite":true}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"undoFTP"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"undoFTP","ID":"<undo-restoreFTP of root>"}
@@ -7448,7 +7516,8 @@ suspended {"Action":"undoFTP","Account":"alice","ID":"<undo-restoreFTP of alice>
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 damaged {"Action":"undoFTP","Account":"alice","ID":"<undo-restoreFTP of alice>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"undoFiles"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"undoFiles","ID":"<applied of root>"}
@@ -7508,7 +7577,8 @@ suspended {"Action":"undoFiles","Account":"alice","ID":"<applied of alice>"}
   root: 200 {Account Protection State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"undoFiles","Account":"alice","ID":"<applied of alice>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"undoForwarders"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"undoForwarders","ID":"<undo-restoreForwarders of root>","Forward":{"Revision":"<point>","Selected":[0],"Confirm":true}}
@@ -7571,7 +7641,8 @@ conditions {"Action":"undoForwarders","Account":"alice","ID":"<undo-restoreForwa
 suspended {"Action":"undoForwarders","Account":"alice","ID":"<undo-restoreForwarders of alice>","Forward":{"Revision":"<point>","Selected":[0],"Confirm":true}}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"undoForwarders","Account":"alice","ID":"<undo-restoreForwarders of alice>","Forward":{"Revision":"<point>","Selected":[0],"Confirm":true}}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"undoMailRules"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"undoMailRules","ID":"<undo-restoreMailRules of root>","Routing":{"Kind":"defaultAddresses","Revision":"<point>","Selected":[0],"Confirm":true}}
@@ -7624,7 +7695,8 @@ conditions {"Action":"undoMailRules","Account":"alice","ID":"<undo-restoreMailRu
 suspended {"Action":"undoMailRules","Account":"alice","ID":"<undo-restoreMailRules of alice>","Routing":{"Kind":"defaultAddresses","Revision":"<point>","Selected":[0],"Confirm":true}}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"undoMailRules","Account":"alice","ID":"<undo-restoreMailRules of alice>","Routing":{"Kind":"defaultAddresses","Revision":"<point>","Selected":[0],"Confirm":true}}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"undoMailbox"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"undoMailbox","ID":"<undo-restoreMailbox of root>"}
@@ -7690,7 +7762,8 @@ suspended {"Action":"undoMailbox","Account":"alice","ID":"<undo-restoreMailbox o
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 damaged {"Action":"undoMailbox","Account":"alice","ID":"<undo-restoreMailbox of alice>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"undoSSL"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"undoSSL","ID":"<undo-restoreSSL of root>"}
@@ -7756,7 +7829,8 @@ suspended {"Action":"undoSSL","Account":"alice","ID":"<undo-restoreSSL of alice>
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 damaged {"Action":"undoSSL","Account":"alice","ID":"<undo-restoreSSL of alice>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open {"Action":"vaultBackup"}
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
@@ -7926,7 +8000,8 @@ conditions {"Action":"zones","Account":"alice","ID":"<point>"}
 suspended {"Action":"zones","Account":"alice","ID":"<point>"}
   root alice partner bob stranger: 403 access denied
 damaged {"Action":"zones","Account":"alice","ID":"<point>"}
-  root alice partner bob stranger: 403 access denied
+  root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
+  alice partner bob stranger: 403 access denied
 open 
   root alice partner bob stranger: 400 Invalid request
 pilot 

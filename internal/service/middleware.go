@@ -103,6 +103,9 @@ func onlyAdministrator(r *web.Request, next web.Next) *web.Response {
 // reach finds the account and the role of the caller.
 func (s *Service) reach(c *call) error {
 	t := s.registry()[c.account]
+	if t == nil && c.uid == 0 && s.damaged[c.account] {
+		return accountDamaged
+	}
 	if t == nil {
 		return refuse.Denied
 	}

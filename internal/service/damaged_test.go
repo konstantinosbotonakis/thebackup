@@ -11,6 +11,7 @@ import (
 	"thebackup/internal/account"
 	"thebackup/internal/groups"
 	"thebackup/internal/history"
+	"thebackup/internal/refuse"
 	"thebackup/internal/storage"
 	"thebackup/internal/system"
 	"thebackup/internal/testkit"
@@ -104,6 +105,13 @@ func TestDamagedAccountIsShown(t *testing.T) {
 	}
 	if res, _ := s.dispatch(t.Context(), Request{Action: "list"}, 1050); len(res.Accounts) != 0 {
 		t.Fatal("shown to a customer")
+	}
+	status := Request{Action: "status", Account: "alice"}
+	if _, err := s.dispatch(t.Context(), status, 0); err != accountDamaged {
+		t.Fatal("the administrator does not get the reason", err)
+	}
+	if _, err := s.dispatch(t.Context(), status, 1050); err != refuse.Denied {
+		t.Fatal("a customer learns about an account", err)
 	}
 	if p := s.vaultProblem(); !strings.Contains(p, "alice") || (&Service{}).vaultProblem() != "" {
 		t.Fatal("the vault says nothing", p)

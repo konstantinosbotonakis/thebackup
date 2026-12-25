@@ -113,7 +113,7 @@ func (s *Service) serverRoutes(everybody, admin group) {
 	admin.post("revokeReseller", s.revokeReseller)
 
 	// Jobs for several accounts.
-	admin.post("batchBackup", s.forEach("backup", (*call).queueActive))
+	admin.post("batchBackup", s.forEach("backup", func(c *call) error { return c.queueBackup(backupInput{}) }))
 	admin.post("batchCheck", s.forEach("check", (*call).queueMaintenance))
 	admin.post("planTargets", s.planTargets)
 	admin.post("copyPlan", s.copyPlan)
