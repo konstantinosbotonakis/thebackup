@@ -229,13 +229,19 @@ test -n "$point"
 # Never interrupt somebody's restore without being told to.
 touch /tmp/hold
 thebackup ctl <<<'{"Action":"backup","Account":"tbdemo"}' >/dev/null
-for n in $(seq 100);do if pgrep -P "$(main)" >/dev/null;then break;fi;sleep .1;done
+last(){ thebackup ctl <<<'{"Action":"status","Account":"tbdemo"}'|perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Jobs}[0]{State}'; }
+until_job(){ for n in $(seq 250);do if [[ $(last) = "$1" ]];then return;fi;sleep .2;done;echo "The job is $(last), not $1";exit 1; }
+until_job Running
 first=$(main)
-if ./install.sh >/tmp/update.log 2>&1;then exit 1;fi
-grep -q 'A backup or restore is running' /tmp/update.log
-test "$(main)" = "$first"
+# The second try cannot see any helper process, like between two steps.
+mkdir /tmp/blind;printf '#!/bin/sh\nexit 1\n' >/tmp/blind/pgrep;chmod 755 /tmp/blind/pgrep
+for path in "$PATH" "/tmp/blind:$PATH";do
+ if PATH=$path ./install.sh >/tmp/update.log 2>&1;then exit 1;fi
+ grep -q 'A backup or restore is running' /tmp/update.log
+ test "$(main)" = "$first"
+done
 rm /tmp/hold
-for n in $(seq 250);do if ! pgrep -P "$(main)" >/dev/null;then break;fi;sleep .2;done
+until_job Completed
 ./install.sh | grep -q 'installed again'
 thebackup ctl <<<'{"Action":"status","Account":"tbdemo"}'|perl -MJSON::PP -0777 -ne '
  my $s=decode_json($_)->{State};die unless @{$s->{Points}}==2 && $s->{Jobs}[0]{State} eq "Completed"'

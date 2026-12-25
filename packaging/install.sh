@@ -69,8 +69,12 @@ if [[ $old =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]];then
   if [[ -L ${entry##* } ]];then stop "Update stopped. Check this link: ${entry##* }";fi
  done
  pid=$(systemctl show -p MainPID --value thebackup.service)
- if [[ ${1:-} != --now && ${pid:-0} != 0 ]] && pgrep -P "$pid" >/dev/null;then
-  stop 'A backup or restore is running. Try again when it is done, or add --now to interrupt it.'
+ if [[ ${1:-} != --now && ${pid:-0} != 0 ]];then
+  # Between two steps a backup has no helper process, so ask the service first.
+  reply=$("$bin/thebackup" ctl <<<'{"Action":"queue"}' 2>&1 || true)
+  if [[ $reply = *'"State":"Running"'* ]] || pgrep -P "$pid" >/dev/null;then
+   stop 'A backup or restore is running. Try again when it is done, or add --now to interrupt it.'
+  fi
  fi
  keep=$bin/previous
  rm -rf -- "$keep"
