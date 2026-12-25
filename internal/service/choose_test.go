@@ -1,6 +1,8 @@
 package service
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -23,7 +25,9 @@ func TestSwitchAccount(t *testing.T) {
 			t.Fatalf("accepted %+v", bad)
 		}
 	}
-	testkit.Must(t, tenant.start(nightly, true, now))
+	first := job.State{Retention: nightly.Retention}
+	testkit.Must(t, nightly.begin(&first, now))
+	testkit.Must(t, tenant.save(first))
 	s := tenant.view()
 	if len(s.Jobs) != 1 || s.Jobs[0].Action != "backup" || s.Schedule != "04:00" || s.Retention != nightly.Retention {
 		t.Fatalf("first start: %+v", s)
@@ -32,7 +36,7 @@ func TestSwitchAccount(t *testing.T) {
 	if _, due := s.Due(now.Add(time.Hour)); due {
 		t.Fatal("this morning's slot ran again")
 	}
-	if tenant.start(nightly, false, now) != accountOn {
+	if tenant.start(nightly, now) != accountOn {
 		t.Fatal("switched on twice")
 	}
 	stopped := false
@@ -55,7 +59,7 @@ func TestSwitchAccount(t *testing.T) {
 		t.Fatal("a recovered configuration switches the account on")
 	}
 	// Coming back changes the schedule and leaves retention alone.
-	testkit.Must(t, tenant.start(backupStart{Schedule: "02:00", Retention: plan.Retention{Last: 2}}, false, now))
+	testkit.Must(t, tenant.start(backupStart{Schedule: "02:00", Retention: plan.Retention{Last: 2}}, now))
 	s = tenant.view()
 	if s.Off || s.Schedule != "02:00" || s.Retention != nightly.Retention || !s.Jobs[0].Active() {
 		t.Fatalf("back on: %+v", s)
@@ -81,5 +85,40 @@ func TestReadUsage(t *testing.T) {
 	}
 	if _, err = readUsage([]byte(`{"metadata":{"result":0,"reason":"no"}}`)); err == nil {
 		t.Fatal("a refused call looked like an empty server")
+	}
+}
+
+// The disk is full when an account comes back. It stays off, says so, and the
+// next attempt works.
+func TestSwitchOnWithFullDisk(t *testing.T) {
+	now := time.Now()
+	work := t.TempDir()
+	tenant := &Tenant{repo: storage.Repository{Work: work}, state: job.State{Off: true, Retention: plan.Retention{Last: 5}}}
+	tenant.repo.Work = filepath.Join(work, "full")
+	if tenant.start(backupStart{Schedule: "04:00"}, now) == nil {
+		t.Fatal("reported as saved")
+	}
+	if s := tenant.view(); !s.Off || len(s.Jobs) != 0 || s.Schedule != "" {
+		t.Fatal("looks switched on", s.Off, s.Schedule)
+	}
+	tenant.repo.Work = work
+	testkit.Must(t, tenant.start(backupStart{Schedule: "04:00"}, now))
+	if s := tenant.view(); s.Off || len(s.Jobs) != 1 || s.Schedule != "04:00" || s.Retention.Last != 5 {
+		t.Fatal("second attempt", s)
+	}
+}
+
+func TestPlaceOfANewRepository(t *testing.T) {
+	dir := t.TempDir()
+	for repo, want := range map[string]bool{dir + "/none": false, dir + "/empty": false, dir + "/used": true, "sftp:box:/used": false} {
+		if repo == dir+"/used" || repo == dir+"/empty" {
+			testkit.Must(t, os.Mkdir(repo, 0700))
+		}
+		if repo == dir+"/used" {
+			testkit.Must(t, os.WriteFile(repo+"/config", nil, 0600))
+		}
+		if got, err := occupied(repo); err != nil || got != want {
+			t.Fatal(repo, got, err)
+		}
 	}
 }

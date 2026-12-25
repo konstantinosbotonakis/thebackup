@@ -245,9 +245,18 @@ func readUsage(data []byte) (map[string]int64, error) {
 }
 
 func (s *Service) switchOn(ctx context.Context, name string, start backupStart) error {
-	if s.registry()[name] == nil {
+	if t := s.registry()[name]; t != nil {
+		if err := t.start(start, time.Now()); err != nil {
+			return err
+		}
+	} else {
+		first := job.State{Retention: start.Retention}
+		allowCustomer(&first)
+		if err := start.begin(&first, time.Now()); err != nil {
+			return err
+		}
 		for {
-			err := s.provision(ctx, Request{Account: name, Destination: start.Destination, Encrypted: start.Encrypted, Approval: start.Approval})
+			err := s.provisionWith(ctx, Request{Account: name, Destination: start.Destination, Encrypted: start.Encrypted, Approval: start.Approval}, first)
 			if err == nil {
 				break
 			}
@@ -255,11 +264,6 @@ func (s *Service) switchOn(ctx context.Context, name string, start backupStart) 
 				return err
 			}
 		}
-		if err := s.registry()[name].start(start, true, time.Now()); err != nil {
-			return err
-		}
-	} else if err := s.registry()[name].start(start, false, time.Now()); err != nil {
-		return err
 	}
 	s.signal()
 	s.newAccounts.signal()
@@ -273,9 +277,20 @@ func (n *newAccountStore) signal() {
 	}
 }
 
-// start queues the first backup at once. An account that comes back keeps its
-// own retention, so switching it on never removes an older backup.
-func (t *Tenant) start(b backupStart, first bool, now time.Time) error {
+// begin sets the schedule and queues a backup at once.
+func (b backupStart) begin(s *job.State, now time.Time) error {
+	s.Off = false
+	s.Schedule, s.Calendar = b.Schedule, b.Calendar
+	// Today's time may have passed already. This backup covers it.
+	s.LastScheduled = max(s.LastScheduled, s.Calendar.Slot(now, s.Schedule))
+	j := job.Job{ID: system.Token(), Action: "backup", Created: now, State: "Queued"}
+	configure(&j, s.QueuePolicy, plan.BackupPlan{Monitor: s.Monitor})
+	return enqueue(s, j, true)
+}
+
+// start switches an account on again. It keeps its own retention, so this never
+// removes an older backup.
+func (t *Tenant) start(b backupStart, now time.Time) error {
 	if err := t.refuseSuspended(); err != nil {
 		return err
 	}
@@ -288,20 +303,10 @@ func (t *Tenant) start(b backupStart, first bool, now time.Time) error {
 		return refuse.Busy
 	}
 	s := t.state
-	if !first && !s.Off {
+	if !s.Off {
 		return accountOn
 	}
-	s.Off = false
-	s.Schedule, s.Calendar = b.Schedule, b.Calendar
-	if first {
-		s.Retention = b.Retention
-		allowCustomer(&s)
-	}
-	// Today's time may have passed already. This backup covers it.
-	s.LastScheduled = max(s.LastScheduled, s.Calendar.Slot(now, s.Schedule))
-	j := job.Job{ID: system.Token(), Action: "backup", Created: now, State: "Queued"}
-	configure(&j, s.QueuePolicy, plan.BackupPlan{Monitor: s.Monitor})
-	if err := enqueue(&s, j, true); err != nil {
+	if err := b.begin(&s, now); err != nil {
 		return err
 	}
 	return t.save(s)

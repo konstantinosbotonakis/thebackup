@@ -162,3 +162,32 @@ shows carol ''
 test "$(grep -c . /tmp/icon-log)" -le 6
 ! grep -q 'parked\|dora\|finn' /tmp/icon-log
 echo 'PASS: later accounts follow the choice of the administrator'
+# The disk fills up while an account is switched on. The storage place is ready,
+# but its settings cannot be saved. The next attempt has to work.
+cat >/usr/local/thebackup/restic.full <<'SCRIPT'
+#!/bin/bash
+/restic "$@"
+code=$?
+if [[ $1 = init && -e /tmp/full ]];then
+ rm /tmp/full
+ # The first schedule and backup are on the disk before the settings are.
+ grep -l '"Schedule":"04:00"' /var/lib/thebackup/*/state.json|xargs grep -l '"State":"Queued"' >/tmp/first||:
+ mv /etc/thebackup /etc/thebackup.away
+ : >/etc/thebackup
+fi
+exit $code
+SCRIPT
+chmod 755 /usr/local/thebackup/restic.full
+mv /usr/local/thebackup/restic.full /usr/local/thebackup/restic
+account gina 123
+touch /tmp/full
+if ctl "$(on gina)" >/tmp/out 2>&1;then exit 1;fi
+rm /etc/thebackup;mv /etc/thebackup.away /etc/thebackup
+test ! -e /etc/thebackup/gina.json
+test "$(wc -l </tmp/first)" = 1
+test ! -e "$(cat /tmp/first)"
+[[ $(row gina) = 'gina.example.test||||||' ]]
+ctl "$(on gina)" >/dev/null
+finish gina
+test "$(ctl '{"Action":"status","Account":"gina"}'|field 'join "|",$d->{State}{Schedule},$d->{State}{Retention}{Daily},$d->{State}{MailRecovery}?1:0')" = '04:00|7|1'
+echo 'PASS: a failed attempt leaves nothing behind that stops the next one'

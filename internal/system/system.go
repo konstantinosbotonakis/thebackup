@@ -65,16 +65,9 @@ func CreateKey(path string) error {
 		return err
 	}
 	_, err = key.WriteString(Token() + "\n")
-	if err != nil {
-		key.Close()
-		return err
-	}
-	if err = key.Sync(); err != nil {
-		key.Close()
-		return err
-	}
-	if err = key.Close(); err != nil {
-		return err
+	if err = errors.Join(err, key.Sync(), key.Close()); err != nil {
+		// On a full disk only an empty file is left. No repository knows it.
+		return errors.Join(err, os.Remove(path))
 	}
 	return nil
 }

@@ -10,6 +10,7 @@ import (
 
 	"thebackup/internal/account"
 	"thebackup/internal/groups"
+	"thebackup/internal/job"
 	"thebackup/internal/refuse"
 	"thebackup/internal/storage"
 	"thebackup/internal/system"
@@ -107,19 +108,13 @@ func (s *Service) enrolMember(ctx context.Context, g groups.GroupJob, who accoun
 	if !system.ValidRepo(repo) {
 		return nil, refuse.Invalid
 	}
-	if err = storage.Initialise(ctx, account.Account{Identity: who, ID: id, Repo: repo, Open: true, Domain: member.Domain}); err != nil {
+	var first job.State
+	allowCustomer(&first)
+	if err = enrolWith(ctx, account.Account{Identity: who, ID: id, Repo: repo, Open: true, Domain: member.Domain}, first); err != nil {
 		return nil, err
 	}
 	if err = s.reloadTenant(who.Name); err != nil {
 		return nil, err
 	}
-	t := s.registry()[who.Name]
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	state := t.state
-	allowCustomer(&state)
-	if err = t.save(state); err != nil {
-		return nil, err
-	}
-	return t, nil
+	return s.registry()[who.Name], nil
 }

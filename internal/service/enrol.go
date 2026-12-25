@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"thebackup/internal/access"
 	"thebackup/internal/account"
+	"thebackup/internal/job"
 	"thebackup/internal/refuse"
 	"thebackup/internal/storage"
 	"thebackup/internal/system"
@@ -83,7 +85,43 @@ func (s *Service) discover() (Result, error) {
 	return res, nil
 }
 
+var noRoom = refuse.New(http.StatusConflict, "There is not enough free space on this server for backups. Free some space first.")
+
+// enrolWith saves the first schedule, permissions and jobs of an account before
+// its settings. A full disk or a crash then leaves no account at all, and never
+// one that looks switched on without a schedule.
+func enrolWith(ctx context.Context, a account.Account, first job.State) error {
+	r, err := storage.For(a)
+	if err != nil {
+		return err
+	}
+	if err = system.WriteJSON(filepath.Join(r.Work, "state.json"), first); err == nil {
+		err = storage.Initialise(ctx, a)
+	}
+	if err != nil {
+		return errors.Join(err, os.RemoveAll(r.Work))
+	}
+	return nil
+}
+
+// occupied tells whether an earlier attempt, or an earlier server, left a
+// repository in a local place. For the others only the storage itself knows.
+func occupied(repo string) (bool, error) {
+	if !filepath.IsAbs(repo) {
+		return false, nil
+	}
+	files, err := os.ReadDir(repo)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return len(files) > 0, err
+}
+
 func (s *Service) provision(ctx context.Context, q Request) error {
+	return s.provisionWith(ctx, q, job.State{})
+}
+
+func (s *Service) provisionWith(ctx context.Context, q Request, first job.State) error {
 	if !system.Username.MatchString(q.Account) {
 		return refuse.Invalid
 	}
@@ -116,9 +154,19 @@ func (s *Service) provision(ctx context.Context, q Request) error {
 	if a.Reseller != nil && q.ResellerApproval != s.resellers.snapshot().EnrollmentApproval(a.Identity, *a.Reseller) {
 		return access.ResellerChanged
 	}
-	if used, err := usedBefore(a.Name); err != nil {
+	if err = system.CheckSpace(system.DataDir, 0); errors.Is(err, refuse.LowSpace) {
+		return noRoom
+	} else if err != nil {
 		return err
-	} else if used {
+	}
+	used, err := usedBefore(a.Name)
+	if err == nil && !used {
+		used, err = occupied(a.Repo)
+	}
+	if err != nil {
+		return err
+	}
+	if used {
 		a.Repo += "-" + a.ID
 	}
 	a.Open = !q.Encrypted
@@ -127,7 +175,7 @@ func (s *Service) provision(ctx context.Context, q Request) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	if err = storage.Initialise(ctx, a); err != nil {
+	if err = enrolWith(ctx, a, first); err != nil {
 		return err
 	}
 	return s.reloadTenant(q.Account)
