@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,9 +18,9 @@ const conditionsFile = "restore-conditions"
 const maxConditions = 24
 const conditionLifetime = 10 * time.Minute
 
-var conditionsChanged = errors.New("Restore conditions changed or the review expired. Review the restore again.")
-var staleConditions = errors.New("Another administrator changed the restore conditions. Reload them before saving.")
-var invalidCondition = errors.New("Enter distinct plain text of 1 to 1,000 characters for each condition. The server allows up to 24 conditions.")
+var conditionsChanged = refuse(http.StatusConflict, "Restore conditions changed or the review expired. Review the restore again.")
+var staleConditions = refuse(http.StatusConflict, "Another administrator changed the restore conditions. Reload them before saving.")
+var invalidCondition = refuse(http.StatusBadRequest, "Enter distinct plain text of 1 to 1,000 characters for each condition. The server allows up to 24 conditions.")
 
 type restoreCondition struct {
 	ID, Text string

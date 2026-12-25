@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
@@ -12,7 +13,7 @@ import (
 	"unicode/utf8"
 )
 
-var groupChanged = errors.New("the group job or its matching accounts changed. Review the current selection")
+var groupChanged = refuse(http.StatusConflict, "the group job or its matching accounts changed. Review the current selection")
 var missingAttribute = errors.New("account information unavailable")
 
 type AccountRule struct {

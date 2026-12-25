@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,10 +23,10 @@ const (
 	deletedNotice = 7 // Days between the email and the removal.
 )
 
-var deletedChanged = errors.New("The list of deleted accounts changed. Open it again.")
-var deletedPaused = errors.New("Automatic deletion is paused for this account. Open it to allow deletion again.")
-var deletedNoMail = errors.New("Enter an email address for the warnings.")
-var deletedUnavailable = errors.New("The rule for deleted accounts is unreadable, so nothing is deleted. Check the service log.")
+var deletedChanged = refuse(http.StatusConflict, "The list of deleted accounts changed. Open it again.")
+var deletedPaused = refuse(http.StatusBadRequest, "Automatic deletion is paused for this account. Open it to allow deletion again.")
+var deletedNoMail = refuse(http.StatusBadRequest, "Enter an email address for the warnings.")
+var deletedUnavailable = refuse(http.StatusConflict, "The rule for deleted accounts is unreadable, so nothing is deleted. Check the service log.")
 
 type deletedMode string
 

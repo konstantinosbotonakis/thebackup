@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"regexp"
 	"slices"
@@ -11,14 +12,14 @@ import (
 )
 
 var (
-	dbSwapUnsupported = errors.New("This database cannot be exchanged safely. Keep the restored copy and check the server requirements.")
-	dbSwapBusy        = errors.New("Pause application traffic and close connections to both databases before reviewing the change.")
-	dbSwapConflict    = errors.New("Database data, permissions or ownership changed. Check both databases and prepare a fresh review.")
-	dbSwapCopyChanged = errors.New("The prepared copy has changed. Check its contents and prepare a new copy from the backup.")
-	dbUndoChanged     = errors.New("The databases or their permissions have changed since replacement. Automatic undo is unavailable. Check both databases.")
+	dbSwapUnsupported = refuse(http.StatusBadRequest, "This database cannot be exchanged safely. Keep the restored copy and check the server requirements.")
+	dbSwapBusy        = refuse(http.StatusConflict, "Pause application traffic and close connections to both databases before reviewing the change.")
+	dbSwapConflict    = refuse(http.StatusConflict, "Database data, permissions or ownership changed. Check both databases and prepare a fresh review.")
+	dbSwapCopyChanged = refuse(http.StatusConflict, "The prepared copy has changed. Check its contents and prepare a new copy from the backup.")
+	dbUndoChanged     = refuse(http.StatusConflict, "The databases or their permissions have changed since replacement. Automatic undo is unavailable. Check both databases.")
 	dbSwapUnknown     = errors.New("The database switch could not be verified. Keep writes paused and check both database names before continuing.")
 	dbSwapDenied      = errors.New("The replacement did not happen and nothing changed. Try again at a quieter time.")
-	dbSwapCopyBusy    = errors.New("Another program uses the second database. Close it, for example phpMyAdmin, then try again.")
+	dbSwapCopyBusy    = refuse(http.StatusBadRequest, "Another program uses the second database. Close it, for example phpMyAdmin, then try again.")
 	stagedName        = regexp.MustCompile(`^[a-z0-9]{1,16}_tb[a-f0-9]{12}$`)
 )
 

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -30,8 +31,8 @@ const (
 var (
 	username = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}$`)
 	digest   = regexp.MustCompile("^[0-9a-f]{64}$")
-	denied   = errors.New("access denied")
-	invalid  = errors.New("invalid request")
+	denied   = refuse(http.StatusForbidden, "access denied")
+	invalid  = refuse(http.StatusBadRequest, "invalid request")
 )
 
 type Identity struct {

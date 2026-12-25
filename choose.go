@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"net/http"
 	"os"
 	"os/exec"
 	"slices"
@@ -16,8 +17,8 @@ import (
 
 // Every cPanel account is off until the administrator switches it on. Off
 // stops new backups and keeps the existing ones.
-var accountOff = errors.New("Backups are off for this account. Switch them on first.")
-var accountOn = errors.New("Backups are already on for this account. Refresh the list.")
+var accountOff = refuse(http.StatusBadRequest, "Backups are off for this account. Switch them on first.")
+var accountOn = refuse(http.StatusConflict, "Backups are already on for this account. Refresh the list.")
 
 const newAccountsPath = dataDir + "/new-accounts.json"
 

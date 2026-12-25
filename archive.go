@@ -10,6 +10,7 @@ import (
 	"errors"
 	"hash"
 	"io"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -28,7 +29,7 @@ const (
 )
 
 var archiveUnsafe = errors.New("archive contains an unsafe path, link or unsupported file")
-var archiveIncomplete = errors.New("archive is missing, incomplete or failed integrity verification")
+var archiveIncomplete = refuse(http.StatusBadRequest, "archive is missing, incomplete or failed integrity verification")
 
 func (f archiveFormat) valid() bool { return f == "" || f == plainTar || f == gzipTar }
 

@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"time"
 )
 
@@ -37,7 +37,7 @@ type Annotation struct {
 	Until  time.Time `json:",omitzero"`
 }
 
-var markChanged = errors.New("This recovery point’s protection changed. Refresh its details before saving.")
+var markChanged = refuse(http.StatusConflict, "This recovery point’s protection changed. Refresh its details before saving.")
 
 func (a Annotation) valid() bool {
 	return len(a.Note) <= 400 && (a.Until.IsZero() || a.Pinned)

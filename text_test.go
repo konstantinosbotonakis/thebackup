@@ -92,9 +92,12 @@ func TestServiceTexts(t *testing.T) {
 		for _, decl := range tree.Decls {
 			if g, ok := decl.(*ast.GenDecl); ok && g.Tok == gotoken.VAR {
 				ast.Inspect(g, func(n ast.Node) bool {
-					if c, ok := n.(*ast.CallExpr); ok && len(c.Args) == 1 {
-						if f, ok := c.Fun.(*ast.SelectorExpr); ok && f.Sel.Name == "New" {
+					if c, ok := n.(*ast.CallExpr); ok {
+						if f, ok := c.Fun.(*ast.SelectorExpr); ok && f.Sel.Name == "New" && len(c.Args) == 1 {
 							check(fset.Position(c.Pos()), c.Args[0])
+						}
+						if f, ok := c.Fun.(*ast.Ident); ok && f.Name == "refuse" {
+							check(fset.Position(c.Pos()), c.Args[1])
 						}
 					}
 					return true

@@ -7,16 +7,17 @@ import (
 	"encoding/pem"
 	"errors"
 	"net"
+	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
 	"time"
 )
 
-var sslChanged = errors.New("the website or certificate changed after review. Compare the certificates again")
+var sslChanged = refuse(http.StatusConflict, "the website or certificate changed after review. Compare the certificates again")
 var sslUnverified = errors.New("the SSL installation could not be verified")
-var sslUnavailable = errors.New("cPanel could not confirm the SSL configuration for this website")
-var sslBlocked = errors.New("this certificate is not eligible for installation")
+var sslUnavailable = refuse(http.StatusBadRequest, "cPanel could not confirm the SSL configuration for this website")
+var sslBlocked = refuse(http.StatusBadRequest, "this certificate is not eligible for installation")
 
 type sslSite struct {
 	Target   string

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,9 +15,9 @@ import (
 
 const activityFile = "activity-retention"
 
-var activityUnavailable = errors.New("History cleanup is paused. Check the activity retention file and restart the service.")
-var activityChanged = errors.New("The settings or eligible records changed. Preview the cleanup again.")
-var activityInvalid = errors.New("Use 0 to 36500 days for activity and alerts, and 0 to 8760 hours for recent jobs.")
+var activityUnavailable = refuse(http.StatusConflict, "History cleanup is paused. Check the activity retention file and restart the service.")
+var activityChanged = refuse(http.StatusConflict, "The settings or eligible records changed. Preview the cleanup again.")
+var activityInvalid = refuse(http.StatusBadRequest, "Use 0 to 36500 days for activity and alerts, and 0 to 8760 hours for recent jobs.")
 
 // This policy never opens a backup repository. Recent jobs are a filtered
 // view of retained activity, not a second copy of the account journal.

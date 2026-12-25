@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"net/http"
 	"os"
 	"os/exec"
 	"path"
@@ -23,8 +24,8 @@ type foundAccount struct {
 	Points             []accountPoint `json:",omitempty"`
 }
 
-var foundUnreadable = errors.New("This folder does not hold a readable TheBackup account backup.")
-var foundWrongKey = errors.New("This key does not open the backup.")
+var foundUnreadable = refuse(http.StatusBadRequest, "This folder does not hold a readable TheBackup account backup.")
+var foundWrongKey = refuse(http.StatusBadRequest, "This key does not open the backup.")
 
 // Repositories are named after their account. Every one except the first
 // local repository also carries a random identifier.

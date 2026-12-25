@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,8 +34,8 @@ const mysqlIndexName = "thebackup-mysql-users.json"
 const postgresIndexName = "thebackup-postgres-users.json"
 const maxDBIndex = 8 << 20
 
-var dbUsersUnavailable = errors.New("Could not verify the database users and privileges in cPanel.")
-var dbUsersChanged = errors.New("Database access changed. Review the current user and databases again.")
+var dbUsersUnavailable = refuse(http.StatusBadRequest, "Could not verify the database users and privileges in cPanel.")
+var dbUsersChanged = refuse(http.StatusConflict, "Database access changed. Review the current user and databases again.")
 var dbUsersUnconfirmed = errors.New("The database user change could not be verified. Check the login and grants in cPanel before retrying.")
 var dbUsersPartial = errors.New("Some changes were applied. Check the database user and review the remaining grants.")
 var mysqlPrivileges = []string{"ALTER", "ALTER ROUTINE", "CREATE", "CREATE ROUTINE", "CREATE TEMPORARY TABLES", "CREATE VIEW", "DELETE", "DROP", "EVENT", "EXECUTE", "INDEX", "INSERT", "LOCK TABLES", "REFERENCES", "SELECT", "SHOW VIEW", "TRIGGER", "UPDATE"}

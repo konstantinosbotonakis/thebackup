@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -21,9 +22,9 @@ const maxFTPFile = 4 << 20
 const noFTPQuota = -1
 const unknownFTPQuota = -2
 
-var ftpUnavailable = errors.New("cPanel could not confirm the FTP accounts or daemon settings")
-var ftpNoIndex = errors.New("this backup has no verified FTP account inventory")
-var ftpChanged = errors.New("FTP access or directory changed since review. Compare the accounts again")
+var ftpUnavailable = refuse(http.StatusBadRequest, "cPanel could not confirm the FTP accounts or daemon settings")
+var ftpNoIndex = refuse(http.StatusBadRequest, "this backup has no verified FTP account inventory")
+var ftpChanged = refuse(http.StatusConflict, "FTP access or directory changed since review. Compare the accounts again")
 var ftpRejected = errors.New("cPanel did not apply the FTP change")
 var ftpUnverified = errors.New("the FTP settings could not be verified")
 var ftpUserName = regexp.MustCompile("^[a-z0-9][a-z0-9_.-]{0,63}$")

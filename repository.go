@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"path"
@@ -57,7 +58,7 @@ type Node struct {
 	Modified         time.Time `json:"mtime"`
 }
 
-var missing = errors.New("item unavailable")
+var missing = refuse(http.StatusBadRequest, "item unavailable")
 var tooLarge = errors.New("result too large")
 
 func repository(a Account) (Repository, error) {

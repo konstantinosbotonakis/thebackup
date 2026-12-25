@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 )
 
 // Both endpoints run this fixed protocol over an authenticated SSH stream.
@@ -20,11 +21,11 @@ const cloneBatch = 32
 const cloneMaxBytes = 1 << 50
 
 var (
-	cloneUnavailable = errors.New("Check the SSH alias, pinned host key and receiver permissions on both servers.")
-	cloneChanged     = errors.New("The clone destination or account identity changed. Review the pairing and account selection.")
+	cloneUnavailable = refuse(http.StatusConflict, "Check the SSH alias, pinned host key and receiver permissions on both servers.")
+	cloneChanged     = refuse(http.StatusConflict, "The clone destination or account identity changed. Review the pairing and account selection.")
 	cloneConflict    = errors.New("The destination refused this account. Check its allowlist, ownership and any unresolved transfer.")
 	cloneUnconfirmed = errors.New("Check the receiving server’s clone receipt and cPanel transfer report. Do not retry until you confirm the result.")
-	cloneInvalid     = errors.New("Select a paired server and check the clone contents, account filters and destination options.")
+	cloneInvalid     = refuse(http.StatusBadRequest, "Select a paired server and check the clone contents, account filters and destination options.")
 )
 
 type cloneWire struct {

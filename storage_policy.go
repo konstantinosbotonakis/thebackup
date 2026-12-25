@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,15 +23,15 @@ const (
 )
 
 var (
-	storageChanged      = errors.New("destination changed. Refresh storage and check the selection")
-	storageInUse        = errors.New("this destination is in use by an account or a shared job")
-	storagePaused       = errors.New("destination is disabled")
-	storageProtected    = errors.New("destination is read-only")
-	storageFull         = errors.New("destination reached its disk limit")
-	storageBudget       = errors.New("repository reached its object storage budget")
-	capacityUnavailable = errors.New("Could not verify storage usage. Check the destination, credentials and provider support.")
-	storageUnknown      = errors.New("could not verify the destination")
-	storageMismatch     = errors.New("repository identity does not match the enrolled repository")
+	storageChanged      = refuse(http.StatusConflict, "destination changed. Refresh storage and check the selection")
+	storageInUse        = refuse(http.StatusConflict, "this destination is in use by an account or a shared job")
+	storagePaused       = refuse(http.StatusBadRequest, "destination is disabled")
+	storageProtected    = refuse(http.StatusBadRequest, "destination is read-only")
+	storageFull         = refuse(http.StatusBadRequest, "destination reached its disk limit")
+	storageBudget       = refuse(http.StatusBadRequest, "repository reached its object storage budget")
+	capacityUnavailable = refuse(http.StatusBadRequest, "Could not verify storage usage. Check the destination, credentials and provider support.")
+	storageUnknown      = refuse(http.StatusBadRequest, "could not verify the destination")
+	storageMismatch     = refuse(http.StatusBadRequest, "repository identity does not match the enrolled repository")
 )
 
 type storagePolicy struct {

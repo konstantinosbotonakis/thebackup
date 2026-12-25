@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,11 +20,11 @@ const forwardIndexName = "thebackup-forwarders.json"
 const maxForwardRules = 10000
 const maxForwardBytes = 8 << 20
 
-var forwardUnavailable = errors.New("cPanel could not confirm the forwarding rules")
-var forwardChanged = errors.New("forwarding rules or domain ownership changed. Review the current rules again")
+var forwardUnavailable = refuse(http.StatusBadRequest, "cPanel could not confirm the forwarding rules")
+var forwardChanged = refuse(http.StatusConflict, "forwarding rules or domain ownership changed. Review the current rules again")
 var forwardUnverified = errors.New("forwarding change could not be verified")
 var forwardRejected = errors.New("cPanel did not apply the forwarding change")
-var forwardLoop = errors.New("these rules could create a mail forwarding loop")
+var forwardLoop = refuse(http.StatusBadRequest, "these rules could create a mail forwarding loop")
 
 type forwardRule struct{ From, To string }
 

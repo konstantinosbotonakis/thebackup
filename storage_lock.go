@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/xml"
-	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -13,12 +12,12 @@ import (
 )
 
 var (
-	lockLifecycle  = errors.New("Check bucket lifecycle permissions and disable automatic lifecycle rules before using Object Lock.")
-	lockWindow     = errors.New("An Object Lock period cannot decrease and must cover the calendar retention window plus 20%.")
-	lockRequired   = errors.New("S3 must confirm versioning and a default Compliance retention rule before this write.")
-	lockUnverified = errors.New("Object Lock could not be verified. Check the bucket policy and permissions before relying on this backup.")
-	lockReview     = errors.New("Confirm the Object Lock period. A saved period cannot be shortened or removed.")
-	lockInvalid    = errors.New("Could not verify the protected recovery set. Check the storage permissions and account key.")
+	lockLifecycle  = refuse(http.StatusBadRequest, "Check bucket lifecycle permissions and disable automatic lifecycle rules before using Object Lock.")
+	lockWindow     = refuse(http.StatusBadRequest, "An Object Lock period cannot decrease and must cover the calendar retention window plus 20%.")
+	lockRequired   = refuse(http.StatusBadRequest, "S3 must confirm versioning and a default Compliance retention rule before this write.")
+	lockUnverified = refuse(http.StatusBadRequest, "Object Lock could not be verified. Check the bucket policy and permissions before relying on this backup.")
+	lockReview     = refuse(http.StatusBadRequest, "Confirm the Object Lock period. A saved period cannot be shortened or removed.")
+	lockInvalid    = refuse(http.StatusBadRequest, "Could not verify the protected recovery set. Check the storage permissions and account key.")
 )
 
 type lockStatus struct {

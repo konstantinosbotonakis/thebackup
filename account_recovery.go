@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,9 +14,9 @@ import (
 
 // A hold is the only state in which WHM can create a missing account.
 // Its queue is independent of the old account's activity and undo records.
-var accountChanged = errors.New("The account or recovery point changed. Refresh the recovery review.")
-var accountPresent = errors.New("An account, home directory or suspension record still exists, or its absence could not be verified.")
-var accountPackageInvalid = errors.New("The package needs a home directory and matching cPanel account configuration.")
+var accountChanged = refuse(http.StatusConflict, "The account or recovery point changed. Refresh the recovery review.")
+var accountPresent = refuse(http.StatusConflict, "An account, home directory or suspension record still exists, or its absence could not be verified.")
+var accountPackageInvalid = refuse(http.StatusBadRequest, "The package needs a home directory and matching cPanel account configuration.")
 var accountUnconfirmed = errors.New("Check the cPanel transfer report and account status before taking further action. The creation request may still be running.")
 
 type accountPoint struct {

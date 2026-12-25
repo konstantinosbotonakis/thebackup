@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -31,15 +32,15 @@ const (
 )
 
 var (
-	locationTaken   = errors.New("A save location with this name already exists. Choose another name.")
-	locationOverlap = errors.New("This folder is inside another save location, or contains one. Choose a separate folder.")
-	locationInvalid = errors.New("Check the server, user and folder. Folders can contain letters, digits, dots, dashes, underscores and slashes.")
-	locationOffline = errors.New("Could not connect to the server. Check the address and port. After several failed logins, a server can block new attempts for a while.")
-	locationHost    = errors.New("The server identity has changed since you confirmed it. Check the fingerprint with your provider before continuing.")
-	locationLogin   = errors.New("The server refused the login. Check the user and password, or add TheBackup's public key to the server.")
-	locationFolder  = errors.New("Connected, but TheBackup could not write to this folder. Check the folder and its permissions.")
-	locationBucket  = errors.New("Could not open the bucket. Check the endpoint, bucket, region and access keys.")
-	locationLocal   = errors.New("Use a folder owned by root that other users cannot write to, outside system and TheBackup folders.")
+	locationTaken   = refuse(http.StatusBadRequest, "A save location with this name already exists. Choose another name.")
+	locationOverlap = refuse(http.StatusBadRequest, "This folder is inside another save location, or contains one. Choose a separate folder.")
+	locationInvalid = refuse(http.StatusBadRequest, "Check the server, user and folder. Folders can contain letters, digits, dots, dashes, underscores and slashes.")
+	locationOffline = refuse(http.StatusBadRequest, "Could not connect to the server. Check the address and port. After several failed logins, a server can block new attempts for a while.")
+	locationHost    = refuse(http.StatusBadRequest, "The server identity has changed since you confirmed it. Check the fingerprint with your provider before continuing.")
+	locationLogin   = refuse(http.StatusBadRequest, "The server refused the login. Check the user and password, or add TheBackup's public key to the server.")
+	locationFolder  = refuse(http.StatusBadRequest, "Connected, but TheBackup could not write to this folder. Check the folder and its permissions.")
+	locationBucket  = refuse(http.StatusBadRequest, "Could not open the bucket. Check the endpoint, bucket, region and access keys.")
+	locationLocal   = refuse(http.StatusBadRequest, "Use a folder owned by root that other users cannot write to, outside system and TheBackup folders.")
 )
 
 // Only a server administrator reaches these actions. Show the actual cause

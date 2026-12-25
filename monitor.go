@@ -2,7 +2,7 @@ package main
 
 import (
 	"cmp"
-	"errors"
+	"net/http"
 	"slices"
 	"time"
 )
@@ -10,7 +10,7 @@ import (
 const defaultAttemptMinutes = 12 * 60
 const maxMonitorMinutes = 366 * 24 * 60
 
-var invalidMonitor = errors.New("Use whole minutes up to 366 days. The running alert must be earlier than the backup time limit.")
+var invalidMonitor = refuse(http.StatusBadRequest, "Use whole minutes up to 366 days. The running alert must be earlier than the backup time limit.")
 
 type backupMonitor struct {
 	GapMinutes, RunMinutes, WaitMinutes, LimitMinutes int

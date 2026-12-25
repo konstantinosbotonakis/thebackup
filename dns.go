@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,7 +13,7 @@ import (
 	"time"
 )
 
-var dnsChanged = errors.New("DNS zone changed since review")
+var dnsChanged = refuse(http.StatusConflict, "DNS zone changed since review")
 var dnsUnverified = errors.New("DNS update could not be verified")
 
 const dnsUndoLifetime = 24 * time.Hour

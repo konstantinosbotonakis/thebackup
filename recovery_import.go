@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,8 +17,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-var onHold = errors.New("recovered account is on hold")
-var ownershipChanged = errors.New("The recovery review has changed. Refresh and check the current WHM owner, identity and access before activating.")
+var onHold = refuse(http.StatusConflict, "recovered account is on hold")
+var ownershipChanged = refuse(http.StatusConflict, "The recovery review has changed. Refresh and check the current WHM owner, identity and access before activating.")
 var occupied = errors.New("recovery requires an empty configuration directory and no existing state for the imported accounts")
 
 type recoverySummary struct {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,8 +15,8 @@ import (
 
 const privacyFile = "privacy-notices"
 
-var invalidPrivacy = errors.New("Use plain text, up to 6,000 UTF-8 bytes per notice.")
-var stalePrivacy = errors.New("These notices have changed. Refresh and review the current version.")
+var invalidPrivacy = refuse(http.StatusBadRequest, "Use plain text, up to 6,000 UTF-8 bytes per notice.")
+var stalePrivacy = refuse(http.StatusConflict, "These notices have changed. Refresh and review the current version.")
 
 type providerNotices struct {
 	Revision  string

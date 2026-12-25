@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -21,9 +22,9 @@ const maxHooks = 32
 const maxHookSeconds = 120
 
 var hookFilename = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
-var hookChanged = errors.New("The hook, program or target changed. Reload the hooks and review your selection.")
-var hookInvalid = errors.New("Use a unique hook name, a supported event and a timeout from 1 to 120 seconds.")
-var hookUnavailable = errors.New("Check the hook program and the dedicated service account before enabling this hook.")
+var hookChanged = refuse(http.StatusConflict, "The hook, program or target changed. Reload the hooks and review your selection.")
+var hookInvalid = refuse(http.StatusBadRequest, "Use a unique hook name, a supported event and a timeout from 1 to 120 seconds.")
+var hookUnavailable = refuse(http.StatusBadRequest, "Check the hook program and the dedicated service account before enabling this hook.")
 var hookBlocked = errors.New("A server check stopped this operation. Contact the server administrator.")
 
 type hookDefinition struct {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,8 +18,8 @@ const monitorConfig = "monitor-delivery"
 const monitorStatus = dataDir + "/monitor-state"
 const monitorHistoryLimit = 100
 
-var monitorUnavailable = errors.New("Monitor history and email are paused. Check the private monitor files and restart the service.")
-var monitorChanged = errors.New("Monitor delivery settings changed. Refresh the monitor before saving.")
+var monitorUnavailable = refuse(http.StatusConflict, "Monitor history and email are paused. Check the private monitor files and restart the service.")
+var monitorChanged = refuse(http.StatusConflict, "Monitor delivery settings changed. Refresh the monitor before saving.")
 
 type monitorDelivery struct {
 	Revision, Email, Frequency string

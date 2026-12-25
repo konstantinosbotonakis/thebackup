@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,8 +19,8 @@ const mailboxIndexName = "thebackup-mailboxes.json"
 const maxMailboxCount = 10000
 const maxMailboxQuota = 1 << 32
 
-var mailboxUnavailable = errors.New("cPanel could not confirm the mailbox settings")
-var mailboxChanged = errors.New("mailbox or account settings changed. Compare the mailboxes again")
+var mailboxUnavailable = refuse(http.StatusBadRequest, "cPanel could not confirm the mailbox settings")
+var mailboxChanged = refuse(http.StatusConflict, "mailbox or account settings changed. Compare the mailboxes again")
 var mailboxUnverified = errors.New("mailbox change could not be verified")
 var mailboxRejected = errors.New("cPanel did not apply the mailbox change")
 

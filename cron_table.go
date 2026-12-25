@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"errors"
+	"net/http"
 	"regexp"
 	"strings"
 	"unicode"
@@ -10,10 +11,10 @@ import (
 )
 
 var (
-	badCron        = errors.New("unsupported cron table. Check the file format and schedule syntax")
-	cronChanged    = errors.New("the cron table has changed. Compare the schedules again")
+	badCron        = refuse(http.StatusBadRequest, "unsupported cron table. Check the file format and schedule syntax")
+	cronChanged    = refuse(http.StatusConflict, "the cron table has changed. Compare the schedules again")
 	cronUnverified = errors.New("cron update could not be verified")
-	cronShell      = errors.New("The saved schedule runs its commands with a different shell. Add the missing jobs instead, or ask the server administrator.")
+	cronShell      = refuse(http.StatusBadRequest, "The saved schedule runs its commands with a different shell. Add the missing jobs instead, or ask the server administrator.")
 	cronAssignment = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_]*[ \\t]*=")
 	cronJobLine    = regexp.MustCompile("^(@[a-zA-Z]+|[a-zA-Z0-9*,/~\\-]+(?:[ \\t]+[a-zA-Z0-9*,/~\\-]+){4})[ \\t]+(.+)$")
 )

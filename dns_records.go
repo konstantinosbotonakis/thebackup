@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"cmp"
-	"errors"
+	"net/http"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -18,7 +18,7 @@ import (
 const maxZoneRecords = 4096
 const maxZoneBytes = 2 << 20
 
-var badZone = errors.New("DNS zone cannot be safely interpreted")
+var badZone = refuse(http.StatusBadRequest, "DNS zone cannot be safely interpreted")
 var dnsLabel = regexp.MustCompile(`^[a-z0-9_-]{1,63}$`)
 
 type dnsRecord struct {

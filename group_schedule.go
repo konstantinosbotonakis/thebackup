@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net/http"
 	"slices"
 	"time"
 )
@@ -15,8 +16,8 @@ type afterJob struct {
 	Minutes int
 }
 
-var scheduleInvalid = errors.New("Choose an existing preceding job and a delay of up to 366 days. Jobs cannot depend on themselves, even indirectly.")
-var scheduleInUse = errors.New("Another job runs after this one. Remove that schedule before deleting the job.")
+var scheduleInvalid = refuse(http.StatusBadRequest, "Choose an existing preceding job and a delay of up to 366 days. Jobs cannot depend on themselves, even indirectly.")
+var scheduleInUse = refuse(http.StatusConflict, "Another job runs after this one. Remove that schedule before deleting the job.")
 
 func validLinks(jobs []GroupJob) bool {
 	parents := make(map[string]string, len(jobs))

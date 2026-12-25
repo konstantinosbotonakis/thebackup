@@ -832,6 +832,20 @@ The history drill in `tests/recovery.sh history` creates three synthetic account
 
 A separate drill uses two containers. Only the test repositories and a separately mounted vault key survive between hosts. The replacement host rebuilds a lost primary, recreates an account from the read-only mirror and verifies that the new user stays locked out until review. It checks the recovered protections and expiry hold. Neither test runs a licensed cPanel transfer.
 
+## Find your way in the code
+
+Every request arrives in `http.go` and goes through one table in `actions.go`, which lists all actions and who may use them. `actions_test.go` repeats the list for customers, so no action opens to them by accident.
+
+| File | What it holds |
+| --- | --- |
+| `request.go`, `result.go` | What a page sends and what it gets back |
+| `account_actions.go`, `account_status.go` | Actions of one account, and what each caller may see of it |
+| `queue.go`, `execution.go`, `fairness.go` | Which job runs next, how it runs, and limits between accounts |
+| `errors.go` | Errors that people can act on. Each one carries its own HTTP status |
+| `repository.go`, `storage*.go`, `archive.go` | The backup engine, storage places and packages |
+| `mail*.go`, `database*.go`, `dns*.go`, `cron*.go`, `ssl*.go`, `ftp*.go`, `forward*.go` | One topic each |
+| `panel/`, `packaging/`, `tests/` | The pages, the installer and the Linux test suites |
+
 ## Lab setup
 
 Use a fresh, licensed x86-64 cPanel host with Jupiter, systemd and synthetic accounts, and [install](#install) TheBackup there. The installer checks every file of the package, installs under `/usr/local/thebackup`, registers the WHM and Jupiter entries and starts the service. Review any partial installation before retrying.

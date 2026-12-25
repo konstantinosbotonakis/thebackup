@@ -5,7 +5,9 @@ import (
 	"errors"
 	"log"
 	"maps"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"time"
 )
@@ -331,7 +333,7 @@ func (t *Tenant) finish(parent, ctx context.Context, j Job, points []Point, err 
 		}
 	}
 	if err != nil {
-		log.Printf("job %s %s attempt %d: %v", j.ID, j.Action, j.Attempt, err)
+		log.Printf("%s: job %s %s attempt %d: %v", t.repo.Name, j.ID, j.Action, j.Attempt, err)
 	}
 	t.mu.Lock()
 	t.cancel = nil
@@ -483,4 +485,166 @@ func (t *Tenant) captureJob(ctx context.Context, j *Job) ([]Point, error) {
 		}
 	}
 	return r.retainRun(ctx, t.view(), plan, j.ID)
+}
+
+func (t *Tenant) execute(ctx context.Context, j *Job) ([]Point, error) {
+	if j.Action == "clone" {
+		return nil, t.cloneAccount(ctx, j)
+	}
+	if j.Action == "restoreMissing" {
+		return nil, t.createAccount(ctx, j)
+	}
+	r := t.storageRepo()
+	r.guest = j.UID != 0
+	if r.Held != nil || r.role(j.UID) == "" || !t.liveGrant(*j) || j.Grant != "" && j.capture() && !t.permits(j.UID, "backup", t.view().OnDemand) {
+		return nil, denied
+	}
+	if err := t.checkConditions(*j); err != nil {
+		return nil, err
+	}
+	if !j.capture() {
+		if err := t.beforeHooks(ctx, j); err != nil {
+			return nil, err
+		}
+		if j.Grant != "" && !t.liveGrant(*j) {
+			return nil, denied
+		}
+	}
+	switch j.Action {
+	case "sync":
+		return nil, r.replicate(ctx, nil, t.markCopied)
+	case "compact":
+		if err := r.checkWrite(ctx, "prune"); err != nil {
+			return nil, err
+		}
+		if err := r.run(ctx, r.Work, nil, "prune"); err != nil {
+			return nil, err
+		}
+		return nil, r.protectCurrent(ctx, nil)
+	case "check":
+		return nil, r.run(ctx, r.Work, nil, "check", "--read-data")
+	case "backup", "scheduled":
+		return t.captureJob(ctx, j)
+	case "index":
+		return r.snapshots(ctx)
+	case "restoreMailRules", "undoMailRules":
+		return nil, t.restoreRouting(ctx, j)
+	case "restoreForwarders", "undoForwarders":
+		return nil, t.restoreForwarders(ctx, j)
+	case "restoreMailbox", "undoMailbox":
+		return nil, t.restoreMailbox(ctx, j)
+	case "restoreDatabaseInPlace", "undoDatabase":
+		return nil, t.switchDatabase(ctx, j)
+	case "restoreDBUser", "undoDBUser":
+		return nil, t.restoreDBUser(ctx, j)
+	case "restoreFTP", "undoFTP":
+		return nil, t.restoreFTP(ctx, j)
+	case "restoreSSL", "undoSSL":
+		return nil, t.restoreSSL(ctx, j)
+	case "restoreCron", "undoCron":
+		return nil, t.restoreCron(ctx, j)
+	case "restoreDNS", "undoDNS":
+		return nil, t.restoreDNS(ctx, j)
+	case "restoreMail":
+		return nil, t.restoreMail(ctx, j)
+	case "applyFiles", "undoFiles":
+		return nil, t.commitFiles(ctx, *j)
+	case "copy", "download", "downloadArchive", "restoreDatabase", "downloadDatabase", "previewFiles", "prepareMail":
+		// A secondary archive never falls back to the primary. Resolve
+		// the label again at execution and read this copy's catalogue.
+		if j.Action == "downloadArchive" && j.Target != "" {
+			if j.UID != 0 {
+				return nil, denied
+			}
+			var err error
+			r, err = r.namedCopy(j.Target)
+			if err != nil {
+				return nil, err
+			}
+			if private(r.Key, false) != nil {
+				return nil, storageUnknown
+			}
+		}
+		if j.LockSet != "" {
+			if j.UID != 0 || j.Action != "downloadArchive" || !t.allowsExport(j.UID, t.view(), j.Action, j.Path) {
+				return nil, denied
+			}
+			return nil, r.withProtected(ctx, j.LockSet, j.Point, func(local Repository, pt Point) error {
+				if j.Path == "homedir" && !pt.files() {
+					return missing
+				}
+				return local.prepareArchive(ctx, j, pt)
+			})
+		}
+		pts, err := r.snapshots(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !t.allowsExport(j.UID, t.view(), j.Action, j.Path) {
+			return nil, denied
+		}
+		pt, ok := findPoint(pts, j.Point)
+		if !ok || (j.Action == "restoreDatabase" || j.Action == "downloadDatabase") && !pt.supports(string(dumpEngine(j.Path))) {
+			return nil, missing
+		}
+		if j.Action == "downloadArchive" {
+			return nil, r.prepareArchive(ctx, j, pt)
+		}
+		tmp, err := os.CreateTemp(r.Work, "export-")
+		if err != nil {
+			return nil, err
+		}
+		defer os.Remove(tmp.Name())
+		defer tmp.Close()
+		n, err := r.export(ctx, j.Point, j.Path, tmp)
+		if err != nil {
+			return nil, err
+		}
+		if j.Grant != "" && !t.liveGrant(*j) {
+			return nil, denied
+		}
+		if j.Action == "prepareMail" {
+			return nil, r.prepareMail(ctx, j, n, tmp)
+		}
+		if j.Action == "restoreDatabase" || j.Action == "downloadDatabase" {
+			if n.Type != "file" || n.Size == 0 {
+				return nil, missing
+			}
+			if j.Action == "restoreDatabase" {
+				// The import runs as the account. It must not get a file it can write to.
+				dump, err := os.Open(tmp.Name())
+				if err != nil {
+					return nil, err
+				}
+				defer dump.Close()
+				return nil, t.restoreSQLCopy(ctx, j, dump)
+			}
+		}
+		if j.Action == "copy" || j.Action == "previewFiles" {
+			folder := "TheBackup-" + j.ID[:12]
+			if err := tmp.Close(); err != nil {
+				return nil, err
+			}
+			src, err := os.Open(tmp.Name())
+			if err != nil {
+				return nil, err
+			}
+			defer src.Close()
+			if j.Action == "previewFiles" {
+				return nil, r.prepareFiles(ctx, j, n, src)
+			}
+			j.Result = folder
+			return nil, r.deliver(ctx, src, n, folder)
+		}
+		j.Result = n.Name
+		if n.Type == "dir" {
+			j.Result += ".tar"
+		}
+		if err = tmp.Close(); err != nil {
+			return nil, err
+		}
+		return nil, os.Rename(tmp.Name(), filepath.Join(r.Work, "download-"+j.ID))
+	default:
+		return nil, invalid
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,10 +14,10 @@ import (
 	"unicode/utf8"
 )
 
-var filterChanged = errors.New("The saved filter or its linked jobs changed. Refresh and review the current selection.")
-var filterInUse = errors.New("This filter is still linked to a shared job. Remove its links before deleting it.")
-var filterNameTaken = errors.New("Choose a different filter name. Another filter already uses this one.")
-var filterInvalid = errors.New("Enter a name and a valid account selection. Saved filters cannot contain other saved filters.")
+var filterChanged = refuse(http.StatusConflict, "The saved filter or its linked jobs changed. Refresh and review the current selection.")
+var filterInUse = refuse(http.StatusConflict, "This filter is still linked to a shared job. Remove its links before deleting it.")
+var filterNameTaken = refuse(http.StatusBadRequest, "Choose a different filter name. Another filter already uses this one.")
+var filterInvalid = refuse(http.StatusBadRequest, "Enter a name and a valid account selection. Saved filters cannot contain other saved filters.")
 
 type savedFilter struct {
 	ID, Version, Name string

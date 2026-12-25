@@ -14,6 +14,7 @@ import (
 	"image/png"
 	"io"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,11 +32,11 @@ const setupLifetime = 10 * time.Minute
 const proofWindow = 5 * time.Minute
 const maxFactorAttempts = 5
 
-var factorInvalid = errors.New("The verification code was not accepted. Use a new code or a recovery code.")
-var factorLimited = errors.New("Too many incorrect codes. Wait five minutes before trying again.")
-var factorStale = errors.New("The setup or access settings changed. Refresh and start again.")
-var factorUnavailable = errors.New("The authenticator is unavailable. Contact the server administrator.")
-var factorSetupInvalid = errors.New("The setup code is invalid or expired. Request a new one from the administrator.")
+var factorInvalid = refuse(http.StatusUnauthorized, "The verification code was not accepted. Use a new code or a recovery code.")
+var factorLimited = refuse(http.StatusTooManyRequests, "Too many incorrect codes. Wait five minutes before trying again.")
+var factorStale = refuse(http.StatusConflict, "The setup or access settings changed. Refresh and start again.")
+var factorUnavailable = refuse(http.StatusServiceUnavailable, "The authenticator is unavailable. Contact the server administrator.")
+var factorSetupInvalid = refuse(http.StatusUnauthorized, "The setup code is invalid or expired. Request a new one from the administrator.")
 
 type factorBinding struct {
 	Subject, Device string

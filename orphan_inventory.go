@@ -4,16 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"slices"
 	"time"
 )
 
 // An orphan is a specific repository generation, never a username by
 // itself. A recovery hold, ambiguous identity or suspension prevents expiry.
-var orphanUnsafe = errors.New("Cannot confirm this history is disconnected. Check the current identity, recovery holds and active work.")
-var orphanChanged = errors.New("The account, policy or backups changed. Inspect the history and preview expiry again.")
-var orphanStorage = errors.New("Cannot verify every repository. Check the keys, storage permissions, locks and backup catalogue.")
-var orphanUnavailable = errors.New("Orphan cleanup is paused. Check the private retention file and restart the service.")
+var orphanUnsafe = refuse(http.StatusBadRequest, "Cannot confirm this history is disconnected. Check the current identity, recovery holds and active work.")
+var orphanChanged = refuse(http.StatusConflict, "The account, policy or backups changed. Inspect the history and preview expiry again.")
+var orphanStorage = refuse(http.StatusBadRequest, "Cannot verify every repository. Check the keys, storage permissions, locks and backup catalogue.")
+var orphanUnavailable = refuse(http.StatusConflict, "Orphan cleanup is paused. Check the private retention file and restart the service.")
 
 type orphanItem struct {
 	ShortID string

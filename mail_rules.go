@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
@@ -24,8 +25,8 @@ const (
 
 var routeKinds = []routeKind{defaultAddresses, globalFilters, mailboxFilters}
 var (
-	routeUnavailable = errors.New("cPanel could not verify the mail rules. Check the email features, domains and mailboxes.")
-	routeChanged     = errors.New("Mail settings or ownership changed. Review the current rules again.")
+	routeUnavailable = refuse(http.StatusBadRequest, "cPanel could not verify the mail rules. Check the email features, domains and mailboxes.")
+	routeChanged     = refuse(http.StatusConflict, "Mail settings or ownership changed. Review the current rules again.")
 	routeUnverified  = errors.New("The last mail rule change could not be verified. Check delivery settings in cPanel before continuing.")
 	routePartial     = errors.New("Only some mail rules were restored. Check Activity and review the remaining rules in cPanel.")
 	routeRejected    = errors.New("cPanel refused the change. The reviewed mail rules are still in place.")

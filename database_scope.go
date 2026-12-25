@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,9 +25,9 @@ const (
 )
 
 var databaseEngines = []databaseEngine{mysqlEngine, postgresEngine}
-var databaseUnavailable = errors.New("cPanel could not confirm the databases on this account")
-var databaseChanged = errors.New("the selected databases changed. Refresh the list and review this job")
-var databaseEmpty = errors.New("the filter leaves no eligible databases for a selected engine")
+var databaseUnavailable = refuse(http.StatusBadRequest, "cPanel could not confirm the databases on this account")
+var databaseChanged = refuse(http.StatusBadRequest, "the selected databases changed. Refresh the list and review this job")
+var databaseEmpty = refuse(http.StatusBadRequest, "the filter leaves no eligible databases for a selected engine")
 var databaseDumpMissing = errors.New("a selected database dump is missing, ambiguous or incomplete")
 var databaseIdentifier = regexp.MustCompile("^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$")
 
