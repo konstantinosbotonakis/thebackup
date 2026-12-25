@@ -37,6 +37,17 @@ func (s *State) Due(now time.Time) (string, bool) {
 	if s.Off {
 		return "", false
 	}
+	taken := map[string]bool{}
+	for i := range s.Jobs {
+		// A job is large and most are history. Do not copy them.
+		j := &s.Jobs[i]
+		switch j.State {
+		case "Queued", "Retrying", "Running":
+			if j.Capture() {
+				taken[j.PlanID] = true
+			}
+		}
+	}
 	// Rotate after admission so an hourly job that runs for over an hour
 	// cannot monopolise an account with several due schedules.
 	start := slices.IndexFunc(s.Plans, func(p plan.BackupPlan) bool { return p.ID == s.NextSchedule }) + 1
@@ -46,7 +57,7 @@ func (s *State) Due(now time.Time) (string, bool) {
 		if pos > 0 {
 			id = s.Plans[pos-1].ID
 		}
-		if slices.ContainsFunc(s.Jobs, func(j Job) bool { return j.Active() && j.Capture() && j.PlanID == id }) {
+		if taken[id] {
 			continue
 		}
 		if pos == 0 {
