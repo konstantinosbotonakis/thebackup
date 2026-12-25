@@ -1,7 +1,8 @@
 #!/bin/bash
 # Real TLS on loopback with an ephemeral CA, encrypted snapshots and two
 # different virtual hosts. No listener or trust changes on the host.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "failed at line $LINENO: $BASH_COMMAND"' ERR
 test -e /.dockerenv
 test ! -e /usr/local/cpanel
 mkdir -p /usr/local/thebackup /usr/local/cpanel/{bin,scripts} /run/thebackup /var/cpanel/users
@@ -89,10 +90,17 @@ http {
 CONF
 nginx -c /lab/nginx.conf
 fingerprint(){ openssl x509 -in "$1.crt" -outform DER | sha256sum | cut -d' ' -f1; }
+# After a reload the old process of the web server still answers for a moment.
 served(){
- local digest
- digest=$(openssl s_client -connect 127.0.0.1:443 -servername "$1" -verify_hostname "$1" -verify_return_error -CAfile ca.crt </dev/null 2>/dev/null | openssl x509 -outform DER | sha256sum | cut -d' ' -f1)
- test "$digest" = "$(fingerprint "$2")"
+ local digest trusted=(-verify_hostname "$1" -verify_return_error -CAfile ca.crt)
+ if [[ $2 = homemade ]];then trusted=();fi
+ for _ in $(seq 50);do
+  digest=$(openssl s_client -connect 127.0.0.1:443 -servername "$1" "${trusted[@]}" </dev/null 2>/dev/null | openssl x509 -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1) || :
+  if [[ $digest = "$(fingerprint "$2")" ]];then return;fi
+  sleep .1
+ done
+ echo "$1 does not serve the certificate $2"
+ return 1
 }
 served example.test old
 served bob.test bob
@@ -209,14 +217,13 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 
 openssl x509 -in homemade.crt -noout -text | grep -q CA:TRUE
 cp homemade.crt live.crt;cp homemade.crt live.chain;cp homemade.key live.key
 nginx -s reload -c /lab/nginx.conf
-for i in $(seq 50);do if openssl s_client -connect 127.0.0.1:443 -servername example.test </dev/null 2>/dev/null | openssl x509 -outform DER | cmp -s - <(openssl x509 -in homemade.crt -outform DER);then break;fi;sleep .1;done
+served example.test homemade
 ctl root "$review" | OWN="$(fingerprint homemade)" perl -MJSON::PP -0777 -ne 'my $s=decode_json($_)->{SSL};die unless $s->{Current}{Fingerprint} eq $ENV{OWN} && !$s->{UndoPossible}'
 ctl root "$(selectcert root saved)" >/dev/null
 waitjob Completed
 served example.test saved
 cp old.crt live.crt;cp old.key live.key;cat old.crt intermediate.crt >live.chain
 nginx -s reload -c /lab/nginx.conf
-for i in $(seq 50);do if served example.test old;then break;fi;sleep .1;done
 served example.test old
 echo 'PASS: homemade certificate replaced by the saved one, without promising an undo'
 touch /tmp/no-reload
