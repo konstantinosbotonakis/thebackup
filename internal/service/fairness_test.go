@@ -126,7 +126,8 @@ func TestSlowDownload(t *testing.T) {
 			break
 		}
 		testkit.Must(t, err)
-		time.Sleep(10 * time.Millisecond)
+		// Half a second in all, however much one read brings.
+		time.Sleep(time.Duration(n) * 500 * time.Millisecond / size)
 	}
 	if err := <-sent; err != nil || total < size || time.Since(start) < 400*time.Millisecond {
 		t.Fatal("slow download cut", err, total, time.Since(start))
