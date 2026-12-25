@@ -16,13 +16,17 @@ fi
 exec /restic "$@"
 WRAP
 chmod 755 /usr/local/thebackup/restic
+rm -f /usr/sbin/sendmail
 cat >/usr/sbin/sendmail <<'MAIL'
 #!/bin/sh
-test ! -e /lab/no-mail || exit 1
+# cPanel's sendmail refuses to work outside the group that owns it.
+if [ "$(id -g)" != "$(stat -c %g /usr/sbin/sendmail)" ];then echo 'Not running with correct effective GID.' >&2;exit 1;fi
+test ! -e /lab/no-mail || { echo 'mail is off for this test' >&2;exit 1; }
 cat >>/lab/mail
 echo ===== >>/lab/mail
 MAIL
-chmod 755 /usr/sbin/sendmail
+chgrp 989 /usr/sbin/sendmail
+chmod 2755 /usr/sbin/sendmail
 : >/lab/mail
 echo 'CONTACTEMAIL root, admin@example.test' >/etc/wwwacct.conf
 export PATH=/usr/local/thebackup:$PATH
@@ -147,6 +151,7 @@ ctl "$(rule "$expire" ',"Agree":true,"Targets":["bob"]')" >/dev/null
 for i in $(seq 50);do if test "$(view|field '$d->{Deleted}{MailFailed}')" = 1;then break;fi;sleep .1;done
 test "$(view|field '$d->{Deleted}{MailFailed}')" = 1
 test "$(gone alice Warned)" = '';test "$(days "$(gone alice Due)")" = 7
+grep -q 'was not sent: exit status 1: mail is off for this test' /tmp/service.log
 rm /lab/no-mail
 stop;start
 until_is alice Warned '20*'

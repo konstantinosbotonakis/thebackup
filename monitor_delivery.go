@@ -349,7 +349,7 @@ func (s *Service) monitorLoop(ctx context.Context) {
 	}
 	for ctx.Err() == nil {
 		if err := m.evaluate(ctx, s.monitorView(time.Now()), monitorStatus, notifyMonitor); err != nil && ctx.Err() == nil {
-			log.Print("backup monitoring could not record alerts or hand off mail")
+			log.Printf("backup monitoring could not record alerts or hand off mail: %v", err)
 		}
 		select {
 		case <-ctx.Done():

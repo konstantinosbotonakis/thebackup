@@ -26,10 +26,14 @@ rm -f /usr/sbin/sendmail
 cat >/usr/sbin/sendmail <<'SCRIPT'
 #!/bin/sh
 set -eu
+# cPanel's sendmail refuses to work outside the group that owns it.
+if [ "$(id -g)" != "$(stat -c %g /usr/sbin/sendmail)" ];then echo 'Not running with correct effective GID.' >&2;exit 1;fi
 test "$*" = "-i -t"
 cat >>/lab/captured
 SCRIPT
-chmod 755 /usr/local/cpanel/scripts/pkgacct /usr/sbin/sendmail
+chmod 755 /usr/local/cpanel/scripts/pkgacct
+chgrp 989 /usr/sbin/sendmail
+chmod 2755 /usr/sbin/sendmail
 thebackup enrol alice /tmp/store-alice --reseller
 thebackup enrol bob /tmp/store-bob
 ctl(){ printf '%s' "$2" | su -s /bin/sh "$1" -c '/usr/local/thebackup/thebackup ctl'; }
