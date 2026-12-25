@@ -158,7 +158,7 @@ const labRestic = `#!/bin/sh
 case "$1" in
  cat) echo '{"id":"` + "$ID" + `"}';;
  snapshots) echo '[{"ID":"$POINT","Hostname":"'"$4"'","Tree":"$POINT","Tags":["ready","account"],"Time":"2026-01-02T03:04:05Z"}]';;
- ls) cat <<'NODES'
+ ls) touch /tmp/reading; while test -e /tmp/hold; do sleep .02; done; cat <<'NODES'
 {"name":"homedir","type":"dir","path":"/homedir"}
 {"name":"site","type":"dir","path":"/homedir/site"}
 {"name":"mail","type":"dir","path":"/homedir/mail"}

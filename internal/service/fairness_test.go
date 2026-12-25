@@ -7,9 +7,12 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
+	"thebackup/internal/job"
+	"thebackup/internal/system"
 	"thebackup/internal/testkit"
 )
 
@@ -141,5 +144,57 @@ func TestSlowDownload(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("waits forever for a caller who does not read")
+	}
+}
+
+// The same through the whole entry, with a real download.
+func TestSlowFetch(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "tb")
+	testkit.Must(t, err)
+	defer os.RemoveAll(dir)
+	at := &net.UnixAddr{Name: dir + "/s", Net: "unix"}
+	l, err := net.ListenUnix("unix", at)
+	testkit.Must(t, err)
+	const size = 1 << 20
+	s, id := entryService(), system.Token()
+	alice := s.tenants["alice"]
+	alice.repo.Work = dir
+	alice.state.Jobs = []job.Job{{ID: id, Action: "download", State: "Completed", Finished: time.Now(), Path: "homedir", Result: "home.tar"}}
+	testkit.Must(t, os.WriteFile(dir+"/download-"+id, make([]byte, size), 0600))
+	server := newServer(entryOf(t, s))
+	go server.Serve(labListener{l})
+	defer server.Close()
+	fetch := func() net.Conn {
+		c, err := net.DialUnix("unix", nil, at)
+		testkit.Must(t, err)
+		_, err = io.WriteString(c, post("/accounts/alice/fetch", `{"ID":"`+id+`"}`))
+		testkit.Must(t, err)
+		return c
+	}
+	slow := fetch()
+	defer slow.Close()
+	total, buf, start := 0, make([]byte, 128<<10), time.Now()
+	for {
+		n, err := slow.Read(buf)
+		if total == 0 && (!strings.Contains(string(buf[:n]), "Content-Length: 1048576") || !strings.Contains(string(buf[:n]), "filename=home.tar")) {
+			t.Fatalf("wrong headers: %.500s", buf[:n])
+		}
+		total += n
+		if err == io.EOF {
+			break
+		}
+		testkit.Must(t, err)
+		time.Sleep(10 * time.Millisecond)
+	}
+	if total < size || time.Since(start) < 400*time.Millisecond {
+		t.Fatal("slow download cut", total, time.Since(start))
+	}
+	// One who stops reading loses the connection soon.
+	stopped := fetch()
+	defer stopped.Close()
+	time.Sleep(time.Second)
+	rest, err := io.ReadAll(stopped)
+	if len(rest) >= size {
+		t.Fatal("waits forever for a caller who does not read", err)
 	}
 }
