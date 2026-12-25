@@ -126,3 +126,20 @@ func TestForwardersInterruptedChangesNeverReplay(t *testing.T) {
 		})
 	}
 }
+
+func TestChangesStopBeforeTheTimeLimit(t *testing.T) {
+	start := time.Now()
+	p := pace{deadline: start.Add(5 * time.Minute)}
+	done := 0
+	// 32 changes of 20 seconds each do not fit in five minutes.
+	for now := start; done < 32 && p.next(now); now = now.Add(20 * time.Second) {
+		done++
+	}
+	if done != 13 {
+		t.Fatal("changes started", done)
+	}
+	p = pace{deadline: start.Add(5 * time.Minute)}
+	if !p.next(start) || !p.next(start.Add(time.Minute)) || p.next(start.Add(3*time.Minute)) {
+		t.Fatal("the slowest change decides")
+	}
+}

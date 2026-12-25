@@ -63,7 +63,7 @@ routes(){
 cat >addresses <<'DATA'
 sales@example.test: leads@example.test, team@external.test
 help@example.test: support@other.test
-info@example.test: desk@example.test
+info@example.test: desk@example.test, desk@example.test
 protected@example.test: team@external.test
 removed@shop.test: manager@other.test
 old@example.test: billing@shop.test
@@ -244,12 +244,26 @@ ctl alice "$(undo alice "$partial")" >/dev/null
 waitjob Completed
 test "$(routes help@example.test)" = help@example.test
 touch /lab/ack-lost
+writes=$(wc -l <ops)
+ctl alice "$(restore alice "$help,$sales")" >/dev/null
+waitjob Completed
+rm /lab/ack-lost
+test "$(wc -l <ops)" = $((writes+2))
+test "$(routes sales@example.test)" = $'leads@example.test\nteam@external.test'
+ctl alice "$(undo alice "$(jobid)")" >/dev/null
+waitjob Completed
+test "$(routes sales@example.test)" = leads@example.test
+test "$(routes help@example.test)" = help@example.test
+touch /lab/drift
 ctl alice "$(restore alice "$sales")" >/dev/null
 waitjob Partial
-rm /lab/ack-lost
+rm /lab/drift
 printf %s "$status" | perl -MJSON::PP -0777 -ne 'my $j=decode_json($_)->{State}{Jobs}[0]; die unless $j->{Unconfirmed} && !$j->{CanUndo} && $j->{Attempt}==1'
-test "$(routes sales@example.test)" = $'leads@example.test\nteam@external.test'
-echo 'PASS: verified partial change undo and lost acknowledgement without retry'
+echo 'PASS: verified partial change undo, lost answers confirmed by reading back, and an unexpected change reported'
+rm calls
+ctl alice "$review" >/dev/null
+sort calls | uniq -c | awk '{print $2"="$1}' | paste -sd, | grep -qx 'get_application_information=1,has_feature=2,list_domains=1,strict=1'
+echo 'PASS: five cPanel calls for one review'
 touch /lab/many
 ctl root "$review" >/dev/null
 test "$(cat /lab/batches)" = $'32\n32\n5'

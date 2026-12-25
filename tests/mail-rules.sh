@@ -62,7 +62,7 @@ filter(){
 cat >defaults <<'DATA'
 example.test: inbox@example.test
 other.test: :blackhole:
-shop.test: :fail: Unknown recipient
+shop.test: ":fail: Unknown recipient"
 remote.test: audit@external.test
 keep.test: alice
 protected.test: |private-program
@@ -286,14 +286,21 @@ ctl alice "$(request alice defaultAddresses example.test "$(value ID)")" >/dev/n
 job Completed
 touch no-ack
 ctl alice "$(request alice defaultAddresses example.test)" >/dev/null
+job Completed
+test "$(value CanUndo)" = 1
+ctl alice "$(request alice mailboxFilters Quotes)" >/dev/null
 job Partial
 test "$(value Unconfirmed)" = 1
 test -z "$(value CanUndo)"
 rm no-ack
+echo '[]' >sales@example.test.json
+rm calls
+ctl alice "$(review defaultAddresses)" >/dev/null
+sort calls | uniq -c | awk '{print $2"="$1}' | paste -sd, | grep -qx 'get_application_information=1,has_feature=1,list_default_address=1,list_domains=1,list_pops=1,strict=1'
 grep -qx 'bob.test: outside@other.invalid' defaults
 grep -qx 'private sibling' outside@bob.test.json
 if grep -ER 'billing@external|Quote|Invoice|private-program' /var/lib/thebackup/*/state.json service-log;then exit 1;fi
-echo 'PASS: partial failure undo, lost acknowledgement, protected history and unchanged neighbour'
+echo 'PASS: partial failure undo, lost acknowledgement, six cPanel calls for one review, protected history and unchanged neighbour'
 touch many
 before=$(date +%s%3N)
 ctl root "$capture" >/dev/null

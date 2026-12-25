@@ -76,8 +76,11 @@ func parseMailboxes(rows []mailboxRow, domains map[string]bool) (map[string]Mail
 		}
 		name := strings.ToLower(row.Email)
 		local, domain, _ := strings.Cut(name, "@")
-		if !asciiAddress(row.Email) || !MailboxName(name) || !domains[domain] || !strings.EqualFold(row.Domain, domain) || !strings.EqualFold(row.User, local) {
+		if !asciiAddress(row.Email) || !MailboxName(name) && !leftOut(name) || !domains[domain] || !strings.EqualFold(row.Domain, domain) || !strings.EqualFold(row.User, local) {
 			return nil, MailboxUnavailable
+		}
+		if leftOut(name) {
+			continue
 		}
 		if _, duplicate := result[name]; duplicate || len(result) >= MaxMailboxCount {
 			return nil, MailboxUnavailable

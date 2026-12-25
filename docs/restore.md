@@ -16,7 +16,7 @@ The service runs file operations as the account user and checks the contents aga
 
 Select **Mailbox settings** in a WHM job to capture email addresses, quotas, sign-in restrictions, delivery restrictions and outgoing mail holds. Select **Email messages** as well to save the contents. A settings-only backup contains no passwords, password hashes or messages. Full backups can still contain native cPanel credential files.
 
-TheBackup checks cPanel’s [mailbox inventory](https://api.docs.cpanel.net/openapi/cpanel/operation/list_pops_with_disk/) and stops a settings-only job if it cannot verify the list. A full account job can still save the native package. **Backups → Mailbox settings** is available only with a verified settings index.
+Addresses with characters other than letters, digits and `. _ + -` before the @ are left out. TheBackup checks cPanel’s [mailbox inventory](https://api.docs.cpanel.net/openapi/cpanel/operation/list_pops_with_disk/) and stops a settings-only job if it cannot verify the list. A full account job can still save the native package. **Backups → Mailbox settings** is available only with a verified settings index.
 
 1. Find the address. Compare the saved quota and access settings with the live mailbox. Search covers all addresses in the backup, including those on later pages. The panel loads 50 comparisons at a time.
 2. For a missing address, choose **Review creation**. Check the restrictions below before choosing **Recreate mailbox**. If incoming mail is allowed, deliveries can start immediately. TheBackup asks cPanel to [create the address](https://api.docs.cpanel.net/openapi/cpanel/operation/add_pop/) without sending a welcome email and discards the random initial password. Set a new password in **cPanel → Email Accounts**. cPanel’s self-service Reset Password feature does not support addresses created through this API.
@@ -66,7 +66,7 @@ In WHM, select **Email forwarders** in a custom job to capture address and domai
 
 1. Open **Backups → Forwarders**. Search by address or domain and select up to 32 missing destinations. Existing recipients stay in place. If another domain destination is active, review it in cPanel before making changes.
 2. Choose **Review changes**. Check who will receive future mail, especially for domain-wide rules and destinations outside the account. The service blocks known local forwarding loops. This screen skips catch-alls, pipes, system users, discard and bounce instructions. Use **Mail rules** for default addresses.
-3. Choose **Add forwarders** and check **Activity**. Each change is a separate cPanel operation. Avoid editing forwarders elsewhere during recovery. If a change is partial or interrupted, inspect the live routing in cPanel before trying again.
+3. Choose **Add forwarders** and check **Activity**. Each change is a separate cPanel operation. Avoid editing forwarders elsewhere during recovery. After each change the service reads the list again, so a lost answer from cPanel does no harm. If a change is partial or interrupted, inspect the live routing in cPanel before trying again.
 
 For up to 24 hours, the operator who ran the restore can choose **Activity → Undo forwarding**. Check the recipients before removing the rules. Undo requires the encrypted local record and unchanged routing. It cannot recall messages that have already left the server.
 

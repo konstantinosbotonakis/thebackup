@@ -140,3 +140,17 @@ func TestForwardersBatchIsCompleteAndScoped(t *testing.T) {
 		t.Fatal("lost address")
 	}
 }
+
+func TestForwardersListedTwice(t *testing.T) {
+	v := sampleForwarders()
+	testkit.Must(t, v.collect([]forwardRow{{"b@shop.test", "x@far.test"}, {"a@shop.test", "x@far.test, x@far.test"}, {"A@shop.test", "x@far.test"}}, "shop.test"))
+	testkit.Must(t, v.settle())
+	if !slices.Equal(v.Rules, []ForwardRule{{"a@shop.test", "x@far.test"}, {"b@shop.test", "x@far.test"}}) {
+		t.Fatal(v.Rules)
+	}
+	v = sampleForwarders()
+	testkit.Must(t, v.collect([]forwardRow{{"shop.test", "far.test"}, {"shop.test", "other.test"}}, ""))
+	if v.settle() != ForwardUnavailable {
+		t.Fatal("two destinations for one domain")
+	}
+}

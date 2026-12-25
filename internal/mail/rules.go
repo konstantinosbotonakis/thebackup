@@ -147,16 +147,19 @@ func (r Route) Valid(k plan.RouteKind, account string) bool {
 }
 func (row defaultRow) route(account string) (Route, bool) {
 	r := Route{Scope: row.Domain}
-	switch value := row.DefaultAddress; {
+	// The mail server also accepts these instructions between quotation marks.
+	value := row.DefaultAddress
+	if inner, ok := strings.CutPrefix(value, `":`); ok && strings.HasSuffix(inner, `"`) {
+		value = ":" + strings.TrimSuffix(inner, `"`)
+	}
+	switch {
 	case value == account:
 		r.Method = "system"
 	case value == ":blackhole:":
 		r.Method = "blackhole"
-	case value == ":fail:":
+	case strings.HasPrefix(value, ":fail:"):
 		r.Method = "fail"
-	case strings.HasPrefix(value, ":fail: "):
-		r.Method = "fail"
-		r.Destination = strings.TrimPrefix(value, ":fail: ")
+		r.Destination = strings.TrimSpace(strings.TrimPrefix(value, ":fail:"))
 	case routeAddress(value):
 		r.Method = "fwd"
 		r.Destination = value

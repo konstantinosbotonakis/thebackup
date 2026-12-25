@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"strings"
 	"testing"
 
 	"thebackup/internal/plan"
@@ -8,7 +9,7 @@ import (
 )
 
 func TestRoutingDefaults(t *testing.T) {
-	for raw, method := range map[string]string{"alice": "system", "bob": "", ":blackhole:": "blackhole", ":fail:": "fail", ":fail: Unknown address": "fail", "Desk@remote.test": "fwd", "|/home/alice/command": "", ":fail: $address": "", ":fail: rejected, other@remote.test": "", ":fail: Rejected:forward": "", "other\n@test.test": "", "/dev/null": "", "a@x.test,b@y.test": ""} {
+	for raw, method := range map[string]string{"alice": "system", "bob": "", ":blackhole:": "blackhole", ":fail:": "fail", ":fail: Unknown address": "fail", `":fail: Unknown address"`: "fail", ":fail:Unknown address": "fail", `":blackhole:"`: "blackhole", `"|/home/alice/command"`: "", `":fail: a" "b"`: "", "Desk@remote.test": "fwd", "|/home/alice/command": "", ":fail: $address": "", ":fail: rejected, other@remote.test": "", ":fail: Rejected:forward": "", "other\n@test.test": "", "/dev/null": "", "a@x.test,b@y.test": ""} {
 		r, ok := (defaultRow{"example.test", raw}).route("alice")
 		if ok != (method != "") {
 			t.Fatal(raw)
@@ -21,7 +22,7 @@ func TestRoutingDefaults(t *testing.T) {
 		if fn != "set_default_address" || args["domain"] != "example.test" || args["fwdopt"] != method || args["pipefwd"] != "" {
 			t.Fatal(args)
 		}
-		if raw == ":fail: Unknown address" && args["failmsgs"] != "Unknown address" {
+		if strings.Contains(raw, "Unknown") && args["failmsgs"] != "Unknown address" {
 			t.Fatal(args)
 		}
 	}

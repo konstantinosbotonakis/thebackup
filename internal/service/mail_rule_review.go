@@ -14,8 +14,13 @@ import (
 	"thebackup/internal/system"
 )
 
+func (t *Tenant) routeGranted(uid uint32, k plan.RouteKind) bool {
+	return t.routeAccess(uid, t.view(), k) && t.storageRepo().Role(uid) != ""
+}
+
+// routeAllowed also asks cPanel for the feature of the hosting plan.
 func (t *Tenant) routeAllowed(ctx context.Context, uid uint32, k plan.RouteKind) bool {
-	if !t.routeAccess(uid, t.view(), k) || t.storageRepo().Role(uid) == "" {
+	if !t.routeGranted(uid, k) {
 		return false
 	}
 	if uid == 0 {
@@ -87,7 +92,7 @@ func (t *Tenant) planRouting(ctx context.Context, uid uint32, id string, k plan.
 	if err != nil {
 		return p, err
 	}
-	if !t.routeAllowed(ctx, uid, k) {
+	if !t.routeGranted(uid, k) {
 		return p, refuse.Denied
 	}
 	p.Live = live

@@ -91,8 +91,11 @@ func routingBoxes(ctx context.Context, a account.Account, domains map[string]boo
 	boxes := map[string]bool{}
 	for _, row := range rows {
 		name := strings.ToLower(row.Email)
-		if _, duplicate := boxes[name]; duplicate || !asciiAddress(row.Email) || !MailboxName(name) || !domains[RoutingDomain(name)] {
+		if _, duplicate := boxes[name]; duplicate || !asciiAddress(row.Email) || !MailboxName(name) && !leftOut(name) || !domains[RoutingDomain(name)] {
 			return nil, RouteUnavailable
+		}
+		if leftOut(name) {
+			continue
 		}
 		boxes[name] = row.Suspended == "0" && row.Incoming == "0"
 	}
@@ -205,25 +208,39 @@ func RouteInventory(ctx context.Context, a account.Account, k plan.RouteKind, sc
 		return v, RouteUnavailable
 	}
 	v.Domains = domains
-	if k == plan.MailboxFilters || scopes != nil {
-		v.Boxes, err = routingBoxes(ctx, a, domains)
-		if err != nil {
-			return v, err
-		}
+	var defaults []defaultRow
+	var filters []FilterRow
+	var fw ForwardLive
+	if err = system.Together(
+		func() (err error) {
+			if k == plan.MailboxFilters || scopes != nil {
+				v.Boxes, err = routingBoxes(ctx, a, domains)
+			}
+			return err
+		},
+		func() error {
+			switch k {
+			case plan.DefaultAddresses:
+				return a.UAPI(ctx, "Email", "list_default_address", map[string]string{"user": a.Name}, &defaults)
+			case plan.GlobalFilters:
+				return a.UAPI(ctx, "Email", "list_filters", nil, &filters)
+			}
+			return nil
+		},
+		func() (err error) {
+			if scopes != nil {
+				fw, err = forwardRules(ctx, a, domains)
+			}
+			return err
+		},
+	); err != nil {
+		return v, RouteUnavailable
 	}
 	switch k {
 	case plan.DefaultAddresses:
-		var rows []defaultRow
-		if a.UAPI(ctx, "Email", "list_default_address", map[string]string{"user": a.Name}, &rows) != nil {
-			return v, RouteUnavailable
-		}
-		err = v.defaults(rows, a.Name)
+		err = v.defaults(defaults, a.Name)
 	case plan.GlobalFilters:
-		var rows []FilterRow
-		if a.UAPI(ctx, "Email", "list_filters", nil, &rows) != nil {
-			return v, RouteUnavailable
-		}
-		v.Lists[a.Name], err = FilterSlots(k, a.Name, a.Name, rows)
+		v.Lists[a.Name], err = FilterSlots(k, a.Name, a.Name, filters)
 	case plan.MailboxFilters:
 		err = mailboxFilterLists(ctx, a, &v, scopes)
 	}
@@ -246,10 +263,6 @@ func RouteInventory(ctx context.Context, a account.Account, k plan.RouteKind, sc
 	}
 	// A domain forwarder takes precedence over its default address. Local
 	// redirects must end at an actual mailbox without additional forwarding.
-	fw, e := ForwardInventory(ctx, a)
-	if e != nil || !maps.Equal(fw.Domains, v.Domains) {
-		return v, RouteUnavailable
-	}
 	v.Forwarded = maps.Clone(fw.Protected)
 	for _, r := range fw.Rules {
 		v.Forwarded[r.From] = true

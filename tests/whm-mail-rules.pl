@@ -8,6 +8,7 @@ die unless -e '/.dockerenv' && -e '/lab/route-test' && join(' ',@ARGV) eq '--out
 my $q=decode_json(do { local $/; <STDIN> });
 my ($account,$mod,$fn)=@$q{qw(cpanel.user cpanel.module cpanel.function)};
 die unless $account eq 'alice';
+open my $calls,'>>','/lab/calls' or die;print $calls "$fn\n";close $calls;
 sub reply {
  my ($data,$ok)=@_;
  my $warn= -e '/lab/warn' && $fn eq 'list_default_address';
@@ -16,7 +17,8 @@ sub reply {
 }
 my @domains=qw(example.test other.test protected.test remote.test keep.test);
 push @domains,'shop.test' unless -e '/lab/moved';
-my @boxes=('sales@example.test','inbox@example.test','desk@other.test');
+# cPanel accepts more characters than we do. Such a mailbox must not stop the rest.
+my @boxes=('sales@example.test','inbox@example.test','desk@other.test','o=neil@example.test');
 push @boxes,map {"customer$_\@other.test"} 1..96 if -e '/lab/many';
 @boxes=grep {$_ ne 'sales@example.test'} @boxes if -e '/lab/removed';
 my %apps=(default_address=>'defaultaddress',global_email_filters=>'global_test',email_filters=>'blockers');

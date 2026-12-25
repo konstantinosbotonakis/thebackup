@@ -159,12 +159,15 @@ func (v *ForwardLive) collectBatch(domains []string, results []forwardResponse) 
 }
 
 func ForwardInventory(ctx context.Context, a account.Account) (ForwardLive, error) {
-	v := ForwardLive{Protected: map[string]bool{}}
 	domains, err := dns.Domains(ctx, a)
 	if err != nil || len(domains) == 0 {
-		return v, ForwardUnavailable
+		return ForwardLive{}, ForwardUnavailable
 	}
-	v.Domains = domains
+	return forwardRules(ctx, a, domains)
+}
+
+func forwardRules(ctx context.Context, a account.Account, domains map[string]bool) (ForwardLive, error) {
+	v := ForwardLive{Domains: domains, Protected: map[string]bool{}}
 	// One account-wide domain list, then an address list for each domain.
 	names := append([]string{""}, slices.Sorted(maps.Keys(domains))...)
 	for batch := range slices.Chunk(names, forwardBatchSize) {
@@ -184,17 +187,24 @@ func ForwardInventory(ctx context.Context, a account.Account) (ForwardLive, erro
 		if a.UAPI(ctx, "Batch", "strict", params, &results) != nil {
 			return v, ForwardUnavailable
 		}
-		if err = v.collectBatch(batch, results); err != nil {
+		if err := v.collectBatch(batch, results); err != nil {
 			return v, err
 		}
 	}
+	return v, v.settle()
+}
+
+// The mail server delivers once, even if a rule stands twice in its list. Two
+// destinations for a whole domain contradict each other.
+func (v *ForwardLive) settle() error {
 	slices.SortFunc(v.Rules, orderForward)
+	v.Rules = slices.Compact(v.Rules)
 	for i, r := range v.Rules {
-		if i > 0 && v.Rules[i-1].From == r.From && (v.Rules[i-1] == r || r.Domain()) {
-			return v, ForwardUnavailable
+		if i > 0 && r.Domain() && v.Rules[i-1].From == r.From {
+			return ForwardUnavailable
 		}
 	}
-	return v, nil
+	return nil
 }
 
 func StageForwarders(ctx context.Context, r storage.Repository, dir string, p plan.BackupPlan) error {

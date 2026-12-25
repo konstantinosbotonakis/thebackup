@@ -27,21 +27,33 @@ func (t *Tenant) liveForwarders(ctx context.Context, uid uint32) (mail.ForwardLi
 	if g == (job.ForwardGrants{}) {
 		return empty, g, refuse.Denied
 	}
-	if uid != 0 {
-		var app struct{ Feature string }
-		if t.repo.UAPI(ctx, "Branding", "get_application_information", map[string]string{"app_key": "forwarders"}, &app) != nil || !mail.FeatureName.MatchString(app.Feature) ||
-			t.repo.UAPI(ctx, "Features", "has_feature", map[string]string{"name": app.Feature}, nil) != nil {
-			return empty, g, refuse.Denied
-		}
-		if g.Domain && t.repo.UAPI(ctx, "Features", "has_feature", map[string]string{"name": "emaildomainfwd"}, nil) != nil {
-			g.Domain = false
-			if !g.Address {
-				return empty, g, refuse.Denied
-			}
-		}
+	feature := func(name string) error {
+		return t.repo.UAPI(ctx, "Features", "has_feature", map[string]string{"name": name}, nil)
 	}
-	v, err := mail.ForwardInventory(ctx, t.repo.Account)
-	return v, g, err
+	var v mail.ForwardLive
+	domainFeature := true
+	if err := system.Together(
+		func() error {
+			var app struct{ Feature string }
+			if uid != 0 && (t.repo.UAPI(ctx, "Branding", "get_application_information", map[string]string{"app_key": "forwarders"}, &app) != nil ||
+				!mail.FeatureName.MatchString(app.Feature) || feature(app.Feature) != nil) {
+				return refuse.Denied
+			}
+			return nil
+		},
+		func() error {
+			domainFeature = uid == 0 || !g.Domain || feature("emaildomainfwd") == nil
+			if !domainFeature && !g.Address {
+				return refuse.Denied
+			}
+			return nil
+		},
+		func() (err error) { v, err = mail.ForwardInventory(ctx, t.repo.Account); return },
+	); err != nil {
+		return empty, g, err
+	}
+	g.Domain = g.Domain && domainFeature
+	return v, g, nil
 }
 
 func (t *Tenant) planForwarders(ctx context.Context, uid uint32, id string, undo bool) (mail.ForwardPlan, error) {
@@ -122,36 +134,42 @@ func (t *Tenant) restoreForwarders(ctx context.Context, j *job.Job) error {
 	if err = t.checkpoint(*j); err != nil {
 		return err
 	}
-	live, g, err := t.liveForwarders(ctx, j.UID)
-	if err != nil {
-		return err
-	}
-	if g != p.Grants || live.Fingerprint() != p.Live.Fingerprint() {
-		return mail.ForwardChanged
-	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	live := p.Live
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 	defer cancel()
+	deadline, _ := finish.Deadline()
+	pace := pace{deadline: deadline}
 	var applied []mail.ForwardRule
 	for _, r := range changes {
-		if !mail.Allows(g, r) || !live.Domains[mail.RoutingDomain(r.From)] || live.Protected[r.From] {
+		if !mail.Allows(p.Grants, r) || !live.Domains[mail.RoutingDomain(r.From)] || live.Protected[r.From] {
 			return mail.ForwardUnverified
+		}
+		// The verified changes keep their undo when the permission or the time ends here.
+		if !mail.Allows(t.forwardAccess(j.UID, t.view()), r) || !pace.next(time.Now()) {
+			if len(applied) == 0 {
+				return refuse.Denied
+			}
+			break
 		}
 		want := live.Changed(r, undo)
 		writeErr := mail.ApplyForward(finish, t.repo.Account, r, undo)
-		after, grants, readErr := t.liveForwarders(finish, j.UID)
-		if readErr != nil || grants != g || !maps.Equal(live.Domains, after.Domains) {
+		after, readErr := mail.ForwardInventory(finish, t.repo.Account)
+		if readErr != nil || !maps.Equal(live.Domains, after.Domains) {
 			return mail.ForwardUnverified
 		}
-		if writeErr != nil && after.Fingerprint() == live.Fingerprint() {
+		now := after.Fingerprint()
+		if writeErr != nil && now == live.Fingerprint() {
 			if len(applied) == 0 {
 				return mail.ForwardRejected
 			}
 			break
 		}
-		if writeErr != nil || after.Fingerprint() != want.Fingerprint() {
+		// cPanel reads the list that the mail server uses. If exactly this
+		// change is there, a lost answer does not matter.
+		if now != want.Fingerprint() {
 			return mail.ForwardUnverified
 		}
 		applied = append(applied, r)
@@ -183,4 +201,19 @@ func (t *Tenant) restoreForwarders(ctx context.Context, j *job.Job) error {
 		return mail.ForwardPartial
 	}
 	return nil
+}
+
+// pace ends a series of changes while there is still time to confirm the next
+// one. A change that runs out of time would leave everything without an undo.
+type pace struct {
+	deadline, started time.Time
+	longest           time.Duration
+}
+
+func (p *pace) next(now time.Time) bool {
+	if !p.started.IsZero() {
+		p.longest = max(p.longest, now.Sub(p.started))
+	}
+	p.started = now
+	return p.deadline.Sub(now) > 2*p.longest
 }

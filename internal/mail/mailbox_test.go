@@ -39,6 +39,16 @@ func TestMailboxInventory(t *testing.T) {
 	if _, err = parseMailboxes(append(rows, row), domains); err == nil {
 		t.Fatal("duplicate account")
 	}
+	// An address that cPanel allows and we do not must not hide the others.
+	for _, local := range []string{"_info", "o'neil", "a=b", "-x"} {
+		other := row
+		other.Email, other.User = local+"@example.test", local
+		users, err = parseMailboxes([]mailboxRow{other, row}, domains)
+		testkit.Must(t, err)
+		if _, own := users[row.Email]; !own || (len(users) == 2) != (local == "_info") {
+			t.Fatal(local, users)
+		}
+	}
 	if _, err = parseMailboxes(nil, domains); err == nil {
 		t.Fatal("absent list")
 	}

@@ -29,14 +29,8 @@ func (t *Tenant) restoreRouting(ctx context.Context, j *job.Job) error {
 		return err
 	}
 	scopes := mail.RouteLookups(k, changes, undo)
-	live, err := mail.RouteInventory(ctx, t.repo.Account, k, scopes)
-	if err != nil {
-		return err
-	}
-	if live.Stamp(scopes) != p.Live.Stamp(scopes) {
-		return mail.RouteChanged
-	}
-	if !t.routeAllowed(ctx, j.UID, k) || !t.liveGrant(*j) {
+	live := p.Live
+	if !t.liveGrant(*j) {
 		return refuse.Denied
 	}
 	if err = t.checkConditions(*j); err != nil {
@@ -51,9 +45,11 @@ func (t *Tenant) restoreRouting(ctx context.Context, j *job.Job) error {
 	}
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 	defer cancel()
+	deadline, _ := finish.Deadline()
+	pace := pace{deadline: deadline}
 	var applied []mail.Route
 	for _, change := range changes {
-		if !t.liveGrant(*j) || !t.routeAllowed(finish, j.UID, k) || t.checkConditions(*j) != nil {
+		if !t.liveGrant(*j) || !t.routeGranted(j.UID, k) || t.checkConditions(*j) != nil || !pace.next(time.Now()) {
 			if len(applied) == 0 {
 				return refuse.Denied
 			}
@@ -81,7 +77,7 @@ func (t *Tenant) restoreRouting(ctx context.Context, j *job.Job) error {
 		}
 		writeErr := t.repo.UAPI(finish, "Email", fn, params, nil)
 		after, readErr := mail.RouteInventory(finish, t.repo.Account, k, scopes)
-		if readErr != nil || !t.liveGrant(*j) || !t.routeAllowed(finish, j.UID, k) {
+		if readErr != nil || !t.liveGrant(*j) || !t.routeGranted(j.UID, k) {
 			return mail.RouteUnverified
 		}
 		now := after.Stamp(scopes)
@@ -92,7 +88,9 @@ func (t *Tenant) restoreRouting(ctx context.Context, j *job.Job) error {
 			live = after
 			break
 		}
-		if writeErr != nil || now != want.Stamp(scopes) {
+		// A default address is read from the list that the mail server uses.
+		// For filters, cPanel writes a second file, so only its answer counts.
+		if writeErr != nil && k != plan.DefaultAddresses || now != want.Stamp(scopes) {
 			return mail.RouteUnverified
 		}
 		applied = append(applied, reverse)

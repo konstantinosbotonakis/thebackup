@@ -7,6 +7,7 @@ die unless -e '/.dockerenv' && -e '/lab/addresses' && join(' ',@ARGV) eq '--outp
 my $input=decode_json(do { local $/; <STDIN> });
 my ($user,$mod,$fn)=@$input{qw(cpanel.user cpanel.module cpanel.function)};
 die unless $user eq 'alice';
+open my $calls,'>>','/lab/calls' or die;print $calls "$fn\n";close $calls;
 sub reply {
  my ($data,$ok)=@_;
  print encode_json({metadata=>{result=>1},data=>{uapi=>{status=>$ok,errors=>$ok?undef:['unavailable'],data=>$data}}});
@@ -102,6 +103,7 @@ if ($fn=~/^add/){
  delete $rules{$from} unless @{$rules{$from}};
 }
 open my $events,'>>','/lab/ops' or die;print $events "$fn\n";close $events;
+$rules{'drift@example.test'}=['other@external.test'] if -e '/lab/drift';
 open my $out,'>',"$file.next" or die;
 for my $name(sort keys %rules){print $out $name.': '.join(', ',@{$rules{$name}})."\n"}
 close $out or die;

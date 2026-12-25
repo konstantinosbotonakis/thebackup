@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -24,26 +25,36 @@ func (t *Tenant) mailboxAccess(uid uint32, s job.State) bool {
 
 func (t *Tenant) liveMailboxes(ctx context.Context, uid uint32) (mail.MailboxState, error) {
 	var v mail.MailboxState
-	if !t.mailboxAccess(uid, t.view()) || uid != 0 && t.repo.UAPI(ctx, "Features", "has_feature", map[string]string{"name": "popaccts"}, nil) != nil {
+	if !t.mailboxAccess(uid, t.view()) {
 		return v, refuse.Denied
-	}
-	domains, err := dns.Domains(ctx, t.repo.Account)
-	if err != nil || len(domains) == 0 {
-		return v, refuse.Denied
-	}
-	users, err := mail.MailboxInventory(ctx, t.repo.Account, domains)
-	if err != nil {
-		return v, err
 	}
 	var maxQuota json.Number
-	if t.repo.UAPI(ctx, "Email", "get_max_email_quota_mib", nil, &maxQuota) != nil {
-		return v, mail.MailboxUnavailable
+	if err := system.Together(
+		func() error {
+			if uid != 0 && t.repo.UAPI(ctx, "Features", "has_feature", map[string]string{"name": "popaccts"}, nil) != nil {
+				return refuse.Denied
+			}
+			return nil
+		},
+		func() (err error) {
+			if v.Domains, err = dns.Domains(ctx, t.repo.Account); err != nil || len(v.Domains) == 0 {
+				return refuse.Denied
+			}
+			v.Users, err = mail.MailboxInventory(ctx, t.repo.Account, v.Domains)
+			return err
+		},
+		func() error { return t.repo.UAPI(ctx, "Email", "get_max_email_quota_mib", nil, &maxQuota) },
+	); errors.Is(err, refuse.Denied) {
+		return mail.MailboxState{}, refuse.Denied
+	} else if err != nil {
+		return mail.MailboxState{}, mail.MailboxUnavailable
 	}
-	maximum, err := maxQuota.Int64()
-	if err != nil || maximum < 0 || maximum > mail.MaxMailboxQuota {
-		return v, mail.MailboxUnavailable
+	var err error
+	v.Maximum, err = maxQuota.Int64()
+	if err != nil || v.Maximum < 0 || v.Maximum > mail.MaxMailboxQuota {
+		return mail.MailboxState{}, mail.MailboxUnavailable
 	}
-	return mail.MailboxState{Domains: domains, Users: users, Maximum: maximum}, nil
+	return v, nil
 }
 
 func (t *Tenant) planMailbox(ctx context.Context, uid uint32, q Request, cache *mailboxCache) (mail.MailboxReview, mail.MailboxComparison, error) {
@@ -154,24 +165,12 @@ func (t *Tenant) restoreMailbox(ctx context.Context, j *job.Job) error {
 	if err = t.checkpoint(*j); err != nil {
 		return err
 	}
-	live, err := t.liveMailboxes(ctx, j.UID)
-	if err != nil {
-		return err
-	}
 	key := j.Point
 	if undo {
 		key = j.Parent
 	}
 	if !undo && j.Mailbox.Restrictions {
-		fresh := mail.CompareMailbox(t.repo, live, j.UID, key, c.Saved)
-		mail.PlanRestrictions(t.repo, &fresh, live, j.UID, key)
-		if err = fresh.Approve(j.Mailbox); err != nil {
-			return err
-		}
-		return t.applyRestrictions(ctx, j, fresh)
-	}
-	if mail.CompareMailbox(t.repo, live, j.UID, key, c.Saved).Revision != c.Revision {
-		return mail.MailboxChanged
+		return t.applyRestrictions(ctx, j, c)
 	}
 	create := c.Current == nil
 	if err = mail.CheckMailboxUser(ctx, t.repo.Account, j.Target, create); err != nil {
