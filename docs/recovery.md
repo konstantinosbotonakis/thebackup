@@ -81,7 +81,7 @@ Use this when a server is lost and its backups are in a storage place, such as a
 
 With **Nightly backup from tomorrow**, each account is backed up at 04:00 in your browser’s time zone. New backups continue in the same storage place, which becomes the main one for that account. Add a second copy if you want another. Other schedules, permissions and notes of the old server are not in the backups. They are in its recovery vault.
 
-Automatic deletion stays suspended for every returned account until you review its retention. If cPanel reports a problem, the account stays on recovery hold and TheBackup does not try again by itself. Check the cPanel transfer report first. If the old server is still running, stop its backups before you start, so that two servers do not write to the same place.
+Automatic deletion stays suspended for every returned account until you review its retention. If cPanel reports a problem, the account stays on recovery hold and TheBackup does not try again by itself. Check the cPanel transfer report first. If the service stops before an account is in the queue, start the same account again. It goes on where it stopped. If the old server is still running, stop its backups before you start, so that two servers do not write to the same place.
 
 Only backups of a whole account can come back this way. Restricted restore can skip some components, so check the cPanel report.
 

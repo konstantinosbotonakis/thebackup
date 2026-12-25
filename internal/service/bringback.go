@@ -97,6 +97,9 @@ func (s *Service) failedReturn(name, repo string) *Tenant {
 		return nil
 	}
 	jobs := t.view().Jobs
+	if len(jobs) == 0 && unfinishedReturn(t.repo.Key) {
+		return t
+	}
 	if len(jobs) == 0 || !jobs[0].Return || jobs[0].Unconfirmed || jobs[0].State != "Failed" && jobs[0].State != "Cancelled" && jobs[0].State != "Interrupted" {
 		return nil
 	}
@@ -279,12 +282,12 @@ func (s *Service) bringBack(ctx context.Context, base string, q Request) error {
 			return err
 		}
 	}
-	if err = ownKey(ctx, r, own.Key, q.Key); err != nil {
+	if err = ownKey(ctx, r, own, q.Key); err != nil {
 		return err
 	}
-	config := filepath.Join(system.ConfigDir, name+".json")
-	if err = system.WriteJSON(config, a); err != nil {
-		return errors.Join(err, os.Remove(own.Key))
+	// From here on the key stays, whatever happens. The next try goes on with it.
+	if err = system.WriteJSON(filepath.Join(system.ConfigDir, name+".json"), a); err != nil {
+		return err
 	}
 	if err = s.reloadTenant(name); err != nil {
 		return err
@@ -310,28 +313,72 @@ func (s *Service) createReturned(ctx context.Context, t *Tenant, id string) erro
 	for {
 		_, err = s.accountRecovery(ctx, t, create)
 		if !errors.Is(err, refuse.Busy) || !system.Pause(ctx) {
-			return err
+			break
 		}
 	}
+	if err == nil {
+		// The queue knows about it now, so the second name of the key can go.
+		_ = os.Remove(returningKey(t.repo.Key))
+	}
+	return err
+}
+
+// returningKey is a second name for the key of an account that is coming back.
+// It exists from before the key is used until the account is in the queue. When
+// the server stops in between, it proves that a key without an account came from
+// here. Every other key may belong to a repository and is left alone.
+func returningKey(path string) string {
+	return filepath.Join(filepath.Dir(path), ".returning-"+strings.TrimSuffix(filepath.Base(path), ".key"))
+}
+
+func unfinishedReturn(path string) bool {
+	key, e1 := os.Lstat(path)
+	second, e2 := os.Lstat(returningKey(path))
+	return e1 == nil && e2 == nil && key.Mode().IsRegular() && os.SameFile(key, second)
 }
 
 // ownKey gives this server its own way in. A typed key already is one.
-func ownKey(ctx context.Context, r storage.Repository, path, typed string) error {
-	if _, err := os.Lstat(path); err == nil {
+func ownKey(ctx context.Context, r, own storage.Repository, typed string) error {
+	second := returningKey(own.Key)
+	if _, err := os.Lstat(own.Key); errors.Is(err, os.ErrNotExist) {
+		// Without the first name no repository has heard of the second one.
+		if err = os.Remove(second); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if typed != "" {
+			err = account.CopyPrivate(r.Key, second)
+		} else {
+			err = system.CreateKey(second)
+		}
+		if err != nil {
+			return err
+		}
+		if err = errors.Join(os.Link(second, own.Key), system.SyncDir(filepath.Dir(own.Key))); err != nil {
+			return err
+		}
+		if typed != "" {
+			return nil
+		}
+	} else if err != nil || !unfinishedReturn(own.Key) {
 		return storage.InUse
-	}
-	if typed != "" {
-		return account.CopyPrivate(r.Key, path)
-	}
-	if err := system.CreateKey(path); err != nil {
+	} else if opens, err := opensWith(ctx, own); opens || err != nil {
 		return err
 	}
 	r.HistoryOnly = false
-	if err := r.Run(ctx, r.Work, nil, "key", "add", "--no-cache", "--new-password-file", path); err != nil {
-		os.Remove(path)
+	if err := r.Run(ctx, r.Work, nil, "key", "add", "--no-cache", "--new-password-file", own.Key); err != nil {
 		return storage.Because(storage.LocationFolder, err)
 	}
 	return nil
+}
+
+// opensWith tells whether the repository knows the key already.
+func opensWith(ctx context.Context, own storage.Repository) (bool, error) {
+	_, err := own.ReadIdentity(ctx)
+	var failure *exec.ExitError
+	if errors.As(err, &failure) && failure.ExitCode() == 12 {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func (t *Tenant) comingBack() bool {

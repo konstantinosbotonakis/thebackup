@@ -7,7 +7,19 @@ case $mode in return)lost=(alice);;refuse)lost=(broken carol);;*)exit 1;;esac
 test -e /.dockerenv && test ! -e /usr/local/cpanel || exit 1
 mkdir -p /usr/local/thebackup /usr/local/cpanel/scripts /run/thebackup /var/cpanel/users /var/cpanel/suspended /run/sshd /lab
 cp /thebackup /usr/local/thebackup/thebackup
-cp /restic /usr/local/thebackup/restic
+cp /restic /lab/engine
+# The engine, and a way to end the service at a certain moment of coming back.
+cat >/usr/local/thebackup/restic <<'SCRIPT'
+#!/bin/bash
+end(){ rm /lab/stop;kill -9 "$(cat /lab/pid)";exit 1; }
+case "$(cat /lab/stop 2>/dev/null):$1:$*" in
+ before:key:*' add '*) end;;
+ after:key:*' add '*) /lab/engine "$@";end;;
+ saved:snapshots:*) if test -e /etc/thebackup/alice.json || test -e /etc/thebackup/carol.json;then end;fi;;
+esac
+exec /lab/engine "$@"
+SCRIPT
+chmod 700 /usr/local/thebackup/restic /lab/engine
 export PATH=/usr/local/thebackup:$PATH
 cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
 #!/bin/bash
@@ -48,9 +60,18 @@ start(){
  rm -f /run/thebackup/panel.sock
  thebackup serve 2>>/tmp/service.log &
  pid=$!
+ echo $pid >/lab/pid
  for i in $(seq 100);do if test -S /run/thebackup/panel.sock;then break;fi;sleep .1;done
 }
 stop(){ kill "$pid";wait "$pid"||:; }
+# crash MOMENT REQUEST ends the service there and starts it again.
+crash(){
+ echo "$1" >/lab/stop
+ if ctl "$2" >/dev/null 2>&1;then echo 'the service went on';exit 1;fi
+ wait "$pid"||:
+ test ! -e /lab/stop
+ start
+}
 trap 'echo "failed at line $LINENO: $BASH_COMMAND"' ERR
 trap 'code=$?;kill "$pid" 2>/dev/null||:;if test "$code" != 0;then tail -n 8 /tmp/service.log;fi' EXIT
 ctl(){ printf '%s' "$1"|thebackup ctl >/tmp/reply||{ cat /tmp/reply >&2;return 1; };cat /tmp/reply; }
@@ -91,7 +112,7 @@ for u in "${lost[@]}" bob;do finish "$u";done
 if [[ $mode = return ]];then
  echo 'second visit' >>/home/alice/index.html
  ctl '{"Action":"backup","Account":"alice"}' >/dev/null;finish alice
-else key=$(cat "/etc/thebackup/$(perl -MJSON::PP -0777 -ne 'print decode_json($_)->{Copies}[0]{KeyID}' /etc/thebackup/carol.json).key");fi
+else broken=$(perl -MJSON::PP -0777 -ne 'print decode_json($_)->{ID}' /etc/thebackup/broken.json);key=$(cat "/etc/thebackup/$(perl -MJSON::PP -0777 -ne 'print decode_json($_)->{Copies}[0]{KeyID}' /etc/thebackup/carol.json).key");fi
 stop
 # The server is gone. Bob was already created again by hand on the new one.
 for u in "${lost[@]}";do deluser --remove-home "$u" 2>/dev/null;rm "/var/cpanel/users/$u";done
@@ -109,6 +130,21 @@ active(){ ctl "{\"Action\":\"status\",\"Account\":\"$1\"}"|field '$d->{Recovery}
 wait_for(){ for i in $(seq 240);do if [[ $(active "$1") = 1 ]];then return;fi;sleep .25;done;ctl "{\"Action\":\"status\",\"Account\":\"$1\"}";exit 1; }
 if [[ $mode = return ]];then
 test "$(ctl "$(look alice)"|field 'scalar @{$d->{Found}[0]{Points}}')" = 2
+# The service dies before the storage knows the new key, after that, and when
+# the account is saved but not yet in the queue. Each time the same request works.
+keys(){ /lab/engine -r "/home/box/thebackup/$(folder alice)" --insecure-no-password --no-lock key list --json|field 'scalar @$d'; }
+first=$(keys)
+again=$(back alice "$(point alice 0)")
+crash before "$again"
+own=$(ls /etc/thebackup/*.key)
+sum=$(sha256sum "$own")
+test ! -e /etc/thebackup/alice.json && test "$(keys)" = "$first"
+crash after "$again"
+test ! -e /etc/thebackup/alice.json && test "$(keys)" = $((first+1))
+crash saved "$again"
+test -e /etc/thebackup/alice.json && test "$(sha256sum "$own")" = "$sum" && test "$(keys)" = $((first+1))
+test "$(ctl '{"Action":"findAccounts","Destination":"storagebox"}'|field 'join(" ",map {$_->{Name}.($_->{Present}?"!":"")} @{$d->{Found}})')" = 'alice bob!'
+echo 'PASS: a service that dies in between goes on with the same key'
 # A first attempt that stops before cPanel can be repeated from the same window.
 exec 8>>/var/lib/thebackup/restorepkg.lock;flock 8
 ctl "$(back alice "$(point alice 0)")" >/dev/null
@@ -131,6 +167,8 @@ wait_for alice
 test "$(cat /home/alice/index.html)" = 'site of alice'
 test "$(readlink /home/alice/access-logs)" = /etc/apache2/logs/domlogs/alice
 test "$(grep -c alice /lab/calls)" = 1
+test "$(keys)" = $((first+1)) && test "$(sha256sum "$own")" = "$sum"
+test -z "$(find /etc/thebackup -name '.returning-*')"
 state=$(ctl '{"Action":"status","Account":"alice"}')
 printf %s "$state"|field '$d->{State}{Schedule} eq "04:00"&&$d->{State}{Calendar}{Zone} eq "Europe/Athens"&&$d->{State}{ExpiryHold}&&@{$d->{State}{Points}}==2&&!@{$d->{State}{Jobs}||[]}?1:0'|grep -qx 1
 ctl '{"Action":"backup","Account":"alice"}' >/dev/null;finish alice
@@ -150,6 +188,17 @@ refuse . "$(back broken "$own"|sed 's/"Account":"broken"/"Account":"carol"/')"
 if back broken "$own"|su -s /bin/sh bob -c '/usr/local/thebackup/thebackup ctl' >/dev/null 2>&1;then exit 1;fi
 test ! -e /etc/thebackup/broken.json && test ! -e /lab/calls
 echo 'PASS: accounts read without any saved settings, wrong key, existing account and customers refused'
+# A key that did not come from here stays, whoever it belongs to.
+echo foreign >"/etc/thebackup/$broken.key";chmod 600 "/etc/thebackup/$broken.key"
+refuse 'in use' "$(back broken "$own")"
+echo other >"/etc/thebackup/.returning-$broken";chmod 600 "/etc/thebackup/.returning-$broken"
+refuse 'in use' "$(back broken "$own")"
+test "$(cat "/etc/thebackup/$broken.key")" = foreign && test ! -e /etc/thebackup/broken.json
+rm "/etc/thebackup/$broken.key"
+# A typed key goes the same way. Without the saved account this is the moment before it.
+crash saved "$(back carol "$(point carol 0 "$key")" "$key")"
+stop;rm /etc/thebackup/carol.json;start
+echo 'PASS: a foreign key is never touched'
 # Two at once: the encrypted one with its key, and one that cPanel rejects.
 ctl "$(back broken "$own")" >/dev/null
 ctl "$(back carol "$(point carol 0 "$key")" "$key")" >/dev/null
