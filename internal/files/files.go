@@ -336,8 +336,30 @@ func switchFile(home, backup int, item Change, undo bool) error {
 		}
 		return Changed
 	}
-	if syncErr := errors.Join(unix.Fsync(to), unix.Fsync(from)); syncErr != nil {
-		return errors.Join(syncErr, system.MoveFile(to, from, name, exchange))
+	return nil
+}
+
+// syncFolders makes all switches durable, once per folder. A power cut before
+// that leaves some files old and some new, and the undo list covers both.
+func syncFolders(home, backup int, edits []Change) error {
+	done := map[string]bool{}
+	for _, item := range edits {
+		dir := path.Dir(item.Path)
+		if done[dir] {
+			continue
+		}
+		done[dir] = true
+		for _, root := range []int{home, backup} {
+			fd, err := DirectoryFD(root, dir, false)
+			if err != nil {
+				return err
+			}
+			err = unix.Fsync(fd)
+			unix.Close(fd)
+			if err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -444,15 +466,20 @@ func ApplyFiles(home int, folder string, plan Plan, src io.Reader, overwrite, un
 			}
 		}
 	}
-	for i, item := range edits {
-		if err := switchFile(home, backup, item, undo); err != nil {
-			for k := i - 1; k >= 0; k-- {
-				if rollback := switchFile(home, backup, edits[k], !undo); rollback != nil {
-					err = errors.Join(err, rollback)
-				}
-			}
-			return fmt.Errorf("restore interrupted: %w", err)
+	switched := 0
+	for err == nil && switched < len(edits) {
+		if err = switchFile(home, backup, edits[switched], undo); err == nil {
+			switched++
 		}
 	}
-	return nil
+	if err == nil {
+		err = syncFolders(home, backup, edits)
+	}
+	if err == nil {
+		return nil
+	}
+	for _, item := range slices.Backward(edits[:switched]) {
+		err = errors.Join(err, switchFile(home, backup, item, !undo))
+	}
+	return fmt.Errorf("restore interrupted: %w", err)
 }
