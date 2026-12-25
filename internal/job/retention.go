@@ -94,10 +94,13 @@ func RetainRun(ctx context.Context, r storage.Repository, s State, p plan.Backup
 			return pts, refuse.Missing
 		}
 	}
+	now := time.Now()
 	var owned []storage.Point
 	payloads := map[string]string{}
 	for _, pt := range pts {
-		if pt.Group == group {
+		// A backup from a time when the clock ran ahead stays, but it does not
+		// count. Otherwise it would push out every new one.
+		if pt.Group == group && !pt.Time.After(now) {
 			if pt.Archive != nil {
 				if !system.Digest.MatchString(pt.Archive.Snapshot) {
 					return pts, storage.ArchiveIncomplete
@@ -107,7 +110,6 @@ func RetainRun(ctx context.Context, r storage.Repository, s State, p plan.Backup
 			owned = append(owned, pt)
 		}
 	}
-	now := time.Now()
 	notes := s.RetentionNotes(now)
 	limits, err := r.ObjectLimits()
 	if err != nil {
