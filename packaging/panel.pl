@@ -40,7 +40,7 @@ if (($ENV{REQUEST_METHOD} // '') eq 'GET' && ($ENV{QUERY_STRING} // '') !~ /\Avi
   try {
     language = localStorage.getItem("thebackup.language");
   } catch {}
-  frame.src = "?view=panel" + (language === "en" ? "&lang=en" : "");
+  frame.src = "?view=panel" + (language === "el" ? "&lang=el" : "");
 })();
 </script>
 HTML

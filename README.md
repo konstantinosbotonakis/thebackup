@@ -2,9 +2,19 @@
 
 # TheBackup
 
-TheBackup 0.1.0 is a development build by Konstantinos Botonakis, licensed under [MIT](LICENSE). It uses a Go service and [restic](https://restic.net/) to store recovery points in a separate repository for each hosting account. Encryption is optional and off by default.
+TheBackup 0.1.0 is an early release by Konstantinos Botonakis, licensed under [MIT](LICENSE). It uses a Go service and [restic](https://restic.net/) to store recovery points in a separate repository for each hosting account. Encryption is optional and off by default.
 
-**Use a disposable lab only.** The Linux tests use a synthetic account package. A real cPanel installation, a complete account restore and a disaster recovery drill still need verification. Keep your existing backups and recovery process in place.
+**This is an early release. Keep your existing backups and recovery process in place.** It runs on one real WHM and cPanel server, next to JetBackup. There it has taken scheduled backups, restored files, email and MySQL databases with undo, deleted and brought back a complete test account, removed the backups of a deleted account and delivered its email alerts.
+
+These parts have only been tested in containers with simulated cPanel programs, not on a real server:
+
+- Bringing accounts back on a different server, and cloning to a standby server
+- Second copies on SFTP and S3 storage
+- Restoring DNS records, certificates, FTP accounts, cron jobs and forwarders one by one
+- PostgreSQL databases and reseller access
+- Removal, and installation on a fresh server. There is no update command yet
+
+The service runs as root and nobody has reviewed its security independently. [Compatibility and release status](#compatibility-and-release-status) lists what is missing.
 
 ## What you can do
 
@@ -27,9 +37,9 @@ The main page says that an account is safe when the last backup succeeded, a sch
 
 ### Languages
 
-The panel is in Greek and English. It opens in Greek. Use **EN** or **ΕΛ** at the top right to switch. The browser remembers the choice separately for WHM and cPanel.
+The panel is in English and Greek. It opens in English. Use **EN** or **ΕΛ** at the top right to switch. The browser remembers the choice separately for WHM and cPanel.
 
-Every text is in `panel/i18n/el.json` and `panel/i18n/en.json`. The service writes its messages in English, and `panel/i18n/service.el.json` holds their Greek translations. A message without a translation appears unchanged. `go test` fails when a text is missing in either language, is no longer used, or when a new service message has no translation. The command line stays in English. Email alerts contain both languages.
+Every text is in `panel/i18n/el.json` and `panel/i18n/en.json`. The service writes its messages in English, and `panel/i18n/service.el.json` holds their Greek translations. A message without a translation appears unchanged. `go test` fails when a text is missing in either language, is no longer used, or when a new service message has no translation. The command line stays in English. Email alerts contain both languages, English first.
 
 ### Reseller access in WHM
 
@@ -782,7 +792,7 @@ A separate drill uses two containers. Only the test repositories and a separatel
 
 Use a fresh, licensed x86-64 cPanel host with Jupiter, systemd and synthetic accounts. Extract the archive in a private directory. Run the included `install.sh` as root with the absolute path to the patched restic executable as its argument. It checks the binary digest, installs under `/usr/local/thebackup`, registers the WHM and Jupiter entries and starts the service. Review any partial installation before retrying.
 
-The installer stops if a plugin file, WHM icon or service path is already occupied. It records the installed files and WHM registration in `/usr/local/thebackup/installed.sha256`. The included `uninstall.sh` checks the manifest before stopping the service. If a file changed, inspect the difference before proceeding. Removal keeps account configuration, keys and repositories. The local coexistence test uses a simulated neighbouring plugin and an independent encrypted repository. Running alongside JetBackup on a licensed host still needs verification.
+The installer stops if a plugin file, WHM icon or service path is already occupied. It records the installed files and WHM registration in `/usr/local/thebackup/installed.sha256`. The included `uninstall.sh` checks the manifest before stopping the service. If a file changed, inspect the difference before proceeding. Removal keeps account configuration, keys and repositories. The local coexistence test uses a simulated neighbouring plugin and an independent encrypted repository. TheBackup also runs alongside JetBackup on one licensed host.
 
 Prepare a new, empty repository per account. For SFTP, configure a dedicated SSH alias for root with a restricted key, batch mode and a verified host key. Keep repository paths outside user-writable directories. Never put passwords in a repository URL. In WHM, open **Accounts → Choose accounts**. The built-in local destination uses private server storage. For an additional option, create a root-owned file named `/etc/thebackup/destinations` with mode 0600. A file containing `{"offsite":"sftp:backup-lab:/backups"}` makes **offsite** available in WHM. The service appends the account name and initialises a repository with a separate key. WHM enrolment takes effect immediately.
 
@@ -979,7 +989,7 @@ JetBackup’s [WHM wizard](https://docs.jetbackup.com/v5.4/adminpanel/immutableB
 
 The [WHM settings guide](https://docs.jetbackup.com/v5.4/adminpanel/settings.html) lists 30 days for logs and 60 for alerts. The [General API](https://docs.jetbackup.com/v5.4/api/Settings/ManageSettingsGeneral.html) describes zero as disabled and shows 30 and 60 in its example. TheBackup requires an administrator to enable age-based cleanup. The [queue guide](https://docs.jetbackup.com/v5.4/adminpanel/queue.html) describes 12 or 48 hours depending on debug mode. TheBackup makes that window independently configurable. The [manual lock API](https://docs.jetbackup.com/v5.4/api/Backups/manageBackupLock.html) distinguishes a fixed period from indefinite protection.
 
-The [JetBackup privacy settings](https://docs.jetbackup.com/v5.4/api/Settings/manageSettingsPrivacy.html) also describe optional encryption selection and a termination-based erasure period. TheBackup keeps repository encryption on. User notices do not trigger account deletion or change retention.
+The [JetBackup privacy settings](https://docs.jetbackup.com/v5.4/api/Settings/manageSettingsPrivacy.html) also describe optional encryption selection and a termination-based erasure period. TheBackup offers encryption for each storage place, off by default. User notices do not trigger account deletion or change retention.
 
 JetBackup’s [job API](https://docs.jetbackup.com/v5.4/api/BackupJobs/manageBackupJob.html) specifies day-based thresholds for missing backups and excessive runtime. Its [monitor settings](https://docs.jetbackup.com/v5.4/adminpanel/backupJobs.html) classify these alerts as critical. TheBackup also supports shorter thresholds and queue wait alerts.
 
@@ -1001,6 +1011,6 @@ The `manageBackupJob` and `manageAccountFilter` help entries describe OR within 
 | Privacy | Provider agreements and privacy policies, per-user acknowledgements, fresh approval after changes or server replacement, age-based activity and cleared alert cleanup, optional encryption per storage place, backups removed a chosen time after account termination | Erasure of keys and account records, encryption keys managed by the account user |
 | Disaster recovery | Accounts brought back on a new server from their storage place, scheduled encrypted vault, clean-host import, identity review, secondary rebuild and two-host container drill | Licensed host recovery, bare-metal jobs and full server rebuild |
 | Reseller access | Explicit owner links, 25 permissions, server defaults, locked denials, account overrides and revocation | Delegated administration, licensed WHM access controls and session tests |
-| Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Licensed installation, upgrade and removal, panel acceptance |
+| Panel integration | WHM AppConfig and Jupiter packaging, CGI and local UID tests | Installation, upgrade and removal on a fresh licensed server, panel acceptance |
 
-Release requires the missing workflows, measured performance at hosting scale and acceptance on a disposable licensed host. The project is unaffiliated with cPanel, WebPros and JetApps.
+A stable release requires the missing workflows, measured performance at hosting scale and acceptance on a fresh licensed host. The project is unaffiliated with cPanel, WebPros and JetApps.

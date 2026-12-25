@@ -33,7 +33,7 @@ fail(){
 }
 fail alice
 for i in $(seq 100);do if test -s /var/mail/zoe;then break;fi;sleep .1;done
-test "$(grep -c '^Subject: =?utf-8?b?' /var/mail/zoe)" = 1
+test "$(grep -c '^Subject: TheBackup needs attention for alice' /var/mail/zoe)" = 1
 grep -q '^To: zoe@lab.example.test' /var/mail/zoe
 test "$(grep -c alice /var/mail/zoe)" -ge 2
 test "$(exim -bpc 2>/dev/null)" = 0

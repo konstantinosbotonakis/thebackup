@@ -135,7 +135,7 @@ func TestNotice(t *testing.T) {
 			t.Errorf("header is not plain ASCII: %q", line)
 		}
 	}
-	if !strings.HasPrefix(body, "Μια εργασία του λογαριασμού alice") || !strings.Contains(body, "An operation for alice did not finish") || strings.Contains(mail, "{") {
+	if !strings.HasPrefix(body, "An operation for alice did not finish") || !strings.Contains(body, "Μια εργασία του λογαριασμού alice") || strings.Contains(mail, "{") {
 		t.Errorf("unexpected notice: %q", mail)
 	}
 }

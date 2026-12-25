@@ -143,14 +143,14 @@ var locationScript string
 //go:embed brand/icon.svg
 var icon []byte
 
-// Greek is the default. The page carries one language, and the service keeps
+// English is the default. The page carries one language, and the service keeps
 // writing its messages in English.
 func page(nonce, lang string) string {
-	texts, service := greek, greekService
-	if lang == "en" {
-		texts, service = english, []byte("{}")
+	texts, service := english, []byte("{}")
+	if lang == "el" {
+		texts, service = greek, greekService
 	} else {
-		lang = "el"
+		lang = "en"
 	}
 	return strings.NewReplacer("@lang", lang, "@texts", script(texts), "@service", script(service), "@nonce", nonce, "@icon", base64.StdEncoding.EncodeToString(icon), "@version", version, "@style", css, "@app", strings.Join([]string{textScript, javascript, securityScript, privacyScript, resellerScript, planScript, accountHistoryScript, orphanScript, deletedScript, reassignmentScript, accountRecoveryScript, recoveryScript, conditionScript, hookScript, monitorScript, queueScript, activityScript, dnsScript, cronScript, sslScript, ftpScript, mailboxScript, databaseScript, databaseUsersScript, databaseSwitchScript, filtersScript, groupsScript, cloneScript, mailRuleScript, forwardScript, archiveScript, storageScript, locationScript, homeScript, storyScript, bringBackScript, chooseScript, customerScript}, "\n")).Replace(layout)
 }

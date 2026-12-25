@@ -31,8 +31,8 @@ func notifyFailure(ctx context.Context, to, account string, j Job) error {
 	return sendNotice(ctx, composeNotice(to, "mail_failure", "{account}", account, "{time}", j.Finished.UTC().Format(time.RFC3339), "{job}", j.ID[:12]))
 }
 
-// Mail texts live with the panel texts. Every notice is in Greek, followed by
-// the same text in English.
+// Mail texts live with the panel texts. Every notice is in English, followed by
+// the same text in Greek.
 func composeNotice(to, key string, values ...string) string {
 	text := func(data []byte, name string) string {
 		var texts map[string]string
@@ -41,9 +41,9 @@ func composeNotice(to, key string, values ...string) string {
 		}
 		return strings.NewReplacer(append(values, "\n", "\r\n")...).Replace(texts[key+name])
 	}
-	return "To: " + to + "\r\nSubject: " + mime.BEncoding.Encode("utf-8", text(greek, "_subject")) +
+	return "To: " + to + "\r\nSubject: " + mime.BEncoding.Encode("utf-8", text(english, "_subject")) +
 		"\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" +
-		text(greek, "_body") + "\r\n\r\n--\r\n\r\n" + text(english, "_body") + "\r\n"
+		text(english, "_body") + "\r\n\r\n--\r\n\r\n" + text(greek, "_body") + "\r\n"
 }
 
 func sendNotice(ctx context.Context, body string) error {
