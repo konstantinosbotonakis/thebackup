@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"maps"
 	"net"
@@ -57,6 +58,38 @@ func (s *Service) signal() {
 	case s.wake <- struct{}{}:
 	default:
 	}
+}
+
+// openAccount reads one account at the start. No key may belong to two of them.
+func (s *Service) openAccount(name string, ids map[string]bool) (*Tenant, error) {
+	a, err := account.LoadAccount(name)
+	if err != nil {
+		return nil, err
+	}
+	if err = system.Private(account.KeyPath(a), false); err != nil {
+		return nil, err
+	}
+	for _, generation := range a.Generations() {
+		for _, id := range generation.KeyIDs() {
+			if ids[id] {
+				return nil, errors.New("duplicate repository identity")
+			}
+			ids[id] = true
+		}
+	}
+	r, err := storage.For(a)
+	if err != nil {
+		return nil, err
+	}
+	t, err := s.managedTenant(r)
+	if err != nil {
+		return nil, err
+	}
+	who := s.pilot[name]
+	if s.pilot != nil && (who != (account.Identity{}) && (a.Identity != who || a.Held != nil) || a.Directory != "" || a.Reseller != nil || len(a.History) != 0 || len(t.state.Plans) != 0) {
+		return nil, refuse.Denied
+	}
+	return t, nil
 }
 
 func Serve(ctx context.Context, pilots []string) error {
@@ -145,35 +178,14 @@ func Serve(ctx context.Context, pilots []string) error {
 	seen := lastSeen(seenPath)
 	ids := map[string]bool{}
 	for _, p := range files {
-		a, err := account.LoadAccount(strings.TrimSuffix(filepath.Base(p), ".json"))
+		name := strings.TrimSuffix(filepath.Base(p), ".json")
+		t, err := svc.openAccount(name, ids)
 		if err != nil {
-			return err
-		}
-		if err := system.Private(account.KeyPath(a), false); err != nil {
-			return err
-		}
-		for _, generation := range a.Generations() {
-			for _, id := range generation.KeyIDs() {
-				if ids[id] {
-					return errors.New("duplicate repository identity")
-				}
-				ids[id] = true
-			}
-		}
-		r, err := storage.For(a)
-		if err != nil {
-			return err
-		}
-		t, err := svc.managedTenant(r)
-		if err != nil {
-			return err
-		}
-		who := svc.pilot[a.Name]
-		if svc.pilot != nil && (who != (account.Identity{}) && (a.Identity != who || a.Held != nil) || a.Directory != "" || a.Reseller != nil || len(a.History) != 0 || len(t.state.Plans) != 0) {
-			return refuse.Denied
+			// The log has to name the account. There can be a thousand of them.
+			return fmt.Errorf("account %s: %w", name, err)
 		}
 		t.state.Seen = seen
-		svc.tenants[a.Name] = t
+		svc.tenants[name] = t
 	}
 	if err = svc.orphans.open(orphanFile); err != nil {
 		svc.orphans.unavailable = true

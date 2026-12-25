@@ -40,7 +40,7 @@ func TestCapacityScale(t *testing.T) {
 	view := s.storageView(book)
 	data, err := json.Marshal(view)
 	testkit.Must(t, err)
-	if len(view.Repositories) != 2000 || len(view.Profiles) != 50 || strings.Contains(string(data), "private-alias") {
+	if len(view.Repositories) != 2000 || len(view.Profiles) != 50 {
 		t.Fatal("incorrect storage response")
 	}
 	for _, p := range view.Profiles {

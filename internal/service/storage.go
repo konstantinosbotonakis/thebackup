@@ -73,14 +73,23 @@ func (s *Service) storageView(book storage.Book) storage.View {
 	for _, name := range slices.Sorted(maps.Keys(book.Profiles)) {
 		p := book.Profiles[name]
 		p.Address = storage.ShownAddress(p.Base)
-		if p.Type == "local" && !p.Changed && !p.Limits.Disabled {
-			if usage, err := storage.VolumeUsage(p.Base); err == nil {
-				p.Usage = &usage
-			}
-		}
 		v.Profiles = append(v.Profiles, p)
 	}
 	return v
+}
+
+// measureLocal asks each disk for its space. A network mount whose server is
+// gone never answers, so nothing else may wait for this.
+func measureLocal(v *storage.View) {
+	for i := range v.Profiles {
+		p := &v.Profiles[i]
+		if p.Type != "local" || p.Changed || p.Limits.Disabled {
+			continue
+		}
+		if usage, err := storage.VolumeUsage(p.Base); err == nil {
+			p.Usage = &usage
+		}
+	}
 }
 
 func (s *Service) editStorage(book storage.Book, q Request) error {
@@ -231,6 +240,7 @@ func (s *Service) storageAction(ctx context.Context, q Request, uid uint32) (Res
 		return s.measureStorage(ctx, book, q)
 	case "storage":
 		view := s.storageView(book)
+		measureLocal(&view)
 		result.Storage = &view
 		return result, nil
 	case "saveStorage", "removeStorage":

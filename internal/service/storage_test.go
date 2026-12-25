@@ -119,3 +119,18 @@ func TestCopyDownloadBoundToAdministrator(t *testing.T) {
 		t.Fatal("secondary identity lost")
 	}
 }
+
+// Removing a storage place holds up the queue. It must not ask the disks, or a
+// network mount without its server would stop every backup.
+func TestDiskSpaceOnlyForThePage(t *testing.T) {
+	dir := t.TempDir()
+	book := storage.Book{Profiles: map[string]storage.Profile{"nas": {Policy: storage.Policy{Name: "nas"}, Base: dir, Type: "local"}}}
+	view := (&Service{}).storageView(book)
+	if view.Profiles[0].Usage != nil {
+		t.Fatal("asked the disk")
+	}
+	measureLocal(&view)
+	if view.Profiles[0].Usage == nil {
+		t.Fatal("the page shows no free space")
+	}
+}
