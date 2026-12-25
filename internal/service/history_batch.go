@@ -196,7 +196,7 @@ func (s *Service) applyChoice(ctx context.Context, c historyChoice, activate boo
 		return row
 	}
 	t := s.registry()[c.Account]
-	q := Request{ID: c.Account, Approval: c.Approval, Rebind: c.Rebind}
+	q := activation{ID: c.Account, Approval: c.Approval, Rebind: c.Rebind}
 	if t == nil || t.repo.ID != c.ID || t.repo.Held == nil || s.resumeHeld(ctx, t, q) != nil {
 		row.Issue = "Could not confirm activation. Check Recovery review and the primary repository."
 		return row

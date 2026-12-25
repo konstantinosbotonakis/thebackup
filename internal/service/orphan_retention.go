@@ -211,7 +211,7 @@ func (s *Service) expireOrphan(ctx context.Context, rule orphanRule) {
 	// only reserves its own ID so the replacement customer can still work.
 	primary := t.repo.ID == rule.ID
 	if primary {
-		if !t.beginRead(ctx, "orphan") {
+		if !t.startRead() {
 			return
 		}
 		defer func() { <-t.browsing }()

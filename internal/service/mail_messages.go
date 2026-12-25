@@ -15,7 +15,7 @@ import (
 
 // Keep only the newest page of matching headers. Do not write subjects,
 // senders or search terms to the job history or to the application log.
-func add(p *mail.MessagePage, row mail.DoveMessage, q Request, sep string) error {
+func add(p *mail.MessagePage, row mail.DoveMessage, q messageSearch, sep string) error {
 	uid, e := strconv.ParseUint(row.UID, 10, 32)
 	size, err := strconv.ParseInt(row.Size, 10, 64)
 	if e != nil || uid == 0 || err != nil || size < 0 || row.GUID == "" {
@@ -46,7 +46,7 @@ func add(p *mail.MessagePage, row mail.DoveMessage, q Request, sep string) error
 	return nil
 }
 
-func (t *Tenant) mailMessages(ctx context.Context, q Request, uid uint32) (mail.MessagePage, error) {
+func (t *Tenant) mailMessages(ctx context.Context, q messageSearch, uid uint32) (mail.MessagePage, error) {
 	var page mail.MessagePage
 	if !mail.SafeFolder(q.Folder) || len(q.Search) > 256 {
 		return page, refuse.Invalid

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"thebackup/internal/account"
 	"thebackup/internal/refuse"
 	"thebackup/internal/system"
 
@@ -94,24 +95,52 @@ func onlyAdministrator(r *web.Request, next web.Next) *web.Response {
 	return next(r)
 }
 
-// reaches finds the account and the role of the caller. Both are checked
-// again afterwards. A long read may overlap a transfer to another reseller, a
-// changed permission or the removal of the account.
-func (s *Service) reaches(r *web.Request, next web.Next) *web.Response {
-	c := callOf(r)
+// reach finds the account and the role of the caller.
+func (s *Service) reach(c *call) error {
 	t := s.registry()[c.account]
 	if t == nil {
-		return c.refused(refuse.Denied)
+		return refuse.Denied
 	}
 	c.tenant, c.role, c.grant = t, t.storageRepo().Role(c.uid), t.grantStamp(c.uid)
 	if c.role == "" || c.role == "Reseller" && c.grant == "" || t.repo.Held != nil && c.uid != 0 {
-		return c.refused(refuse.Denied)
+		return refuse.Denied
+	}
+	// Only one action can read a protected version. The others must not
+	// pretend to.
+	if c.common.LockSet != "" && c.action != "downloadArchive" && t.repo.Held == nil {
+		return refuse.Denied
+	}
+	return nil
+}
+
+// reaches checks the caller before and after the work. A long read may
+// overlap a transfer to another reseller, a changed permission or the removal
+// of the account.
+func (s *Service) reaches(r *web.Request, next web.Next) *web.Response {
+	c := callOf(r)
+	if err := s.reach(c); err != nil {
+		return c.refused(err)
 	}
 	res := next(r)
-	if c.uid != 0 && (s.registry()[c.account] != t || t.storageRepo().Role(c.uid) != c.role || t.grantStamp(c.uid) != c.grant) {
+	if t := c.tenant; c.uid != 0 && (s.registry()[c.account] != t || t.storageRepo().Role(c.uid) != c.role || t.grantStamp(c.uid) != c.grant) {
 		return c.refused(refuse.Denied)
 	}
 	return res
+}
+
+// inUse refuses work with an account that waits for its recovery.
+func inUse(r *web.Request, next web.Next) *web.Response {
+	if c := callOf(r); c.tenant.repo.Held != nil {
+		return c.refused(account.OnHold)
+	}
+	return next(r)
+}
+
+func mayBrowse(r *web.Request, next web.Next) *web.Response {
+	if c := callOf(r); c.role == "Reseller" && !c.tenant.permits(c.uid, "browse", true) {
+		return c.refused(refuse.Denied)
+	}
+	return next(r)
 }
 
 // reading takes one of the few places for work that opens a backup. One

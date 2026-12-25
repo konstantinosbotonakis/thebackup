@@ -433,7 +433,7 @@ func (s *Service) stopMembers(id string) int {
 				continue
 			}
 			t.mu.Lock()
-			err := t.changeJob(t.state, Request{ID: j.ID, Action: "cancel"}, 0, time.Now())
+			err := t.cancelJob(t.state, j.ID, 0, time.Now())
 			t.mu.Unlock()
 			if err != nil {
 				if err != refuse.Missing {

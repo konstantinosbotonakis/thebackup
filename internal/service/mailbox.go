@@ -57,7 +57,7 @@ func (t *Tenant) liveMailboxes(ctx context.Context, uid uint32) (mail.MailboxSta
 	return v, nil
 }
 
-func (t *Tenant) planMailbox(ctx context.Context, uid uint32, q Request, cache *mailboxCache) (mail.MailboxReview, mail.MailboxComparison, error) {
+func (t *Tenant) planMailbox(ctx context.Context, uid uint32, q mailboxSearch, cache *mailboxCache) (mail.MailboxReview, mail.MailboxComparison, error) {
 	id, target := q.ID, q.Target
 	var review mail.MailboxReview
 	var chosen mail.MailboxComparison
@@ -66,10 +66,10 @@ func (t *Tenant) planMailbox(ctx context.Context, uid uint32, q Request, cache *
 	if !ok || !p.MailboxIndex || !p.Supports("mailboxes") || !t.mailboxAccess(uid, state) {
 		return review, chosen, refuse.Denied
 	}
-	if q.Paged && (q.Action != "mailboxReview" || target != "" || cache == nil) {
+	if q.Paged && (target != "" || cache == nil) {
 		return review, chosen, refuse.Invalid
 	}
-	entries, err := cache.inventory(ctx, t.repo, uid, q)
+	entries, err := cache.inventory(ctx, t.repo, uid, t.grantStamp(uid), q)
 	if err != nil {
 		return review, chosen, err
 	}
@@ -153,7 +153,7 @@ func (t *Tenant) restoreMailbox(ctx context.Context, j *job.Job) error {
 	if undo {
 		c, err = t.previousMailbox(ctx, *j)
 	} else {
-		_, c, err = t.planMailbox(ctx, j.UID, Request{ID: j.Point, Target: j.Target}, nil)
+		_, c, err = t.planMailbox(ctx, j.UID, mailboxSearch{ID: j.Point, Target: j.Target}, nil)
 		if err == nil {
 			err = c.Approve(j.Mailbox)
 		}

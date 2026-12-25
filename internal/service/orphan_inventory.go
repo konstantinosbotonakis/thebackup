@@ -326,7 +326,7 @@ func (s *Service) orphanInventory(ctx context.Context, t *Tenant, id, revision s
 // reviewOrphan reads every copy while nobody else uses the account. Without
 // days, all backups are due except the protected ones.
 func (s *Service) reviewOrphan(ctx context.Context, t *Tenant, id, revision string, days int) (orphanPlan, error) {
-	if !t.beginRead(ctx, "previewOrphan") {
+	if !t.startRead() {
 		return orphanPlan{}, refuse.Busy
 	}
 	defer func() { <-t.browsing }()

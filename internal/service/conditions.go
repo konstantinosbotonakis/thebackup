@@ -97,22 +97,22 @@ func (t *Tenant) activeConditions() []access.RestoreCondition {
 }
 
 // Called with the tenant lock after authorization and all action-specific
-// checks. Bind a short-lived, single-use review to the entire request.
-func (t *Tenant) acceptConditions(j *job.Job, q Request, role string, now time.Time) error {
+// checks. Bind a short-lived, single-use review to everything that the caller
+// asked for.
+func (t *Tenant) acceptConditions(c *call, j *job.Job, input any, now time.Time) error {
 	if !access.Restore(*j) {
 		return nil
 	}
 	items := t.activeConditions()
 	if len(items) == 0 {
-		if q.Acceptance != nil {
+		if c.common.Acceptance != nil {
 			return access.ConditionsChanged
 		}
 		return nil
 	}
-	approval := q.Acceptance
-	q.Acceptance = nil
+	approval := c.common.Acceptance
 	version := system.ReviewDigest(items)
-	binding := system.ReviewDigest([]any{t.repo.ID, t.repo.Identity, j.UID, j.Grant, role, version, q.Action, q.Account, q})
+	binding := system.ReviewDigest([]any{t.repo.ID, t.repo.Identity, j.UID, j.Grant, c.role, version, c.action, c.account, c.common.Enqueue, input})
 	if approval != nil {
 		ticket, ok := t.tickets[approval.Ticket]
 		if !ok || ticket.Binding != binding || !now.Before(ticket.Expires) || len(approval.Accepted) != len(items) {
@@ -124,7 +124,7 @@ func (t *Tenant) acceptConditions(j *job.Job, q Request, role string, now time.T
 			}
 		}
 		delete(t.tickets, approval.Ticket)
-		j.Conditions = &job.ConditionReceipt{Version: version, Role: role, Count: len(items)}
+		j.Conditions = &job.ConditionReceipt{Version: version, Role: c.role, Count: len(items)}
 		return nil
 	}
 	if t.tickets == nil {

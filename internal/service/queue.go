@@ -127,53 +127,53 @@ func enqueue(s *job.State, j job.Job, allowWaiting bool) error {
 	return nil
 }
 
-// Called with the tenant lock held. Cancelling a waiting job must not
-// interrupt a different operation already running for the account.
-func (t *Tenant) changeJob(s job.State, q Request, uid uint32, now time.Time) error {
-	i := s.JobIndex(q.ID)
+// activeJob copies the list of jobs and finds one that has not finished.
+// Called with the tenant lock held.
+func activeJob(s *job.State, id string) (*job.Job, error) {
+	i := s.JobIndex(id)
 	if i < 0 || !s.Jobs[i].Active() {
-		return refuse.Missing
+		return nil, refuse.Missing
 	}
 	s.Jobs = slices.Clone(s.Jobs)
-	j := &s.Jobs[i]
-	if uid != 0 && (q.Action != "cancel" || !t.ownsJob(uid, *j)) {
+	return &s.Jobs[i], nil
+}
+
+// cancelJob ends a job. Cancelling a waiting job must not interrupt a
+// different operation already running for the account.
+func (t *Tenant) cancelJob(s job.State, id string, uid uint32, now time.Time) error {
+	j, err := activeJob(&s, id)
+	if err != nil {
+		return err
+	}
+	if uid != 0 && !t.ownsJob(uid, *j) {
 		return refuse.Denied
 	}
-	if q.Action == "cancel" {
-		if j.State == "Running" {
-			if t.cancel == nil || committing(*j) {
-				return refuse.Busy
-			}
-			t.cancel()
-			return nil
-		}
-		j.State = "Cancelled"
-		j.DBUser = nil
-		j.Finished = now
-		j.Paused = false
-		j.RetryAt = time.Time{}
-	} else {
-		if !j.Pending() {
+	if j.State == "Running" {
+		if t.cancel == nil || committing(*j) {
 			return refuse.Busy
 		}
-		switch q.Action {
-		case "priority":
-			if !q.Priority.Valid() || q.Priority == "" {
-				return refuse.Invalid
-			}
-			j.Priority = q.Priority
-		case "pauseJob":
-			j.Paused = true
-		case "resumeJob":
-			j.Paused = false
-		case "retryNow":
-			if j.State != "Retrying" || j.Paused {
-				return refuse.Invalid
-			}
-			j.RetryAt = now
-		default:
-			return refuse.Invalid
-		}
+		t.cancel()
+		return nil
+	}
+	j.State = "Cancelled"
+	j.DBUser = nil
+	j.Finished = now
+	j.Paused = false
+	j.RetryAt = time.Time{}
+	return t.save(s)
+}
+
+// changeWaiting changes a job that has not started.
+func (t *Tenant) changeWaiting(s job.State, id string, edit func(*job.Job) error) error {
+	j, err := activeJob(&s, id)
+	if err != nil {
+		return err
+	}
+	if !j.Pending() {
+		return refuse.Busy
+	}
+	if err = edit(j); err != nil {
+		return err
 	}
 	return t.save(s)
 }
@@ -441,7 +441,7 @@ func (s *Service) work(ctx context.Context) {
 				continue
 			}
 			owed = true
-			if err := t.request(Request{Action: "scheduled", Enqueue: true}, 0, "Administrator", now); err != nil && !errors.Is(err, refuse.Busy) {
+			if err := t.scheduleBackup(now); err != nil && !errors.Is(err, refuse.Busy) {
 				log.Printf("schedule of %s: %v", t.repo.Name, err)
 			}
 		}

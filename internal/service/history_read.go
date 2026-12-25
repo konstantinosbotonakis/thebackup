@@ -21,7 +21,7 @@ func (s *Service) historyRead(ctx context.Context, t *Tenant, q Request, uid uin
 	if uid != 0 || t == nil || t.repo.Directory != "" || !system.Digest.MatchString(q.HistoryID) || !system.Digest.MatchString(q.Approval) {
 		return res, nil, "", refuse.Denied
 	}
-	if !t.beginRead(ctx, q.Action) {
+	if !t.startRead() {
 		return res, nil, "", refuse.Busy
 	}
 	defer func() { <-t.browsing }()

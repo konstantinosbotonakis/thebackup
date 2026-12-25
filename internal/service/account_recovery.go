@@ -88,7 +88,7 @@ func openHeld(r storage.Repository) (*Tenant, error) {
 	return t, nil
 }
 
-func (s *Service) holdMissing(t *Tenant, q Request) error {
+func (s *Service) holdMissing(t *Tenant, q holdRequest) error {
 	lock, err := system.Acquire("enrol.lock")
 	if err != nil {
 		return err
@@ -100,7 +100,7 @@ func (s *Service) holdMissing(t *Tenant, q Request) error {
 		return refuse.Busy
 	}
 	r := t.storageRepo()
-	if q.Confirmation != r.Name || q.Approval != system.ReviewDigest(r.Account) || r.Held != nil || s.registry()[q.Account] != t {
+	if q.Confirmation != r.Name || q.Approval != system.ReviewDigest(r.Account) || r.Held != nil || s.registry()[r.Name] != t {
 		return refuse.AccountChanged
 	}
 	a, err := account.LoadAccount(r.Name)
@@ -162,87 +162,110 @@ func sourceApproval(r storage.Repository, pt storage.Point, previous string) str
 	return system.ReviewDigest([]any{"restoreMissing", r.Identity, r.ID, r.Held.Snapshot, r.Repo, r.ExpectedID(), pt, previous})
 }
 
-func (s *Service) accountRecovery(ctx context.Context, t *Tenant, q Request) (Result, error) {
-	var result Result
-	r, err := accountSource(t.repo, q.Target)
+// recoveryRead is what a creation needs to know about an account on hold.
+type recoveryRead struct {
+	source   storage.Repository
+	jobs     []job.Job
+	previous string // The last attempt, if there was one.
+	points   []storage.Point
+}
+
+func (s *Service) readRecovery(ctx context.Context, t *Tenant, label string) (recoveryRead, error) {
+	var read recoveryRead
+	r, err := accountSource(t.repo, label)
 	if err != nil {
-		return result, err
+		return read, err
 	}
 	if err = r.Vacant(); err != nil {
-		return result, err
+		return read, err
 	}
 	state := t.view()
 	if active(state) || slices.ContainsFunc(state.Jobs, hooks.AfterPending) {
-		return result, refuse.Busy
+		return read, refuse.Busy
 	}
-	var previous string
+	read.source, read.jobs = r, state.Jobs
 	if len(state.Jobs) > 0 {
-		previous = state.Jobs[0].ID
+		read.previous = state.Jobs[0].ID
 	}
 	select {
 	case s.reads <- struct{}{}:
 		defer func() { <-s.reads }()
 	default:
-		return result, refuse.Busy
+		return read, refuse.Busy
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	pts, err := r.Snapshots(ctx)
+	read.points, err = r.Snapshots(ctx)
+	return read, err
+}
+
+func (s *Service) recoveryPoints(ctx context.Context, t *Tenant, label string) (*accountCatalog, error) {
+	read, err := s.readRecovery(ctx, t, label)
 	if err != nil {
-		return result, err
+		return nil, err
 	}
-	if q.Action == "accountPoints" {
-		catalog := &accountCatalog{}
-		for _, pt := range pts {
-			if !fullPackage(pt) {
-				catalog.Skipped++
-				continue
-			}
-			var format plan.ArchiveFormat
-			if pt.Archive != nil {
-				format = pt.Archive.Format
-			}
-			catalog.Points = append(catalog.Points, accountPoint{pt.ID, sourceApproval(r, pt, previous), pt.Time, pt.Bytes, format})
+	catalog := &accountCatalog{}
+	for _, pt := range read.points {
+		if !fullPackage(pt) {
+			catalog.Skipped++
+			continue
 		}
-		result.AccountPoints = catalog
-		return result, nil
+		var format plan.ArchiveFormat
+		if pt.Archive != nil {
+			format = pt.Archive.Format
+		}
+		catalog.Points = append(catalog.Points, accountPoint{pt.ID, sourceApproval(read.source, pt, read.previous), pt.Time, pt.Bytes, format})
 	}
-	pt, ok := storage.FindPoint(pts, q.ID)
-	if !ok || !fullPackage(pt) || q.Action != "restoreMissing" || q.Overwrite || q.Confirmation != r.Name || q.Approval != sourceApproval(r, pt, previous) {
-		return result, refuse.AccountChanged
+	return catalog, nil
+}
+
+// createMissing queues the creation of a missing account from its backup.
+// With comingBack the account becomes active without another review.
+func (s *Service) createMissing(ctx context.Context, c *call, q accountCreation, comingBack bool) error {
+	t := c.tenant
+	read, err := s.readRecovery(ctx, t, q.Target)
+	if err != nil {
+		return err
+	}
+	r, previous := read.source, read.previous
+	pt, ok := storage.FindPoint(read.points, q.ID)
+	if !ok || !fullPackage(pt) || q.Overwrite || q.Confirmation != r.Name || q.Approval != sourceApproval(r, pt, previous) {
+		return refuse.AccountChanged
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.managing || t.retired || t.cancel != nil || s.registry()[q.Account] != t || len(state.Jobs) != len(t.state.Jobs) || previous != "" && t.state.Jobs[0].ID != previous {
-		return result, refuse.AccountChanged
+	if t.managing || t.retired || t.cancel != nil || s.registry()[r.Name] != t || len(read.jobs) != len(t.state.Jobs) || previous != "" && t.state.Jobs[0].ID != previous {
+		return refuse.AccountChanged
 	}
-	if len(state.Jobs) > 0 && state.Jobs[0].Unconfirmed && q.Reviewed != previous {
-		return result, refuse.AccountChanged
+	unconfirmed := len(read.jobs) > 0 && read.jobs[0].Unconfirmed
+	if unconfirmed && q.Reviewed != previous {
+		return refuse.AccountChanged
 	}
 	if err = r.Vacant(); err != nil {
-		return result, err
+		return err
 	}
 	now := time.Now()
-	j := job.Job{ID: system.Token(), Action: q.Action, Point: q.ID, Target: q.Target, State: "Queued", Created: now, Return: q.comingBack}
+	j := job.Job{ID: system.Token(), Action: "restoreMissing", Point: q.ID, Target: q.Target, State: "Queued", Created: now, Return: comingBack}
 	configure(&j, r.Held.Policy.QueuePolicy, plan.BackupPlan{})
-	if err = t.acceptConditions(&j, q, "Administrator", now); err != nil {
-		return result, err
+	if err = t.acceptConditions(c, &j, q, now); err != nil {
+		return err
 	}
-	if len(state.Jobs) > 0 && state.Jobs[0].Unconfirmed {
+	if unconfirmed {
 		if err = r.ReleaseStaging(previous); err != nil {
-			return result, err
+			return err
 		}
 	}
+	state := job.State{Jobs: read.jobs}
 	if err = enqueue(&state, j, false); err != nil {
-		return result, err
+		return err
 	}
 	if err = t.save(state); err == nil {
 		s.signal()
 	}
-	return result, err
+	return err
 }
 
-func (s *Service) resumeHeld(ctx context.Context, t *Tenant, q Request) error {
+func (s *Service) resumeHeld(ctx context.Context, t *Tenant, q activation) error {
 	t.mu.Lock()
 	if t.managing || t.retired || active(t.state) || slices.ContainsFunc(t.state.Jobs, hooks.AfterPending) {
 		t.mu.Unlock()

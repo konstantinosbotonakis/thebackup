@@ -75,8 +75,8 @@ func TestHeaderPagingAndSelection(t *testing.T) {
 		uid := fmt.Sprint(i)
 		rows = append(rows, mail.DoveMessage{Mailbox: "Orders", UID: uid, GUID: "id" + uid, Size: "42", Subject: "Receipt " + uid, From: "shop@example.test"})
 	}
-	q := Request{Folder: "Orders"}
-	page := func(q Request) mail.MessagePage {
+	q := messageSearch{Folder: "Orders"}
+	page := func(q messageSearch) mail.MessagePage {
 		var p mail.MessagePage
 		for _, row := range rows {
 			testkit.Must(t, add(&p, row, q, "."))

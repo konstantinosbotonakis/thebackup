@@ -55,16 +55,16 @@ func TestDNSRecoveryPolicyAndHistory(t *testing.T) {
 func TestDNSConcurrentPreview(t *testing.T) {
 	tenant, err := openTenant(storage.Repository{Work: t.TempDir()})
 	testkit.Must(t, err)
-	if !tenant.beginRead(t.Context(), "zones") {
+	if !tenant.startRead() {
 		t.Fatal("first read failed")
 	}
 	ready := make(chan bool, 1)
-	go func() { ready <- tenant.beginRead(t.Context(), "dnsReview") }()
+	go func() { ready <- tenant.awaitRead(t.Context()) }()
 	until := time.Now().Add(time.Second)
 	for !tenant.previewWaiting.Load() && time.Now().Before(until) {
 		time.Sleep(time.Millisecond)
 	}
-	if !tenant.previewWaiting.Load() || tenant.beginRead(t.Context(), "zones") || tenant.beginRead(t.Context(), "restoreDNS") {
+	if !tenant.previewWaiting.Load() || tenant.startRead() || tenant.awaitRead(t.Context()) {
 		t.Fatal("unbounded waiting")
 	}
 	<-tenant.browsing
@@ -73,7 +73,8 @@ func TestDNSConcurrentPreview(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if tenant.beginRead(ctx, "dnsReview") || tenant.previewWaiting.Load() {
+	// The second preview still has the place.
+	if tenant.startRead() || tenant.awaitRead(ctx) || tenant.previewWaiting.Load() {
 		t.Fatal("cancelled reader stayed in queue")
 	}
 	<-tenant.browsing

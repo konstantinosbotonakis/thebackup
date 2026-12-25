@@ -69,6 +69,13 @@ func TestConditionsEditor(t *testing.T) {
 	}
 }
 
+func accept(t *Tenant, j *job.Job, q Request, role string, now time.Time) error {
+	c := callFor(q, j.UID)
+	c.role = role
+	q.Acceptance = nil
+	return t.acceptConditions(c, j, q, now)
+}
+
 func TestConditionsCoverRestores(t *testing.T) {
 	tenant := &Tenant{conditions: &conditionStore{policy: testConditions(t)}}
 	now := time.Now()
@@ -76,22 +83,22 @@ func TestConditionsCoverRestores(t *testing.T) {
 		j := job.Job{Action: action}
 		q := Request{Action: action, Account: "alice", ID: system.Token(), Enqueue: true}
 		var review *access.ConditionReview
-		if err := tenant.acceptConditions(&j, q, "Administrator", now); !errors.As(err, &review) || len(review.Items) != 2 || !review.Expires.Equal(now.Add(access.ConditionLifetime)) {
+		if err := accept(tenant, &j, q, "Administrator", now); !errors.As(err, &review) || len(review.Items) != 2 || !review.Expires.Equal(now.Add(access.ConditionLifetime)) {
 			t.Fatalf("missing review for %s", action)
 		}
 		q.Acceptance = &access.ConditionAcceptance{Ticket: review.Ticket, Accepted: []string{review.Items[0].ID, review.Items[1].ID}}
-		testkit.Must(t, tenant.acceptConditions(&j, q, "Administrator", now))
+		testkit.Must(t, accept(tenant, &j, q, "Administrator", now))
 		testkit.Must(t, tenant.checkConditions(j))
 		if j.Conditions.Count != 2 || j.Conditions.Role != "Administrator" {
 			t.Fatal("no receipt")
 		}
-		if tenant.acceptConditions(&j, q, "Administrator", now) != access.ConditionsChanged {
+		if accept(tenant, &j, q, "Administrator", now) != access.ConditionsChanged {
 			t.Fatal("replayed review")
 		}
 	}
 	for _, action := range []string{"download", "downloadArchive", "downloadDatabase", "prepareMail", "previewFiles", "backup", "scheduled", "check", "sync", "index", "compact"} {
 		j := job.Job{Action: action}
-		testkit.Must(t, tenant.acceptConditions(&j, Request{Action: action}, "Account", now))
+		testkit.Must(t, accept(tenant, &j, Request{Action: action}, "Account", now))
 		testkit.Must(t, tenant.checkConditions(j))
 		if j.Conditions != nil {
 			t.Fatal(action)
@@ -106,7 +113,7 @@ func TestConditionsRequestBinding(t *testing.T) {
 	j := job.Job{Action: "copy", UID: 1001}
 	q := Request{Account: "alice", Action: j.Action, ID: system.Token(), Path: "homedir/index.php"}
 	var review *access.ConditionReview
-	if err := tenant.acceptConditions(&j, q, "Account", now); !errors.As(err, &review) {
+	if err := accept(tenant, &j, q, "Account", now); !errors.As(err, &review) {
 		t.Fatal(err)
 	}
 	first, second := review.Items[0].ID, review.Items[1].ID
@@ -129,23 +136,23 @@ func TestConditionsRequestBinding(t *testing.T) {
 	} {
 		other := q
 		change(&other)
-		if tenant.acceptConditions(&j, other, "Account", now) != access.ConditionsChanged {
+		if accept(tenant, &j, other, "Account", now) != access.ConditionsChanged {
 			t.Fatal("accepted unrelated request")
 		}
 	}
-	if tenant.acceptConditions(&j, q, "Administrator", now) != access.ConditionsChanged || tenant.acceptConditions(&job.Job{Action: q.Action, UID: 1002}, q, "Account", now) != access.ConditionsChanged {
+	if accept(tenant, &j, q, "Administrator", now) != access.ConditionsChanged || accept(tenant, &job.Job{Action: q.Action, UID: 1002}, q, "Account", now) != access.ConditionsChanged {
 		t.Fatal("wrong actor")
 	}
-	if tenant.acceptConditions(&j, q, "Account", review.Expires) != access.ConditionsChanged {
+	if accept(tenant, &j, q, "Account", review.Expires) != access.ConditionsChanged {
 		t.Fatal("expiry inclusive")
 	}
 	for range 40 {
-		_ = tenant.acceptConditions(&j, Request{Action: "copy"}, "Account", now.Add(time.Minute))
+		_ = accept(tenant, &j, Request{Action: "copy"}, "Account", now.Add(time.Minute))
 	}
 	if len(tenant.tickets) != 16 {
 		t.Fatal("reviews not bounded")
 	}
-	if tenant.acceptConditions(&j, q, "Account", now.Add(2*time.Minute)) != access.ConditionsChanged {
+	if accept(tenant, &j, q, "Account", now.Add(2*time.Minute)) != access.ConditionsChanged {
 		t.Fatal("evicted ticket accepted")
 	}
 }

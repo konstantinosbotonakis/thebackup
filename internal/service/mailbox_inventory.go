@@ -18,11 +18,11 @@ type mailboxCache struct {
 	pages map[string][]mail.MailboxSettings
 }
 
-func (cache *mailboxCache) inventory(ctx context.Context, r storage.Repository, uid uint32, q Request) ([]mail.MailboxSettings, error) {
-	if cache == nil || q.Action != "mailboxReview" || !q.Paged || q.Target != "" {
+func (cache *mailboxCache) inventory(ctx context.Context, r storage.Repository, uid uint32, grant string, q mailboxSearch) ([]mail.MailboxSettings, error) {
+	if cache == nil || !q.Paged || q.Target != "" {
 		return mail.SavedMailboxes(ctx, r, q.ID)
 	}
-	key := system.ReviewDigest([]any{r.ID, r.Identity, r.Repo, r.ExpectedID(), q.ID, uid, q.grant})
+	key := system.ReviewDigest([]any{r.ID, r.Identity, r.Repo, r.ExpectedID(), q.ID, uid, grant})
 	cache.mu.Lock()
 	saved := cache.pages[key]
 	cache.mu.Unlock()

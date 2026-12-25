@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"time"
 
 	"thebackup/internal/access"
 	"thebackup/internal/mfa"
@@ -54,6 +55,8 @@ type call struct {
 	lease           *mfa.Session // The two-step session that covers this request.
 	tenant          *Tenant
 	role, grant     string
+	at              time.Time // The time of the request. Zero means now.
+	unnamed         bool      // The answer does not repeat the account.
 }
 
 // common are the fields that belong to no single action.
@@ -61,6 +64,7 @@ type common struct {
 	Auth       *mfa.Input                  // A code of the two-step verification.
 	Enqueue    bool                        // Also wait behind other work.
 	Acceptance *access.ConditionAcceptance // The accepted restore conditions.
+	LockSet    string                      // A protected version of the backups.
 }
 
 func callOf(r *web.Request) *call { return r.Value(callKey{}).(*call) }
@@ -132,7 +136,7 @@ func (c *call) encoded(status int, v any) *web.Response {
 }
 
 func (c *call) reply(res Result) *web.Response {
-	if c.tenant != nil {
+	if c.tenant != nil && !c.unnamed {
 		res.Account = c.tenant.repo.Name
 	}
 	if c.lease != nil {

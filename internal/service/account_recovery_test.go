@@ -41,7 +41,7 @@ func TestAccountRecoveryAdmission(t *testing.T) {
 		t.Fatal("unsafe cancellation")
 	}
 	tenant := &Tenant{repo: r, state: job.State{Jobs: []job.Job{j}}}
-	if tenant.changeJob(tenant.state, Request{ID: j.ID, Action: "cancel"}, 0, time.Now()) != refuse.Busy {
+	if tenant.cancelJob(tenant.state, j.ID, 0, time.Now()) != refuse.Busy {
 		t.Fatal("cancelled handoff")
 	}
 	outcome(&j, time.Now(), context.Canceled, context.Canceled)

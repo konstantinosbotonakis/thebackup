@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"thebackup/internal/account"
 	"thebackup/internal/hooks"
@@ -308,10 +309,9 @@ func (s *Service) createReturned(ctx context.Context, t *Tenant, id string) erro
 	if jobs := t.view().Jobs; len(jobs) > 0 {
 		previous = jobs[0].ID
 	}
-	name := t.repo.Name
-	create := Request{Action: "restoreMissing", Account: name, ID: id, Confirmation: name, Approval: sourceApproval(t.repo, pt, previous), comingBack: true}
+	create := accountCreation{ID: id, Confirmation: t.repo.Name, Approval: sourceApproval(t.repo, pt, previous)}
 	for {
-		_, err = s.accountRecovery(ctx, t, create)
+		err = s.createMissing(ctx, t.systemCall("restoreMissing", time.Time{}), create, true)
 		if !errors.Is(err, refuse.Busy) || !system.Pause(ctx) {
 			break
 		}
@@ -395,7 +395,7 @@ func (s *Service) finishReturn(ctx context.Context, t *Tenant) {
 	report, bound := recovery.ReviewRecovery(t.repo.Account)
 	err := recovery.OwnershipChanged
 	if report.Ready && j.Result == system.ReviewDigest(bound.Identity) {
-		err = s.resumeHeld(ctx, t, Request{Approval: report.Approval, Rebind: report.IdentityChanged, Reviewed: j.ID})
+		err = s.resumeHeld(ctx, t, activation{Approval: report.Approval, Rebind: report.IdentityChanged, Reviewed: j.ID})
 	}
 	if err == nil || ctx.Err() != nil {
 		return
