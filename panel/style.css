@@ -4724,3 +4724,40 @@ button > svg:last-child:not(:first-child) {
   display: grid;
   margin: 0;
 }
+/* The price of replacing a database */
+.switch-risks {
+  margin: 18px 0;
+  padding: 15px 18px 16px;
+  color: #5b3a00;
+  background: #fff4df;
+  border: 1px solid #f0d7a6;
+  border-radius: 12px;
+}
+.switch-risks > strong {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.db-switch-private .switch-risks ul {
+  display: grid;
+  gap: 7px;
+  max-height: none;
+  margin: 10px 0 12px;
+  padding-left: 19px;
+}
+.switch-risks p {
+  color: inherit;
+  margin: 0;
+  padding-top: 11px;
+  border-top: 1px solid #f0d7a6;
+}
+@media (prefers-color-scheme: dark) {
+  .switch-risks {
+    color: #f6e2bb;
+    background: #3b3422;
+    border-color: #5c5030;
+  }
+  .switch-risks p {
+    border-color: #5c5030;
+  }
+}

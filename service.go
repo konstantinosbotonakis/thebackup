@@ -349,7 +349,7 @@ func (s *Service) dispatch(ctx context.Context, q Request, uid uint32) (result R
 	}
 	switch q.Action {
 	case "databaseSwapReview", "databaseUndoReview":
-		v, _, err := t.reviewSwitch(ctx, uid, q.ID, q.Action == "databaseUndoReview")
+		v, _, err := t.reviewSwitch(ctx, uid, q.ID, q.Action == "databaseUndoReview", true)
 		if err != nil {
 			return res, err
 		}
@@ -940,7 +940,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		case denied:
 			http.Error(w, err.Error(), 403)
-		case invalid, accountOff, foundWrongKey, foundUnreadable, accountPackageInvalid, locationTaken, locationOverlap, locationInvalid, locationOffline, locationHost, locationLogin, locationFolder, locationBucket, locationLocal, orphanUnsafe, orphanStorage, activityInvalid, scheduleInvalid, routeUnavailable, cloneInvalid, dbSwapUnsupported, lockLifecycle, lockWindow, lockRequired, lockReview, lockInvalid, lockUnverified, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
+		case invalid, accountOff, foundWrongKey, foundUnreadable, accountPackageInvalid, locationTaken, locationOverlap, locationInvalid, locationOffline, locationHost, locationLogin, locationFolder, locationBucket, locationLocal, orphanUnsafe, orphanStorage, activityInvalid, scheduleInvalid, routeUnavailable, cloneInvalid, dbSwapUnsupported, dbSwapCopyBusy, lockLifecycle, lockWindow, lockRequired, lockReview, lockInvalid, lockUnverified, filterInvalid, filterNameTaken, dbUsersUnavailable, invalidPrivacy, resellerInvalid, invalidMonitor, hookInvalid, hookUnavailable, invalidCondition, missing, storageUnknown, storageFull, storageBudget, capacityUnavailable, storageProtected, storagePaused, storageMismatch, archiveIncomplete, mailboxUnavailable, forwardUnavailable, forwardLoop, badZone, badCron, sslBlocked, sslUnavailable, ftpUnavailable, ftpNoIndex, databaseEmpty, databaseUnavailable, databaseChanged:
 			http.Error(w, err.Error(), 400)
 		case accountOn, orphanChanged, orphanUnavailable, markChanged, activityUnavailable, activityChanged, routeChanged, scheduleInUse, cloneChanged, cloneUnavailable, dbSwapBusy, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, filterChanged, filterInUse, dbUsersChanged, ownershipChanged, accountPresent, accountChanged, stalePrivacy, resellerChanged, monitorUnavailable, monitorChanged, hookChanged, conditionsChanged, staleConditions, storageChanged, storageInUse, mailboxChanged, forwardChanged, groupChanged, busy, rateLimit, exportLimit, onHold, dnsChanged, cronChanged, sslChanged, ftpChanged:
 			http.Error(w, err.Error(), 409)

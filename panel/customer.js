@@ -388,8 +388,9 @@ function followed(box, job) {
     saveAsk({ ...ask, goal: "" });
     download(job.ID);
   }
+  const kind = job.PrepareSwap ? "swap" : job.Action;
   const [title, note] = finishedTexts[
-    job.Action === "restoreDatabase" && job.PrepareSwap ? "swap" : job.Action
+    switchesLive(job) && finishedTexts[kind + "Live"] ? kind + "Live" : kind
   ] || [storyTitle(job)];
   if (job.CanRestoreMail && ask.goal === "pick") {
     saveAsk({ ...ask, goal: "" });
@@ -479,8 +480,10 @@ const finishedTexts = {
   restoreMail: [t("your_messages_are_back"), t("open_your_mail_to_see_them")],
   prepareMail: [t("your_messages_are_ready"), t("choose_what_you_want_back")],
   swap: [t("your_database_is_ready"), t("compare_it_before_it_replaces")],
+  swapLive: [t("your_database_is_ready"), t("see_what_changes_first")],
   restoreDatabase: [t("your_database_is_in_a_new_one"), t("find_it_in_databases")],
   restoreDatabaseInPlace: [t("your_database_is_back"), t("check_your_site_undo_until_written")],
+  restoreDatabaseInPlaceLive: [t("your_database_is_back"), t("check_your_site_undo_possible")],
   download: downloadReady,
   downloadArchive: downloadReady,
   downloadDatabase: downloadReady,

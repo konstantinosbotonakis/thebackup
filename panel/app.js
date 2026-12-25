@@ -934,7 +934,11 @@ function databaseResult(job) {
       el(
         "small",
         "",
-        job.CanSwap ? t("verified_copy_pause_writes_and_close") : t("prepared_copy_check_activity_for_later"),
+        job.CanSwap
+          ? switchesLive(job)
+            ? t("verified_copy_review_it_first")
+            : t("verified_copy_pause_writes_and_close")
+          : t("prepared_copy_check_activity_for_later"),
       ),
     );
   } else if (job.State === "Completed") {

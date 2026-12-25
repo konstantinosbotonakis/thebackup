@@ -17,7 +17,8 @@ var (
 	dbSwapCopyChanged = errors.New("The prepared copy has changed. Check its contents and prepare a new copy from the backup.")
 	dbUndoChanged     = errors.New("The databases or their permissions have changed since replacement. Automatic undo is unavailable. Check both databases.")
 	dbSwapUnknown     = errors.New("The database switch could not be verified. Keep writes paused and check both database names before continuing.")
-	dbSwapDenied      = errors.New("The switch was refused. Both databases still match the review.")
+	dbSwapDenied      = errors.New("The replacement did not happen and nothing changed. Try again at a quieter time.")
+	dbSwapCopyBusy    = errors.New("Another program uses the second database. Close it, for example phpMyAdmin, then try again.")
 	stagedName        = regexp.MustCompile(`^[a-z0-9]{1,16}_tb[a-f0-9]{12}$`)
 )
 
@@ -29,7 +30,13 @@ type dbImage struct {
 	Names             []string
 	Identity, Content string
 	Bytes             int64
+	tables            []string // Name and number of every MySQL table that has one. Proves an exchange, excluded from the portable review.
 }
+
+func (im dbImage) shares(other dbImage) bool {
+	return slices.ContainsFunc(im.tables, func(t string) bool { return slices.Contains(other.tables, t) })
+}
+
 type dbInspection struct {
 	Live, Copy dbImage
 	Access     string
@@ -43,6 +50,39 @@ type swapReview struct {
 	CurrentBytes, RestoredBytes   int64
 	OnlyCurrent, OnlyRestored     []string
 	Undo                          bool
+}
+
+// approved is what an operator can rely on until the exchange. PostgreSQL needs
+// both databases at rest. MySQL and MariaDB serve the website throughout, so
+// only the table names of the live side count.
+func (p dbPair) approved(info dbInspection) dbInspection {
+	if p.Engine == mysqlEngine {
+		info.Live = dbImage{Names: info.Live.Names}
+	}
+	return info
+}
+
+// stamp identifies the data that must not change before the next exchange.
+func (p dbPair) stamp(info dbInspection, undo bool) string {
+	if undo && p.Engine == postgresEngine {
+		return reviewDigest(info)
+	}
+	return reviewDigest(info.Copy)
+}
+
+// exchanged tells whether every table moved or none did.
+func (p dbPair) exchanged(before, after dbInspection) (moved, untouched bool) {
+	if p.Engine == postgresEngine {
+		untouched = reviewDigest(after) == reviewDigest(before)
+		before.Live, before.Copy = before.Copy, before.Live
+		return reviewDigest(after) == reviewDigest(before), untouched
+	}
+	// One statement moves every table or none, and a number is never used twice.
+	// So one restored table on the live side, or one live table on the other,
+	// proves the move. The website may have emptied the rest since then.
+	same := after.Access == before.Access
+	moved = !before.Copy.shares(after.Copy) && (before.Copy.shares(after.Live) || before.Live.shares(after.Copy))
+	return same && moved, same && reviewDigest(after.Copy) == reviewDigest(before.Copy)
 }
 
 func (j Job) swapPair() dbPair {
@@ -110,7 +150,7 @@ func (t *Tenant) swapSource(s State, id string, uid uint32, undo bool, now time.
 	return j, nil
 }
 
-func (t *Tenant) inspectPair(ctx context.Context, uid uint32, p dbPair) (dbInspection, error) {
+func (t *Tenant) inspectPair(ctx context.Context, uid uint32, p dbPair, measure bool) (dbInspection, error) {
 	var info dbInspection
 	if !p.valid() {
 		return info, denied
@@ -120,7 +160,7 @@ func (t *Tenant) inspectPair(ctx context.Context, uid uint32, p dbPair) (dbInspe
 	}
 	var err error
 	if p.Engine == mysqlEngine {
-		info, err = inspectMySQL(ctx, t.repo.Account, p)
+		info, err = inspectMySQL(ctx, t.repo.Account, p, measure)
 	} else {
 		info, err = inspectPG(ctx, t.repo.Account, p)
 	}
@@ -149,14 +189,14 @@ func (t *Tenant) restoreSQLCopy(ctx context.Context, j *Job, f *os.File) error {
 	if err != nil || !j.PrepareSwap {
 		return err
 	}
-	info, err := t.inspectPair(ctx, j.UID, j.swapPair())
+	info, err := t.inspectPair(ctx, j.UID, j.swapPair(), false)
 	if err != nil {
 		return err
 	}
 	if len(info.Copy.Names) != j.Tables {
 		return dbSwapConflict
 	}
-	j.DBStamp = reviewDigest(info.Copy)
+	j.DBStamp = p.stamp(info, false)
 	return nil
 }
 
@@ -170,22 +210,18 @@ func difference(a, b []string) []string {
 	return names
 }
 
-func (t *Tenant) reviewSwitch(ctx context.Context, uid uint32, id string, undo bool) (swapReview, dbInspection, error) {
+func (t *Tenant) reviewSwitch(ctx context.Context, uid uint32, id string, undo, measure bool) (swapReview, dbInspection, error) {
 	var v swapReview
 	before, err := t.swapSource(t.view(), id, uid, undo, time.Now())
 	if err != nil {
 		return v, dbInspection{}, err
 	}
 	p := before.swapPair()
-	info, err := t.inspectPair(ctx, uid, p)
+	info, err := t.inspectPair(ctx, uid, p, measure)
 	if err != nil {
 		return v, dbInspection{}, err
 	}
-	stamp := reviewDigest(info.Copy)
-	if undo {
-		stamp = reviewDigest(info)
-	}
-	if stamp != before.DBStamp {
+	if p.stamp(info, undo) != before.DBStamp {
 		if undo {
 			return v, dbInspection{}, dbUndoChanged
 		}
@@ -200,13 +236,13 @@ func (t *Tenant) reviewSwitch(ctx context.Context, uid uint32, id string, undo b
 		CurrentTables: len(info.Live.Names), RestoredTables: len(info.Copy.Names),
 		CurrentBytes: info.Live.Bytes, RestoredBytes: info.Copy.Bytes,
 		OnlyCurrent: difference(info.Live.Names, info.Copy.Names), OnlyRestored: difference(info.Copy.Names, info.Live.Names)}
-	v.Revision = reviewDigest([]any{t.repo.ID, t.repo.Identity, id, uid, before.Grant, p, undo, info})
+	v.Revision = reviewDigest([]any{t.repo.ID, t.repo.Identity, id, uid, before.Grant, p, undo, p.approved(info)})
 	return v, info, nil
 }
 
 func (t *Tenant) switchDatabase(ctx context.Context, j *Job) error {
 	p := j.swapPair()
-	v, before, err := t.reviewSwitch(ctx, j.UID, j.Parent, j.Action == "undoDatabase")
+	v, before, err := t.reviewSwitch(ctx, j.UID, j.Parent, j.Action == "undoDatabase", false)
 	if err != nil {
 		return err
 	}
@@ -232,22 +268,25 @@ func (t *Tenant) switchDatabase(ctx context.Context, j *Job) error {
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
 	defer cancel()
 	if p.Engine == mysqlEngine {
-		err = switchMySQL(finish, t.repo.Account, p, before)
+		before, err = switchMySQL(finish, t.repo.Account, p, before)
 	} else {
 		err = switchPG(finish, t.repo.Account, p, before)
 	}
-	after, check := t.inspectPair(finish, j.UID, p)
+	after, check := t.inspectPair(finish, j.UID, p, false)
+	for try := 0; check != nil && try < 3 && pause(finish); try++ {
+		after, check = t.inspectPair(finish, j.UID, p, false)
+	}
 	if check != nil {
 		return dbSwapUnknown
 	}
-	if err != nil && reviewDigest(after) == reviewDigest(before) {
+	moved, untouched := p.exchanged(before, after)
+	if err != nil && untouched {
 		return dbSwapDenied
 	}
-	before.Live, before.Copy = before.Copy, before.Live
-	if reviewDigest(after) != reviewDigest(before) {
+	if !moved {
 		return dbSwapUnknown
 	}
-	j.DBStamp = reviewDigest(after)
+	j.DBStamp = p.stamp(after, true)
 	j.Tables = len(after.Live.Names)
 	return nil
 }

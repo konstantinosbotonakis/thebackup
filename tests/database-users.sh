@@ -26,7 +26,8 @@ export GOARCH
 go build -trimpath -buildvcs=false -o "$temp/thebackup" .
 GOTOOLCHAIN=go1.27.5 GOWORK=off go build -modfile=packaging/restic.mod -mod=readonly \
  -trimpath -buildvcs=false -o "$temp/restic" github.com/restic/restic/cmd/restic
-for image in mariadb:10.11 mysql:8.0;do
+# Name one image in TEST_IMAGES to run the two side by side.
+for image in ${TEST_IMAGES:-mariadb:10.11 mysql:8.0};do
  arch=$(docker image inspect "$image" --format '{{.Architecture}}')
  socket=$(docker volume create)
  server=$(docker run --network none --platform "linux/$arch" -d --entrypoint /bin/bash -v "$socket:/run/mysqld" "$image" -ec '

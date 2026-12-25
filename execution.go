@@ -85,7 +85,7 @@ func (j Job) retryable(err error) bool {
 // Only fixed descriptions reach the panel. Command output can contain
 // secrets, repository addresses or filenames private to another operator.
 func problem(j Job, err error) string {
-	for _, issue := range []error{databaseLimit, routeUnavailable, routeRejected, cloneUnavailable, cloneConflict, cloneChanged, cloneUnconfirmed, cloneInvalid, dbSwapUnsupported, dbSwapBusy, dbSwapDenied, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, lockLifecycle, lockRequired, lockUnverified, lockInvalid, dbUsersUnavailable, accountPackageInvalid, accountPresent, accountChanged, mailFilterFailed, postgresUnavailable, postgresImportFailed, databaseEmpty, databaseUnavailable, databaseChanged, databaseDumpMissing} {
+	for _, issue := range []error{databaseLimit, routeUnavailable, routeRejected, cloneUnavailable, cloneConflict, cloneChanged, cloneUnconfirmed, cloneInvalid, dbSwapUnsupported, dbSwapBusy, dbSwapCopyBusy, dbSwapDenied, dbSwapConflict, dbSwapCopyChanged, dbUndoChanged, lockLifecycle, lockRequired, lockUnverified, lockInvalid, dbUsersUnavailable, accountPackageInvalid, accountPresent, accountChanged, mailFilterFailed, postgresUnavailable, postgresImportFailed, databaseEmpty, databaseUnavailable, databaseChanged, databaseDumpMissing} {
 		if errors.Is(err, issue) {
 			return issue.Error()
 		}

@@ -112,6 +112,11 @@ if test "$engine" = mysql;then
  runsql "$db" 'CREATE VIEW active_items AS SELECT * FROM inventory'
  deny ctl alice "$(review "$stage" false)"
  runsql "$db" 'DROP VIEW active_items'
+ runsql "$db" 'CREATE TABLE parts(id int) PARTITION BY HASH(id) PARTITIONS 2'
+ deny ctl alice "$(review "$stage" false)"
+ runsql "$db" 'DROP TABLE parts;CREATE TABLE plain(id int) ENGINE=MyISAM'
+ deny ctl alice "$(review "$stage" false)"
+ runsql "$db" 'DROP TABLE plain'
  hold='SELECT SLEEP(4)'
 else
  pg postgres -c "GRANT CREATE ON DATABASE $copy TO alice_reader"
@@ -119,23 +124,28 @@ else
  pg postgres -c "REVOKE CREATE ON DATABASE $copy FROM alice_reader"
  hold='SELECT pg_sleep(4)'
 fi
-runsql "$db" "$hold" >/dev/null &
+busy="$db" reason='Pause application traffic' code=409
+if test "$engine" = mysql;then busy=$copy reason='Another program uses the second database' code=400;fi
+runsql "$busy" "$hold" >/dev/null &
 session=$!
 sleep .3
 if ctl alice "$(review "$stage" false)" >/tmp/session-error 2>/tmp/session-code;then exit 1;fi
-grep -q '^409 ' /tmp/session-code
-grep -q 'Pause application traffic' /tmp/session-error
+grep -q "^$code " /tmp/session-code
+grep -q "$reason" /tmp/session-error
 wait "$session"
 echo "PASS: $engine modified staging copy, unsafe schema or grants and active connection refused"
 pause true
 ctl alice "$switch" >/dev/null
 modify "$db" newer
+if test "$engine" = mysql;then runsql "$db" 'CREATE TABLE unreviewed(id int)';fi
 pause false
 job Conflict
+if test "$engine" = mysql;then runsql "$db" 'DROP TABLE unreviewed';fi
 test "$(live "$db")" = newer
 test "$(live "$copy")" = saved
 neighbour
 echo "PASS: $engine actor and target binding, separate grants, disabled feature, stale live edit and sibling isolation"
+if test "$engine" = mysql;then source /tests/database-live.sh;fi
 before=$(date +%s%3N)
 switch=$(request_switch alice "$stage" false)
 ctl alice "$switch" >/dev/null
@@ -154,10 +164,14 @@ neighbour
 deny ctl alice "$switch"
 stop
 start
-modify "$db" edited
+# PostgreSQL needs both databases as they were. On MySQL only the previous data
+# has to be intact, because the website goes on writing.
+edited=$db was=saved
+if test "$engine" = mysql;then edited=$copy was=newer;fi
+modify "$edited" edited
 if ctl alice "$(review "$applied" true)" >/tmp/undo-error 2>/dev/null;then exit 1;fi
 grep -q 'Automatic undo is unavailable' /tmp/undo-error
-modify "$db" saved
+modify "$edited" "$was"
 undo=$(request_switch alice "$applied" true)
 deny ctl partner "$undo"
 deny ctl root "$undo"

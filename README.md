@@ -145,7 +145,7 @@ New accounts start with the permission to restore files, email messages and data
 
 **Each permission separately** holds the individual permissions. They also apply to programs that run as the account, so a compromised website can use them.
 
-Replacing a database needs a quiet moment. Put the website in maintenance mode first. If the website writes to the database during the replacement, TheBackup stops and changes nothing. The previous data stays in a second database. Undo works for 24 hours, but only until something new is written. A restore needs room for one more database in the hosting plan.
+Replacing a MySQL or MariaDB database works while the website is running. Before it starts, the customer sees the risks and has to accept them. Orders and changes made after the backup no longer show, new orders can reuse old numbers, and someone buying at that moment can lose their order. Maintenance mode avoids the last one. The previous data stays in a second database, and undo works for 24 hours. A restore needs room for one more database in the hosting plan. PostgreSQL still needs every connection to the database closed.
 
 TheBackup sets the cPanel feature `thebackup` for the accounts that show the icon and checks it every five minutes. To hide the icon for one account, set this feature to off for that account in WHM. TheBackup keeps that choice. Uninstalling removes the settings it made.
 
@@ -564,17 +564,21 @@ The server needs local `psql` and `pg_restore` tools, a free database slot and a
 
 ### Replace a live database or undo a replacement
 
-**Use a maintenance window in a disposable lab.** TheBackup checks for open connections but cannot stop applications, scheduled jobs or other operators from writing. Pause all writers, close database connections and keep them paused through verification. If you only need to inspect a backup, use **Restore a copy**.
+**MySQL and MariaDB** can stay in use. One statement moves every table, so a query sees either the current data or the backup. It waits up to three seconds for running queries, which can hold up the website for that long, and tries four times. If a long query keeps a table busy, nothing changes. Use maintenance mode if you cannot afford to lose an order placed at that moment.
+
+**PostgreSQL** needs a maintenance window. TheBackup checks for open connections but cannot stop applications, scheduled jobs or other operators from writing. Pause all writers, close database connections and keep them paused through verification.
+
+If you only need to inspect a backup, use **Restore a copy**.
 
 1. In WHM **Settings**, allow backup access and replacement for the chosen engine. Replacement starts disabled for customers and resellers. A customer grant also applies to software running as that account. Administrators can perform the recovery without enabling customer access.
 2. Open **Recovery points**, choose the database engine and select **Prepare replacement** beside the original database. TheBackup restores into a new database with a generated name and checks both databases. Allow space for both copies and time to read them in full.
 3. In **Activity**, choose **Review replacement**. Check the original and restored names, table counts, export sizes and tables present on only one side. The original name always comes from the backup. You cannot enter a different target.
-4. Confirm the pause and type the live database name. Select **Replace database**. The service checks ownership, permissions and both exports again when the job runs. The previous data moves to the generated database. Applications keep using the original name.
-5. Check the result in **Activity** and verify the data before resuming writes. If the job is interrupted or unconfirmed, keep writes paused and inspect both databases. The service will not retry an uncertain switch.
+4. Read the risks and accept them, or confirm the pause for PostgreSQL. Administrators and resellers also type the live database name. Select **Replace database**. The service checks ownership, permissions and the prepared copy again when the job runs. The previous data moves to the generated database. Applications keep using the original name.
+5. Check the result in **Activity** and verify the data. If the job is interrupted or unconfirmed, inspect both databases. The service will not retry an uncertain switch.
 
-Only the operator who prepared the copy can apply it. After a successful replacement, the same operator can choose **Review undo**. Each action is available for up to 24 hours while its source job remains in Activity. Undo requires both databases and permissions to match the verified result. A new write can prevent automatic undo. Both databases remain on the account even after the review expires.
+Only the operator who prepared the copy can apply it. After a successful replacement, the same operator can choose **Review undo**. Each action is available for up to 24 hours while its source job remains in Activity. Undo requires the previous data and the permissions to match the verified result. On MySQL and MariaDB, new data on the website does not prevent undo. It moves to the second database. On PostgreSQL, any new write prevents automatic undo. Both databases remain on the account even after the review expires.
 
-The service compares streamed SQL exports and database metadata. It refuses to exchange empty databases or sets above 4,096 tables per database. A change during the short interval between the checks and the switch can leave a result that needs manual verification.
+The service compares streamed SQL exports and database metadata. For a live MySQL or MariaDB database it uses the internal table numbers instead of the content, because the content keeps changing. It refuses to exchange empty databases or sets above 4,096 tables per database. On PostgreSQL, a change during the short interval between the checks and the switch can leave a result that needs manual verification.
 
 - **MySQL and MariaDB** require a local server, a trusted administrative socket login and a native dump client. The service exchanges InnoDB tables in one rename statement. It checks for MySQL 8 or later or MariaDB 10.6.2 or later, case-sensitive names and ordinary tables. Views, routines, events, triggers, foreign keys and table or column grants prevent replacement. Database privileges stay with each name. The import itself uses the restricted login described above.
 - **PostgreSQL** requires local peer access, a `pg_dump` client with `--restrict-key` support, matching database settings and the hosting account as owner. A maintenance connection to `postgres` exchanges database names and reapplies supported database grants in a single transaction. The service refuses unsupported privileges and ownership. Only the account login reads or imports the database contents.
@@ -737,7 +741,7 @@ Run `bash tests/database-users.sh` with the MariaDB 10.11 and MySQL 8.0 images a
 
 Run `bash tests/postgres-run.sh` for PostgreSQL 16. It also checks database-user creation, limited privileges, grant verification and undo. The test uses local peer authentication, real tar dumps and a simulated cPanel API. It checks that filtered recovery points omit other databases, grants and user files, that revoking permission blocks downloads and that a restore preserves both the source and a neighbouring account’s data.
 
-Run the replacement tests separately with `TEST_DATABASE_SWITCH=1 bash tests/database-users.sh` and `TEST_DATABASE_SWITCH=1 bash tests/postgres-run.sh`. They check changed data, active connections, grants, revocation, undo after restart and service loss after a committed switch. Add `TEST_PERFORMANCE=1` to time the review, switch and verification with 100,001 live rows.
+Run the replacement tests separately with `TEST_DATABASE_SWITCH=1 bash tests/database-users.sh` and `TEST_DATABASE_SWITCH=1 bash tests/postgres-run.sh`. They check changed data, active connections, grants, revocation, undo after restart and service loss after a committed switch. The MySQL and MariaDB run also replaces a database and undoes it while a simulated website adds orders, empties a cache table and runs slow queries. Every accepted order must survive. Set `TEST_IMAGES` to `mariadb:10.11` or `mysql:8.0` to run one of them. Add `TEST_PERFORMANCE=1` to time the review, switch and verification with 100,001 live rows.
 
 Set `TEST_PERFORMANCE=1` when running the standard PostgreSQL test to add a million-row table. The test measures two captures separated by a one-row edit, restores the second capture and compares the entire table with an ordered binary export. Times include queue polling. The synthetic rows compress well, so use a representative workload to estimate production capacity.
 

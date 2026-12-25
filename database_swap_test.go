@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -65,6 +66,57 @@ func TestDatabaseSwitchGuards(t *testing.T) {
 		}
 	}
 }
+
+// A live website keeps writing. Only what the exchange depends on may count.
+func TestLiveDatabaseProof(t *testing.T) {
+	image := func(tables, content string) dbImage {
+		return dbImage{Names: []string{"cache", "items"}, Identity: tables, Content: content, Bytes: 9, tables: strings.Fields(tables)}
+	}
+	before := dbInspection{Live: image("cache:1 items:2", ""), Copy: image("cache:3 items:4", "backup"), Access: "grants"}
+	mysql, postgres := dbPair{Engine: mysqlEngine}, dbPair{Engine: postgresEngine}
+	busier := before
+	busier.Live = image("cache:9 items:2", "")
+	if reviewDigest(mysql.approved(before)) != reviewDigest(mysql.approved(busier)) || reviewDigest(postgres.approved(before)) == reviewDigest(postgres.approved(busier)) {
+		t.Fatal("live writes and the review")
+	}
+	busier.Live.Names = []string{"cache", "items", "new"}
+	if reviewDigest(mysql.approved(before)) == reviewDigest(mysql.approved(busier)) {
+		t.Fatal("a new live table was not reviewed")
+	}
+	for name, c := range map[string]struct {
+		after            dbInspection
+		moved, untouched bool
+	}{
+		"moved":                    {dbInspection{Live: image("cache:3 items:4", ""), Copy: image("cache:1 items:2", "orders"), Access: "grants"}, true, false},
+		"emptied before and after": {dbInspection{Live: image("cache:9 items:4", ""), Copy: image("cache:8 items:2", "orders"), Access: "grants"}, true, false},
+		"number not visible":       {dbInspection{Live: image("items:4", ""), Copy: image("cache:8 items:2", "orders"), Access: "grants"}, true, false},
+		"restored tables emptied":  {dbInspection{Live: image("cache:9 items:10", ""), Copy: image("cache:8 items:2", "orders"), Access: "grants"}, true, false},
+		"nothing happened":         {dbInspection{Live: image("cache:9 items:2", ""), Copy: image("cache:3 items:4", "backup"), Access: "grants"}, false, true},
+		"copy was edited":          {dbInspection{Live: image("cache:1 items:2", ""), Copy: image("cache:3 items:4", "edited"), Access: "grants"}, false, false},
+		"one table moved by hand":  {dbInspection{Live: image("cache:3 items:2", ""), Copy: image("items:4", "backup"), Access: "grants"}, false, false},
+		"no trace of either":       {dbInspection{Live: image("cache:9 items:10", ""), Copy: image("cache:11 items:12", "orders"), Access: "grants"}, false, false},
+		"access changed":           {dbInspection{Live: image("cache:3 items:4", ""), Copy: image("cache:1 items:2", "orders"), Access: "other"}, false, false},
+	} {
+		if moved, untouched := mysql.exchanged(before, c.after); moved != c.moved || untouched != c.untouched {
+			t.Errorf("%s: moved=%v untouched=%v", name, moved, untouched)
+		}
+	}
+	// Undo looks at the previous data. New orders on the website do not matter.
+	after := dbInspection{Live: image("saved", ""), Copy: image("live", "orders")}
+	stamp := mysql.stamp(after, true)
+	after.Live = image("later", "")
+	if mysql.stamp(after, true) != stamp || postgres.stamp(after, true) == postgres.stamp(dbInspection{Live: image("saved", ""), Copy: after.Copy}, true) {
+		t.Fatal("undo stamp")
+	}
+	after.Copy.Content = "edited"
+	if mysql.stamp(after, true) == stamp {
+		t.Fatal("edited previous data accepted")
+	}
+	if guard := mysqlSwitchGuard(Account{}, dbPair{Live: "alice_live", Copy: "alice_tb000000000000"}); strings.Contains(guard, "PROCESSLIST WHERE DB IN") || !strings.Contains(guard, "PROCESSLIST WHERE DB='alice_tb000000000000'") {
+		t.Fatal("connection guard")
+	}
+}
+
 func TestMySQLRenameOrdering(t *testing.T) {
 	pair := dbPair{Engine: mysqlEngine, Live: "alice_live", Copy: "alice_tb000000000000"}
 	before := dbInspection{Live: dbImage{Names: []string{"items", "old"}}, Copy: dbImage{Names: []string{"items", "new"}}}

@@ -117,9 +117,11 @@ func mysqlCatalog(version string) (string, error) {
 	return "", dbSwapUnsupported
 }
 
+// The website may keep using the live database. RENAME waits for the queries
+// that run on its tables. Nothing else may use the other one.
 func mysqlSwitchGuard(a Account, p dbPair) string {
 	dbs := "('" + p.Live + "','" + p.Copy + "')"
-	return `(SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE DB IN ` + dbs + ` AND ID<>CONNECTION_ID())=0
+	return `(SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE DB='` + p.Copy + `' AND ID<>CONNECTION_ID())=0
  AND (SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA IN ` + dbs + `)=0
  AND (SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA IN ` + dbs + `)=0
  AND (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA IN ` + dbs + `)=0
@@ -129,7 +131,54 @@ func mysqlSwitchGuard(a Account, p dbPair) string {
  AND (SELECT COUNT(*) FROM mysql.db WHERE '` + p.Copy + `' LIKE Db AND User<>'` + a.Name + `')=0`
 }
 
-func inspectMySQL(ctx context.Context, a Account, p dbPair) (dbInspection, error) {
+// mysqlTables lists both databases with the internal number of every table. A
+// table keeps its number when RENAME moves it to another database. A table that
+// the website empties gets a new one, and MySQL 8 shows none for a moment, so
+// only the staged side must be complete. A partitioned table never has a number.
+func mysqlTables(ctx context.Context, p dbPair, catalog string) (live, staged dbImage, err error) {
+	rows, err := mysqlQuery(ctx, `SELECT t.TABLE_SCHEMA,HEX(t.TABLE_NAME),`+mysqlMovable+`,i.TABLE_ID FROM information_schema.TABLES t
+ LEFT JOIN information_schema.`+catalog+` i ON BINARY i.NAME=BINARY REPLACE(CONCAT(t.TABLE_SCHEMA,'/',t.TABLE_NAME),'-','@002d')
+ WHERE t.TABLE_SCHEMA IN ('`+p.Live+`','`+p.Copy+`') ORDER BY BINARY t.TABLE_SCHEMA,BINARY t.TABLE_NAME;`)
+	if err != nil {
+		return live, staged, err
+	}
+	images := map[string]*dbImage{p.Live: &live, p.Copy: &staged}
+	for _, line := range strings.Split(rows, "\n") {
+		fields := strings.Split(line, "\t")
+		if len(fields) != 4 || fields[2] != "1" || images[fields[0]] == nil {
+			return live, staged, dbSwapUnsupported
+		}
+		name, e := hex.DecodeString(fields[1])
+		if e != nil || !databaseIdentifier.Match(name) {
+			return live, staged, dbSwapUnsupported
+		}
+		image := images[fields[0]]
+		image.Names = append(image.Names, string(name))
+		if n, e := strconv.ParseUint(fields[3], 10, 64); e == nil && n > 0 {
+			image.tables = append(image.tables, fields[1]+":"+fields[3])
+		}
+	}
+	for _, image := range images {
+		if len(image.Names) == 0 || len(image.Names) > 4096 {
+			return live, staged, dbSwapUnsupported
+		}
+	}
+	if len(staged.tables) != len(staged.Names) {
+		return live, staged, dbSwapUnsupported
+	}
+	staged.Identity = mysqlDigest(staged.tables)
+	return live, staged, nil
+}
+
+const mysqlMovable = `COALESCE(t.ENGINE='InnoDB' AND t.CREATE_OPTIONS NOT LIKE '%partitioned%',0)`
+
+func mysqlDigest(list []string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(list, ","))))
+}
+
+// inspectMySQL reads the prepared or previous data in full. The live database
+// keeps changing, so its content proves nothing. Its size is for the reader.
+func inspectMySQL(ctx context.Context, a Account, p dbPair, measure bool) (dbInspection, error) {
 	var info dbInspection
 	if !username.MatchString(a.Name) || p.Engine != mysqlEngine || !p.valid() {
 		return info, denied
@@ -144,7 +193,7 @@ func inspectMySQL(ctx context.Context, a Account, p dbPair) (dbInspection, error
 	}
 	schemas := "('" + p.Live + "','" + p.Copy + "')"
 	guard := mysqlSwitchGuard(a, p)
-	checks, err := mysqlQuery(ctx, "SELECT ("+guard+"),(SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE DB IN "+schemas+" AND ID<>CONNECTION_ID());")
+	checks, err := mysqlQuery(ctx, "SELECT ("+guard+"),(SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE DB='"+p.Copy+"' AND ID<>CONNECTION_ID());")
 	if err != nil {
 		return info, err
 	}
@@ -152,7 +201,7 @@ func inspectMySQL(ctx context.Context, a Account, p dbPair) (dbInspection, error
 		if strings.HasSuffix(checks, "\t0") {
 			return info, dbSwapUnsupported
 		}
-		return info, dbSwapBusy
+		return info, dbSwapCopyBusy
 	}
 	meta, err := mysqlQuery(ctx, `SELECT SCHEMA_NAME,DEFAULT_CHARACTER_SET_NAME,DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME IN `+schemas+` ORDER BY SCHEMA_NAME;
  SELECT * FROM mysql.db WHERE '`+p.Live+`' LIKE Db OR '`+p.Copy+`' LIKE Db ORDER BY Host,Db,User;`)
@@ -160,42 +209,18 @@ func inspectMySQL(ctx context.Context, a Account, p dbPair) (dbInspection, error
 		return info, err
 	}
 	info.Access = reviewDigest([]string{version, meta})
-	rows, err := mysqlQuery(ctx, `SELECT t.TABLE_SCHEMA,HEX(t.TABLE_NAME),t.ENGINE,i.TABLE_ID FROM information_schema.TABLES t
- LEFT JOIN information_schema.`+catalog+` i ON BINARY i.NAME=BINARY REPLACE(CONCAT(t.TABLE_SCHEMA,'/',t.TABLE_NAME),'-','@002d')
- WHERE t.TABLE_SCHEMA IN `+schemas+` ORDER BY BINARY t.TABLE_SCHEMA,BINARY t.TABLE_NAME;`)
-	if err != nil {
+	if info.Live, info.Copy, err = mysqlTables(ctx, p, catalog); err != nil {
 		return info, err
 	}
-	ids := map[string][]string{}
-	for _, line := range strings.Split(rows, "\n") {
-		fields := strings.Split(line, "\t")
-		if len(fields) != 4 || fields[2] != "InnoDB" {
-			return info, dbSwapUnsupported
-		}
-		name, e := hex.DecodeString(fields[1])
-		n, parse := strconv.ParseUint(fields[3], 10, 64)
-		if e != nil || !databaseIdentifier.Match(name) || parse != nil || n == 0 {
-			return info, dbSwapUnsupported
-		}
-		var image *dbImage
-		switch fields[0] {
-		case p.Live:
-			image = &info.Live
-		case p.Copy:
-			image = &info.Copy
-		default:
-			return info, dbSwapUnsupported
-		}
-		image.Names = append(image.Names, string(name))
-		ids[fields[0]] = append(ids[fields[0]], fields[1]+":"+fields[3])
+	if err = info.Copy.fingerprint(func(w io.Writer) error { return mysqlLocal(ctx, p.Copy, "", w) }); err != nil {
+		return info, err
 	}
-	for db, image := range map[string]*dbImage{p.Live: &info.Live, p.Copy: &info.Copy} {
-		if len(image.Names) == 0 || len(image.Names) > 4096 {
-			return info, dbSwapUnsupported
-		}
-		image.Identity = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(ids[db], ","))))
-		if err = image.fingerprint(func(w io.Writer) error { return mysqlLocal(ctx, db, "", w) }); err != nil {
-			return info, err
+	if measure {
+		// A table can disappear while the website works. The review then
+		// leaves the size out.
+		size := dbImage{}
+		if size.fingerprint(func(w io.Writer) error { return mysqlLocal(ctx, p.Live, "", w) }) == nil {
+			info.Live.Bytes = size.Bytes
 		}
 	}
 	return info, nil
@@ -231,31 +256,65 @@ func mysqlRename(p dbPair, info dbInspection) (string, error) {
 	return "RENAME TABLE " + strings.Join(append(moves, finish...), ", "), nil
 }
 
-func switchMySQL(ctx context.Context, a Account, p dbPair, info dbInspection) error {
-	rename, err := mysqlRename(p, info)
-	if err != nil || !username.MatchString(a.Name) {
-		return denied
+const mysqlAttempts = 4
+
+// switchMySQL returns the table set that it moved. A busy website can hold a
+// table for longer than the wait, or add a table between the listing and the
+// exchange. Both leave everything in place, so try again with a new list.
+func switchMySQL(ctx context.Context, a Account, p dbPair, info dbInspection) (dbInspection, error) {
+	if !p.valid() || p.Engine != mysqlEngine || !username.MatchString(a.Name) || !digest.MatchString(info.Copy.Identity) {
+		return info, denied
 	}
 	version, err := mysqlQuery(ctx, "SELECT VERSION() WHERE @@lower_case_table_names=0;")
 	if err != nil {
-		return err
+		return info, err
 	}
 	catalog, err := mysqlCatalog(version)
 	if err != nil {
+		return info, err
+	}
+	for attempt := range mysqlAttempts {
+		if attempt > 0 && !pause(ctx) {
+			return info, ctx.Err()
+		}
+		live, staged, e := mysqlTables(ctx, p, catalog)
+		if e != nil {
+			return info, errors.Join(err, e)
+		}
+		// The staged tables are gone, so an earlier attempt did succeed
+		// although its answer was lost.
+		if staged.Identity != info.Copy.Identity {
+			return info, err
+		}
+		info.Live.Names, info.Live.tables = live.Names, live.tables
+		if err = exchangeMySQL(ctx, a, p, info, catalog); err == nil {
+			return info, nil
+		}
+	}
+	return info, err
+}
+
+func exchangeMySQL(ctx context.Context, a Account, p dbPair, info dbInspection, catalog string) error {
+	rename, err := mysqlRename(p, info)
+	if err != nil {
 		return err
 	}
-	// Recheck the complete table set and physical InnoDB IDs on the same
-	// connection as RENAME. The largest supported list fits in 1 MiB.
-	guard := mysqlSwitchGuard(a, p)
-	for db, image := range map[string]dbImage{p.Live: info.Live, p.Copy: info.Copy} {
-		if !digest.MatchString(image.Identity) {
-			return denied
-		}
-		guard += fmt.Sprintf(` AND (SELECT COUNT(*)=%d AND COUNT(i.TABLE_ID)=%d
- AND SHA2(GROUP_CONCAT(CONCAT(HEX(t.TABLE_NAME),':',i.TABLE_ID) ORDER BY BINARY t.TABLE_NAME),256)='%s'
- FROM information_schema.TABLES t LEFT JOIN information_schema.%s i
- ON BINARY i.NAME=BINARY REPLACE(CONCAT(t.TABLE_SCHEMA,'/',t.TABLE_NAME),'-','@002d')
- WHERE t.TABLE_SCHEMA='%s')`, len(image.Names), len(image.Names), image.Identity, catalog, db)
+	if !digest.MatchString(info.Copy.Identity) {
+		return denied
 	}
-	return mysqlLocal(ctx, "", "SET SESSION lock_wait_timeout=5,group_concat_max_len=1048576; SET @stmt=IF("+guard+",'"+rename+"',NULL); PREPARE tb_switch FROM @stmt; EXECUTE tb_switch;", nil)
+	names := make([]string, len(info.Live.Names))
+	for i, name := range info.Live.Names {
+		names[i] = fmt.Sprintf("%X", name)
+	}
+	// Recheck the live names and the physical InnoDB IDs of the staged tables
+	// on the same connection as RENAME. The largest supported list fits in 1 MiB.
+	guard := mysqlSwitchGuard(a, p) + fmt.Sprintf(` AND (SELECT COUNT(*)=%[1]d AND SUM(%[2]s)=%[1]d
+ AND SHA2(GROUP_CONCAT(HEX(t.TABLE_NAME) ORDER BY BINARY t.TABLE_NAME),256)='%[3]s'
+ FROM information_schema.TABLES t WHERE t.TABLE_SCHEMA='%[4]s')`, len(names), mysqlMovable, mysqlDigest(names), p.Live) +
+		fmt.Sprintf(` AND (SELECT COUNT(*)=%[1]d AND COUNT(i.TABLE_ID)=%[1]d
+ AND SHA2(GROUP_CONCAT(CONCAT(HEX(t.TABLE_NAME),':',i.TABLE_ID) ORDER BY BINARY t.TABLE_NAME),256)='%[2]s'
+ FROM information_schema.TABLES t LEFT JOIN information_schema.%[3]s i
+ ON BINARY i.NAME=BINARY REPLACE(CONCAT(t.TABLE_SCHEMA,'/',t.TABLE_NAME),'-','@002d')
+ WHERE t.TABLE_SCHEMA='%[4]s')`, len(info.Copy.Names), info.Copy.Identity, catalog, p.Copy)
+	return mysqlLocal(ctx, "", "SET SESSION lock_wait_timeout=3,group_concat_max_len=1048576; SET @stmt=IF("+guard+",'"+rename+"',NULL); PREPARE tb_switch FROM @stmt; EXECUTE tb_switch;", nil)
 }

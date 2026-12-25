@@ -10,6 +10,29 @@ function replacementPermission(parent, enabled) {
   return box;
 }
 
+// MySQL and MariaDB exchange the tables while the website runs. PostgreSQL
+// renames whole databases and needs every connection closed.
+const switchesLive = (job) => /^mysql\//.test(job.Path || "") || job.DBEngine === "mysql";
+
+// What a replacement costs, before anyone agrees to it.
+function switchRisks(v, undo, point) {
+  const risks = undo
+    ? [t("risk_undo_newer_data", { copy: v.Copy }), t("risk_order_numbers"), t("risk_at_that_moment")]
+    : [
+        point ? t("risk_newer_data", { date: when(point.Time) }) : t("risk_newer_data_undated"),
+        t("risk_payments"),
+        t("risk_order_numbers"),
+        t("risk_at_that_moment"),
+        t("risk_versions"),
+      ];
+  return div(
+    "switch-risks",
+    el("strong", "", icon("problem"), t("read_before_you_continue")),
+    el("ul", "", ...risks.map((risk) => el("li", "", risk))),
+    el("p", "", undo ? t("undo_works_once") : t("current_data_stays_in", { copy: v.Copy })),
+  );
+}
+
 function prepareDatabaseSwitch(point, engine, name, data) {
   modal(
     "database",
@@ -17,7 +40,11 @@ function prepareDatabaseSwitch(point, engine, name, data) {
     div(
       "db-switch-private",
       el("p", "", el("strong", "", name), " · ", active.Name, " · ", when(point.Time)),
-      el("p", "", t("first_pause_application_writes_and_close")),
+      el(
+        "p",
+        "",
+        engine === "mysql" ? t("replacement_needs_a_slot") : t("first_pause_application_writes_and_close"),
+      ),
       el("p", "", t("the_live_database_stays_in_place")),
       div(
         "actions ftp-actions",
@@ -39,10 +66,13 @@ function switchResult(job) {
   if (job.State === "Completed") {
     const label = job.Action === "undoDatabase" ? t("restored_copy") : t("previous_data");
     result.append(el("small", "", label + " · ", el("code", "", job.Result)));
-    if (job.CanUndo) result.append(el("small", "ok", t("undo_is_available_for_up_to")));
+    if (job.CanUndo)
+      result.append(
+        el("small", "ok", switchesLive(job) ? t("undo_for_a_day") : t("undo_is_available_for_up_to")),
+      );
   } else {
     result.append(el("small", "", t("second_database") + " · ", el("code", "", job.Result)));
-    if (inProgress(job))
+    if (inProgress(job) && !switchesLive(job))
       result.append(el("small", "bad", t("keep_writes_paused_until_verification_finishes")));
   }
   return result;
@@ -59,8 +89,8 @@ function switchColumn(title, name, tables, size, unique) {
       (tables === 1
         ? t("table", { tables: tables.toLocaleString(locale) })
         : t("tables", { tables: tables.toLocaleString(locale) })) +
-        " · " +
-        t("export", { bytes: bytes(size) }),
+        // A busy website can prevent the measurement.
+        (size ? " · " + t("export", { bytes: bytes(size) }) : ""),
     ),
   );
   if (unique?.length) {
@@ -153,37 +183,42 @@ async function reviewDatabaseSwitch(job, undo) {
           v.OnlyRestored,
         ),
       ),
-      ...(simple
+      ...(v.Engine === "mysql"
         ? [
-            el("p", "", undo ? t("site_uses_previous_data") : t("site_uses_backup_data", { copy: v.Copy })),
-            ...(undo ? [] : [el("p", "muted", t("undo_until_something_is_written"))]),
-            el(
-              "label",
-              "db-switch-confirm",
-              paused,
-              el("span", "", undo ? t("i_want_the_previous_data") : t("i_know_newer_data_disappears")),
-            ),
+            switchRisks(v, undo, point),
+            el("label", "db-switch-confirm", paused, el("span", "", t("i_read_the_risks"))),
           ]
-        : [
-            el(
-              "p",
-              "",
-              undo
-                ? t("applications_using_will_see_the_previous", { live: v.Live, copy: v.Copy })
-                : t("applications_using_will_see_the_restored", { live: v.Live, copy: v.Copy }),
-            ),
-            el(
-              "p",
-              "muted",
-              undo ? t("both_databases_will_stay_on_this") : t("check_the_result_before_resuming_writes"),
-            ),
-            el(
-              "label",
-              "db-switch-confirm",
-              paused,
-              el("span", "", t("ive_paused_writes_and_closed_connections")),
-            ),
-          ]),
+        : simple
+          ? [
+              el("p", "", undo ? t("site_uses_previous_data") : t("site_uses_backup_data", { copy: v.Copy })),
+              ...(undo ? [] : [el("p", "muted", t("undo_until_something_is_written"))]),
+              el(
+                "label",
+                "db-switch-confirm",
+                paused,
+                el("span", "", undo ? t("i_want_the_previous_data") : t("i_know_newer_data_disappears")),
+              ),
+            ]
+          : [
+              el(
+                "p",
+                "",
+                undo
+                  ? t("applications_using_will_see_the_previous", { live: v.Live, copy: v.Copy })
+                  : t("applications_using_will_see_the_restored", { live: v.Live, copy: v.Copy }),
+              ),
+              el(
+                "p",
+                "muted",
+                undo ? t("both_databases_will_stay_on_this") : t("check_the_result_before_resuming_writes"),
+              ),
+              el(
+                "label",
+                "db-switch-confirm",
+                paused,
+                el("span", "", t("ive_paused_writes_and_closed_connections")),
+              ),
+            ]),
       ...(simple ? [] : [el("label", "mail-field", t("type_to_confirm", { live: v.Live }), typed)]),
       div(
         "actions ftp-actions",
