@@ -1958,5 +1958,6 @@ window.addEventListener("pagehide", () => {
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) load().catch(report);
 });
+window.addEventListener("beforeunload", (e) => unsaved() && e.preventDefault());
 window.addEventListener("popstate", (e) => goBack(e.state).catch(report));
 load().catch(report);

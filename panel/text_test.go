@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"bytes"
 	"encoding/json"
 	"go/ast"
 	"go/parser"
@@ -34,6 +35,9 @@ func TestTexts(t *testing.T) {
 	for _, name := range append(files, "index.html") {
 		data, err := os.ReadFile(name)
 		testkit.Must(t, err)
+		if bytes.ContainsRune(data, '`') {
+			t.Errorf("%s: the page cuts indentation, so no text may span lines", name)
+		}
 		if name != "text.js" && dynamic.Match(data) {
 			t.Errorf("%s: %s needs a fixed key", name, dynamic.Find(data))
 		}

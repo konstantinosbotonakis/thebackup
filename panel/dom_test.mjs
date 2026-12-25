@@ -196,6 +196,7 @@ class Element extends Item {
   }
   getAttribute(name) {
     if (name === "class") return this.className;
+    if (name === "hidden") return this.hidden ? "" : null;
     if (name.startsWith("data-")) return this.dataset[name.slice(5)] ?? null;
     return this.attributes.get(name) ?? null;
   }

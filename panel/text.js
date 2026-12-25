@@ -18,12 +18,10 @@ const plainName = (name) => name.replace(/[\p{Cc}\u061c\u200e\u200f\u202a-\u202e
 
 // The service writes its messages in English. A message without a translation
 // stays exactly as it came, so the real reason is never lost.
+const literally = (part) => part.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 const servicePatterns = Object.entries(serviceTexts)
   .filter(([message]) => message.includes("{}"))
-  .map(([message, text]) => [
-    new RegExp("^" + message.split("{}").map(RegExp.escape).join("(.+)") + "$"),
-    text,
-  ]);
+  .map(([message, text]) => [new RegExp("^" + message.split("{}").map(literally).join("(.+)") + "$"), text]);
 function said(message) {
   return message
     ?.split("\n")

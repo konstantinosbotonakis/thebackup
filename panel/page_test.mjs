@@ -322,3 +322,16 @@ test("names from the service stay text and show hidden characters", async () => 
   await p.settle();
   assert.match(text(p, "#files strong"), /^<img src=x onerror=alert\(1\)>\ufffdgpj\.exe$/);
 });
+
+test("changed settings are not dropped without a word", async () => {
+  const p = await start("en", service());
+  await p.run('load("cedarstore", "policy")');
+  const form = p.document.querySelector(".settings-form");
+  const email = form.querySelectorAll("input").find((n) => n.type === "email");
+  email.value = "admin@example.test";
+  form.oninput({ target: email });
+  await press(p, "backups", p.document.querySelector("#nav"));
+  assert.equal(await p.run("tab"), "policy");
+  await press(p, "leave_without_saving");
+  assert.equal(await p.run("tab"), "history");
+});

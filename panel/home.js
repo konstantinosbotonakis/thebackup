@@ -13,14 +13,34 @@ function canOpen(key) {
     return ["accounts", "history", "vault", "queue", "storage"].includes(key);
   return key !== "accounts" || accounts.length > 1 || isAdmin();
 }
+// Settings that were changed but not saved are not dropped without a word.
+const unsaved = () => !!$("view").querySelector(".settings-save:not([hidden])");
+function leave(go) {
+  if (!unsaved()) return go();
+  modal(
+    "policy",
+    t("you_have_unsaved_changes"),
+    el("p", "", t("they_are_lost_when_you_leave")),
+    div(
+      "actions",
+      btn(t("stay_here"), () => $("dialog").close(), "primary"),
+      btn(t("leave_without_saving"), () => {
+        $("dialog").close();
+        return go();
+      }),
+    ),
+  );
+}
 function renderMenu() {
   const link = (key, title, current) => {
-    const b = btn(title, () => {
-      notice();
-      if (tab === "queue" && key !== tab) return load(active.Name, key);
-      tab = key;
-      render();
-    });
+    const b = btn(title, () =>
+      leave(() => {
+        notice();
+        if (tab === "queue" && key !== tab) return load(active.Name, key);
+        tab = key;
+        render();
+      }),
+    );
     if (current) b.setAttribute("aria-current", "page");
     return b;
   };
@@ -152,11 +172,12 @@ function accountMenu() {
           const [mood, text] = accountHealth(a);
           const item = btn(
             "",
-            () => {
-              notice();
-              const keep = tab === "queue" ? "activity" : tab === "accounts" ? "history" : tab;
-              return load(a.Name, keep);
-            },
+            () =>
+              leave(() => {
+                notice();
+                const keep = tab === "queue" ? "activity" : tab === "accounts" ? "history" : tab;
+                return load(a.Name, keep);
+              }),
             "menu-account",
           );
           item.append(el("i", "dot " + mood), div("", el("strong", "", a.Name), el("small", "", text)));
@@ -177,10 +198,12 @@ function accountMenu() {
         ? [
             div(
               "menu-foot",
-              btn(t("all_accounts"), () => {
-                notice();
-                return load(active.Name, "accounts");
-              }),
+              btn(t("all_accounts"), () =>
+                leave(() => {
+                  notice();
+                  return load(active.Name, "accounts");
+                }),
+              ),
               ...(isAdmin() ? [chooseButton()] : []),
             ),
           ]
