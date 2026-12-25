@@ -3,6 +3,7 @@ package main
 import (
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -245,6 +246,23 @@ func (c importer) disconnect(ctx context.Context) error {
 	}
 }
 
+var databaseLimit = errors.New("The hosting plan allows no more databases, and a restore needs one more. Delete a database you no longer need or ask for a higher limit, then try again.")
+
+// checkDatabaseLimit explains a refused database. cPanel words its own answer
+// in the language of the account, so ask for the numbers instead.
+func (a Account) checkDatabaseLimit(ctx context.Context, item string, refused error) error {
+	var rows []struct {
+		Maxed json.RawMessage `json:"_maxed"`
+	}
+	if err := a.uapi(ctx, "StatsBar", "get_stats", map[string]string{"display": item}, &rows); err != nil {
+		return errors.Join(refused, err)
+	}
+	if len(rows) == 1 && strings.Trim(string(rows[0].Maxed), `"`) == "1" {
+		return errors.Join(databaseLimit, refused)
+	}
+	return refused
+}
+
 func (t *Tenant) recoverDatabase(ctx context.Context, j *Job, f *os.File) (err error) {
 	a := t.repo.Account
 	var limits mysqlLimits
@@ -262,7 +280,7 @@ func (t *Tenant) recoverDatabase(ctx context.Context, j *Job, f *os.File) (err e
 		return denied
 	}
 	if err = a.mysqlAPI(ctx, "create_database", map[string]string{"name": db}, nil); err != nil {
-		return err
+		return a.checkDatabaseLimit(ctx, "mysqldatabases", err)
 	}
 	j.Result = db
 	if err = t.checkpoint(*j); err != nil {

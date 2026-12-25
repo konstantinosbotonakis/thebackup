@@ -90,6 +90,14 @@ newdb=$(value Result)
 test "$(value Tables)" = 2
 test "$(mariadb -uroot -N -e "SELECT name FROM $newdb.inventory WHERE id=1")" = desk
 no_user
+# A plan without room for another database gets an explanation.
+touch /tmp/thebackup-sql-full
+ctl alice "$(request restoreDatabase alice_shop.sql.gz)" >/dev/null
+waitjob Failed
+[[ $(value Problem) = *'allows no more databases'* ]]
+test -z "$(value Result)"
+no_user
+rm /tmp/thebackup-sql-full
 ctl alice "$(request restoreDatabase alice_bad.sql)" >/dev/null
 waitjob Failed
 no_user

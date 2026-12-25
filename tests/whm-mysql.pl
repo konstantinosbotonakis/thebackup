@@ -7,8 +7,20 @@ use JSON::PP;
 die unless -e '/.dockerenv' && -e '/tmp/thebackup-sql-lab';
 die unless join(" ",@ARGV) eq "--output=json --input=json uapi_cpanel";
 my $p=decode_json(do { local $/; <STDIN> });
-die unless $p->{'cpanel.user'} eq 'alice' && $p->{'cpanel.module'} eq 'Mysql';
+die unless $p->{'cpanel.user'} eq 'alice';
 my $fn=$p->{'cpanel.function'};
+# A plan without room for another database.
+my $full=-e '/tmp/thebackup-sql-full';
+if ($p->{'cpanel.module'} eq 'StatsBar'){
+ die unless $fn eq 'get_stats' && $p->{display} eq 'mysqldatabases';
+ print encode_json({metadata=>{result=>1},data=>{uapi=>{status=>1,errors=>undef,data=>[{id=>'mysqldatabases',_maxed=>$full ? '1' : '0'}]}}});
+ exit;
+}
+die unless $p->{'cpanel.module'} eq 'Mysql';
+if ($full && $fn eq 'create_database'){
+ print encode_json({metadata=>{result=>1},data=>{uapi=>{status=>0,errors=>['You have reached your maximum allotment of databases (3).'],data=>undef}}});
+ exit;
+}
 my ($name,$login,$db)=@$p{qw(name user database)};
 my $valid_db=qr/^alice_tb[a-f0-9]{12}$/;
 my $valid_user=qr/^alice_t[a-f0-9]{14}$/;

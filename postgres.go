@@ -132,7 +132,7 @@ func (t *Tenant) recoverPostgres(ctx context.Context, j *Job, f *os.File) error 
 		return denied
 	}
 	if err := a.uapi(ctx, "Postgresql", "create_database", map[string]string{"name": db}, nil); err != nil {
-		return postgresUnavailable
+		return a.checkDatabaseLimit(ctx, "postgresqldatabases", postgresUnavailable)
 	}
 	j.Result = db
 	if err := t.checkpoint(*j); err != nil {

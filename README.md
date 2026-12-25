@@ -145,7 +145,7 @@ New accounts start with the permission to restore files, email messages and data
 
 **Each permission separately** holds the individual permissions. They also apply to programs that run as the account, so a compromised website can use them.
 
-Replacing a database needs a quiet moment. Put the website in maintenance mode first. If the website writes to the database during the replacement, TheBackup stops and changes nothing. The previous data stays in a second database. Undo works for 24 hours, but only until something new is written.
+Replacing a database needs a quiet moment. Put the website in maintenance mode first. If the website writes to the database during the replacement, TheBackup stops and changes nothing. The previous data stays in a second database. Undo works for 24 hours, but only until something new is written. A restore needs room for one more database in the hosting plan.
 
 TheBackup sets the cPanel feature `thebackup` for the accounts that show the icon and checks it every five minutes. To hide the icon for one account, set this feature to off for that account in WHM. TheBackup keeps that choice. Uninstalling removes the settings it made.
 
