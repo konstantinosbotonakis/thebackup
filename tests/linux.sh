@@ -12,12 +12,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Slowest first, so that parts and parallel runs end at about the same time.
-all=(mail-rules deleted orphan-retention recovery-history database-users mail-mdbox queue recovery ftp ssl
+all=(install-faults install-alma mail-rules deleted orphan-retention recovery-history database-users mail-mdbox queue recovery ftp ssl
  orphan-sftp forwarders orphan-absent mail-maildir mail-restrictions storage bringback archives monitor linked-jobs
  plans location bringback-refuse groups databases account-incremental panels reseller switch-mysql dns cron mail-pages
  hooks switch-mariadb choose job-hooks account-scale account-recovery history-batch postgres mail-filter object-lock
  storage-capacity pilot suspended damaged mfa filter-library account-powerloss sftp conditions files mail-scale clone ftp-quota
- switch-postgres activity install-faults install-alma fairness cron-alma group-scale install mail-alerts s3 history-scale root-files)
+ switch-postgres activity fairness cron-alma group-scale install mail-alerts s3 history-scale root-files)
 
 # Run a program in the test image. Programs that a suite needs go into options.
 options=(--pull=never)
@@ -49,7 +49,7 @@ run(){
   install-alma)
    image=thebackup-alma-cron:local
    docker build --platform linux/amd64 -t "$image" - <tests/Dockerfile.cron-alma
-   suite install-faults 5;;
+   suite install-faults 7;;
   mail-maildir|mail-mdbox) options+=(-e "RECEIPT_FORMAT=${1#mail-}");suite mail;;
   orphan-retention) suite history-host orphan;;
   orphan-absent) suite history-host absent;;

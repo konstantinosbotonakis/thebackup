@@ -88,6 +88,7 @@ start(){
  # Nothing is missing any more. Only an update can still go back.
  if [[ $doing = install ]];then finish;fi
  answers
+ finish
 }
 switch(){ place;register;start; }
 finish(){ sync "$bin" "$ui" "$whm/cgi" "$whm/addon_plugins" "${unit%/*}";rm -f -- "$marker"; }
@@ -150,7 +151,6 @@ if [[ $doing = update ]];then
  sync "$marker"
  attempt switch
  if [[ $failed = 0 ]];then
-  finish
   trap - EXIT
   if [[ $old = "$new" || -z $old ]];then echo "Version $new is installed again.";else echo "Updated from version $old to $new.";fi
   if ! systemctl is-enabled --quiet thebackup.service;then echo 'TheBackup does not start with the server. To change that, run: systemctl enable thebackup';fi
@@ -173,7 +173,7 @@ if [[ $doing = update ]];then
   start
  }
  attempt back >/dev/null
- if [[ $failed = 0 ]];then finish;stop "Version $old is running again.";fi
+ if [[ $failed = 0 ]];then stop "Version $old is running again.";fi
  stop "Version $old did not start either. Its files are in $keep."
 fi
 

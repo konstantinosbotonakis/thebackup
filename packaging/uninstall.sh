@@ -17,7 +17,8 @@ refuse(){ stop 'Removal stopped. Check the installed files against the original 
 exec 9>/run/thebackup-install.lock
 flock -n 9 || stop 'TheBackup is being installed or removed right now. Try again when that is done.'
 again=
-if [[ -d $bin && ! -L $bin && -f $marker && ! -L $marker ]];then
+if [[ -d $bin && ! -L $bin && -z $(ls -A "$bin") ]];then again=remove
+elif [[ -d $bin && ! -L $bin && -f $marker && ! -L $marker ]];then
  again=$(<"$marker")
  [[ $again = remove ]] || stop 'An installation did not finish. Run install.sh again before you remove TheBackup.'
 fi
@@ -45,8 +46,8 @@ if [[ -f $bin/plugin.tar.gz ]];then "$cpanel/scripts/uninstall_plugin" "$bin/plu
 if [[ -f $app ]];then "$cpanel/bin/unregister_appconfig" "$app";fi
 for path in "$whm/cgi/addon_thebackup.cgi" "$whm/addon_plugins/thebackup.png" "$ui/index.live.pl" "$unit" "$bin"/{plugin.tar.gz,thebackup,restic,thebackup.conf,uninstall.sh};do rm -f -- "$path" "$path.new";done
 rm -rf -- "$bin/previous" "$bin/previous.new"
-rm -f -- "$manifest" "$manifest.new" "$marker"
-rmdir -- "$bin"
 if [[ -d $ui ]];then rmdir -- "$ui";fi
 systemctl daemon-reload
+rm -f -- "$manifest" "$manifest.new" "$marker"
+rmdir -- "$bin"
 echo 'Repositories, configuration, keys and recovery data have been retained.'
