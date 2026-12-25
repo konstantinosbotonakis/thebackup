@@ -4,7 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
 
 	"thebackup/internal/refuse"
 	"thebackup/internal/system"
@@ -53,6 +57,53 @@ func (r Repository) SetEncryption(ctx context.Context, on bool) error {
 		}
 		if err = r.Run(ctx, r.Work, nil, "key", "remove", id); err != nil {
 			return err
+		}
+	}
+}
+
+// A repository without encryption has two keys. Restic tries them one after
+// the other, and each try costs about half a second of computing in every
+// command. The hint names our key. It is no secret, and with an outdated one
+// restic tries all keys as before.
+func (r Repository) hintFile() string {
+	return filepath.Join(r.Work, "key-hint-"+strings.TrimSuffix(filepath.Base(r.Key), ".key"))
+}
+
+func (r Repository) keyHint() string {
+	if r.Keyless || !r.Open {
+		return ""
+	}
+	id, _ := os.ReadFile(r.hintFile())
+	if !system.Digest.Match(id) {
+		return ""
+	}
+	return string(id)
+}
+
+// findKey asks once, after a command that worked, and remembers the answer.
+// A failure only costs time.
+func (r Repository) findKey(ctx context.Context) {
+	if r.Keyless || !r.Open || r.HistoryOnly {
+		return
+	}
+	if _, err := os.Lstat(r.hintFile()); err == nil {
+		return
+	}
+	var out system.Bounded
+	args := slices.Insert(r.sshOptions(), 0, "key", "list", "--json", "--no-lock", "--no-cache")
+	if r.start(ctx, r.Work, nil, &out, args) != nil {
+		return
+	}
+	var keys []struct {
+		ID      string
+		Current bool
+	}
+	if json.Unmarshal(out.Bytes(), &keys) != nil {
+		return
+	}
+	for _, k := range keys {
+		if k.Current && system.Digest.MatchString(k.ID) {
+			_ = system.WriteFile(r.hintFile(), []byte(k.ID))
 		}
 	}
 }

@@ -126,6 +126,10 @@ func (r Repository) runInput(ctx context.Context, dir string, in io.Reader, out 
 		}
 	}
 	err := r.start(ctx, dir, in, out, args)
+	if err == nil {
+		r.findKey(ctx)
+		return nil
+	}
 	// The lock comes first, so nothing was read, written or printed yet.
 	if in != nil || !isLocked(err) {
 		return err
@@ -186,6 +190,9 @@ func (r Repository) start(ctx context.Context, dir string, in io.Reader, out io.
 	cmd.Stdin = in
 	cmd.Dir = dir
 	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "HOME=/root", "LANG=C", "GOMAXPROCS=2", "RESTIC_REPOSITORY=" + r.Repo, "RESTIC_PASSWORD_FILE=" + key, "RESTIC_CACHE_DIR=" + r.Work + "/cache", "TMPDIR=" + r.Work}, r.credentials()...)
+	if hint := r.keyHint(); hint != "" {
+		cmd.Env = append(cmd.Env, "RESTIC_KEY_HINT="+hint)
+	}
 	system.Isolate(cmd)
 	// A rejected path or a full staging disk can stop a consumer early.
 	// Drain dump output so restic can release its shared lock before a
