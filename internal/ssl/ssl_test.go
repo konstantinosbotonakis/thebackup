@@ -24,7 +24,7 @@ func testSite() Site {
 	return Site{Target: "shop.test", Names: []string{"shop.test", "www.shop.test"}, Required: []string{"shop.test", "www.shop.test"}, owned: map[string]bool{"shop.test": true, "www.shop.test": true}}
 }
 
-func testPair(t *testing.T, now time.Time, names ...string) (*x509.Certificate, []byte) {
+func testPair(t testing.TB, now time.Time, names ...string) (*x509.Certificate, []byte) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	testkit.Must(t, err)

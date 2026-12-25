@@ -212,7 +212,8 @@ func archivedZone(zone string, raw []byte) (Zone, error) {
 			record.Data = []string{v.A.String()}
 		case *dns.AAAA:
 			// The usual text form of net.IP drops the prefix of a mapped address.
-			record.Data = []string{netip.AddrFrom16([16]byte(v.AAAA.To16())).String()}
+			addr, _ := netip.AddrFromSlice(v.AAAA)
+			record.Data = []string{addr.String()}
 		case *dns.CNAME:
 			record.Data = []string{v.Target}
 		case *dns.PTR:
