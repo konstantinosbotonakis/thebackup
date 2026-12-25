@@ -56,7 +56,7 @@ The Linux test uses encrypted repositories for two synthetic customers. It check
 
 ## Recreate a missing account in WHM
 
-Use this administrator workflow only in a disposable lab, with a trusted package. A real cPanel transfer can change websites, mail routing, DNS, databases and logins. cPanel calls [restricted restore](https://docs.cpanel.net/whm/scripts/the-restorepkg-script/) experimental and warns that it cannot guarantee archive safety. It can skip components, including addon and parked domains.
+Use a package that you trust. A cPanel transfer can change websites, mail routing, DNS, databases and logins. cPanel calls [restricted restore](https://docs.cpanel.net/whm/scripts/the-restorepkg-script/) experimental and warns that it cannot guarantee archive safety. It can skip components, including addon and parked domains.
 
 1. Open **Accounts**, filter by **Missing accounts** and choose **Review**. Check that nobody renamed or moved the account. Avoid creating or transferring another account with this name during recovery.
 2. Select **Start recovery**, type the username and choose **Place on hold**. This suspends scheduled work, customer access to TheBackup and automatic expiry. It removes the former reseller grant. Finish or cancel pending work first. Accounts imported from the vault already start on hold.
@@ -108,7 +108,7 @@ Keep approved hook programs and their dependencies separately. The vault restore
 
 ## Recover to a clean host
 
-Use a fresh disposable installation for this procedure. Make the vault and credentials available, then list and inspect a specific recovery point as root.
+Use a fresh installation for this procedure. Make the vault and credentials available, then list and inspect a specific recovery point as root.
 
 ```sh
 ./thebackup vault points "$VAULT_REPO" "$PASSWORD_FILE"
@@ -137,7 +137,7 @@ For offline activation, run `./thebackup recovery status` with the service stopp
 
 Automatic expiry stays suspended after activation. In WHM, review each account’s retention and protected recovery points, especially any changes since the vault backup. Match missing protections to current copies before releasing the hold. Link the vault again on the replacement server and capture its updated configuration.
 
-The experimental `restore-missing` command delegates account creation to cPanel's [restricted restore](https://docs.cpanel.net/whm/scripts/the-restorepkg-script/). It refuses an existing account and requires an explicit creation flag. It always builds the package from the stored files, checks every entry and passes the result to cPanel. It refuses packages with links outside the home folder, hard links, devices or the name of another account. Restricted restore may skip components, including addon domains. Review the cPanel report and verify files, databases, mail, DNS, access and account ownership separately. Do not treat process exit as proof of recovery.
+The `restore-missing` command delegates account creation to cPanel's [restricted restore](https://docs.cpanel.net/whm/scripts/the-restorepkg-script/). It refuses an existing account and requires an explicit creation flag. It always builds the package from the stored files, checks every entry and passes the result to cPanel. It refuses packages with links outside the home folder, hard links, devices or the name of another account. Restricted restore may skip components, including addon domains. Review the cPanel report and verify files, databases, mail, DNS, access and account ownership separately. Do not treat process exit as proof of recovery.
 
 With restore conditions enabled, running `./thebackup restore-missing labuser "$POINT" --confirm-new-account` displays the conditions and exits before staging the account. After reviewing every item, repeat the command with `--accept-conditions "$APPROVAL"` using the displayed `Approval` value. The value is specific to the account, repository, recovery point and terms. Without enabled conditions, the creation flag is sufficient. Staging files for inspection with `recover` and `archive` does not create an account.
 

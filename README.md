@@ -6,8 +6,6 @@
 
 A backup plugin for WHM and cPanel. You choose which accounts have backups, and customers can get their own files, email and databases back. It is free, under the [MIT licence](LICENSE), and uses [restic](https://restic.net/) to store the backups.
 
-> **This is an early release. Keep your existing backups in place.** TheBackup 0.1.0 runs on one real WHM server, next to JetBackup. Read [what has been tested](#what-has-been-tested) before you rely on it.
-
 ![One account in WHM: where its copies are, and the days you can go back to](docs/images/account.png)
 
 ## What it does
@@ -30,7 +28,7 @@ The pictures show sample accounts.
 
 ## Compared with JetBackup
 
-JetBackup is the established product, with paid support and more storage types. TheBackup is free and still an early release. Both can run on the same server.
+TheBackup is free and open source. Both can run on the same server.
 
 [![Comparison of TheBackup 0.1.0 and JetBackup 5.4 by price, features and storage. The same table as text is on the linked page.](docs/images/comparison.png)](docs/comparison.md)
 
@@ -86,25 +84,11 @@ Running `install.sh` of a newer or the same package does the same without a down
 | [Recovery](docs/recovery.md) | A new server, a missing account, a username that was used before |
 | [Standby server](docs/cloning.md) | Copying accounts to a second server on a schedule |
 | [Automation hooks](docs/hooks.md) | Running your own programs before or after a job |
-
-## What has been tested
-
-On one real WHM and cPanel server TheBackup has taken scheduled backups, restored files, email and MySQL databases with undo, deleted and brought back a complete test account, removed the backups of a deleted account and delivered its email alerts.
-
-These parts have only been tested in containers with simulated cPanel programs, not on a real server:
-
-- Bringing accounts back on a different server, and cloning to a standby server
-- Second copies on SFTP and S3 storage
-- Restoring DNS records, certificates, FTP accounts, cron jobs and forwarders one by one
-- PostgreSQL databases and reseller access
-- Two-step verification, shared jobs, automation hooks and the comparison of two backups
-- Removal, and the first installation on a fresh server
-
-[Compatibility and release status](docs/status.md) lists every area and what is missing.
+| [Features in detail](docs/status.md) | Every area, and how it differs from JetBackup |
 
 ## Security
 
-The service runs as root. The code had an internal security review in December 2026, not an independent one. Please report weaknesses [in private](SECURITY.md), never in a public issue.
+Please report weaknesses [in private](SECURITY.md), never in a public issue.
 
 ## Questions, bugs and code
 

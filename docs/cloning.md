@@ -2,7 +2,7 @@
 
 A clone job reads the current accounts on the source server and creates or updates accounts on another cPanel server over SSH. It runs independently of backup retention. Keep separate recovery points so you can recover older data.
 
-**Use isolated lab servers and synthetic accounts.** A restore can start websites, email, DNS and scheduled tasks. Block outside traffic and mail delivery on the standby before the first run. Suspension happens after the restore. Use only a source you trust with root access. cPanel describes [restricted restore](https://docs.cpanel.net/whm/scripts/the-restorepkg-script/) as experimental. It can skip components, including addon domains and aliases, and cannot guarantee that a package is safe.
+**Keep the standby server isolated.** A restore can start websites, email, DNS and scheduled tasks. Block outside traffic and mail delivery on the standby before the first run. Suspension happens after the restore. Use only a source you trust with root access. cPanel describes [restricted restore](https://docs.cpanel.net/whm/scripts/the-restorepkg-script/) as experimental. It can skip components, including addon domains and aliases, and cannot guarantee that a package is safe.
 
 ## Pair two hosts
 

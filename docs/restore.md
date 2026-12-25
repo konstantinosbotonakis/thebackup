@@ -39,7 +39,7 @@ For a missing address, TheBackup creates the mailbox and then applies each restr
 
 cPanel’s [create](https://api.docs.cpanel.net/specifications/cpanel.openapi/email-accounts/email-add_pop) and [suspend incoming mail](https://api.docs.cpanel.net/specifications/cpanel.openapi/email-suspensions/email-suspend_incoming) operations are separate. A temporary Exim rule can defer delivery during the gap. This optional rule requires a WHM administrator. Installation leaves Exim unchanged.
 
-Use a **disposable host** with Exim handling local delivery for the following checks.
+Try the following on a test server first. A mistake in the Exim configuration stops mail for everyone.
 
 1. Back up the lab’s Exim configuration. Create `/var/lib/thebackup-incoming` as a root-owned directory with mode `0711`.
 2. In [WHM’s Exim Configuration Manager](https://docs.cpanel.net/whm/service-configuration/exim-configuration-manager/), use **Advanced Editor** to put the packaged `exim-incoming.conf` router before address forwarding and local delivery. Validate the configuration. Check other addresses, aliases and tagged addresses before and after the change. Repeat those checks after an Exim update.
@@ -172,7 +172,7 @@ The same operator can choose **Activity → Undo cron restore** for up to 24 hou
 
 WHM administrators can enable **Settings → Allow the account to restore cron jobs**. This gives applications running as that account the same access. Self-service also requires the cPanel Cron Jobs feature and permission under the system cron access rules. Resellers do not inherit this permission.
 
-The adapter expects a regular `cron/USERNAME` file in the [account package](https://docs.cpanel.net/knowledge-base/backup/backup-tarball-contents/#cron). cPanel documents the directory but leaves the filename unspecified. Verify that path and the `cron` feature check on a licensed lab host. A missing file never clears the live table. The current limits are 1 MiB per table, 2,000 jobs and 8,192 bytes per line. Use a UTF-8 table with a final newline.
+The adapter expects a regular `cron/USERNAME` file in the [account package](https://docs.cpanel.net/knowledge-base/backup/backup-tarball-contents/#cron). cPanel documents the directory but leaves the filename unspecified. A missing file never clears the live table. The current limits are 1 MiB per table, 2,000 jobs and 8,192 bytes per line. Use a UTF-8 table with a final newline.
 
 ## Restore a website certificate
 

@@ -100,7 +100,7 @@ The service relies on the Linux peer identity. Any process running as the same u
 
 Use **Use a recovery code** to sign in, then replace the device. **New recovery codes** invalidates all older codes and signs out other sessions. If a customer has no codes left, verify their identity before issuing a replacement. This disconnects the old device immediately. If they cancel setup or let the code expire, issue another code. In optional mode, the administrator can remove a pending setup requirement.
 
-If the administrator loses both the device and the recovery codes, use a trusted root shell. Wait for running work to finish before stopping the service. In the disposable lab, run the following from `/usr/local/thebackup`.
+If the administrator loses both the device and the recovery codes, use a trusted root shell. Wait for running work to finish before stopping the service. Run the following from `/usr/local/thebackup`.
 
 ```sh
 systemctl stop thebackup

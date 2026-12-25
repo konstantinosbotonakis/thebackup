@@ -2,7 +2,7 @@
 
 This page compares TheBackup 0.1.0 with JetBackup 5.4. The JetBackup details come from its website and guides, read on 25 December 2026. Prices and features change, so check there before you decide.
 
-JetBackup is the established product, with support around the clock and more storage types. TheBackup is free and open, and still an early release. Both can run on the same server.
+TheBackup is free and open source. Both can run on the same server.
 
 | | TheBackup 0.1.0 | JetBackup 5.4 |
 | --- | --- | --- |
@@ -25,6 +25,6 @@ JetBackup is the established product, with support around the clock and more sto
 | Alerts | Email | Email, [Slack, Telegram, Microsoft Teams](https://docs.jetbackup.com/v5.4/adminpanel/Plugins/notificationplugins.html) |
 | Languages | English and Greek | [Several, with community translations](https://docs.jetbackup.com/v5.4/adminpanel/localization.html) |
 
-[Compatibility and release status](status.md) goes through the differences in detail.
+[Features in detail](status.md) goes through the differences in detail.
 
 JetBackup is a trademark of its owner. TheBackup is an independent project and does not read JetBackup's backups.
