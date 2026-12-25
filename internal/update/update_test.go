@@ -100,4 +100,7 @@ func TestInstallerRunsOnItsOwn(t *testing.T) {
 	if data, err := os.ReadFile(lock.Name()); err != nil || string(data) != "kept\n" {
 		t.Fatalf("the installer lost the lock: %q %v", data, err)
 	}
+	if err = install(script, lock, nil); err == nil || !strings.Contains(err.Error(), "not installed") {
+		t.Fatal("a failed update looks installed", err)
+	}
 }

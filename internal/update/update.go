@@ -191,5 +191,10 @@ func install(script string, lock *os.File, args []string) error {
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	cmd.ExtraFiles = []*os.File{lock}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	return cmd.Run()
+	err := cmd.Run()
+	var failure *exec.ExitError
+	if errors.As(err, &failure) {
+		return errors.New("the update was not installed. The reason is above")
+	}
+	return err
 }
