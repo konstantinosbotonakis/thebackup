@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"thebackup/internal/account"
+	"thebackup/internal/groups"
 	"thebackup/internal/job"
 	"thebackup/internal/mfa"
 	"thebackup/internal/plan"
@@ -262,5 +264,128 @@ func TestQueueScale(t *testing.T) {
 			look()
 		}
 		t.Logf("%s of 1,000 accounts with 100 jobs each: %s", name, time.Since(start)/rounds)
+	}
+}
+
+// One account hangs, for example on a dead storage place. The others go on,
+// and cancelling the job frees the account at once.
+func TestHangingAccount(t *testing.T) {
+	s := queueLab(t, 2, "exit 0\n")
+	slow, other := s.tenants["user0"], s.tenants["user1"]
+	engine := filepath.Join(t.TempDir(), "engine")
+	testkit.Must(t, os.WriteFile(engine, []byte("#!/bin/sh\nexec sleep 60\n"), 0700))
+	slow.repo.Restic = engine
+	s.limits = plan.QueueLimits{Workers: 2, BackupWorkers: 1}
+	ctx, stop := context.WithCancel(t.Context())
+	wait := s.runQueue(ctx)
+	defer func() { stop(); wait() }()
+	ask := func(tenant *Tenant, q Request) error {
+		defer s.signal()
+		return tenant.request(q, 0, "Administrator", time.Now())
+	}
+	until := func(what string, done func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); !done(); time.Sleep(2 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal(what)
+			}
+		}
+	}
+	testkit.Must(t, ask(slow, Request{Action: "check"}))
+	until("not started", func() bool { return slow.view().Jobs[0].State == "Running" })
+	for range 5 {
+		testkit.Must(t, ask(other, Request{Action: "check"}))
+		until("the other account waits", func() bool { return other.view().Jobs[0].State == "Completed" })
+	}
+	testkit.Must(t, ask(slow, Request{Action: "compact", Enqueue: true}))
+	hanging := slow.view().Jobs[1].ID
+	testkit.Must(t, ask(slow, Request{Action: "cancel", ID: hanging}))
+	until("the next job does not start", func() bool {
+		jobs := slow.view().Jobs
+		return jobs[1].State == "Cancelled" && jobs[0].State == "Running"
+	})
+	if !slow.view().Jobs[1].Finished.After(slow.view().Jobs[1].Started) || slow.view().Jobs[1].Unconfirmed {
+		t.Fatal("wrong record of the cancelled job")
+	}
+}
+
+// Nobody may stop a change to the live account halfway.
+func TestNoCancelWhileApplying(t *testing.T) {
+	for _, stage := range []string{"applyRouting", "applyClone", "applyDatabase", "applyDBUser", "applyAccount", "applyDNS", "applyCron", "applySSL", "applyFTP", "applyMailbox", "applyForwarders"} {
+		stopped := false
+		tenant := &Tenant{repo: storage.Repository{Work: t.TempDir()}, cancel: func() { stopped = true }}
+		tenant.state.Jobs = []job.Job{{ID: system.Token(), Action: "restoreCron", State: "Running", Stage: stage}}
+		if err := tenant.request(Request{Action: "cancel", ID: tenant.state.Jobs[0].ID}, 0, "Administrator", time.Now()); err != refuse.Busy || stopped {
+			t.Fatal(stage, err)
+		}
+		if stage != "applyAccount" && stopProblems[stage] == "" {
+			t.Error("a stopped service says nothing about", stage)
+		}
+	}
+}
+
+// A shared job for many accounts ends by itself, while pages read its progress
+// and one of the accounts leaves. No account counts twice.
+func TestSharedJobUnderLoad(t *testing.T) {
+	s := queueLab(t, 60, "exit 0\n")
+	s.groups.wake = make(chan struct{}, 1)
+	s.runs.file = filepath.Join(t.TempDir(), "runs")
+	g := sampleGroup()
+	g.Plan.ID, g.Version = system.Token(), system.Token()
+	s.groups.jobs = []groups.GroupJob{g}
+	var preview groups.Preview
+	for name, tenant := range s.tenants {
+		tenant.repo.Directory = ""
+		preview.Members = append(preview.Members, groups.Member{Name: name})
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	wait := s.runQueue(ctx)
+	defer func() { stop(); wait() }()
+	now := time.Now()
+	run := s.newRun(g, preview, s.tenants, false, now)
+	testkit.Must(t, s.runs.save(run))
+	for i, m := range preview.Members {
+		testkit.Must(t, s.tenants[m.Name].queueGroup(g, m, "", now, run))
+		if i%10 == 0 {
+			s.signal()
+		}
+	}
+	for _, tenant := range s.tenants {
+		if j := tenant.view().Jobs[0]; j.State != "Queued" {
+			t.Fatal("started before everybody was in the queue")
+		}
+	}
+	left := s.tenants["user7"]
+	testkit.Must(t, left.request(Request{Action: "cancel", ID: left.view().Jobs[0].ID}, 0, "Administrator", now))
+	run.Phase, run.Counts.Queued = "Waiting", len(preview.Members)
+	testkit.Must(t, s.runs.save(run))
+	s.signal()
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Millisecond) {
+		r := s.runHistory()[0]
+		if finished(r.Counts) > r.Counts.Queued {
+			t.Fatal("counted twice", r.Counts)
+		}
+		if r.Phase == "Done" {
+			// There is no cPanel here, so every backup fails before it starts.
+			if r.Status != "Failed" || r.Counts.Failed != 59 || r.Counts.Cancelled != 1 || r.Counts.Attempts != 59 {
+				t.Fatal("wrong result", r.Status, r.Counts)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the shared job never ends", r.Phase, r.Counts)
+		}
+	}
+	saved := Service{tenants: map[string]*Tenant{}}
+	for name, tenant := range s.tenants {
+		saved.tenants[name] = s.reopen(t, tenant.repo)
+	}
+	data, err := os.ReadFile(s.runs.file)
+	testkit.Must(t, err)
+	var rows []groupRun
+	testkit.Must(t, json.Unmarshal(data, &rows))
+	testkit.Must(t, saved.attachRuns(rows))
+	if r := saved.runs.snapshot()[0]; r.Phase != "Done" || !settled(&saved) {
+		t.Fatal("saved run differs", r.Phase)
 	}
 }
