@@ -49,14 +49,19 @@ suspend alice
 start
 ctl '{"Action":"saveMonitorDelivery","Delivery":{"Email":"ops@example.test","Frequency":"immediate"}}' >/dev/null
 ctl '{"Action":"queuePolicy","Account":"alice","QueuePolicy":{"StaleHours":1}}' >/dev/null
-nightly alice 1
+nightly alice 5
 nightly bob
 until_jobs bob scheduled:Completed
 test "$(listed)" = 'alice:suspended bob carol'
-# Longer than the alarm of one minute, and across a restart.
-sleep 40
-stop;start
-sleep 30
+# Across a restart, the alarm of five minutes is due since an hour ago. Wait
+# until the monitor and the schedules were looked at again.
+stop
+state=/var/lib/thebackup/$(field '$d->{ID}' </etc/thebackup/alice.json)/state.json
+since=$(date -u -d "@$(($(date +%s)-3600))" +%Y-%m-%dT%H:%M:%SZ)
+sed -i -E "s/\"MonitorSince\":\"[^\"]+\"/\"MonitorSince\":\"$since\"/" "$state"
+test "$(field '$d->{MonitorSince}' <"$state")" = "$since"
+start
+sleep $((75-$(date +%S | sed s/^0//)))
 test -z "$(jobs alice)"
 test "$(alarms)" = 0
 test -z "$(old)"
