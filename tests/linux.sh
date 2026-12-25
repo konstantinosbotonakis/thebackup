@@ -12,11 +12,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Slowest first, so that parts and parallel runs end at about the same time.
-all=(install-faults install-alma mail-rules deleted orphan-retention recovery-history database-users mail-mdbox queue recovery ftp ssl
+all=(install-faults install-alma mail-rules deleted orphan-retention recovery-history database-users mail-mdbox queue suspended recovery ftp ssl
  orphan-sftp forwarders orphan-absent mail-maildir mail-restrictions storage bringback archives monitor linked-jobs
  plans location bringback-refuse groups databases account-incremental panels reseller switch-mysql dns cron mail-pages
  hooks switch-mariadb choose job-hooks account-scale account-recovery history-batch postgres mail-filter object-lock
- storage-capacity pilot suspended damaged mfa filter-library account-powerloss sftp conditions files mail-scale clone ftp-quota
+ storage-capacity pilot damaged mfa filter-library account-powerloss sftp conditions files mail-scale clone ftp-quota
  switch-postgres switch-postgres-10 activity fairness cron-alma group-scale install mail-alerts s3 history-scale root-files)
 
 # Run a program in the test image. Programs that a suite needs go into options.
