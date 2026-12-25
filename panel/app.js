@@ -172,7 +172,7 @@ async function api(Action, data = {}, Account = active?.Name) {
   });
   const type = response.headers.get("Content-Type") || "";
   // The service never sends a page. This one is the sign-in page of cPanel.
-  if (type.startsWith("text/html") && response.status < 500)
+  if (type.startsWith("text/html") && [200, 401, 403].includes(response.status))
     throw Object.assign(new Error(t("signed_out")), { signedOut: true, status: 401 });
   if (response.status === 428) {
     const required = await response.json();
@@ -193,11 +193,8 @@ async function api(Action, data = {}, Account = active?.Name) {
   }
   if (!response.ok) {
     // The service answers in plain text. Anything else is a page from cPanel.
-    const error = new Error(
-      type.startsWith("text/plain")
-        ? said((await response.text()).trim())
-        : t("request_failed_refresh_the_page_to", { status: response.status }),
-    );
+    const reason = type.startsWith("text/plain") && said((await response.text()).trim());
+    const error = new Error(reason || t("request_failed_refresh_the_page_to", { status: response.status }));
     error.status = response.status;
     throw error;
   }
@@ -276,8 +273,9 @@ function lastView() {
     return {};
   }
 }
+const currentView = () => ({ tab, account: active?.Name, ask: isCustomer() ? stepOf(ask) : undefined });
 function rememberView() {
-  const view = { tab, account: active?.Name, ask: isCustomer() ? stepOf(ask) : undefined };
+  const view = currentView();
   try {
     sessionStorage.setItem(viewKey, JSON.stringify(view));
   } catch {
@@ -291,6 +289,11 @@ function rememberView() {
 let goingBack = false;
 async function goBack(view) {
   if (!view?.tab || !active) return;
+  if (unsaved()) {
+    // Stay on this page until the question is answered.
+    history.pushState(currentView(), "");
+    return leave(() => goBack(view));
+  }
   goingBack = true;
   try {
     $("dialog").close();
@@ -344,7 +347,7 @@ async function load(name = active?.Name ?? lastView().account, next = tab || las
   $("nav").inert = false;
   // On a slow connection somebody may be on another page by now.
   if (tab === from) tab = next || (accounts.length > 1 ? "accounts" : "history");
-  else if (occupied()) return;
+  else if (typing() || unsaved()) return;
   if (!canOpen(tab)) tab = active ? "history" : "accounts";
   accountMenu();
   $("role").textContent = active?.Pilot ? t("pilot") : active?.Role === "Reseller" ? t("reseller") : "";
@@ -456,16 +459,16 @@ function drawPage() {
     renderLater();
   }
 }
+const typing = () => !!$("view").querySelector(":is(input:not([type=checkbox]), select, textarea):focus");
 // Nothing is pulled away from somebody who types, chooses, marks a text or has
 // a window open. A page that nobody sees can wait as well, except the one of a
 // customer, which takes the next step on its own.
 const occupied = () =>
+  typing() ||
   $("dialog").open ||
-  (document.hidden && !isCustomer()) ||
+  !!document.querySelector(".menu:popover-open") ||
   !getSelection().isCollapsed ||
-  !!document.querySelector(
-    "#view :is(input:not([type=checkbox]), select, textarea):focus, .menu:popover-open",
-  );
+  (document.hidden && !isCustomer());
 function renderLater() {
   clearTimeout(timer);
   timer = setTimeout(() => {

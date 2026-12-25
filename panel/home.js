@@ -26,6 +26,7 @@ function leave(go) {
       btn(t("stay_here"), () => $("dialog").close(), "primary"),
       btn(t("leave_without_saving"), () => {
         $("dialog").close();
+        $("view").querySelector(".settings-save").remove();
         return go();
       }),
     ),

@@ -334,4 +334,20 @@ test("changed settings are not dropped without a word", async () => {
   assert.equal(await p.run("tab"), "policy");
   await press(p, "leave_without_saving");
   assert.equal(await p.run("tab"), "history");
+
+  await p.run('load("cedarstore", "policy")');
+  const again = p.document.querySelector(".settings-form");
+  again.querySelectorAll("input").find((n) => n.type === "email").value = "admin@example.test";
+  again.oninput({ target: again });
+  await p.back();
+  assert.equal(await p.run("tab"), "policy");
+  await press(p, "leave_without_saving");
+  assert.equal(await p.run("tab"), "history");
+});
+
+test("an error without a reason still says something", async () => {
+  const p = await start("en", service(undefined, {}, { backup: () => plain("", 500) }));
+  await p.run('load("cedarstore", "history")');
+  await p.run('api("backup").catch(report)');
+  assert.match(text(p, "#notice"), /Request failed \(500\)/);
 });
