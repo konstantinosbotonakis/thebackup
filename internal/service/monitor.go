@@ -94,9 +94,9 @@ func monitorJobs(tenants map[string]*Tenant, groups []groups.GroupJob, now time.
 			}
 		}
 		active := make(map[string]job.Job)
-		for _, j := range state.Jobs {
-			if j.UsesBackupWorker() && j.Active() {
-				active[j.PlanID] = j
+		for i := range state.Jobs {
+			if j := &state.Jobs[i]; busy(j) && j.Active() && j.UsesBackupWorker() {
+				active[j.PlanID] = *j
 			}
 		}
 		for _, target := range targets {

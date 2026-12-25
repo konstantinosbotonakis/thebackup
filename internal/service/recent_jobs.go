@@ -7,7 +7,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"thebackup/internal/hooks"
 	"thebackup/internal/job"
 	"thebackup/internal/refuse"
 )
@@ -48,7 +47,7 @@ func (s *Service) recentJobs(q Request, uid uint32, now time.Time) (Result, erro
 		state := t.view()
 		for i := range state.Jobs {
 			j := &state.Jobs[i]
-			if j.Active() || hooks.AfterPending(*j) || j.Finished.IsZero() || j.Finished.After(now) || hours != 0 && !j.Finished.After(cutoff) {
+			if busy(j) || j.Finished.IsZero() || j.Finished.After(now) || hours != 0 && !j.Finished.After(cutoff) {
 				continue
 			}
 			if term != "" && !strings.Contains(name, term) && !strings.Contains(j.ID, term) && !strings.Contains(strings.ToLower(j.PlanName), term) {

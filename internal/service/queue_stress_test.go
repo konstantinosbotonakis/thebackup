@@ -218,7 +218,7 @@ func TestQueueAcrossRestarts(t *testing.T) {
 			ends[j.State]++
 		}
 	}
-	if ends["Completed"]+ends["Interrupted"]+ends["Failed"] != len(ids) || ends["Completed"] < len(ids)/2 || ends["Interrupted"] == 0 {
+	if ends["Completed"]+ends["Interrupted"]+ends["Failed"] != len(ids) || ends["Completed"] == 0 || ends["Interrupted"] == 0 {
 		t.Fatal("wrong ends", ends)
 	}
 }

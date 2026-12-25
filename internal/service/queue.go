@@ -21,6 +21,16 @@ import (
 func committing(j job.Job) bool {
 	return j.Stage == "applyRouting" || j.Stage == "applyClone" || j.Stage == "applyDatabase" || j.Stage == "applyDBUser" || j.Stage == "applyAccount" || j.Stage == "applyDNS" || j.Stage == "applyCron" || j.Stage == "applySSL" || j.Stage == "applyFTP" || j.Stage == "applyMailbox" || j.Stage == "applyForwarders"
 }
+
+// busy also counts programs that still run after a job. A job is large, and
+// there are a hundred for each account, so this looks without a copy.
+func busy(j *job.Job) bool {
+	switch j.State {
+	case "Queued", "Retrying", "Running":
+		return true
+	}
+	return len(j.Hooks) > 0 && hooks.AfterPending(*j)
+}
 func ready(j job.Job, now time.Time) bool { return j.Pending() && !j.Paused && !j.RetryAt.After(now) }
 func active(s job.State) bool             { return slices.ContainsFunc(s.Jobs, job.Job.Active) }
 func lastFailed(s job.State) bool {
@@ -252,16 +262,18 @@ func queueItems(tenants map[string]*Tenant, now time.Time) []queueItem {
 	var rows []queueItem
 	for name, t := range tenants {
 		state := t.view()
-		for _, j := range state.Jobs {
+		for i := range state.Jobs {
+			// Most entries are history. Do not copy them.
+			if !busy(&state.Jobs[i]) {
+				continue
+			}
+			j := state.Jobs[i]
 			if j.Pending() && !released(j) {
 				j.Stage = "sharedStart"
 			}
 			if hooks.AfterPending(j) {
 				// The operation is finished, but its worker slot is still occupied.
 				j.State, j.Stage = "Running", "afterHook"
-			}
-			if !j.Active() {
-				continue
 			}
 			uid := j.UID
 			j.UID = 0
