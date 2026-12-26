@@ -150,10 +150,10 @@ open {"Action":"accountTags"}
 open {"Action":"accountTags","Tags":["vip"]}
   root alice partner bob stranger: 403 access denied
 open {"Action":"accountTags","Account":"alice"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"accountTags","Account":"alice","Tags":["vip"]}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"accountTags","Account":"carol"}
   root: 409 recovered account is on hold
@@ -162,16 +162,16 @@ open {"Action":"accountTags","Account":"carol","Tags":["vip"]}
   root: 409 recovered account is on hold
   alice partner bob stranger: 403 access denied
 closed {"Action":"accountTags","Account":"alice","Tags":["vip"]}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 narrow {"Action":"accountTags","Account":"alice","Tags":["vip"]}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 busy {"Action":"accountTags","Account":"alice","Tags":["vip"]}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 expiry {"Action":"accountTags","Account":"alice","Tags":["vip"]}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 pilot {"Action":"accountTags","Account":"alice","Tags":["vip"]}
   root alice partner bob stranger: 403 This pilot covers only its own accounts and a shorter list of actions.
@@ -179,14 +179,14 @@ two-step {"Action":"accountTags","Account":"alice","Tags":["vip"]}
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"accountTags","Account":"alice","Tags":["vip"]}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 conditions {"Action":"accountTags","Account":"alice","Tags":["vip"]}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 suspended {"Action":"accountTags","Account":"alice","Tags":["vip"]}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"accountTags","Account":"alice","Tags":["vip"]}
   root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
@@ -331,7 +331,7 @@ open {"Action":"annotate","Account":"alice"}
   root: 400 invalid request
   alice partner bob stranger: 403 access denied
 open {"Action":"annotate","Account":"alice","ID":"<point>","Annotation":{"Pinned":true,"Note":"keep"}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"annotate","Account":"carol"}
   root: 409 recovered account is on hold
@@ -340,16 +340,16 @@ open {"Action":"annotate","Account":"carol","ID":"<point>","Annotation":{"Pinned
   root: 409 recovered account is on hold
   alice partner bob stranger: 403 access denied
 closed {"Action":"annotate","Account":"alice","ID":"<point>","Annotation":{"Pinned":true,"Note":"keep"}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 narrow {"Action":"annotate","Account":"alice","ID":"<point>","Annotation":{"Pinned":true,"Note":"keep"}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 busy {"Action":"annotate","Account":"alice","ID":"<point>","Annotation":{"Pinned":true,"Note":"keep"}}
   root: 409 another operation is in progress
   alice partner bob stranger: 403 access denied
 expiry {"Action":"annotate","Account":"alice","ID":"<point>","Annotation":{"Pinned":true,"Note":"keep"}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 pilot {"Action":"annotate","Account":"alice","ID":"<point>","Annotation":{"Pinned":true,"Note":"keep"}}
   root alice partner bob stranger: 403 This pilot covers only its own accounts and a shorter list of actions.
@@ -357,14 +357,14 @@ two-step {"Action":"annotate","Account":"alice","ID":"<point>","Annotation":{"Pi
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"annotate","Account":"alice","ID":"<point>","Annotation":{"Pinned":true,"Note":"keep"}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 conditions {"Action":"annotate","Account":"alice","ID":"<point>","Annotation":{"Pinned":true,"Note":"keep"}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 suspended {"Action":"annotate","Account":"alice","ID":"<point>","Annotation":{"Pinned":true,"Note":"keep"}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"annotate","Account":"alice","ID":"<point>","Annotation":{"Pinned":true,"Note":"keep"}}
   root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
@@ -380,7 +380,7 @@ open {"Action":"applyFiles","ID":"<files of partner>","Overwrite":true}
 open {"Action":"applyFiles","Account":"alice"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"applyFiles","Account":"alice","ID":"<files of root>","Overwrite":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"applyFiles","Account":"alice","ID":"<files of alice>","Overwrite":true}
   root: 403 access denied
@@ -478,24 +478,27 @@ damaged {"Action":"attachStorage","Account":"alice","Destination":"local","Targe
 open {"Action":"backup"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"backup","Account":"alice"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 open {"Action":"backup","Account":"carol"}
   root: 409 recovered account is on hold
   alice partner bob stranger: 403 access denied
 closed {"Action":"backup","Account":"alice"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 narrow {"Action":"backup","Account":"alice"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 busy {"Action":"backup","Account":"alice"}
   root alice partner: 409 another operation is in progress
   bob stranger: 403 access denied
 expiry {"Action":"backup","Account":"alice"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 pilot {"Action":"backup","Account":"alice"}
@@ -504,11 +507,12 @@ two-step {"Action":"backup","Account":"alice"}
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"backup","Account":"alice"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 conditions {"Action":"backup","Account":"alice"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 suspended {"Action":"backup","Account":"alice"}
@@ -746,7 +750,8 @@ narrow {"Action":"cancel","Account":"alice","ID":"<waiting of alice>"}
   root alice partner: 400 item unavailable
   bob stranger: 403 access denied
 busy {"Action":"cancel","Account":"alice","ID":"<waiting of alice>"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner bob stranger: 403 access denied
 expiry {"Action":"cancel","Account":"alice","ID":"<waiting of alice>"}
   root alice partner: 400 item unavailable
@@ -774,10 +779,10 @@ open {"Action":"check"}
 open {"Action":"check","Enqueue":true}
   root alice partner bob stranger: 403 access denied
 open {"Action":"check","Account":"alice"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"check","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"check","Account":"carol"}
   root: 409 recovered account is on hold
@@ -786,16 +791,16 @@ open {"Action":"check","Account":"carol","Enqueue":true}
   root: 409 recovered account is on hold
   alice partner bob stranger: 403 access denied
 closed {"Action":"check","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 narrow {"Action":"check","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 busy {"Action":"check","Account":"alice","Enqueue":true}
   root: 409 another operation is in progress
   alice partner bob stranger: 403 access denied
 expiry {"Action":"check","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 pilot {"Action":"check","Account":"alice","Enqueue":true}
   root alice partner bob stranger: 403 This pilot covers only its own accounts and a shorter list of actions.
@@ -803,14 +808,14 @@ two-step {"Action":"check","Account":"alice","Enqueue":true}
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"check","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 conditions {"Action":"check","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 suspended {"Action":"check","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"check","Account":"alice","Enqueue":true}
   root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
@@ -902,10 +907,10 @@ open {"Action":"compact"}
 open {"Action":"compact","Enqueue":true}
   root alice partner bob stranger: 403 access denied
 open {"Action":"compact","Account":"alice"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"compact","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"compact","Account":"carol"}
   root: 409 recovered account is on hold
@@ -914,16 +919,16 @@ open {"Action":"compact","Account":"carol","Enqueue":true}
   root: 409 recovered account is on hold
   alice partner bob stranger: 403 access denied
 closed {"Action":"compact","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 narrow {"Action":"compact","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 busy {"Action":"compact","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 expiry {"Action":"compact","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 pilot {"Action":"compact","Account":"alice","Enqueue":true}
   root alice partner bob stranger: 403 This pilot covers only its own accounts and a shorter list of actions.
@@ -931,14 +936,14 @@ two-step {"Action":"compact","Account":"alice","Enqueue":true}
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"compact","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 conditions {"Action":"compact","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 suspended {"Action":"compact","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"compact","Account":"alice","Enqueue":true}
   root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
@@ -996,7 +1001,8 @@ open {"Action":"copy","ID":"<point>","Path":"homedir/site"}
 open {"Action":"copy","Account":"alice"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"copy","Account":"alice","ID":"<point>","Path":"homedir/site"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 open {"Action":"copy","Account":"carol"}
@@ -1006,17 +1012,20 @@ open {"Action":"copy","Account":"carol","ID":"<point>","Path":"homedir/site"}
   root: 409 recovered account is on hold
   alice partner bob stranger: 403 access denied
 closed {"Action":"copy","Account":"alice","ID":"<point>","Path":"homedir/site"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 narrow {"Action":"copy","Account":"alice","ID":"<point>","Path":"homedir/site"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner bob stranger: 403 access denied
 busy {"Action":"copy","Account":"alice","ID":"<point>","Path":"homedir/site"}
   root alice partner: 409 another operation is in progress
   bob stranger: 403 access denied
 expiry {"Action":"copy","Account":"alice","ID":"<point>","Path":"homedir/site"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 pilot {"Action":"copy","Account":"alice","ID":"<point>","Path":"homedir/site"}
@@ -1025,14 +1034,14 @@ two-step {"Action":"copy","Account":"alice","ID":"<point>","Path":"homedir/site"
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"copy","Account":"alice","ID":"<point>","Path":"homedir/site"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 conditions {"Action":"copy","Account":"alice","ID":"<point>","Path":"homedir/site"}
   root alice partner: 428 {Expires Items Ticket}
   bob stranger: 403 access denied
 suspended {"Action":"copy","Account":"alice","ID":"<point>","Path":"homedir/site"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"copy","Account":"alice","ID":"<point>","Path":"homedir/site"}
   root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
@@ -2780,10 +2789,10 @@ open {"Action":"index"}
 open {"Action":"index","Enqueue":true}
   root alice partner bob stranger: 403 access denied
 open {"Action":"index","Account":"alice"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"index","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"index","Account":"carol"}
   root: 409 recovered account is on hold
@@ -2792,16 +2801,16 @@ open {"Action":"index","Account":"carol","Enqueue":true}
   root: 409 recovered account is on hold
   alice partner bob stranger: 403 access denied
 closed {"Action":"index","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 narrow {"Action":"index","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 busy {"Action":"index","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 expiry {"Action":"index","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 pilot {"Action":"index","Account":"alice","Enqueue":true}
   root alice partner bob stranger: 403 This pilot covers only its own accounts and a shorter list of actions.
@@ -2809,14 +2818,14 @@ two-step {"Action":"index","Account":"alice","Enqueue":true}
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"index","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 conditions {"Action":"index","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 suspended {"Action":"index","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"index","Account":"alice","Enqueue":true}
   root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
@@ -3758,7 +3767,7 @@ narrow {"Action":"pauseJob","Account":"alice","ID":"<waiting of alice>"}
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 busy {"Action":"pauseJob","Account":"alice","ID":"<waiting of alice>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 expiry {"Action":"pauseJob","Account":"alice","ID":"<waiting of alice>"}
   root: 400 item unavailable
@@ -3882,10 +3891,10 @@ open {"Action":"policy"}
 open {"Action":"policy","Schedule":"01:15","OnDemand":true,"DNSRecovery":true,"Retention":{"Last":2}}
   root alice partner bob stranger: 403 access denied
 open {"Action":"policy","Account":"alice"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"policy","Account":"alice","Schedule":"01:15","OnDemand":true,"DNSRecovery":true,"Retention":{"Last":2}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"policy","Account":"carol"}
   root: 409 recovered account is on hold
@@ -3894,16 +3903,16 @@ open {"Action":"policy","Account":"carol","Schedule":"01:15","OnDemand":true,"DN
   root: 409 recovered account is on hold
   alice partner bob stranger: 403 access denied
 closed {"Action":"policy","Account":"alice","Schedule":"01:15","OnDemand":true,"DNSRecovery":true,"Retention":{"Last":2}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 narrow {"Action":"policy","Account":"alice","Schedule":"01:15","OnDemand":true,"DNSRecovery":true,"Retention":{"Last":2}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 busy {"Action":"policy","Account":"alice","Schedule":"01:15","OnDemand":true,"DNSRecovery":true,"Retention":{"Last":2}}
   root: 409 another operation is in progress
   alice partner bob stranger: 403 access denied
 expiry {"Action":"policy","Account":"alice","Schedule":"01:15","OnDemand":true,"DNSRecovery":true,"Retention":{"Last":2}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 pilot {"Action":"policy","Account":"alice","Schedule":"01:15","OnDemand":true,"DNSRecovery":true,"Retention":{"Last":2}}
   root alice partner bob stranger: 403 This pilot covers only its own accounts and a shorter list of actions.
@@ -3911,14 +3920,14 @@ two-step {"Action":"policy","Account":"alice","Schedule":"01:15","OnDemand":true
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"policy","Account":"alice","Schedule":"01:15","OnDemand":true,"DNSRecovery":true,"Retention":{"Last":2}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 conditions {"Action":"policy","Account":"alice","Schedule":"01:15","OnDemand":true,"DNSRecovery":true,"Retention":{"Last":2}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 suspended {"Action":"policy","Account":"alice","Schedule":"01:15","OnDemand":true,"DNSRecovery":true,"Retention":{"Last":2}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"policy","Account":"alice","Schedule":"01:15","OnDemand":true,"DNSRecovery":true,"Retention":{"Last":2}}
   root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
@@ -4245,7 +4254,7 @@ narrow {"Action":"priority","Account":"alice","ID":"<waiting of alice>","Priorit
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 busy {"Action":"priority","Account":"alice","ID":"<waiting of alice>","Priority":"high"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 expiry {"Action":"priority","Account":"alice","ID":"<waiting of alice>","Priority":"high"}
   root: 400 item unavailable
@@ -4440,10 +4449,10 @@ open {"Action":"queuePolicy"}
 open {"Action":"queuePolicy","QueuePolicy":{"Backup":"high","Retries":1}}
   root alice partner bob stranger: 403 access denied
 open {"Action":"queuePolicy","Account":"alice"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"queuePolicy","Account":"alice","QueuePolicy":{"Backup":"high","Retries":1}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"queuePolicy","Account":"carol"}
   root: 409 recovered account is on hold
@@ -4452,16 +4461,16 @@ open {"Action":"queuePolicy","Account":"carol","QueuePolicy":{"Backup":"high","R
   root: 409 recovered account is on hold
   alice partner bob stranger: 403 access denied
 closed {"Action":"queuePolicy","Account":"alice","QueuePolicy":{"Backup":"high","Retries":1}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 narrow {"Action":"queuePolicy","Account":"alice","QueuePolicy":{"Backup":"high","Retries":1}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 busy {"Action":"queuePolicy","Account":"alice","QueuePolicy":{"Backup":"high","Retries":1}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 expiry {"Action":"queuePolicy","Account":"alice","QueuePolicy":{"Backup":"high","Retries":1}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 pilot {"Action":"queuePolicy","Account":"alice","QueuePolicy":{"Backup":"high","Retries":1}}
   root alice partner bob stranger: 403 This pilot covers only its own accounts and a shorter list of actions.
@@ -4469,14 +4478,14 @@ two-step {"Action":"queuePolicy","Account":"alice","QueuePolicy":{"Backup":"high
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"queuePolicy","Account":"alice","QueuePolicy":{"Backup":"high","Retries":1}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 conditions {"Action":"queuePolicy","Account":"alice","QueuePolicy":{"Backup":"high","Retries":1}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 suspended {"Action":"queuePolicy","Account":"alice","QueuePolicy":{"Backup":"high","Retries":1}}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"queuePolicy","Account":"alice","QueuePolicy":{"Backup":"high","Retries":1}}
   root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
@@ -4921,7 +4930,7 @@ open {"Action":"removePlan","Account":"alice"}
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 open {"Action":"removePlan","Account":"alice","PlanID":"<plan>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"removePlan","Account":"carol"}
   root: 409 recovered account is on hold
@@ -4930,16 +4939,16 @@ open {"Action":"removePlan","Account":"carol","PlanID":"<plan>"}
   root: 409 recovered account is on hold
   alice partner bob stranger: 403 access denied
 closed {"Action":"removePlan","Account":"alice","PlanID":"<plan>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 narrow {"Action":"removePlan","Account":"alice","PlanID":"<plan>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 busy {"Action":"removePlan","Account":"alice","PlanID":"<plan>"}
   root: 409 another operation is in progress
   alice partner bob stranger: 403 access denied
 expiry {"Action":"removePlan","Account":"alice","PlanID":"<plan>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 pilot {"Action":"removePlan","Account":"alice","PlanID":"<plan>"}
   root alice partner bob stranger: 403 This pilot covers only its own accounts and a shorter list of actions.
@@ -4947,14 +4956,14 @@ two-step {"Action":"removePlan","Account":"alice","PlanID":"<plan>"}
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"removePlan","Account":"alice","PlanID":"<plan>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 conditions {"Action":"removePlan","Account":"alice","PlanID":"<plan>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 suspended {"Action":"removePlan","Account":"alice","PlanID":"<plan>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"removePlan","Account":"alice","PlanID":"<plan>"}
   root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
@@ -5261,7 +5270,8 @@ open {"Action":"restoreDatabase","ID":"<point>","Path":"mysql/alice_shop.sql","P
 open {"Action":"restoreDatabase","Account":"alice"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"restoreDatabase","Account":"alice","ID":"<point>","Path":"mysql/alice_shop.sql","PrepareSwap":true}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner bob stranger: 403 access denied
 open {"Action":"restoreDatabase","Account":"carol"}
   root: 409 recovered account is on hold
@@ -5270,16 +5280,18 @@ open {"Action":"restoreDatabase","Account":"carol","ID":"<point>","Path":"mysql/
   root: 409 recovered account is on hold
   alice partner bob stranger: 403 access denied
 closed {"Action":"restoreDatabase","Account":"alice","ID":"<point>","Path":"mysql/alice_shop.sql","PrepareSwap":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 narrow {"Action":"restoreDatabase","Account":"alice","ID":"<point>","Path":"mysql/alice_shop.sql","PrepareSwap":true}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner bob stranger: 403 access denied
 busy {"Action":"restoreDatabase","Account":"alice","ID":"<point>","Path":"mysql/alice_shop.sql","PrepareSwap":true}
   root alice: 409 another operation is in progress
   partner bob stranger: 403 access denied
 expiry {"Action":"restoreDatabase","Account":"alice","ID":"<point>","Path":"mysql/alice_shop.sql","PrepareSwap":true}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner bob stranger: 403 access denied
 pilot {"Action":"restoreDatabase","Account":"alice","ID":"<point>","Path":"mysql/alice_shop.sql","PrepareSwap":true}
   root alice partner bob stranger: 403 This pilot covers only its own accounts and a shorter list of actions.
@@ -5287,14 +5299,14 @@ two-step {"Action":"restoreDatabase","Account":"alice","ID":"<point>","Path":"my
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"restoreDatabase","Account":"alice","ID":"<point>","Path":"mysql/alice_shop.sql","PrepareSwap":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 conditions {"Action":"restoreDatabase","Account":"alice","ID":"<point>","Path":"mysql/alice_shop.sql","PrepareSwap":true}
   root alice: 428 {Expires Items Ticket}
   partner bob stranger: 403 access denied
 suspended {"Action":"restoreDatabase","Account":"alice","ID":"<point>","Path":"mysql/alice_shop.sql","PrepareSwap":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"restoreDatabase","Account":"alice","ID":"<point>","Path":"mysql/alice_shop.sql","PrepareSwap":true}
   root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
@@ -5311,7 +5323,7 @@ open {"Action":"restoreDatabaseInPlace","Account":"alice"}
   root alice partner: 400 item unavailable
   bob stranger: 403 access denied
 open {"Action":"restoreDatabaseInPlace","Account":"alice","ID":"<undo-restoreDatabase of root>","Confirmation":"alice_shop","Approval":"<point>","Overwrite":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"restoreDatabaseInPlace","Account":"alice","ID":"<undo-restoreDatabase of alice>","Confirmation":"alice_shop","Approval":"<point>","Overwrite":true}
   root: 403 access denied
@@ -5717,7 +5729,7 @@ busy {"Action":"resumeExpiry","Account":"alice","ID":"alice"}
   root: 400 invalid request
   alice partner bob stranger: 403 access denied
 expiry {"Action":"resumeExpiry","Account":"alice","ID":"alice"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 pilot {"Action":"resumeExpiry","Account":"alice","ID":"alice"}
   root alice partner bob stranger: 403 This pilot covers only its own accounts and a shorter list of actions.
@@ -5776,7 +5788,7 @@ narrow {"Action":"resumeJob","Account":"alice","ID":"<waiting of alice>"}
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 busy {"Action":"resumeJob","Account":"alice","ID":"<waiting of alice>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 expiry {"Action":"resumeJob","Account":"alice","ID":"<waiting of alice>"}
   root: 400 item unavailable
@@ -6714,10 +6726,10 @@ open {"Action":"scheduled"}
 open {"Action":"scheduled","Enqueue":true}
   root alice partner bob stranger: 403 access denied
 open {"Action":"scheduled","Account":"alice"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"scheduled","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"scheduled","Account":"carol"}
   root: 409 recovered account is on hold
@@ -6726,16 +6738,16 @@ open {"Action":"scheduled","Account":"carol","Enqueue":true}
   root: 409 recovered account is on hold
   alice partner bob stranger: 403 access denied
 closed {"Action":"scheduled","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 narrow {"Action":"scheduled","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 busy {"Action":"scheduled","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 expiry {"Action":"scheduled","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 pilot {"Action":"scheduled","Account":"alice","Enqueue":true}
   root alice partner bob stranger: 403 This pilot covers only its own accounts and a shorter list of actions.
@@ -6743,14 +6755,14 @@ two-step {"Action":"scheduled","Account":"alice","Enqueue":true}
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"scheduled","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 conditions {"Action":"scheduled","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 suspended {"Action":"scheduled","Account":"alice","Enqueue":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"scheduled","Account":"alice","Enqueue":true}
   root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
@@ -6930,26 +6942,31 @@ damaged {"Action":"sslSites","Account":"alice","ID":"<point>"}
 open {"Action":"status"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"status","Account":"alice"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 open {"Action":"status","Account":"carol"}
   root: 200 {Account Recovery}
   alice partner bob stranger: 403 access denied
 closed {"Action":"status","Account":"alice"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 narrow {"Action":"status","Account":"alice"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 busy {"Action":"status","Account":"alice"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 expiry {"Action":"status","Account":"alice"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 pilot {"Action":"status","Account":"alice"}
@@ -6958,15 +6975,16 @@ two-step {"Action":"status","Account":"alice"}
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"status","Account":"alice"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 conditions {"Action":"status","Account":"alice"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 suspended {"Action":"status","Account":"alice"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"status","Account":"alice"}
   root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
@@ -7200,7 +7218,7 @@ open {"Action":"undoCron","ID":"<undo-restoreCron of partner>"}
 open {"Action":"undoCron","Account":"alice"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"undoCron","Account":"alice","ID":"<undo-restoreCron of root>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice: 400 item unavailable
   partner bob stranger: 403 access denied
 open {"Action":"undoCron","Account":"alice","ID":"<undo-restoreCron of alice>"}
@@ -7268,7 +7286,7 @@ open {"Action":"undoDBUser","Account":"alice"}
   root alice partner: 400 item unavailable
   bob stranger: 403 access denied
 open {"Action":"undoDBUser","Account":"alice","ID":"<undo-restoreDBUser of root>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"undoDBUser","Account":"alice","ID":"<undo-restoreDBUser of alice>"}
   root: 403 access denied
@@ -7331,7 +7349,7 @@ open {"Action":"undoDNS","ID":"<undo-restoreDNS of partner>"}
 open {"Action":"undoDNS","Account":"alice"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"undoDNS","Account":"alice","ID":"<undo-restoreDNS of root>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice: 400 item unavailable
   partner bob stranger: 403 access denied
 open {"Action":"undoDNS","Account":"alice","ID":"<undo-restoreDNS of alice>"}
@@ -7399,7 +7417,7 @@ open {"Action":"undoDatabase","Account":"alice"}
   root alice partner: 400 item unavailable
   bob stranger: 403 access denied
 open {"Action":"undoDatabase","Account":"alice","ID":"<undo-restoreDatabaseInPlace of root>","Confirmation":"alice_shop","Approval":"<point>","Overwrite":true}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"undoDatabase","Account":"alice","ID":"<undo-restoreDatabaseInPlace of alice>","Confirmation":"alice_shop","Approval":"<point>","Overwrite":true}
   root: 403 access denied
@@ -7462,7 +7480,7 @@ open {"Action":"undoFTP","ID":"<undo-restoreFTP of partner>"}
 open {"Action":"undoFTP","Account":"alice"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"undoFTP","Account":"alice","ID":"<undo-restoreFTP of root>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice: 400 item unavailable
   partner bob stranger: 403 access denied
 open {"Action":"undoFTP","Account":"alice","ID":"<undo-restoreFTP of alice>"}
@@ -7529,13 +7547,14 @@ open {"Action":"undoFiles","ID":"<applied of partner>"}
 open {"Action":"undoFiles","Account":"alice"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"undoFiles","Account":"alice","ID":"<applied of root>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"undoFiles","Account":"alice","ID":"<applied of alice>"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner bob stranger: 403 access denied
 open {"Action":"undoFiles","Account":"alice","ID":"<applied of partner>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"undoFiles","Account":"carol"}
   root: 409 recovered account is on hold
@@ -7550,16 +7569,18 @@ open {"Action":"undoFiles","Account":"carol","ID":"<applied of partner>"}
   root: 409 recovered account is on hold
   alice partner bob stranger: 403 access denied
 closed {"Action":"undoFiles","Account":"alice","ID":"<applied of alice>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 narrow {"Action":"undoFiles","Account":"alice","ID":"<applied of alice>"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner bob stranger: 403 access denied
 busy {"Action":"undoFiles","Account":"alice","ID":"<applied of alice>"}
   root alice: 409 another operation is in progress
   partner bob stranger: 403 access denied
 expiry {"Action":"undoFiles","Account":"alice","ID":"<applied of alice>"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner bob stranger: 403 access denied
 pilot {"Action":"undoFiles","Account":"alice","ID":"<applied of alice>"}
   root alice partner bob stranger: 403 This pilot covers only its own accounts and a shorter list of actions.
@@ -7567,14 +7588,14 @@ two-step {"Action":"undoFiles","Account":"alice","ID":"<applied of alice>"}
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"undoFiles","Account":"alice","ID":"<applied of alice>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 conditions {"Action":"undoFiles","Account":"alice","ID":"<applied of alice>"}
   root alice: 428 {Expires Items Ticket}
   partner bob stranger: 403 access denied
 suspended {"Action":"undoFiles","Account":"alice","ID":"<applied of alice>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 damaged {"Action":"undoFiles","Account":"alice","ID":"<applied of alice>"}
   root: 409 The saved files of this account cannot be read, so its backups have stopped. The service log names the file. Repair it and restart the service.
@@ -7708,7 +7729,7 @@ open {"Action":"undoMailbox","ID":"<undo-restoreMailbox of partner>"}
 open {"Action":"undoMailbox","Account":"alice"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"undoMailbox","Account":"alice","ID":"<undo-restoreMailbox of root>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice: 400 item unavailable
   partner bob stranger: 403 access denied
 open {"Action":"undoMailbox","Account":"alice","ID":"<undo-restoreMailbox of alice>"}
@@ -7775,7 +7796,7 @@ open {"Action":"undoSSL","ID":"<undo-restoreSSL of partner>"}
 open {"Action":"undoSSL","Account":"alice"}
   root alice partner bob stranger: 403 access denied
 open {"Action":"undoSSL","Account":"alice","ID":"<undo-restoreSSL of root>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice: 400 item unavailable
   partner bob stranger: 403 access denied
 open {"Action":"undoSSL","Account":"alice","ID":"<undo-restoreSSL of alice>"}
@@ -8212,7 +8233,8 @@ open page {"ACTION":"list","account":"alice"}
   alice partner bob: 200 {Accounts}
   stranger: 403 access denied
 open {"Action":"list","Action":"status","Account":"alice"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 pilot {"Action":"list","Action":"status","Account":"alice"}
@@ -8221,15 +8243,17 @@ two-step {"Action":"list","Action":"status","Account":"alice"}
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"list","Action":"status","Account":"alice"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 open page {"Action":"list","Action":"status","Account":"alice"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 open {"Action":"status","Account":"bob","Account":"alice"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 pilot {"Action":"status","Account":"bob","Account":"alice"}
@@ -8238,15 +8262,17 @@ two-step {"Action":"status","Account":"bob","Account":"alice"}
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"status","Account":"bob","Account":"alice"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 open page {"Action":"status","Account":"bob","Account":"alice"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 open {"Action":"status","Account":"alice","Account":null}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 pilot {"Action":"status","Account":"alice","Account":null}
@@ -8255,11 +8281,12 @@ two-step {"Action":"status","Account":"alice","Account":null}
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"status","Account":"alice","Account":null}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 open page {"Action":"status","Account":"alice","Account":null}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 open {"Action":"list","UID":0}
@@ -8323,7 +8350,8 @@ notices {"Action":"status","Account":"alice","Plan":{"Owner":1}}
 open page {"Action":"status","Account":"alice","Plan":{"Owner":1}}
   root alice partner bob stranger: 400 Invalid request
 open {"Action":"status","Account":"alice","Tags":["a"],"Search":"b"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 pilot {"Action":"status","Account":"alice","Tags":["a"],"Search":"b"}
@@ -8332,11 +8360,12 @@ two-step {"Action":"status","Account":"alice","Tags":["a"],"Search":"b"}
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"status","Account":"alice","Tags":["a"],"Search":"b"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 open page {"Action":"status","Account":"alice","Tags":["a"],"Search":"b"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 open {"Action":"status","Account":"alice","ID":"x","ID":7}
@@ -8940,7 +8969,7 @@ notices {"Action":"copy","Account":"alice","ID":"<point>","Path":"homedir","Prep
 open page {"Action":"copy","Account":"alice","ID":"<point>","Path":"homedir","PrepareSwap":true}
   root alice partner bob stranger: 403 access denied
 open {"Action":"backup","Account":"alice","PlanID":"<plan>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 pilot {"Action":"backup","Account":"alice","PlanID":"<plan>"}
   root alice partner bob stranger: 403 This pilot covers only its own accounts and a shorter list of actions.
@@ -8948,11 +8977,11 @@ two-step {"Action":"backup","Account":"alice","PlanID":"<plan>"}
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"backup","Account":"alice","PlanID":"<plan>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 open page {"Action":"backup","Account":"alice","PlanID":"<plan>"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob stranger: 403 access denied
 open {"Action":"backup","Account":"alice","PlanID":"none"}
   root: 400 item unavailable
@@ -8970,7 +8999,8 @@ open page {"Action":"backup","Account":"alice","PlanID":"none"}
   root: 400 item unavailable
   alice partner bob stranger: 403 access denied
 open {"Action":"status","Account":"alice","HistoryID":"x"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 pilot {"Action":"status","Account":"alice","HistoryID":"x"}
@@ -8979,15 +9009,17 @@ two-step {"Action":"status","Account":"alice","HistoryID":"x"}
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"status","Account":"alice","HistoryID":"x"}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 open page {"Action":"status","Account":"alice","HistoryID":"x"}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 open {"Action":"status","Account":"alice","Targets":["bob"]}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 pilot {"Action":"status","Account":"alice","Targets":["bob"]}
@@ -8996,11 +9028,12 @@ two-step {"Action":"status","Account":"alice","Targets":["bob"]}
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"status","Account":"alice","Targets":["bob"]}
-  root: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 open page {"Action":"status","Account":"alice","Targets":["bob"]}
-  root alice: 200 {Account Protection State}
+  root: 200 {Account Protection SettingsVersion State}
+  alice: 200 {Account Protection State}
   partner: 200 {Account Protection Rights State}
   bob stranger: 403 access denied
 open {"Action":"copy","Account":"alice","ID":"<point>","Path":"homedir","Acceptance":{"Ticket":"x","Accepted":[]}}

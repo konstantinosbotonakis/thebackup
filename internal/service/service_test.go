@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +21,47 @@ import (
 	"thebackup/internal/system"
 	"thebackup/internal/testkit"
 )
+
+// Two open pages must not undo each other's settings.
+func TestSettingsOfAnotherPage(t *testing.T) {
+	tenant, err := openTenant(storage.Repository{Work: t.TempDir()})
+	testkit.Must(t, err)
+	c := tenant.systemCall("policy", time.Time{})
+	seen := policyOf(tenant.view()).Version
+	first := accountPolicy{Schedule: "01:30", AlertEmail: "ops@example.test", Version: seen}
+	testkit.Must(t, c.savePolicy(first))
+	if err = c.savePolicy(accountPolicy{Schedule: "02:30", Version: seen}); err != settingsChanged || tenant.view().Schedule != "01:30" {
+		t.Fatal(err, tenant.view().Schedule)
+	}
+	// Tags are not on this page, so they do not change its version.
+	testkit.Must(t, c.change(func(s *job.State, _ time.Time) error { s.Tags = []string{"shop"}; return nil }))
+	testkit.Must(t, c.savePolicy(accountPolicy{Schedule: "02:30", Version: policyOf(tenant.view()).Version}))
+	// The command line sends no version.
+	testkit.Must(t, c.savePolicy(accountPolicy{Schedule: "03:30"}))
+	// Every setting counts, also one that somebody adds later.
+	var full job.State
+	for _, field := range reflect.VisibleFields(reflect.TypeFor[accountPolicy]()) {
+		if field.Name != "Version" {
+			fill(reflect.ValueOf(&full).Elem().FieldByName(field.Name))
+			if reflect.ValueOf(policyOf(full)).FieldByName(field.Name).IsZero() {
+				t.Error("missing in policyOf:", field.Name)
+			}
+		}
+	}
+}
+
+func fill(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Struct:
+		fill(v.Field(0))
+	case reflect.Bool:
+		v.SetBool(true)
+	case reflect.Int:
+		v.SetInt(3)
+	default:
+		v.SetString("x")
+	}
+}
 
 func TestPolicyQueueAndRestart(t *testing.T) {
 	r := storage.Repository{Work: t.TempDir()}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"net/http"
 	"time"
 
 	"thebackup/internal/job"
@@ -60,6 +61,26 @@ type accountPolicy struct {
 	MailRules                              plan.RouteFlags
 	DNSRecovery, CronRecovery              bool
 	SSLRecovery, FTPRecovery               bool
+	Version                                string // Of the settings that the change starts from. Empty means any.
+}
+
+var settingsChanged = refuse.New(http.StatusConflict, "Somebody else changed these settings. Refresh the page and make your change again.")
+
+func policyOf(s job.State) accountPolicy {
+	p := accountPolicy{
+		Schedule: s.Schedule, Calendar: s.Calendar, Retention: s.Retention, Format: s.Format, LockDays: s.LockDays,
+		Monitor: s.Monitor, AlertEmail: s.AlertEmail,
+		OnDemand: s.OnDemand, OriginalRestore: s.OriginalRestore,
+		DatabaseRecovery: s.DatabaseRecovery, PostgresRecovery: s.PostgresRecovery,
+		MySQLReplace: s.MySQLReplace, PostgresReplace: s.PostgresReplace,
+		MySQLUsers: s.MySQLUsers, PostgresUsers: s.PostgresUsers,
+		MailRecovery: s.MailRecovery, MailRules: s.MailRules,
+		MailboxRecovery: s.MailboxRecovery, MailboxRestrictions: s.MailboxRestrictions,
+		ForwardRecovery: s.ForwardRecovery, DomainForwardRecovery: s.DomainForwardRecovery,
+		DNSRecovery: s.DNSRecovery, CronRecovery: s.CronRecovery, SSLRecovery: s.SSLRecovery, FTPRecovery: s.FTPRecovery,
+	}
+	p.Version = system.ReviewDigest(p)
+	return p
 }
 
 // forFolder says whether the policy only has what a folder without an account can do.
@@ -92,6 +113,9 @@ func (c *call) savePolicy(p accountPolicy) error {
 		}
 		if active(*s) {
 			return refuse.Busy
+		}
+		if p.Version != "" && p.Version != policyOf(*s).Version {
+			return settingsChanged
 		}
 		if !p.Monitor.Valid() {
 			return plan.InvalidMonitor

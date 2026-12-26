@@ -47,6 +47,7 @@ type Result struct {
 	DBUsers           database.Logins         `json:",omitempty"`
 	DBReview          *database.UserReview    `json:",omitempty"`
 	HoldApproval      string                  `json:",omitempty"`
+	SettingsVersion   string                  `json:",omitempty"`
 	AccountPoints     *accountCatalog         `json:",omitempty"`
 	Privacy           *access.NoticeReview    `json:",omitempty"`
 	PrivacyEnabled    bool                    `json:",omitempty"`

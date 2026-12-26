@@ -458,6 +458,24 @@ both("a download without a valid code asks for the code", async (lang) => {
   assert.equal(text(p, "#notice"), "");
 });
 
+test("settings are saved with the version that the form started from", async () => {
+  let version = "a";
+  const answer = service(undefined, {}, { policy: (r) => (r.Version === version ? {} : plain("changed", 409)) });
+  const p = await start("en", async (request) => {
+    const reply = await answer(request);
+    return request.Action === "status" ? { ...reply, SettingsVersion: version } : reply;
+  });
+  await p.run('load("cedarstore", "policy")');
+  version = "b"; // Another tab saves, and this one hears about it in the background.
+  await p.run('api("status").then(takeState)');
+  const save = () => press(p, "save", p.document.querySelector(".settings-save"));
+  await save();
+  assert.match(text(p, "#notice"), /changed/);
+  await press(p, "refresh", p.document.querySelector("#notice"));
+  await save();
+  assert.match(text(p, "#notice"), /Settings saved/i);
+});
+
 both("bringing accounts back asks for the restore conditions once", async (lang) => {
   const Items = [
     { ID: "one", Text: "Tell the customer first." },

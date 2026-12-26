@@ -19,6 +19,7 @@ func (s *Service) accountStatus(t *Tenant, uid uint32, role string, res Result) 
 	state.Copied = nil
 	if uid == 0 {
 		state.Notes = state.EffectiveNotes(time.Now())
+		res.SettingsVersion = policyOf(state).Version
 	} else {
 		res.Protection.Redact(role)
 	}

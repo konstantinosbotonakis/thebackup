@@ -358,6 +358,7 @@ async function load(name = active?.Name ?? lastView().account, next = tab || las
 function takeState(detail) {
   state = detail?.State || { Recovery: detail?.Recovery };
   state.Protection = detail?.Protection;
+  state.SettingsVersion = detail?.SettingsVersion;
   if (!active) return;
   active.HoldApproval = detail?.HoldApproval;
   active.Rights = detail?.Rights;
@@ -1188,6 +1189,8 @@ function settings() {
         ),
       ),
     );
+  // The page keeps asking for news while the form is open.
+  const Version = state.SettingsVersion;
   const schedule = calendarEditor(state.Schedule, state.Calendar);
   const format = formatEditor(state.Format);
   const retention = retentionEditor(state.Retention, state.LockDays);
@@ -1257,6 +1260,7 @@ function settings() {
     const { At, Calendar } = trigger;
     if (!email.reportValidity()) return;
     const data = {
+      Version,
       Monitor,
       Schedule: At,
       Format: format.box.value,
