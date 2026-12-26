@@ -1111,3 +1111,29 @@ for (const [what, { action, open: window, sure, name, steps = [], key, reply }] 
     assert.equal(body.querySelector("input").value, "typed");
     assert.equal(await p.run("active.Name"), "cedarstore");
   });
+
+const foundIn = (names) => quoted(names.map((Name) => ({ Name, Folder: "thebackup-" + Name })));
+const picking = (p, names) => p.run(`pickAccounts({ element: div(""), phase() {} }, "box", ${foundIn(names)}, () => {})`);
+
+test("only the accounts that the question names come back", async () => {
+  let second;
+  const p = await start(
+    "en",
+    service(undefined, {}, {
+      readFound: (r) => {
+        const answer = { Found: [{ Points: [point("a", 5)] }] };
+        return r.Path.endsWith("labshop") ? new Promise((done) => (second = () => done(answer))) : answer;
+      },
+      restoreConditions: () => ({ Conditions: { Items: [] } }),
+      bringBack: () => ({}),
+    }),
+  );
+  await picking(p, ["cedarstore", "labshop"]);
+  const body = p.document.querySelector("#body");
+  await press(p, "continue", body);
+  assert.equal(text(p, "#modalTitle"), await p.run('t("bring_one_back", { name: "cedarstore" })'));
+  second();
+  await p.settle();
+  await press(p, "bring_accounts_back", body);
+  assert.deepEqual(p.requests.filter((r) => r.Action === "bringBack").map((r) => r.Account), ["cedarstore"]);
+});

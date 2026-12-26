@@ -72,15 +72,20 @@ function pickAccounts(picture, place, found, again) {
   }
 
   async function review() {
+    const same = sameWindow();
     const { Items } = (await api("restoreConditions")).Conditions;
+    if (!same()) return;
     conditions = (Items || []).filter((item) => !item.Disabled);
-    const terms = conditionChecks(conditions, t("bring_accounts_back"), start);
+    // An account that is still being read chooses itself later. Only the ones
+    // that this question names come back.
+    const list = chosen();
+    const terms = conditionChecks(conditions, t("bring_accounts_back"), () => start(list));
     const box = el("input", "");
     box.type = "checkbox";
     box.checked = nightly;
     box.onchange = () => (nightly = box.checked);
     const line = (symbol, text) => el("li", "", icon(symbol), el("span", "", text));
-    const names = chosen().map((r) => r.Name);
+    const names = list.map((r) => r.Name);
     show(
       names.length === 1
         ? t("bring_one_back", { name: names[0] })
@@ -107,8 +112,7 @@ function pickAccounts(picture, place, found, again) {
     );
   }
 
-  async function start() {
-    const list = chosen();
+  async function start(list) {
     const box = div("return-list");
     let sent = false;
     const advice = () => (sent ? t("you_can_close_this_window") : t("keep_open_until_all_start"));
