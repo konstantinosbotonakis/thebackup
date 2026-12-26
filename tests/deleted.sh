@@ -134,7 +134,17 @@ unreadable(){
  stop;cp -p /lab/book $book;comeback alice;start
 }
 
-for scenario in unreadable;do "$scenario";echo "PASS: $scenario";done
+# Two administrators have the list open. One keeps an account.
+window(){
+ missing bob;begin
+ old=$(rule "$expire" ',"Agree":true')
+ ctl "$(one keepDeleted bob)" >/dev/null
+ refuse 'list of deleted accounts changed' "$old"
+ test "$(gone bob Keep)" = 1
+ comeback bob;stop;start
+}
+
+for scenario in unreadable window;do "$scenario";echo "PASS: $scenario";done
 exit
 fi
 for op in deletedAccounts saveDeletedRule keepDeleted releaseDeleted removeDeleted;do

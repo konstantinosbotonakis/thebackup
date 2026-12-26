@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -250,7 +251,8 @@ func (s *Service) deletedView(now time.Time) (*deletedView, error) {
 		if a.ID != t.repo.ID {
 			a = deletedAccount{ID: t.repo.ID, Since: now}
 		}
-		ids = append(ids, a.ID)
+		// Saving the list also saves who is kept, so that belongs to the review.
+		ids = append(ids, a.ID+" "+strconv.FormatBool(a.Keep))
 		points := t.view().Points
 		item := deletedItem{Name: name, Domain: t.repo.Domain, ID: a.ID, Since: a.Since, Warned: a.Warned, Keep: a.Keep, Count: len(points)}
 		if len(points) > 0 {
