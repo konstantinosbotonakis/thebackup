@@ -610,3 +610,60 @@ both("bringing accounts back asks for the restore conditions once", async (lang)
   assert.ok(sent.length === 2 && !sent.some((r) => r.Acceptance));
   assert.ok(text(p, "#body").includes(await say(p, "review_all_restore_conditions_before_continuing")));
 });
+
+// The customer of one account, with the usual permissions.
+const customer = (state, answers) =>
+  service([account("cedarstore", { Role: "Account" })], { MailRecovery: true, ...state }, answers);
+const ready = (more) =>
+  job({
+    Action: "prepareMail",
+    State: "Completed",
+    Path: "homedir/mail/cedarstore.example/info",
+    Messages: 12,
+    CanRestoreMail: true,
+    Finished: hours(0),
+    ...more,
+  });
+
+test("a page waits for a service that starts again", async () => {
+  let down = false;
+  const answer = service(undefined, { Jobs: [job()] });
+  const p = await start("en", (r) => (down ? plain("The backup service is unavailable.", 503) : answer(r)));
+  await p.run('load("cedarstore", "activity")');
+  down = true;
+  await p.wait();
+  assert.match(text(p, "#notice"), /backup service is unavailable/);
+  down = false;
+  await p.wait();
+  assert.equal(text(p, "#notice"), "");
+});
+
+both("a lost connection is said once, and the keyboard stays on its button", async (lang) => {
+  let down = false;
+  const answer = service(undefined, { Jobs: [job()] });
+  const p = await start(lang, (request) => {
+    if (down) throw new TypeError("Failed to fetch");
+    return answer(request);
+  });
+  await p.run('load("cedarstore", "activity")');
+  down = true;
+  await p.wait();
+  const again = p.button(await say(p, "refresh"), p.document.querySelector("#notice"));
+  again.focus();
+  await p.wait();
+  assert.ok(p.document.activeElement === again);
+});
+
+both("a page that cannot load does not go on loading", async (lang) => {
+  let down = true;
+  const answer = service();
+  const p = await start(lang, (r) => (down ? plain("The backup service is unavailable.", 503) : answer(r)));
+  // The page starts with this panel. The small browser of these tests leaves it out.
+  await p.run('($("view").append(div("panel first", t("loading_accounts"))), load().catch(report))');
+  assert.ok(text(p, "#notice").includes(await p.run('said("The backup service is unavailable.")')));
+  assert.equal(text(p), "");
+  down = false;
+  await press(p, "refresh", p.document.querySelector("#notice"));
+  assert.equal(text(p, "#notice"), "");
+  assert.ok(text(p).includes("cedarstore"));
+});

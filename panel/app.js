@@ -196,6 +196,8 @@ async function api(Action, data = {}, Account = active?.Name) {
     const reason = type.startsWith("text/plain") && said((await response.text()).trim());
     const error = new Error(reason || t("request_failed_refresh_the_page_to", { status: response.status }));
     error.status = response.status;
+    // An update starts the service again. That is over in a moment.
+    error.offline = reason === said("The backup service is unavailable.");
     throw error;
   }
   return response.json();
@@ -225,6 +227,7 @@ function clearAccount(err) {
   document.title = t("access_denied") + " · TheBackup";
   if (err && !err.signedOut) err.message = t("account_access_is_no_longer_available");
 }
+const signIn = () => btn(t("sign_in_again"), () => top.location.reload(), "link");
 let offline = false;
 function report(err) {
   if (err.locked) return;
@@ -233,9 +236,14 @@ function report(err) {
   $("view").inert = false;
   $("nav").inert = false;
   $("view").setAttribute("aria-busy", "false");
-  const signIn = btn(t("sign_in_again"), () => top.location.reload(), "link");
-  if ($("dialog").open) return windowProblem(err.message, ...(err.signedOut ? [signIn] : []));
+  // The first answer was an error. Nothing is loading any more.
+  $("view").querySelector(".first")?.remove();
+  if ($("dialog").open) return windowProblem(err.message, ...(err.signedOut ? [signIn()] : []));
+  // The page asks again every few seconds. Do not say the same thing each time,
+  // and leave the keyboard on the button.
+  const known = offline && $("notice").firstChild?.firstChild?.textContent === err.message;
   offline = !!err.offline;
+  if (offline && known) return;
   const again = btn(
     t("refresh"),
     () => {
@@ -244,7 +252,7 @@ function report(err) {
     },
     "link",
   );
-  notice(err.message, true, err.signedOut ? signIn : again);
+  notice(err.message, true, err.signedOut ? signIn() : again);
 }
 // Say it in the window that is open. What somebody typed or chose stays there.
 function windowProblem(message, ...more) {
