@@ -205,12 +205,12 @@ function confirmRecovery(info) {
         ]
       : []),
     el("label", "mail-field", t("type_to_confirm_3", { name: info.Name }), name),
+    progress,
     div(
       "actions",
       btn(t("cancel"), () => $("dialog").close()),
       activate,
     ),
-    progress,
   );
 }
 

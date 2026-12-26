@@ -1354,10 +1354,16 @@ dialog select {
 .recovery-review {
   margin-top: 20px;
 }
+.recovery-review code {
+  display: block;
+}
 .recovery-review code,
 .recovery-review button {
-  display: block;
   margin-top: 16px;
+}
+/* One below the other, with the usual space beside the icon. */
+.recovery-review button {
+  display: flex;
 }
 .creation-confirm .mail-field,
 .creation-source .mail-field {

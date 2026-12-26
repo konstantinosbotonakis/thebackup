@@ -1255,3 +1255,11 @@ both("the recovery review says why an account could not be created", async (lang
   await p.run('load("cedarstore", "history")');
   assert.ok(text(p).includes(await p.run(`said(${quoted(Problem)})`)));
 });
+
+test("the confirmation of a recovery has one row of buttons", async () => {
+  const p = await start("en", service());
+  await p.run('load("cedarstore", "accounts")');
+  await p.run('confirmRecovery({ Name: "cedarstore" })');
+  const keys = p.document.querySelector("#body").querySelectorAll("button").map((b) => b.textContent);
+  assert.deepEqual(keys, [await say(p, "cancel"), await say(p, "activate")]);
+});
