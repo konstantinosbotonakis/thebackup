@@ -66,11 +66,29 @@ func TestSwitchAccount(t *testing.T) {
 	if !job.Portable(s).Off || !recovery.Resume(job.Portable(s), now, nil, system.Token()).Off {
 		t.Fatal("a recovered configuration switches the account on")
 	}
+	// The alarm for an old backup waits for the first new one.
+	old := now.AddDate(0, 0, -20)
+	tenant.state.Monitor, tenant.state.MonitorSince = plan.BackupMonitor{GapMinutes: 1560}, old
+	tenant.state.Points = []storage.Point{{ID: system.Token(), Time: old, Files: 1}}
+	alarms := func() int {
+		n := 0
+		for _, row := range monitorJobs(map[string]*Tenant{"alice": tenant}, nil, now.Add(time.Minute)).Rows {
+			n += len(row.Alerts)
+		}
+		return n
+	}
 	// Coming back changes the schedule and leaves retention alone.
 	testkit.Must(t, tenant.start(backupStart{Schedule: "02:00", Retention: plan.Retention{Last: 2}}, now))
 	s = tenant.view()
 	if s.Off || s.Schedule != "02:00" || s.Retention != nightly.Retention || !s.Jobs[0].Active() {
 		t.Fatalf("back on: %+v", s)
+	}
+	if n := alarms(); n != 0 {
+		t.Fatal("an alarm before the first new backup", n)
+	}
+	tenant.suspension.resumed = time.Time{}
+	if alarms() == 0 {
+		t.Fatal("this test would not notice the alarm")
 	}
 	if _, due := s.Due(now.AddDate(0, 0, 1)); due {
 		t.Fatal("a second backup was queued while the first one waits")

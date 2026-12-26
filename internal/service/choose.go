@@ -330,7 +330,13 @@ func (t *Tenant) start(b backupStart, now time.Time) error {
 	if err := b.begin(&s, now); err != nil {
 		return err
 	}
-	return t.save(s)
+	if err := t.save(s); err != nil {
+		return err
+	}
+	// Its last backup can be old. The alarm for that counts from here, or it
+	// would come before the first new backup.
+	t.suspension.resumed = now
+	return nil
 }
 
 func (t *Tenant) switchOff(now time.Time) error {
