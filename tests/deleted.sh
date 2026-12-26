@@ -297,9 +297,10 @@ grep -q 'was not sent: exit status 1: mail is off for this test' /tmp/service.lo
 rm /lab/no-mail
 stop;start
 until_is alice Warned '20*'
-test "$(mails)" = 2;test "$(days "$(gone alice Due)")" = 7
+due=$(gone alice Due)
+test "$(mails)" = 2;test "$(days "$due")" = 7
 test "$(gone bob Keep,Due)" = '1|'
-grep -q "^alice (alice.example.test): $(date -u -d "@$(($(date +%s)+7*86400))" +%F)" /lab/mail
+grep -q "^alice (alice.example.test): ${due%%T*}" /lab/mail
 # Six days after the email nothing has gone, whatever the age.
 back_since alice 400 6;sleep 1
 test "$(gone alice Count)" = 2;test ! -e /lab/forgot
