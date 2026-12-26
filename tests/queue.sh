@@ -162,7 +162,10 @@ start
 waitjob alice "$a" Interrupted 1
 echo 'PASS: a stopped service does not look like a cancelled backup'
 count(){ ctl '{"Action":"status","Account":"carol"}' | perl -MJSON::PP -0777 -ne 'print scalar grep {$_->{Action} eq "scheduled"} @{decode_json($_)->{State}{Jobs}}'; }
-ctl '{"Action":"policy","Account":"carol","Schedule":"23:30"}' >/dev/null
+# A time of today that has passed starts a backup at once, and the next line
+# would interrupt it. So use a place where it is about noon.
+zone=$(printf 'Etc/GMT%+d' $((10#$(date -u +%H)-12)))
+ctl "$(printf '{"Action":"policy","Account":"carol","Schedule":"23:30","Calendar":{"Zone":"%s"}}' "$zone")" >/dev/null
 stop
 test "$(stat -c %a /var/lib/thebackup/schedules-seen)" = 600
 touch -d "@$(($(date +%s)-172800))" /var/lib/thebackup/schedules-seen
