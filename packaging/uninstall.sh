@@ -33,6 +33,22 @@ if [[ -z $again || -e $manifest ]];then
   [[ -f $path && ! -L $path && $(sha256sum "$path") = "$hash "* ]] || refuse
  done <"$manifest"
 fi
+# Never interrupt somebody's restore without being told to. With two-step
+# verification the service only answers with a question. Then read the jobs that
+# it saved.
+running(){
+ local reply
+ reply=$(printf '{"Action":"queue"}' | "$bin/thebackup" ctl 2>&1 || true)
+ if [[ $reply = *'"State":"Running"'* ]];then return 0;fi
+ [[ $reply = *'"Security"'* && -n $(grep -ls '"State":"Running"' /var/lib/thebackup/*/{state.json,account-recovery-*}) ]]
+}
+if [[ -z $again && ${1:-} != --now ]];then
+ pid=$(systemctl show -p MainPID thebackup.service)
+ pid=${pid#MainPID=}
+ if [[ ${pid:-0} != 0 ]] && { running || pgrep -P "$pid" >/dev/null; };then
+  stop 'A backup or restore is running. Try again when it is done, or add --now to interrupt it.'
+ fi
+fi
 # The note is there completely or not at all. An empty one would look like an
 # installation that did not finish.
 if ! { echo remove >"$marker.new" && sync "$marker.new" && mv -f -- "$marker.new" "$marker" && sync "$bin"; };then

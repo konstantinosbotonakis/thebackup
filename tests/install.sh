@@ -175,6 +175,8 @@ mkdir /tmp/blind;printf '#!/bin/sh\nexit 1\n' >/tmp/blind/pgrep;chmod 755 /tmp/b
 for path in "$PATH" "/tmp/blind:$PATH";do
  if PATH=$path ./install.sh >/tmp/update.log 2>&1;then exit 1;fi
  grep -q 'A backup or restore is running' /tmp/update.log
+ if PATH=$path /usr/local/thebackup/uninstall.sh >/tmp/update.log 2>&1;then exit 1;fi
+ grep -q 'A backup or restore is running' /tmp/update.log
  test "$(main)" = "$first"
 done
 # With two-step verification the service does not even say that it is busy.
@@ -183,8 +185,10 @@ totp(){ perl -MDigest::SHA=hmac_sha1 -e 'my %v;@v{"A".."Z",2..7}=0..31;my $key=p
 setup=$(thebackup ctl <<<'{"Action":"mfaBegin"}' | perl -MJSON::PP -0777 -ne 'my $s=decode_json($_)->{Security};print "$s->{SetupKey} $s->{Ticket}"')
 thebackup ctl <<<"{\"Action\":\"mfaConfirm\",\"Auth\":{\"Code\":\"$(totp "${setup% *}")\",\"Ticket\":\"${setup#* }\"}}" | perl -MJSON::PP -0777 -ne 'die unless decode_json($_)->{Security}{Verified}'
 if thebackup ctl <<<'{"Action":"queue"}' >/dev/null 2>&1;then exit 1;fi
-if PATH="/tmp/blind:$PATH" ./install.sh >/tmp/update.log 2>&1;then echo 'interrupted a running backup';exit 1;fi
-grep -q 'A backup or restore is running' /tmp/update.log
+for script in ./install.sh /usr/local/thebackup/uninstall.sh;do
+ if PATH="/tmp/blind:$PATH" $script >/tmp/update.log 2>&1;then echo 'interrupted a running backup';exit 1;fi
+ grep -q 'A backup or restore is running' /tmp/update.log
+done
 test "$(main)" = "$first"
 rm /tmp/hold
 for n in $(seq 250);do if ! grep -q '"State":"Running"' /var/lib/thebackup/*/state.json;then break;fi;sleep .2;done

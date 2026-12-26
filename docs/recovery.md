@@ -149,4 +149,4 @@ The `restore-missing` command delegates account creation to cPanel's [restricted
 
 With restore conditions enabled, running `./thebackup restore-missing labuser "$POINT" --confirm-new-account` displays the conditions and exits before staging the account. After reviewing every item, repeat the command with `--accept-conditions "$APPROVAL"` using the displayed `Approval` value. The value is specific to the account, repository, recovery point and terms. Without enabled conditions, the creation flag is sufficient. Staging files for inspection with `recover` and `archive` does not create an account.
 
-The included uninstall script removes the plugin and service. It retains keys, state and repositories.
+The included uninstall script removes the plugin and service. While a backup or restore is running it stops with a message. Add `--now` to interrupt that work. It retains keys, state and repositories.
