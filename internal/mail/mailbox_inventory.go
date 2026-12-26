@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"os"
@@ -77,22 +78,22 @@ func parseMailboxes(rows []mailboxRow, domains map[string]bool) (map[string]Mail
 		name := strings.ToLower(row.Email)
 		local, domain, _ := strings.Cut(name, "@")
 		if !asciiAddress(row.Email) || !MailboxName(name) && !leftOut(name) || !domains[domain] || !strings.EqualFold(row.Domain, domain) || !strings.EqualFold(row.User, local) {
-			return nil, MailboxUnavailable
+			return nil, fmt.Errorf("%w: %+v", MailboxUnavailable, row)
 		}
 		if leftOut(name) {
 			continue
 		}
 		if _, duplicate := result[name]; duplicate || len(result) >= MaxMailboxCount {
-			return nil, MailboxUnavailable
+			return nil, fmt.Errorf("%w: %+v", MailboxUnavailable, row)
 		}
 		quota, qerr := row.Quota.Int64()
 		used, uerr := row.Used.Int64()
 		if qerr != nil || quota < 0 || quota > MaxMailboxQuota<<20 || quota%(1<<20) != 0 || uerr != nil || used < 0 {
-			return nil, MailboxUnavailable
+			return nil, fmt.Errorf("%w: %+v", MailboxUnavailable, row)
 		}
 		for _, flag := range []json.Number{row.Login, row.Incoming, row.Outgoing, row.Held} {
 			if flag != "0" && flag != "1" {
-				return nil, MailboxUnavailable
+				return nil, fmt.Errorf("%w: %+v", MailboxUnavailable, row)
 			}
 		}
 		result[name] = MailboxLive{MailboxSettings{name, quota >> 20, row.Login == "1", row.Incoming == "1", row.Outgoing == "1", row.Held == "1"}, used}
@@ -103,10 +104,16 @@ func parseMailboxes(rows []mailboxRow, domains map[string]bool) (map[string]Mail
 func MailboxInventory(ctx context.Context, a account.Account, domains map[string]bool) (map[string]MailboxLive, error) {
 	var rows []mailboxRow
 	params := map[string]string{"get_restrictions": "1", "infinitylang": "0", "no_disk": "0", "no_validate": "0"}
-	if a.UAPI(ctx, "Email", "list_pops_with_disk", params, &rows) != nil {
+	err := a.UAPI(ctx, "Email", "list_pops_with_disk", params, &rows)
+	var boxes map[string]MailboxLive
+	if err == nil {
+		boxes, err = parseMailboxes(rows, domains)
+	}
+	if err != nil {
+		a.Unread("mailboxes", err)
 		return nil, MailboxUnavailable
 	}
-	return parseMailboxes(rows, domains)
+	return boxes, nil
 }
 
 func StageMailboxes(ctx context.Context, r storage.Repository, dir string, p plan.BackupPlan) error {

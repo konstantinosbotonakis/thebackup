@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os/exec"
 	"strings"
 	"time"
@@ -80,6 +81,15 @@ func (r answer) reason() string {
 	}
 	text = strings.Join(strings.Fields(text), " ")
 	return ": " + strings.ToValidUTF8(text[:min(len(text), 300)], "")
+}
+
+// Unread logs why cPanel did not show some settings. A backup of the whole
+// account goes on without them, and nobody would learn the reason. A hosting
+// plan without the feature is no fault.
+func (a Account) Unread(what string, err error) {
+	if !strings.Contains(err.Error(), "do not have the feature") {
+		log.Printf("%s: cannot read the %s: %v", a.Name, what, err)
+	}
 }
 
 // ask runs a program of cPanel for the account and reads its whole reply.

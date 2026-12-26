@@ -144,6 +144,10 @@ func StageDBUsers(ctx context.Context, r storage.Repository, dir string, item pl
 				return err
 			}
 			// A disabled database service must not prevent a full cpmove backup.
+			// Most servers have no PostgreSQL.
+			if e == plan.MySQLEngine {
+				r.Account.Unread("database users", err)
+			}
 			continue
 		}
 		users := indexUsers(live.Logins, item.Scope.Filter(e))

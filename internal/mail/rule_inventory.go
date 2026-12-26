@@ -85,7 +85,10 @@ func routingBoxes(ctx context.Context, a account.Account, domains map[string]boo
 		Suspended json.Number `json:"suspended_login"`
 		Incoming  json.Number `json:"suspended_incoming"`
 	}
-	if a.UAPI(ctx, "Email", "list_pops", map[string]string{"skip_main": "1", "no_validate": "0"}, &rows) != nil || rows == nil || len(rows) > MaxMailboxCount {
+	if err := a.UAPI(ctx, "Email", "list_pops", map[string]string{"skip_main": "1", "no_validate": "0"}, &rows); err != nil {
+		return nil, err
+	}
+	if rows == nil || len(rows) > MaxMailboxCount {
 		return nil, RouteUnavailable
 	}
 	boxes := map[string]bool{}
@@ -164,7 +167,7 @@ func mailboxFilterLists(ctx context.Context, a account.Account, v *RouteLive, sc
 			Data             []FilterRow
 		}
 		if err := a.Batch(ctx, questions, &results); err != nil {
-			unread(a, "mailbox filters", err)
+			a.Unread("mailbox filters", err)
 			return RouteUnavailable
 		}
 		if len(results) != len(batch) {
@@ -234,6 +237,7 @@ func RouteInventory(ctx context.Context, a account.Account, k plan.RouteKind, sc
 			return err
 		},
 	); err != nil {
+		a.Unread(string(k), err)
 		return v, RouteUnavailable
 	}
 	switch k {

@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"maps"
 	"net/http"
 	"os"
@@ -159,15 +158,6 @@ func (v *ForwardLive) collectBatch(domains []string, results []forwardResponse) 
 	return nil
 }
 
-// unread logs why cPanel did not show some settings. A backup of the whole
-// account goes on without them, and nobody would learn the reason. A hosting
-// plan without the feature is no fault.
-func unread(a account.Account, what string, err error) {
-	if !strings.Contains(err.Error(), "do not have the feature") {
-		log.Printf("%s: cannot read the %s: %v", a.Name, what, err)
-	}
-}
-
 func ForwardInventory(ctx context.Context, a account.Account) (ForwardLive, error) {
 	domains, err := dns.Domains(ctx, a)
 	if err != nil || len(domains) == 0 {
@@ -190,7 +180,7 @@ func forwardRules(ctx context.Context, a account.Account, domains map[string]boo
 		}
 		var results []forwardResponse
 		if err := a.Batch(ctx, questions, &results); err != nil {
-			unread(a, "forwarders", err)
+			a.Unread("forwarders", err)
 			return v, ForwardUnavailable
 		}
 		if err := v.collectBatch(batch, results); err != nil {

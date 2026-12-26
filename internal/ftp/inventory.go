@@ -204,10 +204,14 @@ func parseFTP(a account.Account, daemon *Server, rows []ftpRow) ([]Account, []*A
 func Inventory(ctx context.Context, a account.Account, only string) (Server, []Account, error) {
 	var daemon Server
 	var rows []ftpRow
-	if system.Together(
+	if err := system.Together(
 		func() error { return a.UAPI(ctx, "Ftp", "get_ftp_daemon_info", nil, &daemon) },
 		func() error { return a.UAPI(ctx, "Ftp", "list_ftp_with_disk", nil, &rows) },
-	) != nil || daemon.Enabled != 1 || (daemon.Name != "pure-ftpd" && daemon.Name != "proftpd") ||
+	); err != nil {
+		a.Unread("FTP logins", err)
+		return daemon, nil, Unavailable
+	}
+	if daemon.Enabled != 1 || (daemon.Name != "pure-ftpd" && daemon.Name != "proftpd") ||
 		daemon.Supports.Quota == nil || (*daemon.Supports.Quota != 0 && *daemon.Supports.Quota != 1) || rows == nil || len(rows) > 4096 {
 		return daemon, nil, Unavailable
 	}

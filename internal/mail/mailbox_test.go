@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -32,7 +33,7 @@ func TestMailboxInventory(t *testing.T) {
 	} {
 		bad := row
 		edit(&bad)
-		if _, err = parseMailboxes([]mailboxRow{bad}, domains); err != MailboxUnavailable {
+		if _, err = parseMailboxes([]mailboxRow{bad}, domains); !errors.Is(err, MailboxUnavailable) {
 			t.Fatal("accepted inconsistent inventory", bad)
 		}
 	}
