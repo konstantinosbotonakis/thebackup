@@ -147,7 +147,7 @@ async function addLocation({ copy = false, find = false, current } = {}) {
     folder: field("thebackup"),
     endpoint: field(saved?.host),
     bucket: field(savedBucket),
-    region: field("us-east-1"),
+    region: field(current?.Region || "us-east-1"),
     prefix: field(savedFolder.join("/")),
     access: field(),
     secret: field("", "password"),

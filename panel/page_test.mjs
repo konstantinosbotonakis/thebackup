@@ -535,6 +535,19 @@ both("customers read how long replaced files are kept", async (lang) => {
     assert.match(await say(p, key), /\b30\b/);
 });
 
+both("new keys for a bucket keep its region", async (lang) => {
+  const bucket = { Name: "bucket", Type: "s3", Region: "eu-central-1", Address: "s3:https://s3.example.test/shop" };
+  const p = await start(lang, service(undefined, {}, { saveLocation: () => ({}) }));
+  await p.run(`addLocation({ current: ${JSON.stringify(bucket)} })`);
+  const [access, secret] = p.document.querySelectorAll("#dialog input");
+  access.value = "key";
+  secret.value = "secret";
+  await press(p, "connect");
+  const sent = p.requests.find((r) => r.Action === "saveLocation").Location;
+  assert.equal(sent.AccessKey + "/" + sent.SecretKey + "/" + sent.Bucket, "key/secret/shop");
+  assert.equal(sent.Region, "eu-central-1");
+});
+
 test("settings are saved with the version that the form started from", async () => {
   let version = "a";
   const answer = service(undefined, {}, { policy: (r) => (r.Version === version ? {} : plain("changed", 409)) });

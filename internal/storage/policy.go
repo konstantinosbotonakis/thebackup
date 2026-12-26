@@ -60,6 +60,7 @@ type Profile struct {
 	Limits           Limits
 	Accounts, Groups int
 	Address          string `json:",omitempty"`
+	Region           string `json:",omitempty"`
 	Base             string `json:"-"`
 }
 

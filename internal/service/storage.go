@@ -124,6 +124,13 @@ func (s *Service) showStorage(context.Context, *call, noInput) (Result, error) {
 	}
 	view := s.storageView(book)
 	measureLocal(&view)
+	// New keys for a bucket start from its region. A file that cannot be read
+	// is reported by the work that needs its keys.
+	if keys, err := storage.Credentials(system.ConfigDir); err == nil {
+		for i := range view.Profiles {
+			view.Profiles[i].Region = keys[view.Profiles[i].Name].Region
+		}
+	}
 	return Result{Storage: &view}, nil
 }
 

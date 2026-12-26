@@ -135,3 +135,11 @@ ctl root "$(printf '{"Action":"removeLocation","Destination":"disk","Approval":"
 test -d /srv/second/disk
 if grep -q disk /etc/thebackup/destinations;then exit 1;fi
 echo 'PASS: local folders checked for ownership, unused location forgotten with its files kept'
+# The page fills in the region of a bucket when its keys are replaced, and
+# never gets the keys.
+perl -MJSON::PP -0777 -i -pe 'my $d=decode_json($_);$d->{bucket}="s3:https://s3.example.test/shop";$_=encode_json($d)' /etc/thebackup/destinations
+(umask 077;echo '{"bucket":{"AccessKey":"access-1","SecretKey":"secret-1","Region":"eu-central-1"}}' >/etc/thebackup/storage-credentials)
+seen=$(ctl root '{"Action":"storage"}')
+test "$(printf %s "$seen"|field '(grep {$_->{Name} eq "bucket"} @{$d->{Storage}{Profiles}})[0]->{Region}')" = eu-central-1
+if printf %s "$seen"|grep -q 'access-1\|secret-1';then exit 1;fi
+echo 'PASS: the region of a bucket is shown and its keys are not'
