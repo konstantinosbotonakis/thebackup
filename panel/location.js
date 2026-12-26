@@ -221,10 +221,9 @@ async function addLocation({ copy = false, find = false, current } = {}) {
         fields: [
           label(t("access_key"), box.access),
           label(t("secret_key"), box.secret, t("both_keys_are_stored_on_this")),
+          ...(current ? [label(t("region"), box.region)] : []),
         ],
-        more: current
-          ? [label(t("region"), box.region)]
-          : [label(t("folder_in_the_bucket_optional"), box.prefix), nameField],
+        ...(!current && { more: [label(t("folder_in_the_bucket_optional"), box.prefix), nameField] }),
       },
     ],
     local: () => [
