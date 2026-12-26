@@ -145,6 +145,11 @@ func (v RouteLive) CompareRouting(idx RouteIndex, undo bool) RouteReview {
 		}
 		if row.Issue == "" && (!undo || idx.Kind == plan.DefaultAddresses) {
 			v.effects(&row, owned, idx.Kind)
+			if undo {
+				// The account had this default until the restore, also if it leads
+				// to a missing mailbox. One refusal would stop the whole undo.
+				row.Issue = ""
+			}
 		}
 		out.Rows = append(out.Rows, row)
 	}
