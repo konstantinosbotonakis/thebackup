@@ -36,18 +36,19 @@ async function sslReview(point) {
   );
 }
 
+const sslExpired = (cert) => Date.parse(cert.NotAfter) < Date.now();
+const sslEnd = (cert) =>
+  sslExpired(cert)
+    ? t("expired_2", { date: when(cert.NotAfter) })
+    : t("expires", { date: when(cert.NotAfter) });
+
 function sslSummary(label, cert) {
   if (!cert) return div("ssl-info", el("small", "", label), el("strong", "", t("no_installed_certificate")));
-  const expired = Date.parse(cert.NotAfter) < Date.now();
   return div(
     "ssl-info",
     el("small", "", label),
     el("strong", "", cert.Issuer || t("issuer_not_named")),
-    el(
-      "small",
-      expired ? "bad" : "",
-      expired ? t("expired_2", { date: when(cert.NotAfter) }) : t("expires", { date: when(cert.NotAfter) }),
-    ),
+    el("small", sslExpired(cert) ? "bad" : "", sslEnd(cert)),
     el("code", "", t("sha_256") + " · " + cert.Fingerprint.slice(0, 12) + "…"),
     el(
       "details",
@@ -96,6 +97,8 @@ function sslChoices(point, v, multiple) {
       t("certificate", { short }) +
         " · " +
         (cert.Issuer || t("unknown_issuer")) +
+        " · " +
+        sslEnd(cert) +
         " · " +
         (said(cert.Issue) || t("eligible")),
     );

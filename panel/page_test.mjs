@@ -1482,3 +1482,15 @@ test("a mailbox search that works again takes the old error away", async () => {
   assert.equal(problems(), 0);
   assert.match(text(p, "#body .mailbox-search"), /1–50 of 120/);
 });
+
+both("a certificate is read out with the date that it is chosen by", async (lang) => {
+  const cert = (c, NotAfter) => ({ Issuer: "R11", Fingerprint: id(c), NotBefore: hours(9), NotAfter, Names: [], Issue: "" });
+  const [later, over] = [hours(-900), hours(1)];
+  const SSL = { Target: "cedarstore.example", Names: [], Options: [cert("b", later), cert("c", over)] };
+  const p = await start(lang, service(undefined, {}, { sslSites: () => ({ SSLSites: [SSL.Target] }), sslReview: () => ({ SSL }) }));
+  await p.run('load("cedarstore", "history")');
+  await p.run("sslReview(state.Points[0])");
+  const said = p.document.querySelectorAll(".ssl-list input").map((n) => n.ariaLabel);
+  assert.ok(said[0].includes(await p.run(`t("expires", { date: when("${later}") })`)));
+  assert.ok(said[1].includes(await p.run(`t("expired_2", { date: when("${over}") })`)));
+});
