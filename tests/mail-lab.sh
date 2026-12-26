@@ -49,6 +49,22 @@ else
 fi
 save other@example.test INBOX sibling
 doveadm backup -u "$shop" -p mailbox_list_layout=fs mdbox:/home/alice/mail/example.test/removed
+# On cPanel, Dovecot remembers for an hour that an address does not exist. It
+# does not do that for the password file used here.
+mv /usr/bin/doveadm /usr/bin/doveadm.real
+cat >/usr/bin/doveadm <<'SCRIPT'
+#!/bin/sh
+for last;do :;done
+case " $* " in
+ *' auth cache flush '*) rm -f "/lab/unknown-$last";;
+ *) for word;do if test -e "/lab/unknown-$word";then echo "$word doesn't exist" >&2;exit 67;fi;done;;
+esac
+/usr/bin/doveadm.real "$@"
+code=$?
+case " $* " in *' user '*) if test $code = 67;then touch "/lab/unknown-$last";fi;;esac
+exit $code
+SCRIPT
+chmod 755 /usr/bin/doveadm
 cp /tests/whm-mailboxes.pl /usr/local/cpanel/bin/whmapi1
 cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
 #!/bin/bash

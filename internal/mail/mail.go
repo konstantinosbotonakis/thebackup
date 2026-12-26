@@ -112,14 +112,14 @@ func Mailboxes(ctx context.Context, r storage.Repository, id string) ([]string, 
 func Targets(ctx context.Context, a account.Account) ([]string, error) {
 	var entries []struct {
 		Email     string
-		Suspended json.Number `json:"suspended_login"`
+		Suspended signIn `json:"suspended_login"`
 	}
 	if err := a.UAPI(ctx, "Email", "list_pops", map[string]string{"skip_main": "1", "no_validate": "1"}, &entries); err != nil {
 		return nil, err
 	}
 	var targets []string
 	for _, entry := range entries {
-		if entry.Suspended.String() == "0" && ValidMailbox(entry.Email) {
+		if entry.Suspended == "0" && ValidMailbox(entry.Email) {
 			targets = append(targets, entry.Email)
 		}
 	}

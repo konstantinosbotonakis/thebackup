@@ -112,6 +112,14 @@ if ($fn eq 'add_pop') {
 open my $out,'>',$path or die;
 print $out @lines;
 close $out or die;
-system('/usr/bin/doveadm','reload')==0 or die;
-select undef,undef,undef,0.3;
+# The real one does not reload Dovecot for a new mailbox, but needs it at once.
+# The password file of this lab is read again after up to a second.
+if($fn eq 'add_pop'){
+ my $known="user $p->{email}\@example.test >/dev/null 2>&1";
+ for(1..30){last unless system("/usr/bin/doveadm.real $known");select undef,undef,undef,0.1}
+ die if system("/usr/bin/doveadm $known");
+}else{
+ system('/usr/bin/doveadm','reload')==0 or die;
+ select undef,undef,undef,0.3;
+}
 reply(undef,-e '/lab/lost-ack'?0:1);

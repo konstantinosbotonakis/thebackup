@@ -131,10 +131,15 @@ func CheckMailboxUser(ctx context.Context, a account.Account, address string, mi
 	err := cmd.Run()
 	if missing {
 		var status *exec.ExitError
-		if errors.As(err, &status) && status.ExitCode() == 67 && ctx.Err() == nil {
-			return nil
+		if !errors.As(err, &status) || status.ExitCode() != 67 || ctx.Err() != nil {
+			return MailboxChanged
 		}
-		return MailboxChanged
+		// Dovecot remembers this answer, on cPanel for an hour. A mailbox that is
+		// created now would stay unreachable, so let it forget the address.
+		if Command(ctx, Doveadm, "auth", "cache", "flush", address).Run() != nil {
+			return MailboxUnavailable
+		}
+		return nil
 	}
 	var fields []struct{ Field, Value string }
 	if err != nil || json.Unmarshal(data.Bytes(), &fields) != nil {
