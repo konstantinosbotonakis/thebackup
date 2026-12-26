@@ -10,6 +10,8 @@ const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 function reveal(field) {
   for (let part = field.closest("details"); part; part = part.parentElement.closest("details"))
     part.open = true;
+  // The bar with the save button covers the lower edge.
+  field.scrollIntoView({ block: "center" });
   return field;
 }
 
