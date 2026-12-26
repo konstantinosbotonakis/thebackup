@@ -134,3 +134,23 @@ func TestDiskSpaceOnlyForThePage(t *testing.T) {
 		t.Fatal("the page shows no free space")
 	}
 }
+
+// Nobody would notice that accounts created later stay without backups.
+func TestPlaceOfNewAccountsStays(t *testing.T) {
+	policy := storage.Policy{Name: "nas", Mode: storage.Active}
+	child := storage.Policy{Name: "nightly", Root: "nas", Mode: storage.Active}
+	book := storage.Book{Rules: map[string]storage.Rule{"nightly": {Policy: child}}, Profiles: map[string]storage.Profile{
+		"nas":     {Policy: policy, Base: "/srv/nas", Type: "local", Version: "seen"},
+		"nightly": {Policy: child, Base: "/srv/other/thebackup-nightly", Type: "local", Version: "seen"},
+	}}
+	s := &Service{}
+	s.newAccounts.rule = &backupStart{Destination: "nightly"}
+	if err := s.removeProfile(book, child, profileChange{Approval: "seen"}); err != newAccountsHere {
+		t.Error("the subfolder went away", err)
+	}
+	delete(book.Profiles, "nightly")
+	s.newAccounts.rule = &backupStart{Destination: "nas"}
+	if err := s.removeLocation(book, locationName{"nas", "seen"}); err != newAccountsHere {
+		t.Error("the location went away", err)
+	}
+}

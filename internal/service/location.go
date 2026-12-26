@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"net/http"
 	"path/filepath"
 	"time"
 
@@ -40,6 +41,15 @@ func (s *Service) addLocation(ctx context.Context, _ *call, in locationInput) (R
 }
 
 type locationName struct{ Destination, Approval string }
+
+var newAccountsHere = refuse.New(http.StatusConflict, "Accounts created later get their backups in this storage place. Change that under Accounts → Choose accounts first.")
+
+// startsIn tells whether the rule for new accounts uses this storage place.
+func (n *newAccountStore) startsIn(name string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.rule != nil && n.rule.Destination == name
+}
 
 func (s *Service) forgetLocation(_ context.Context, _ *call, in locationName) (Result, error) {
 	book, done, err := lockedBook()
@@ -127,6 +137,9 @@ func (s *Service) removeLocation(book storage.Book, q locationName) error {
 		if entry.Name == p.Name && (entry.Accounts != 0 || entry.Groups != 0) || entry.Root == p.Name {
 			return storage.InUse
 		}
+	}
+	if s.newAccounts.startsIn(p.Name) {
+		return newAccountsHere
 	}
 	if p.LockDays != 0 {
 		return storage.LockReview

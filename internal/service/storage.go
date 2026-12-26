@@ -171,6 +171,9 @@ func (s *Service) removeProfile(book storage.Book, p storage.Policy, in profileC
 			return storage.InUse
 		}
 	}
+	if s.newAccounts.startsIn(p.Name) {
+		return newAccountsHere
+	}
 	delete(book.Rules, p.Name)
 	return nil
 }
