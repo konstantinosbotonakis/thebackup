@@ -1239,8 +1239,9 @@ both("a full or read-only storage place does not look ready", async (lang) => {
 test("new keys for S3 show the region that they are tried with", async () => {
   const p = await start("en", service(undefined, {}, { saveLocation: () => ({}) }));
   await p.run('load("cedarstore", "storage")');
-  for (const [host, region] of [["s3.eu-central-1.amazonaws.com", "eu-central-1"], ["storage.example.test", "us-east-1"]]) {
-    await p.run(`addLocation({ current: { Name: "bucket", Type: "s3", Address: "s3:https://${host}/shop" } })`);
+  for (const region of ["eu-central-1", "us-east-1"]) {
+    const Region = region === "us-east-1" ? "" : region;
+    await p.run(`addLocation({ current: { Name: "bucket", Type: "s3", Region: "${Region}", Address: "s3:https://s3.example.test/shop" } })`);
     const field = p.document.querySelector("#body").querySelectorAll("label").find((n) => n.textContent === "Region").querySelector("input");
     assert.equal(field.value, region);
     assert.equal(field.closest("details"), null);

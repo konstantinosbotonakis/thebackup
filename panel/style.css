@@ -2014,6 +2014,14 @@ dialog select {
   gap: 8px;
   flex-wrap: wrap;
 }
+/* A long text stays beside its box, also on a phone. */
+.group-status label:has(> input),
+.plan-editor .settings > label:has(> input[type="checkbox"]) {
+  flex-wrap: nowrap;
+}
+.group-status input {
+  flex: none;
+}
 .group-status select {
   max-width: 100%;
 }
