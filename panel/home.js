@@ -224,7 +224,9 @@ function safety() {
   const info = state.Protection || {},
     copies = info.Copies || [],
     last = active.Full || active.Latest,
-    job = working(),
+    live = working(),
+    // Programs that run after a job do not count here.
+    job = live && inProgress(live) ? live : state.Jobs?.find(inProgress),
     admin = isAdmin();
   const backup = ["backup", "scheduled"].includes(job?.Action),
     copying = job && (job.Action === "sync" || (backup && job.Stage === "replicate"));

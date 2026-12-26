@@ -802,3 +802,13 @@ test("a late answer closes only the window that asked", async () => {
   assert.equal(p.document.querySelector("#dialog").open, true);
   assert.equal(text(p, "#modalTitle"), await say(p, "recovery_point_details"));
 });
+
+both("a finished backup does not wait while a program runs after it", async (lang) => {
+  const Hooks = [{ Name: "notify", When: "after", Status: "Running" }];
+  const p = await start(lang, service(undefined, { Jobs: [job({ State: "Completed", Finished: hours(0), Hooks })] }));
+  await p.run('load("cedarstore", "activity")');
+  assert.equal(text(p, ".band h1"), await say(p, "done_backup"));
+  assert.ok(text(p, ".band").includes(await say(p, "running_after_hooks")));
+  await p.run('load("cedarstore", "history")');
+  assert.ok(!text(p).includes(await say(p, "a_backup_is_waiting")));
+});

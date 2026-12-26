@@ -281,6 +281,9 @@ function jobSteps(j) {
   );
 }
 function liveBand(j) {
+  // The job is over, but your own programs still run.
+  if (!inProgress(j))
+    return band(storyTitle(j), t("running_after_hooks"), "", div("band-pulse"), ...jobProgress(j));
   const running = j.State === "Running";
   return band(
     running && isBackup(j)
