@@ -62,6 +62,23 @@ func (s State) RetentionNotes(now time.Time) map[string]plan.Annotation {
 	return notes
 }
 
+// place is where the days of a job are counted: in the time zone of its first
+// schedule. Without a schedule it is UTC.
+func (s State) place(p plan.BackupPlan) *time.Location {
+	c := s.Calendar
+	if p.ID != "" {
+		c = plan.Calendar{}
+		if len(p.Times) > 0 {
+			c = p.Times[0].Calendar
+		}
+	}
+	loc, err := c.Location()
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}
+
 func Retain(ctx context.Context, r storage.Repository, s State) ([]storage.Point, error) {
 	plan, _ := s.Plan("")
 	return RetainPlan(ctx, r, s, plan)
@@ -122,7 +139,7 @@ func RetainRun(ctx context.Context, r storage.Repository, s State, p plan.Backup
 			}
 		}
 	}
-	ids := storage.Expired(p.Retention, owned, notes)
+	ids := storage.Expired(p.Retention, s.place(p), owned, notes)
 	if len(ids) == 0 {
 		return pts, nil
 	}

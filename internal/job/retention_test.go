@@ -40,3 +40,20 @@ func TestExpiryAfterWrongClock(t *testing.T) {
 		t.Fatalf("the backup that just finished was deleted, %d older ones stayed", len(points))
 	}
 }
+
+func TestDaysBelongToTheSchedule(t *testing.T) {
+	athens, berlin := plan.Calendar{Zone: "Europe/Athens"}, plan.Calendar{Zone: "Europe/Berlin"}
+	s := State{Calendar: athens}
+	for want, p := range map[string]plan.BackupPlan{
+		"Europe/Athens": {},
+		"Europe/Berlin": {ID: system.Token(), Times: []plan.Trigger{{At: "02:30", Calendar: berlin}, {At: "14:30", Calendar: athens}}},
+		"UTC":           {ID: system.Token()},
+	} {
+		if got := s.place(p).String(); got != want {
+			t.Errorf("%s instead of %s", got, want)
+		}
+	}
+	if got := (State{Calendar: plan.Calendar{Zone: "Mars/Base"}}).place(plan.BackupPlan{}); got != time.UTC {
+		t.Error("unknown zone", got)
+	}
+}

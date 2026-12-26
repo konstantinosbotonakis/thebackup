@@ -1021,7 +1021,7 @@
   "just_now": "just now",
   "keep_alerts_in_whm_saving_clears": "Keep alerts in WHM. Saving clears the delivery address.",
   "keep_any_of_these_forever": "These are already deleted. Do you want to keep any of them forever?",
-  "keep_at_least_two_recent_backups": "Keep at least two recent backups. The daily, weekly and monthly counts each keep the newest backup of that period, in UTC.",
+  "keep_at_least_two_recent_backups": "Keep at least two recent backups. The daily, weekly and monthly counts each keep the newest backup of that period, in the time zone of the schedule.",
   "keep_at_least_two_recent_backups_2": "Keep at least two recent backups or set every value to zero.",
   "keep_backups": "Keep",
   "keep_current": "Keep current",

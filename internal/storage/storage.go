@@ -117,7 +117,10 @@ func FindPoint(points []Point, id string) (Point, bool) {
 	return Point{}, false
 }
 
-func Expired(p plan.Retention, points []Point, notes map[string]plan.Annotation) []string {
+// Expired names the backups that no rule keeps. Days, weeks and months are those
+// of the place where the schedule runs. Two backups on two days there can fall on
+// one day in UTC when the clocks change.
+func Expired(p plan.Retention, place *time.Location, points []Point, notes map[string]plan.Annotation) []string {
 	if p.Last < 2 || !p.Valid() {
 		return nil
 	}
@@ -135,7 +138,7 @@ func Expired(p plan.Retention, points []Point, notes map[string]plan.Annotation)
 		if pt.Time.IsZero() || !system.Digest.MatchString(pt.ID) || i > 0 && pt.Time.After(points[i-1].Time) {
 			return nil
 		}
-		t := pt.Time.UTC()
+		t := pt.Time.In(place)
 		y, week := t.ISOWeek()
 		protect := i < p.Last || notes[pt.ID].Pinned
 		if keep("d"+t.Format(time.DateOnly), d) {

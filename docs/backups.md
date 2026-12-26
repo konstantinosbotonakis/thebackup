@@ -104,7 +104,7 @@ Update the recovery vault after making changes. A vault import restores the libr
 
 In WHM, open a day in **Backups**, choose **Protect or add a note** and select **Protect this recovery point from automatic expiry**. Choose **Until I remove protection** or **For a number of days**. A timed protection lasts 1 to 36,500 days from the moment the server saves it. WHM displays the deadline in your browser’s time zone. Use **Keep until** when editing a note without restarting the clock.
 
-Once protection ends, the next retention check applies the job’s usual rules. The deadline itself never deletes a backup. This setting protects against TheBackup’s automatic rotation. S3 Object Lock provides a separate storage guarantee and keeps its own deadline. A recovery vault preserves each protection deadline, including when rebuilding from a secondary copy.
+Once protection ends, the next retention check applies the job’s usual rules. Days, weeks and months count in the time zone of the job’s first schedule, or in UTC when it has none. The deadline itself never deletes a backup. This setting protects against TheBackup’s automatic rotation. S3 Object Lock provides a separate storage guarantee and keeps its own deadline. A recovery vault preserves each protection deadline, including when rebuilding from a secondary copy.
 
 ## Backup formats and downloads
 
