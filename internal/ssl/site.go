@@ -1,6 +1,7 @@
 package ssl
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -182,7 +183,11 @@ func (site Site) withInstalled(installed []installedSSL) (Site, error) {
 			if !site.owned[n] {
 				return Site{}, Unavailable
 			}
-			site.Required = append(site.Required, n)
+			// The homemade certificate of cPanel names every service as well.
+			// Nobody trusts it, so losing those names loses nothing.
+			if !bytes.Equal(leaf.RawIssuer, leaf.RawSubject) {
+				site.Required = append(site.Required, n)
+			}
 		}
 		site.Required = plan.Normalized(site.Required)
 	}

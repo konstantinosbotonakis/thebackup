@@ -224,7 +224,8 @@ waitjob Failed
 rm /tmp/reject
 served example.test old
 # A homemade certificate with the rights of an authority, as openssl makes it.
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 5 -keyout homemade.key -out homemade.crt -subj /CN=example.test -addext 'subjectAltName=DNS:example.test,DNS:www.example.test' 2>/dev/null
+# The one of cPanel also names the services, which the saved one does not cover.
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 5 -keyout homemade.key -out homemade.crt -subj /CN=example.test -addext 'subjectAltName=DNS:example.test,DNS:www.example.test,DNS:cpanel.example.test' 2>/dev/null
 openssl x509 -in homemade.crt -noout -text | grep -q CA:TRUE
 cp homemade.crt live.crt;cp homemade.crt live.chain;cp homemade.key live.key
 /lab/restart-web

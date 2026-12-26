@@ -133,14 +133,17 @@ func TestSSLSelfSignedCurrentCertificate(t *testing.T) {
 	now := time.Now()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	testkit.Must(t, err)
-	cert := &x509.Certificate{SerialNumber: big.NewInt(7), DNSNames: []string{"shop.test", "gone.test"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), IsCA: true, BasicConstraintsValid: true}
+	cert := &x509.Certificate{SerialNumber: big.NewInt(7), DNSNames: []string{"shop.test", "gone.test", "cpanel.shop.test"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), IsCA: true, BasicConstraintsValid: true}
 	der, err := x509.CreateCertificate(rand.Reader, cert, cert, &key.PublicKey, key)
 	testkit.Must(t, err)
 	own := installedSSL{Servername: "SHOP.test", IP: "127.0.0.1", FQDNs: []string{"shop.test", "www.shop.test"}, PEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))}
 	other := installedSSL{Servername: "other.test", FQDNs: []string{"other.test"}, PEM: "unreadable"}
-	site, err := testSite().withInstalled([]installedSSL{other, own})
+	own.FQDNs = append(own.FQDNs, "cpanel.shop.test")
+	base := testSite()
+	base.owned["cpanel.shop.test"] = true
+	site, err := base.withInstalled([]installedSSL{other, own})
 	testkit.Must(t, err)
-	if site.Current == nil || site.Current.Fingerprint != ID(der) || !slices.Equal(site.Current.Names, []string{"shop.test"}) || !slices.Equal(site.Required, []string{"shop.test", "www.shop.test"}) {
+	if site.Current == nil || site.Current.Fingerprint != ID(der) || !slices.Equal(site.Current.Names, []string{"cpanel.shop.test", "shop.test"}) || !slices.Equal(site.Required, []string{"shop.test", "www.shop.test"}) {
 		t.Fatal(site.Current)
 	}
 	leaf, err := x509.ParseCertificate(der)
