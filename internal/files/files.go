@@ -236,7 +236,7 @@ func PreviewFiles(root int, src io.Reader, n storage.Node) (Plan, error) {
 			case h.Typeflag == tar.TypeDir:
 				if before.Hash == "" {
 					item.Action = "mkdir"
-					item.After.Mode = uint32(h.Mode)&0755 | 0700
+					item.After.Mode = folderMode(uint32(h.Mode))
 				} else if before.Hash == "directory" {
 					return nil
 				}
@@ -264,8 +264,35 @@ func PreviewFiles(root int, src io.Reader, n storage.Node) (Plan, error) {
 		plan.Items = append(plan.Items, item)
 		return nil
 	})
-	return plan, err
+	if err != nil {
+		return plan, err
+	}
+	return plan, addParents(root, &plan)
 }
+
+// addParents lists the missing folders above the selection. The restore needs
+// them too, and the review has to say so. They stay private here, because only
+// the service can look up the rights they had in the backup.
+func addParents(root int, plan *Plan) error {
+	selected, below := strings.CutPrefix(plan.Source.Path, "/homedir/")
+	if !below || !slices.ContainsFunc(plan.Items, func(item Change) bool { return item.Action == "create" || item.Action == "mkdir" }) {
+		return nil
+	}
+	for p := path.Dir(selected); p != "."; p = path.Dir(p) {
+		live, err := stamp(root, p)
+		if err != nil {
+			return err
+		}
+		if live.Hash != "" {
+			return nil
+		}
+		plan.Items = slices.Insert(plan.Items, 0, Change{Path: p, Action: "mkdir", After: fileStamp{Mode: 0700}})
+	}
+	return nil
+}
+
+// folderMode keeps the rights of a saved folder, without writing for others.
+func folderMode(saved uint32) uint32 { return saved&0755 | 0700 }
 
 func stageFile(root int, item Change, src io.Reader) error {
 	parent, err := DirectoryFD(root, path.Dir(item.Path), true)

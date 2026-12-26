@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -131,6 +132,16 @@ func PrepareFiles(ctx context.Context, r storage.Repository, j *job.Job, node st
 	var p Plan
 	if err = system.ReadJSON(&out, &p); err != nil || p.Source.Path != "/"+j.Path {
 		return refuse.Invalid
+	}
+	for i, item := range p.Items {
+		if item.Action != "mkdir" || !strings.HasPrefix(j.Path, "homedir/"+item.Path+"/") {
+			continue
+		}
+		saved, err := r.Entry(ctx, j.Point, "homedir/"+item.Path)
+		if err != nil {
+			return err
+		}
+		p.Items[i].After.Mode = folderMode(saved.Mode)
 	}
 	totals := p.Review().Totals
 	j.Totals = &totals

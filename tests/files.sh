@@ -35,6 +35,10 @@ echo break >"$dest/../odd/$(printf 'line\nbreak')"
 echo slash >"$dest/../odd/back\\slash"
 echo bytes >"$dest/../odd/$(printf '\341\361')"
 echo old >"$dest/../transaction/z/b"
+mkdir -p "$dest/../gone/private/deep"
+echo picture >"$dest/../gone/private/deep/logo.png"
+chmod 755 "$dest/../gone" "$dest/../gone/private/deep"
+chmod 711 "$dest/../gone/private"
 SCRIPT
 chmod 755 /usr/local/cpanel/scripts/pkgacct
 thebackup enrol alice /tmp/repo-alice --reseller
@@ -163,6 +167,16 @@ test "$(stat -c %U "$odd")" = alice
 ctl alice "$(request undoFiles "$(value ID)")" >/dev/null
 waitjob Completed
 test "$(cat "$odd")" = live
+# A file whose folders are gone brings them back with the rights they had, or a
+# website could not show it.
+ctl alice "$(request previewFiles "$point" homedir/gone/private/deep/logo.png)" >/dev/null
+waitjob Completed
+[[ $(ctl alice "$(request fileReview "$(value ID)")") = *'"Create":1'*'"Folders":3'* ]]
+ctl alice "$(request applyFiles "$(value ID)")" >/dev/null
+waitjob Completed
+test "$(cat /home/alice/gone/private/deep/logo.png)" = picture
+test "$(cd /home/alice;stat -c '%U:%a' gone gone/private gone/private/deep|xargs)" = 'alice:755 alice:711 alice:755'
+echo 'PASS: missing folders above a restored file come back with their saved rights'
 denied alice "$(request copy "$point" 'homedir/odd/../../mysql')"
 denied alice "$(request copy "$point" 'homedir/odd\u0000')"
 ctl alice "$(request copy "$point" 'homedir/odd/\ufffd\ufffd')" >/dev/null

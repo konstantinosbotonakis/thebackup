@@ -6,7 +6,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -98,6 +100,39 @@ func TestRestoreOriginalAndUndo(t *testing.T) {
 			assertContent(t, folder+"/site/sub/file", "created")
 			assertContent(t, "site/live-only", "untouched")
 		})
+	}
+}
+
+// The service creates everything for its own eyes only. A website could not
+// show a picture in a folder like that.
+func TestRestoreFileWithoutItsFolder(t *testing.T) {
+	home := restoreHome(t)
+	testkit.Must(t, os.Mkdir("public", 0750))
+	defer syscall.Umask(syscall.Umask(0077))
+	n := storage.Node{Path: "/homedir/public/img/2025/logo.png", Type: "file", Size: 4, Mode: 0644, Modified: time.Unix(1600000000, 0)}
+	plan, err := files.PreviewFiles(home, strings.NewReader("logo"), n)
+	testkit.Must(t, err)
+	var folders []string
+	for i := range plan.Items {
+		if item := &plan.Items[i]; item.Action == "mkdir" {
+			folders = append(folders, item.Path)
+			item.After.Mode = 0755 // The service looks this up in the backup.
+		}
+	}
+	if !slices.Equal(folders, []string{"public/img", "public/img/2025"}) || len(plan.Items) != 3 {
+		t.Fatal("the review does not name the missing folders", plan.Items)
+	}
+	folder := files.UndoPrefix + system.Token()
+	testkit.Must(t, files.ApplyFiles(home, folder, plan, strings.NewReader("logo"), false, false))
+	assertContent(t, "public/img/2025/logo.png", "logo")
+	for name, want := range map[string]os.FileMode{"public": 0750, "public/img": 0755, "public/img/2025": 0755} {
+		if info, err := os.Stat(name); err != nil || info.Mode().Perm() != want {
+			t.Fatal("wrong rights", name, info.Mode(), err)
+		}
+	}
+	testkit.Must(t, files.ApplyFiles(home, folder, plan, nil, false, true))
+	if _, err := os.Stat("public/img/2025/logo.png"); !os.IsNotExist(err) {
+		t.Fatal("undo left the file")
 	}
 }
 
