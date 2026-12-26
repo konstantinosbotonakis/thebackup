@@ -200,6 +200,11 @@ func allowedShells(live Table, login string) map[string]bool {
 		allowed[defaultShell] = true
 	}
 	allowed[login] = true
+	// Nothing holds back somebody who may use an ordinary shell, so a job
+	// without a setting of its own is no way out.
+	if slices.Contains([]string{"/bin/bash", "/usr/bin/bash", "/bin/sh", "/usr/bin/sh"}, login) {
+		allowed[defaultShell] = true
+	}
 	for _, shell := range jails {
 		allowed[shell] = true
 	}

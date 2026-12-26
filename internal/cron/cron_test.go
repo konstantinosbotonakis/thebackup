@@ -126,6 +126,8 @@ func TestCronKeepsShell(t *testing.T) {
 		{"", "SHELL=/bin/bash\n" + task, "/usr/local/cpanel/bin/noshell", false},
 		{"", "# note\n" + task, "/usr/local/cpanel/bin/noshell", true},
 		{"SHELL=/bin/bash\n" + task, "SHELL='/bin/bash'\n0 6 * * * /bin/true\n", "", true},
+		{"SHELL=/bin/bash\n" + task, task, "/bin/bash", true},
+		{"SHELL=/bin/bash\n" + task, task, "/sbin/nologin", false},
 	} {
 		if got := KeepsShell(Table{true, tc.live}, Table{true, tc.saved}, tc.login); got != tc.want {
 			t.Errorf("%q -> %q (%s): %v", tc.live, tc.saved, tc.login, got)
@@ -164,7 +166,7 @@ func TestCronMergeKeepsShell(t *testing.T) {
 		t.Fatalf("%q", merged.Text)
 	}
 	// Without a jail nothing changes, and a table that already has such jobs keeps them.
-	for _, tc := range []struct{ live, login string }{{jail + "0 5 * * * /bin/true\n", "/bin/sh"}, {"0 1 * * * /bin/true\n" + jail, jailshell}, {"", jailshell}} {
+	for _, tc := range []struct{ live, login string }{{jail + "0 5 * * * /bin/true\n", "/bin/sh"}, {"SHELL=/bin/bash\n0 5 * * * /bin/true\n", "/bin/bash"}, {"0 1 * * * /bin/true\n" + jail, jailshell}, {"", jailshell}} {
 		v, err := CompareCron("tenant", "point", 20, Table{true, tc.live}, Table{true, "0 6 * * * /bin/echo old\n"})
 		testkit.Must(t, err)
 		v.Restrict(tc.login)
