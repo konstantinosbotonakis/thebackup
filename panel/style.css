@@ -65,7 +65,8 @@ footer {
 }
 .bar {
   min-height: 60px;
-  gap: 26px;
+  flex-wrap: wrap;
+  gap: 6px 26px;
 }
 .brand {
   font-size: 18px;
@@ -760,6 +761,23 @@ code {
   overflow-wrap: anywhere;
   white-space: normal;
 }
+/* The Greek menu, the security button and a long account name need this much. */
+@media (max-width: 980px) {
+  .bar {
+    padding-top: 10px;
+  }
+  .brand {
+    margin-right: auto;
+  }
+  nav {
+    order: 3;
+    width: 100%;
+    margin: 0;
+  }
+  nav button {
+    min-height: 44px;
+  }
+}
 @media (max-width: 680px) {
   .wrap {
     width: 92%;
@@ -774,22 +792,11 @@ code {
     gap: 5px;
     flex-wrap: wrap;
   }
-  .bar {
-    flex-wrap: wrap;
-    padding-top: 10px;
-  }
-  .brand {
-    margin-right: auto;
-  }
   nav {
-    order: 3;
-    width: 100%;
-    margin: 0;
     justify-content: space-between;
     gap: 6px;
   }
   nav button {
-    min-height: 44px;
     /* Four Greek words fit from 320 pixels up. */
     font-size: min(15px, 3.5vw);
   }
@@ -3355,6 +3362,20 @@ body {
   color: var(--text);
   min-height: 38px;
   padding: 6px 12px;
+  overflow-wrap: anywhere;
+}
+.identity {
+  min-width: 0;
+}
+/* With the lock button and a long name it takes a second line. */
+@media (min-width: 981px) {
+  .identity {
+    margin-left: auto;
+    padding-block: 8px;
+  }
+}
+.identity .link {
+  white-space: nowrap;
 }
 #account:disabled {
   opacity: 1;
