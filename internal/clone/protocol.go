@@ -31,6 +31,7 @@ const cloneMaxBytes = 1 << 50
 var (
 	Unavailable = refuse.New(http.StatusConflict, "Check the SSH alias, pinned host key and receiver permissions on both servers.")
 	Conflict    = errors.New("The destination refused this account. Check its allowlist, ownership and any unresolved transfer.")
+	NoRoom      = errors.New("The receiving server has too little free space for this account. Free some space there and run the job again.")
 	Unconfirmed = errors.New("Check the receiving server’s clone receipt and cPanel transfer report. Do not retry until you confirm the result.")
 )
 
@@ -99,7 +100,7 @@ func (w Wire) Expect(run, state string) error {
 	case "refused":
 		return Conflict
 	case "space":
-		return refuse.LowSpace
+		return NoRoom
 	case "invalid":
 		return refuse.AccountPackageInvalid
 	case "pending":

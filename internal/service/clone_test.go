@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"thebackup/internal/job"
 	"thebackup/internal/monitor"
 	"thebackup/internal/plan"
+	"thebackup/internal/refuse"
 	"thebackup/internal/storage"
 	"thebackup/internal/system"
 	"thebackup/internal/testkit"
@@ -82,5 +84,15 @@ func TestCloneMonitor(t *testing.T) {
 	g.Version = system.Token()
 	if view().Critical != 1 {
 		t.Fatal("edited job inherited an old destination's result")
+	}
+}
+
+// The destination is full. The message must not send the administrator to look
+// for space on this server.
+func TestCloneNamesTheFullServer(t *testing.T) {
+	here := problem(job.Job{Action: "clone", Stage: "sendClone"}, refuse.LowSpace)
+	there := problem(job.Job{Action: "clone", Stage: "sendClone"}, clone.NoRoom)
+	if there == here || !strings.Contains(there, "receiving server") {
+		t.Fatal("wrong server", there)
 	}
 }

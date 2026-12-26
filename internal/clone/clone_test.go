@@ -257,6 +257,17 @@ func TestCloneLostSource(t *testing.T) {
 	}
 }
 
+func TestCloneAnswers(t *testing.T) {
+	run := system.Token()
+	for state, want := range map[string]error{"ready": nil, "refused": Conflict, "space": NoRoom, "invalid": refuse.AccountPackageInvalid, "pending": Unconfirmed, "verified": Unavailable} {
+		var line bytes.Buffer
+		testkit.Must(t, (Wire{nil, &line}).Send(Reply{state, run}))
+		if err := (Wire{&line, nil}).Expect(run, "ready"); err != want {
+			t.Error(state, err)
+		}
+	}
+}
+
 func TestCloneAuthority(t *testing.T) {
 	p := clonePermit{Receiver: system.Token(), Accounts: []string{"alice"}}
 	q := Request{Run: system.Token(), Account: "alice", Source: system.Token(), Receiver: p.Receiver, Domain: "alice.example.test"}

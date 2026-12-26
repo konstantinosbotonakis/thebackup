@@ -90,6 +90,7 @@
   "The clone destination or account identity changed. Review the pairing and account selection.": "Ο προορισμός κλωνοποίησης ή η ταυτότητα του λογαριασμού άλλαξε. Ελέγξτε τη σύνδεση και την επιλογή λογαριασμών.",
   "The destination refused this account. Check its allowlist, ownership and any unresolved transfer.": "Ο προορισμός απέρριψε αυτόν τον λογαριασμό. Ελέγξτε εκεί τους επιτρεπόμενους λογαριασμούς, την ιδιοκτησία και μεταφορές που εκκρεμούν.",
   "Check the receiving server’s clone receipt and cPanel transfer report. Do not retry until you confirm the result.": "Ελέγξτε στον server παραλαβής την απόδειξη κλωνοποίησης και την αναφορά μεταφοράς του cPanel. Μη δοκιμάσετε ξανά πριν επιβεβαιώσετε το αποτέλεσμα.",
+  "The receiving server has too little free space for this account. Free some space there and run the job again.": "Ο server παραλαβής δεν έχει αρκετό ελεύθερο χώρο για αυτόν τον λογαριασμό. Ελευθερώστε χώρο εκεί και εκτελέστε ξανά την εργασία.",
   "Select a paired server and check the clone contents, account filters and destination options.": "Επιλέξτε συνδεδεμένο server και ελέγξτε τα περιεχόμενα, τα φίλτρα λογαριασμών και τις επιλογές προορισμού.",
   "Restore conditions changed or the review expired. Review the restore again.": "Οι όροι επαναφοράς άλλαξαν ή ο έλεγχος έληξε. Ελέγξτε ξανά την επαναφορά.",
   "Another administrator changed the restore conditions. Reload them before saving.": "Άλλος διαχειριστής άλλαξε τους όρους επαναφοράς. Φορτώστε τους ξανά πριν αποθηκεύσετε.",
