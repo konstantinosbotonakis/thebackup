@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -91,5 +92,22 @@ func TestLockOfDeadProcess(t *testing.T) {
 	}
 	if locks, err := os.ReadDir(filepath.Join(r.Repo, "locks")); err != nil || len(locks) != 0 {
 		t.Fatal("the old lock is still there", locks, err)
+	}
+}
+
+// A check that was killed, for example because the server ran out of memory,
+// leaves its cache behind. It must not collect one for every night.
+func TestCacheOfKilledCheck(t *testing.T) {
+	r, _ := busyFixture(t)
+	left := filepath.Join(r.Work, "cache", "restic-check-cache-123")
+	testkit.Must(t, os.MkdirAll(left, 0700))
+	testkit.Must(t, os.WriteFile(filepath.Join(left, "index"), []byte("old"), 0600))
+	testkit.Must(t, r.Run(t.Context(), r.Work, nil, "check"))
+	list, err := os.ReadDir(filepath.Join(r.Work, "cache"))
+	testkit.Must(t, err)
+	for _, entry := range list {
+		if strings.HasPrefix(entry.Name(), "restic-check-cache-") {
+			t.Fatal("the cache of a killed check is still there", entry.Name())
+		}
 	}
 }

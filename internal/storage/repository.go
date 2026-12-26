@@ -185,6 +185,14 @@ func (r Repository) start(ctx context.Context, dir string, in io.Reader, out io.
 	if r.Keyless {
 		key, args = "", append(slices.Clone(args), "--insecure-no-password")
 	}
+	if args[0] == "check" && !slices.Contains(args, "--no-cache") {
+		// A check has a cache of its own. When the server runs out of memory and
+		// kills it, that cache stays, and every night could add another one.
+		old, _ := filepath.Glob(filepath.Join(r.Work, "cache", "restic-check-cache-*"))
+		for _, dir := range old {
+			os.RemoveAll(dir)
+		}
+	}
 	// Restic needs a chance to release its own repository lock on an
 	// interrupt. Keep the process-group kill as a bounded fallback.
 	run, force := context.WithCancel(context.WithoutCancel(ctx))
