@@ -189,13 +189,27 @@ func TestQueueAcrossRestarts(t *testing.T) {
 			ids = append(ids, tenant.view().Jobs[0].ID)
 		}
 	}
-	for starts := 0; !settled(s); starts++ {
-		if starts > 200 {
-			t.Fatal("jobs are stuck")
+	count := func(state string) (n int) {
+		for _, tenant := range s.registry() {
+			for _, j := range tenant.view().Jobs {
+				if j.State == state {
+					n++
+				}
+			}
 		}
+		return n
+	}
+	for !settled(s) {
+		done := count("Completed")
 		ctx, stop := context.WithCancel(t.Context())
 		wait := s.runQueue(ctx)
-		time.Sleep(100 * time.Millisecond)
+		// Stop as soon as one more job is done, however long that takes on this
+		// computer. The other workers are in the middle of theirs.
+		for deadline := time.Now().Add(time.Minute); count("Completed") == done && !settled(s); time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("jobs are stuck")
+			}
+		}
 		stop()
 		wait()
 		tenants := map[string]*Tenant{}
@@ -211,17 +225,16 @@ func TestQueueAcrossRestarts(t *testing.T) {
 		}
 		s.tenants = tenants
 	}
-	ends := map[string]int{}
 	for _, tenant := range s.registry() {
 		for _, j := range tenant.view().Jobs {
 			if !slices.Contains(ids, j.ID) || j.Attempt != 1 {
 				t.Fatal("job ran twice or without a request", j.Action, j.Attempt)
 			}
-			ends[j.State]++
 		}
 	}
-	if ends["Completed"]+ends["Interrupted"]+ends["Failed"] != len(ids) || ends["Completed"] == 0 || ends["Interrupted"] == 0 {
-		t.Fatal("wrong ends", ends)
+	completed, interrupted, failed := count("Completed"), count("Interrupted"), count("Failed")
+	if completed+interrupted+failed != len(ids) || completed == 0 || interrupted == 0 {
+		t.Fatal("wrong ends", completed, interrupted, failed)
 	}
 }
 
