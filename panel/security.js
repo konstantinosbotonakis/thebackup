@@ -265,7 +265,7 @@ async function showSecurity() {
                   async () => {
                     await api("mfaRemove", { Confirmation: v.Actor });
                     rememberSession();
-                    $("dialog").close();
+                    if (seq === browseID) $("dialog").close();
                     await load();
                     notice(t("two_step_verification_turned_off"));
                   },
@@ -314,6 +314,7 @@ async function showSecurity() {
 }
 
 function factorSettings(v) {
+  const seq = browseID;
   const mode = el("select", "");
   for (const [key, name] of [
     ["off", t("off")],
@@ -350,7 +351,7 @@ function factorSettings(v) {
         Auth: { Mode: mode.value, Minutes: duration.valueAsNumber, RequireCLI: cli.checked },
       });
       rememberSession(Security);
-      $("dialog").close();
+      if (seq === browseID) $("dialog").close();
       await load();
       notice(t("server_security_updated_other_sessions_and"));
     },

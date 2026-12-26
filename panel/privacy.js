@@ -67,7 +67,8 @@ async function manageNotices() {
       items.length ? t("save_notices") : t("turn_off_notices"),
       async () => {
         await api("savePrivacy", { Notices });
-        $("dialog").close();
+        // Somebody can have closed this window and opened another one.
+        if (seq === browseID) $("dialog").close();
         notice(t("user_notices_saved_update_the_recovery"));
       },
       "primary",

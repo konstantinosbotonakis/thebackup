@@ -1427,3 +1427,30 @@ for (const [open, action, reply] of [
     assert.ok(loading, "nothing said that the window is on its way");
   });
 
+for (const [name, open, steps, action] of [
+  ["the notices", "manageNotices()", ["review_changes", "turn_off_notices"], "savePrivacy"],
+  ["the reseller defaults", 'resellerSettings("")', ["review_permissions", "apply_defaults"], "saveResellerDefaults"],
+  ["the verification", "showSecurity()", ["server_settings", "apply_settings"], "mfaPolicy"],
+])
+  test("saving " + name + " does not close the window that is open by then", async () => {
+    const late = held(() => ({ Security: factor({ Session: id("7") }) }));
+    const answers = {
+      privacy: () => ({ Privacy: { Revision: "r", Agreement: "", Policy: "Text" } }),
+      resellerDefaults: () => ({ Reseller: { Revision: "r" } }),
+      mfaStatus: () => ({ Security: factor() }),
+      [action]: late,
+    };
+    const p = await start("en", service(undefined, {}, answers));
+    await p.run('load("cedarstore", "history")');
+    await p.run(open);
+    const texts = p.document.querySelectorAll("#body textarea");
+    if (texts.length) ((texts[1].value = ""), texts[1].oninput());
+    for (const step of steps) await press(p, step, p.document.querySelector("#body"));
+    p.document.querySelector("#dialog").close();
+    await p.run("annotate(state.Points[0])");
+    late.go();
+    await p.settle();
+    assert.ok(p.requests.some((r) => r.Action === action));
+    assert.equal(p.document.querySelector("#dialog").open, true);
+  });
+

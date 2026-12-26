@@ -186,7 +186,7 @@ async function resellerSettings(account) {
           },
           account,
         );
-        $("dialog").close();
+        if (seq === browseID) $("dialog").close();
         await load();
         notice(
           (revoke
