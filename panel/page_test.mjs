@@ -1347,6 +1347,14 @@ both("a setup lasts its ten minutes on a computer with a wrong clock", async (la
   assert.equal(p.document.querySelector(".factor-secret"), null);
 });
 
+
+both("a setup that ran out says so", async (lang) => {
+  const p = await start(lang, service(undefined, {}, setupAnswers));
+  await p.run('beginFactor("")');
+  await pass(p, 10);
+  assert.ok(text(p, "#notice").startsWith(await say(p, "setup_expired_refresh_and_start_again")));
+});
+
 test("a setup code for a customer can be read on a computer with a wrong clock", async () => {
   const Targets = [{ Name: "cedarstore", Approval: id("a") }];
   const answers = {

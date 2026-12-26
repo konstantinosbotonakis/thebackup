@@ -178,10 +178,11 @@ async function beginFactor(Code) {
   // A new device has to follow while the last code still counts.
   setTimeout(
     () => {
-      if (node.isConnected) {
-        node.replaceChildren(el("p", "bad", t("setup_expired_refresh_and_start_again")));
-        load().catch(report);
-      }
+      if (!node.isConnected) return;
+      node.replaceChildren();
+      // Say it on the page that follows, because this one is gone at once.
+      const over = () => notice(t("setup_expired_refresh_and_start_again"), true);
+      load().then(over, (error) => (error.locked ? over() : report(error)));
     },
     v.Enrolled ? timeLeft(proofMinutes) : setupMinutes * 60000,
   );
