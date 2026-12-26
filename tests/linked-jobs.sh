@@ -71,3 +71,29 @@ runs|perl -MJSON::PP -0777 -ne '
  die unless @$runs==6 && $parent->{Next}[2]{Status} eq "Changed" && $parent->{Next}[1]{RunID} eq $delayed->{ID} && $delayed->{ParentRun} eq $parent->{ID} && $delayed->{Status} eq "Completed"'
 test "$(wc -l </lab/captures)" = 6
 echo 'PASS: delayed trigger survived restart, ran once and did not release a paused sibling'
+waitlog(){
+ for i in $(seq 300);do if grep -q "$1" /lab/service.log;then return;fi;sleep .1;done
+ echo "nothing in the log about $1"
+ exit 1
+}
+clock(){
+ group "$1"|AT="$2" perl -MJSON::PP -0777 -ne 'my $g=decode_json($_);$g->{Plan}{Times}=[{At=>$ENV{AT}}];print encode_json({Action=>"saveGroup",Group=>$g})'|thebackup ctl >/dev/null
+}
+# Yesterday evening somebody else held the settings of the server, and then the
+# service stopped.
+create Evening
+clock Evening 23:59
+stop
+touch -d "$(date -d "@$(($(date +%s)-86400))" +%Y-%m-%d) 23:00" /var/lib/thebackup/schedules-seen
+perl -MFcntl=:flock -e 'open my $f,">>",shift or die;flock $f,LOCK_EX or die;sleep 600' /var/lib/thebackup/enrol.lock &
+holder=$!
+sleep .5
+start
+waitlog "group schedule $(planid Evening): "
+sleep 1
+stop
+kill "$holder"
+wait "$holder"||:
+start
+settled 7
+echo 'PASS: a shared run that could not start is still owed after a restart'

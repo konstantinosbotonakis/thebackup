@@ -459,7 +459,7 @@ func (s *Service) work(ctx context.Context) {
 			}
 		}
 		// A run that is still owed must survive a restart.
-		if sweep && !owed {
+		if sweep && !owed && s.groups.settled.Load() {
 			markSeen(seenPath, now)
 		}
 		s.queueMu.Lock()

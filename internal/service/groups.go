@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"thebackup/internal/account"
@@ -26,6 +27,7 @@ type groupStore struct {
 	filters []groups.SavedFilter
 	jobs    []groups.GroupJob
 	wake    chan struct{}
+	settled atomic.Bool // No run time so far still waits for its run.
 }
 
 func (gs *groupStore) snapshot() []groups.GroupJob { return gs.book().Jobs }
@@ -413,22 +415,24 @@ func (s *Service) groupLoop(ctx context.Context, seen time.Time) {
 	defer timer.Stop()
 	owed := map[string]time.Time{} // Since when, for jobs that could not start.
 	for {
-		started := time.Now()
+		started, before := time.Now(), owed
+		owed = map[string]time.Time{}
+		s.groups.settled.Store(false)
 		for _, g := range s.groups.snapshot() {
 			if ctx.Err() != nil {
 				return
 			}
 			since := seen
-			if at, ok := owed[g.Version]; ok {
+			if at, ok := before[g.Version]; ok {
 				since = at
 			}
-			delete(owed, g.Version)
 			if err := s.runDueGroup(ctx, g, since, time.Now()); err != nil && ctx.Err() == nil {
 				owed[g.Version] = since
 				log.Printf("group schedule %s: %v", g.Plan.ID, err)
 			}
 		}
 		seen = started
+		s.groups.settled.Store(len(owed) == 0)
 		timer.Reset(time.Until(s.followJobs(ctx, time.Now())))
 		select {
 		case <-ctx.Done():
