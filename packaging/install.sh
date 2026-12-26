@@ -39,7 +39,7 @@ files=(
  "0644 thebackup.png $whm/addon_plugins/thebackup.png"
  "0644 thebackup.service $unit"
 )
-discard(){ local entry;for entry in "${files[@]}";do rm -f -- "${entry##* }.new";done;rm -rf -- "$keep.new"; }
+discard(){ local entry;for entry in "${files[@]}";do rm -f -- "${entry##* }.new";done;rm -f -- "$marker.new";rm -rf -- "$keep.new"; }
 # Copy each file beside its place first. A full disk stops here, while the
 # installed files are still untouched.
 stage(){
@@ -91,7 +91,7 @@ start(){
  finish
 }
 switch(){ place;register;start; }
-finish(){ sync "$bin" "$ui" "$whm/cgi" "$whm/addon_plugins" "${unit%/*}";rm -f -- "$marker"; }
+finish(){ sync "$bin" "$ui" "$whm/cgi" "$whm/addon_plugins" "${unit%/*}";rm -f -- "$marker" "$marker.new"; }
 # A shell stops at the first error only outside of conditions, so the caller
 # reads the result from "failed". A lost connection must not stop it halfway.
 attempt(){
@@ -149,8 +149,9 @@ if [[ $doing = update ]];then
  stage || stop 'The new files could not be copied. Nothing was changed.'
  # A lost connection right after this note would leave it behind.
  trap '' HUP INT TERM PIPE
- echo update >"$marker"
- sync "$marker"
+ # The note is there completely or not at all. An empty one, after a power cut
+ # or on a full disk, would look like a first installation without a way back.
+ { echo update >"$marker.new" && sync "$marker.new" && mv -f -- "$marker.new" "$marker" && sync "$bin"; } || stop 'The new files could not be copied. Nothing was changed.'
  attempt switch
  if [[ $failed = 0 ]];then
   trap - EXIT

@@ -41,7 +41,7 @@ for name in install mv ln cp rm mkdir sync sha256sum rmdir systemctl flock;do
  cat >"/tmp/shim/$name" <<SH
 #!/bin/sh
 read step </tmp/step;read at </tmp/at
-step=\$((step+1));echo \$step >/tmp/step
+step=\$((step+1));echo \$step >/tmp/step;echo "$name \$*" >/tmp/last
 if test \$step = \$at;then read signal </tmp/signal;read group </tmp/group;kill -\$signal -- -\$group;fi
 exec $(type -P "$name") "\$@"
 SH
@@ -55,6 +55,8 @@ interrupted(){
  { wait $! || true; } 2>/dev/null
  [[ $(cat /tmp/step) -ge $1 ]]
 }
+# A power cut also takes what a program wrote, but did not sync yet.
+lost(){ local file;file=$(sed -n 's/^sync //p' /tmp/last);if [[ -f $file ]];then : >"$file";echo "$file";fi; }
 run(){ PATH=/tmp/shim:$PATH bash "$@" >/tmp/out 2>&1; }
 echo none >/tmp/at
 echo 0 >/tmp/step
@@ -85,6 +87,7 @@ gone(){
 package 1.0.0
 for ((at=1;;at+=every));do
  if ! interrupted $at KILL /tmp/pkg/install.sh;then break;fi
+ lost >/dev/null
  if ! run /tmp/pkg/install.sh;then echo "cannot continue after step $at";cat /tmp/out;exit 1;fi
  complete 1.0.0
  clean
@@ -98,7 +101,8 @@ for ((at=1;;at+=every));do
  if ! interrupted $at KILL /tmp/pkg/install.sh;then break;fi
  # Whatever is there after a power cut can run.
  [[ $(version) = "$old" || $(version) = "1.0.$at" ]]
- if ((at/every%3==1)) && [[ -e $bin/unfinished ]];then
+ cut=$(lost)
+ if [[ $cut = "$bin/unfinished"* ]] || { ((at/every%3==1)) && [[ -e $bin/unfinished ]]; };then
   # The next try does not start. The complete old version has to come back.
   package "1.0.$at" 'echo "cannot start";exit 1'
   if run /tmp/pkg/install.sh;then exit 1;fi
@@ -172,8 +176,17 @@ run /dev/shm/pkg/install.sh
 complete 1.1.0
 echo 'PASS: private umask, an emptied program and a folder that cannot run programs'
 
+if (trap '' XFSZ;ulimit -f 0;PATH=/tmp/shim:$PATH bash /tmp/pkg/uninstall.sh 2>/dev/null);then exit 1;fi
+complete 1.1.0
+run /tmp/pkg/uninstall.sh
+gone
+run /tmp/pkg/install.sh
+complete 1.1.0
+echo 'PASS: a full disk stops a removal before it starts'
+
 for ((at=1;;at+=every));do
  if ! interrupted $at KILL /tmp/pkg/uninstall.sh;then break;fi
+ lost >/dev/null
  # Either finish the removal or change your mind.
  if ((at/every%2)) && [[ -e $bin ]];then (umask 077;run /tmp/pkg/uninstall.sh);gone;fi
  run /tmp/pkg/install.sh

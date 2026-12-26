@@ -33,7 +33,12 @@ if [[ -z $again || -e $manifest ]];then
   [[ -f $path && ! -L $path && $(sha256sum "$path") = "$hash "* ]] || refuse
  done <"$manifest"
 fi
-echo remove >"$marker"
+# The note is there completely or not at all. An empty one would look like an
+# installation that did not finish.
+if ! { echo remove >"$marker.new" && sync "$marker.new" && mv -f -- "$marker.new" "$marker" && sync "$bin"; };then
+ rm -f -- "$marker.new"
+ stop 'The removal did not start. Check the free space of the disk.'
+fi
 if [[ -f $unit ]];then systemctl disable --now thebackup.service;fi
 # The icon follows one setting per account. Take back only what TheBackup set.
 for user in /var/cpanel/users/*;do
@@ -48,6 +53,6 @@ for path in "$whm/cgi/addon_thebackup.cgi" "$whm/addon_plugins/thebackup.png" "$
 rm -rf -- "$bin/previous" "$bin/previous.new"
 if [[ -d $ui ]];then rmdir -- "$ui";fi
 systemctl daemon-reload
-rm -f -- "$manifest" "$manifest.new" "$marker"
+rm -f -- "$manifest" "$manifest.new" "$marker.new" "$marker"
 rmdir -- "$bin"
 echo 'Repositories, configuration, keys and recovery data have been retained.'
