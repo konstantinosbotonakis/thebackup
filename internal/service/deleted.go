@@ -280,20 +280,27 @@ func (s *Service) deletedView(now time.Time) (*deletedView, error) {
 		if issue != nil {
 			item.Blocked = issue.Error()
 		}
+		// What keeps a rule from removing backups only matters while one wants to.
+		wanted := d.book.Mode == expireDeleted && !a.Keep
 		switch {
 		case rule.State == "Running" || rule.State == "Scheduled" && !rule.Next.After(now):
 			item.Removing = true
 		case issue != nil:
-			// It only matters while a rule wants to remove these backups.
-			if d.book.Mode == expireDeleted && !a.Keep {
+			if wanted {
 				item.Issue = item.Blocked
 			}
 		default:
 			item.Protected = rule.Kept > 0 && rule.State == "Complete"
-			if item.Issue = rule.Problem; item.Issue == "" {
+			// Nothing has gone yet when a removal is blocked.
+			if rule.State != "Blocked" || !a.Keep {
+				item.Issue = rule.Problem
+			}
+			if item.Issue == "" && wanted {
 				item.Issue = d.failed[name].text
 			}
-			if !item.Protected {
+			// After a complete removal only protected backups are left, or
+			// those of an earlier account with this name.
+			if rule.State != "Complete" {
 				item.Due = d.book.due(a, now)
 			}
 		}

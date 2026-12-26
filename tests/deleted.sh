@@ -188,6 +188,18 @@ away(){
  comeback bob;stop;start
 }
 
+# An earlier failure says nothing about an account that stays.
+attention(){
+ missing alice;begin
+ mv /storage/mirror /storage/away;due_now alice
+ until_is alice Issue 'Cannot verify*'
+ ctl "$(one keepDeleted alice)" >/dev/null
+ test "$(gone alice Keep,Issue)" = '1|'
+ ctl "$(rule '{"Mode":""}')" >/dev/null
+ test "$(gone alice Keep,Issue)" = '|'
+ mv /storage/away /storage/mirror;comeback alice;stop;start
+}
+
 # "Keep" also ends a schedule by the age of the backups, but only its own.
 schedule(){
  missing bob;missing dave
@@ -208,7 +220,22 @@ schedule(){
  comeback bob;comeback dave;stop;start
 }
 
-for scenario in unreadable window meanwhile away schedule renamed;do "$scenario";echo "PASS: $scenario";done
+# The backups of an earlier customer with the same name stay. Nothing says that
+# they go on a day that has passed.
+former(){
+ missing alice;account alice 777
+ ctl '{"Action":"histories","Account":"alice"}'|perl -MJSON::PP -0777 -ne '
+  my $h=decode_json($_)->{Histories};my ($to)=grep {$_->{Name} eq "cold"}@{$h->{Destinations}};
+  print encode_json({Action=>"separateHistory",Account=>"alice",ID=>$h->{Entries}[0]{ID},Approval=>$to->{Approval},Confirmation=>"alice",Destination=>"cold"})' >/lab/separate
+ ctl "$(cat /lab/separate)" >/dev/null
+ ctl '{"Action":"backup","Account":"alice"}' >/dev/null;finish alice
+ rm -r /lab/former/alice;missing alice;begin;due_now alice
+ until_is alice Count,Removing '0|'
+ test "$(snapshots $local/alice)" -ge 2
+ test "$(gone alice Due,Issue)" = '|'
+}
+
+for scenario in unreadable window meanwhile away attention schedule renamed former;do "$scenario";echo "PASS: $scenario";done
 exit
 fi
 for op in deletedAccounts saveDeletedRule keepDeleted releaseDeleted removeDeleted;do
