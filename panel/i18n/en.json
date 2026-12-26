@@ -2080,6 +2080,7 @@
   "stores_a_verified_tar_archive_alongside": "Stores a verified tar archive alongside the browsable files. This adds storage and reads the backup again to check the archive.",
   "story_all": "All",
   "story_database_gap": "The backup was made, but a database is not complete",
+  "story_databases_unknown": "The backup was made, but databases may be missing",
   "story_failed": "Did not finish: {title}",
   "story_look": "Open for details",
   "story_needs_action": "Needs your action",

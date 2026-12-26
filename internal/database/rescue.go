@@ -19,8 +19,8 @@ import (
 
 // What a job says when its backup is saved without all databases.
 var (
-	Incomplete = errors.New("The backup is saved, but a database in it is not complete. Repair its damaged table or remove its broken view in phpMyAdmin, then make a new backup.")
-	Unlisted   = errors.New("The backup is saved, but cPanel could not name the databases of this account. They may be missing. Check the database server, then make a new backup.")
+	Incomplete = errors.New("A damaged table or a broken view kept cPanel from saving everything. Repair or remove it in phpMyAdmin, then make a new backup.")
+	Unlisted   = errors.New("cPanel could not name the databases of this account. Check the database server, then make a new backup.")
 )
 
 // Rescue makes up for databases that cPanel's packager left out. One damaged

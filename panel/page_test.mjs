@@ -1565,7 +1565,7 @@ both("a website that is still closed after a restore is not called an unsupporte
 
 both("a backup with an incomplete database says which one, and does not look failed or safe", async (lang) => {
   const Problem =
-    "The backup is saved, but a database in it is not complete. Repair its damaged table or remove its broken view in phpMyAdmin, then make a new backup.";
+    "A damaged table or a broken view kept cPanel from saving everything. Repair or remove it in phpMyAdmin, then make a new backup.";
   const gap = job({ State: "Partial", Stage: "retention", Finished: hours(0), Problem, Warning: Problem, Databases: ["cedar_shop"] });
   const p = await start(lang, service(undefined, { Jobs: [gap] }));
   await p.run('load("cedarstore", "history")');
@@ -1577,7 +1577,10 @@ both("a backup with an incomplete database says which one, and does not look fai
   assert.ok(text(p, ".story-line").includes(title));
   await p.document.querySelector(".story-line").click();
   assert.ok(text(p).includes("cedar_shop"));
-  assert.ok(text(p).includes(lang === "en" ? Problem : "μια βάση σε αυτό δεν είναι πλήρης"));
+  await p.run('(delete state.Jobs[0].Databases, (tab = "history"), render())');
+  assert.ok(text(p).includes(await say(p, "story_databases_unknown")));
+  await p.run('((state.Jobs[0].Databases = ["cedar_shop"]), (tab = "activity"), render())');
+  assert.ok(text(p).includes(lang === "en" ? Problem : "εμπόδισε το cPanel να τα αποθηκεύσει όλα"));
 });
 
 test("an account that cPanel renamed comes back under its present name", async () => {

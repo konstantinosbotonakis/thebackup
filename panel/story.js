@@ -52,12 +52,13 @@ function needsAttention(j) {
 }
 // The backup is there, but a database in it is not complete.
 const savedWithGap = (j) => isBackup(j) && j.State === "Partial" && !!j.Warning && j.Problem === j.Warning;
+const gapTitle = (j) => (j.Databases ? t("story_database_gap") : t("story_databases_unknown"));
 const onlyMainSaved = (j) => isBackup(j) && j.State === "Partial" && j.Stage === "replicate";
 function storyTitle(j) {
   const title = j.LockSet ? t("download_from_protected_set") : jobTitle(j) || j.Action;
   if (inProgress(j)) return title;
   if (onlyMainSaved(j)) return t("story_only_main");
-  if (savedWithGap(j)) return t("story_database_gap");
+  if (savedWithGap(j)) return gapTitle(j);
   if (j.State === "Completed" && !j.Unconfirmed) {
     if (j.PlanName) return t("story_plan", { name: j.PlanName });
     return j.PrepareSwap ? t("done_prepare_swap") : doneTexts[j.Action] || title;

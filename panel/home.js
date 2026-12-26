@@ -296,8 +296,8 @@ function safety() {
     );
   if (past && savedWithGap(past))
     return view(
-      t("story_database_gap"),
-      say(said(past.Problem), past.Databases && t("databases_2") + ": " + past.Databases.join(", ") + "."),
+      gapTitle(past),
+      say(past.Databases && t("databases_2") + ": " + past.Databases.join(", ") + ".", said(past.Problem)),
       backUp(t("try_again")),
       "bad",
     );

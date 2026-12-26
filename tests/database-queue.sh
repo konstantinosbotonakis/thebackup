@@ -255,7 +255,7 @@ newest(){
 gaps(){ printf %s "$result" | perl -MJSON::PP -0777 -ne 'print join " ",@{decode_json($_)->{State}{Jobs}[0]{Databases}//[]}'; }
 ctl root '{"Action":"backup","Account":"alice"}' >/dev/null
 waitjob Partial
-[[ $(value Problem) = *'a database in it is not complete'* && $(gaps) = 'alice_view alice_worn' ]]
+[[ $(value Problem) = *'kept cPanel from saving everything'* && $(gaps) = 'alice_view alice_worn' ]]
 newest
 test "$(cd "$copy/mysql";ls | xargs)" = 'alice_good.create alice_good.sql alice_view.create alice_view.sql alice_worn.create alice_worn.sql'
 grep -q 'CREATE DATABASE.*latin7' "$copy/mysql/alice_view.create"
