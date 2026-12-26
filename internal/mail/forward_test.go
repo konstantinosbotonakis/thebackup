@@ -108,13 +108,44 @@ func TestForwardersCycle(t *testing.T) {
 		{{"a@shop.test", "a@other.test"}, {"other.test", "shop.test"}},
 		{{"a@shop.test", "b@shop.test"}, {"b@shop.test", "c@other.test"}, {"other.test", "shop.test"}, {"c@shop.test", "a@shop.test"}},
 	} {
-		if !forwardingCycle(rules) {
-			t.Fatal(rules)
+		// It does not matter which of the rules comes last.
+		for i := range rules {
+			if !closesLoop(rules, rules[i:i+1]) {
+				t.Fatal(rules, i)
+			}
 		}
 	}
-	if forwardingCycle([]ForwardRule{{"a@shop.test", "b@shop.test"}, {"a@shop.test", "c@shop.test"}, {"b@shop.test", "c@shop.test"}, {"c@shop.test", "one@external.test"}}) {
+	fanout := []ForwardRule{{"a@shop.test", "b@shop.test"}, {"a@shop.test", "c@shop.test"}, {"b@shop.test", "c@shop.test"}, {"c@shop.test", "one@external.test"}}
+	if closesLoop(fanout, fanout) {
 		t.Fatal("valid fanout blocked")
 	}
+	// An address with its own forwarder does not use the one of its domain.
+	own := []ForwardRule{{"a@shop.test", "x@external.test"}, {"shop.test", "other.test"}, {"a@other.test", "a@shop.test"}}
+	if closesLoop(own, own) {
+		t.Fatal("domain forwarder used for an address with its own")
+	}
+}
+
+// Two people can send each other a copy. The mail server delivers both once.
+// That must not keep other forwarders from coming back.
+func TestForwardersBesideAnOldLoop(t *testing.T) {
+	live := sampleForwarders()
+	live.Rules = []ForwardRule{{"a@shop.test", "b@shop.test"}, {"b@shop.test", "a@shop.test"}}
+	saved := ForwardIndex{Domains: []string{"other.test", "shop.test"}, Rules: []ForwardRule{
+		{"c@shop.test", "a@shop.test"}, {"c@shop.test", "one@external.test"}, {"d@shop.test", "c@shop.test"}, {"other.test", "shop.test"},
+	}}
+	p := ForwardPlan{Review: live.Compare(saved, job.ForwardGrants{Address: true, Domain: true}, false), Live: live}
+	p.Review.Revision = system.Token()
+	choose := func(rows ...int) error {
+		_, err := p.SelectRules(&job.ForwardSelection{Revision: p.Review.Revision, Confirm: true, External: true, Domain: true, Selected: rows})
+		return err
+	}
+	testkit.Must(t, choose(0, 1, 2, 3))
+	p.Live.Rules = append(p.Live.Rules, ForwardRule{"a@shop.test", "d@shop.test"})
+	if err := choose(0, 2); err != ForwardLoop {
+		t.Fatal("new loop accepted", err)
+	}
+	testkit.Must(t, choose(1, 2))
 }
 
 func TestForwardersBatchIsCompleteAndScoped(t *testing.T) {

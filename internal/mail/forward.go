@@ -143,48 +143,59 @@ func (p ForwardPlan) SelectRules(pick *job.ForwardSelection) ([]ForwardRule, err
 		}
 		return 1
 	})
-	if !p.Undo && forwardingCycle(slices.Concat(p.Live.Rules, changes)) {
+	if !p.Undo && closesLoop(slices.Concat(p.Live.Rules, changes), changes) {
 		return nil, ForwardLoop
 	}
 	return changes, nil
 }
 
-// Follow address redirects and the same-local-part fallback supplied by
-// domain forwarders. No DNS requests, message delivery or shell expansion.
-func forwardingCycle(rules []ForwardRule) bool {
+// closesLoop tells whether mail could come back to an address through one of the
+// added rules. It follows address redirects and the same-local-part fallback
+// supplied by domain forwarders. No DNS requests, message delivery or shell
+// expansion. A loop that was there before is none of our business.
+func closesLoop(rules, added []ForwardRule) bool {
 	edges := map[string][]string{}
+	locals := map[string]bool{"*": true} // Any other address of a domain.
 	for _, r := range rules {
 		edges[r.From] = append(edges[r.From], strings.ToLower(r.To))
+		for _, address := range []string{r.From, strings.ToLower(r.To)} {
+			if local, _, ok := strings.Cut(address, "@"); ok {
+				locals[local] = true
+			}
+		}
 	}
-	mark := map[string]uint8{}
-	var visit func(string, int) bool
-	visit = func(node string, depth int) bool {
-		if depth > 256 || len(mark) > 100000 {
-			return true
-		}
-		if mark[node] != 0 {
-			return mark[node] == 1
-		}
-		mark[node] = 1
-		next := edges[node]
-		if local, d, ok := strings.Cut(node, "@"); ok && len(next) == 0 {
-			for _, target := range edges[d] {
-				if visit(local+"@"+target, depth+1) {
-					return true
+	returns := func(from, to string) bool {
+		seen := map[string]bool{}
+		for next := []string{to}; len(next) > 0; {
+			node := next[len(next)-1]
+			next = next[:len(next)-1]
+			if node == from {
+				return true
+			}
+			if seen[node] {
+				continue
+			}
+			seen[node] = true
+			next = append(next, edges[node]...)
+			if local, domain, _ := strings.Cut(node, "@"); len(edges[node]) == 0 {
+				for _, target := range edges[domain] {
+					next = append(next, local+"@"+target)
 				}
 			}
 		}
-		for _, target := range next {
-			if visit(target, depth+1) {
-				return true
-			}
-		}
-		mark[node] = 2
 		return false
 	}
-	for node := range edges {
-		if visit(node, 0) {
-			return true
+	for _, r := range added {
+		if !r.Domain() {
+			if returns(r.From, strings.ToLower(r.To)) {
+				return true
+			}
+			continue
+		}
+		for local := range locals {
+			if address := local + "@" + r.From; len(edges[address]) == 0 && returns(address, local+"@"+r.To) {
+				return true
+			}
 		}
 	}
 	return false
