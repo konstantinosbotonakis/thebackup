@@ -69,7 +69,11 @@ finish(){
 }
 stamp(){ ctl root '{"Action":"storage","Account":"alice"}'|field '(grep {$_->{Name} eq "storagebox"} @{$d->{Storage}{Profiles}})[0]->{Version}'; }
 ctl root "$(printf '{"Action":"attachStorage","Account":"alice","Destination":"storagebox","Target":"offsite","Approval":"%s"}' "$(stamp)")" >/dev/null
-ctl root '{"Action":"policy","Account":"alice","Schedule":"03:15","Calendar":{"Zone":"Europe/Athens"},"Retention":{"Last":2,"Daily":7},"OnDemand":true}' >/dev/null
+# A time of today that has passed starts a backup at once. So use a place where
+# it is about one in the morning.
+west=$((10#$(date -u +%H)-1))
+if ((west>12));then west=$((west-24));fi
+ctl root "$(printf '{"Action":"policy","Account":"alice","Schedule":"03:15","Calendar":{"Zone":"Etc/GMT%+d"},"Retention":{"Last":2,"Daily":7},"OnDemand":true}' "$west")" >/dev/null
 # A restart must accept the settings an administrator just saved.
 kill "$pid";wait "$pid"||:
 start
@@ -80,7 +84,7 @@ ctl root '{"Action":"storage","Account":"alice"}'|grep -q '"Address":"sftp://box
 ctl root "$(printf '{"Action":"storageCapacity","Destination":"storagebox","Approval":"%s"}' "$(stamp)")"|field '$d->{Capacity}{Total}>0?"yes":"no"'|grep -qx yes
 refuse 'in use' root "$(printf '{"Action":"removeLocation","Destination":"storagebox","Approval":"%s"}' "$(stamp)")"
 state=$(ctl root '{"Action":"status","Account":"alice"}')
-printf %s "$state"|field '$d->{Protection}{Next}=~/T01:15:00Z$|T03:15:00/?1:0'|grep -qx 1
+printf %s "$state"|field '$d->{Protection}{Next}=~/T'"$(printf %02d $(((27+west)%24)))"':15:00Z$|T03:15:00/?1:0'|grep -qx 1
 printf %s "$state"|field '$d->{Protection}{Copies}[0]{Label}eq"offsite"&&$d->{Protection}{Copies}[0]{Time}&&!$d->{Protection}{Copies}[0]{Behind}&&!$d->{State}{Copied}?1:0'|grep -qx 1
 ctl alice '{"Action":"status","Account":"alice"}'|field '$d->{Protection}{Copies}[0]{Time}&&!exists $d->{Protection}{Copies}[0]{Label}&&!exists $d->{Protection}{Copies}[0]{Kind}?1:0'|grep -qx 1
 echo 'PASS: schedule and retention survive a restart, backup copied to the SFTP location and verified'
