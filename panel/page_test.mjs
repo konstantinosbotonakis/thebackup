@@ -812,3 +812,22 @@ both("a finished backup does not wait while a program runs after it", async (lan
   await p.run('load("cedarstore", "history")');
   assert.ok(!text(p).includes(await say(p, "a_backup_is_waiting")));
 });
+
+both("a download that is over is not shown as ready", async (lang) => {
+  const old = (age) => job({ Action: "downloadArchive", State: "Completed", CanFetch: true, Finished: hours(age) });
+  const Jobs = [old(0.1)];
+  const p = await start(lang, customer({ Jobs }));
+  const open = () => p.run(`(saveAsk({ account: "cedarstore", part: "files", job: "${id("1")}" }), render())`);
+  await open();
+  assert.equal(text(p, ".ask h2"), await say(p, "your_download_is_ready"));
+  await p.run(`(state.Jobs[0].Finished = "${hours(2)}", 0)`);
+  await open();
+  assert.equal(text(p, ".ask h2"), await say(p, "what_do_you_want_back"));
+});
+
+both("a download still starts when the clock of the computer is wrong", async (lang) => {
+  const done = job({ Action: "downloadArchive", State: "Completed", CanFetch: true, Finished: hours(3) });
+  const p = await start(lang, customer({ Jobs: [done] }, { form: () => ({}) }));
+  await p.run(`(saveAsk({ account: "cedarstore", part: "files", job: "${id("1")}", goal: "fetch" }), render())`);
+  assert.equal(p.requests.length > 0 && text(p, ".ask h2"), await say(p, "your_download_is_ready"));
+});

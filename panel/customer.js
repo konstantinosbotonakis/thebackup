@@ -61,10 +61,19 @@ const customerParts = {
   },
 };
 
+// A download stays for 30 minutes, everything else can be undone for a day.
+const isOver = (j) =>
+  !inProgress(j) &&
+  Date.now() - Date.parse(j.Finished) >
+    (j.State === "Completed" && j.Action.startsWith("download") ? 1800000 : 86400000);
 function customerPage() {
-  if (ask.account !== active.Name) saveAsk({ account: active.Name });
+  let job = ask.job && state.Jobs?.find((j) => j.ID === ask.job);
+  // With a goal the page still has a step to take, whatever the clock here says.
+  if (ask.account !== active.Name || (job && !ask.goal && isOver(job))) {
+    saveAsk({ account: active.Name });
+    job = undefined;
+  }
   const points = state.Points || [],
-    job = ask.job && state.Jobs?.find((j) => j.ID === ask.job),
     part = customerParts[ask.part],
     point = points.find((p) => p.ID === ask.point && part?.has(p));
   $("view").append(customerBand());
