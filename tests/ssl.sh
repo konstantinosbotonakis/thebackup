@@ -237,11 +237,40 @@ cp old.crt live.crt;cp old.key live.key;cat old.crt intermediate.crt >live.chain
 /lab/restart-web
 served example.test old
 echo 'PASS: homemade certificate replaced by the saved one, without promising an undo'
+# Behind NAT, cPanel can name the public address, which this server does not
+# have. Its list says which local address stands behind it.
+relive(){
+ cp "$1.crt" live.crt;cp "$1.key" live.key;cat "$1.crt" intermediate.crt >live.chain
+ /lab/restart-web
+ served example.test "$1"
+}
+touch /tmp/nat
+ctl root "$(selectcert root saved)" >/dev/null
+waitjob Partial
+served example.test saved
+echo 'PASS: public address without a known local one stays unconfirmed'
+relive old
+printf '192.0.2.4 203.0.113.70\n192.0.2.5 203.0.113.7\n127.0.0.1 203.0.113.7\n' >/var/cpanel/cpnat
+ctl root "$review" | perl -MJSON::PP -0777 -ne 'die unless decode_json($_)->{SSL}{UndoPossible}'
+ctl root "$(selectcert root saved)" >/dev/null
+waitjob Completed
+served example.test saved
+ctl root "$(undojob)" >/dev/null
+waitjob Completed
+served example.test old
+touch /tmp/no-reload
+ctl root "$(selectcert root saved)" >/dev/null
+waitjob Partial
+served example.test old
+rm /tmp/no-reload /tmp/nat /var/cpanel/cpnat
+relive old
+echo 'PASS: website behind NAT verified at its local address, and an old certificate noticed there'
+rm /tmp/installs
 touch /tmp/no-reload
 ctl root "$(selectcert root saved)" >/dev/null
 waitjob Partial
 [[ $status = *'"Unconfirmed":true'* ]]
-test "$(wc -l </tmp/installs)" = 5
+test "$(wc -l </tmp/installs)" = 1
 served example.test old
 served bob.test bob
 echo 'PASS: stale HTTPS listener reported an unverified installation'
@@ -256,7 +285,7 @@ sed -i 's/server_name example.test www.example.test;/server_name example.test;/'
 sed -i '/^http {/a\ server { listen 127.0.0.1:443 ssl; server_name www.example.test; ssl_certificate /lab/old.chain; ssl_certificate_key /lab/old.key; return 200 "www"; }' nginx.conf
 ctl root "$(selectcert root saved)" >/dev/null
 waitjob Partial
-test "$(wc -l </tmp/installs)" = 6
+test "$(wc -l </tmp/installs)" = 2
 served example.test saved
 served www.example.test old
 served bob.test bob

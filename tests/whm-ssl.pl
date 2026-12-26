@@ -44,7 +44,7 @@ if ($module eq 'WebVhosts'){
 die unless $module eq 'SSL';
 if ($fn eq 'installed_hosts'){
  my $crt=readfile('/lab/live.crt');
- reply([{servername=>$d,certificate_text=>$crt,certificate=>{is_autossl=>0},ip=>'127.0.0.1',fqdns=>[$d,"www.$d","cpanel.$d"]}],1);
+ reply([{servername=>$d,certificate_text=>$crt,certificate=>{is_autossl=>0},ip=>(-e '/tmp/nat'?'203.0.113.7':'127.0.0.1'),fqdns=>[$d,"www.$d","cpanel.$d"]}],1);
 }
 die unless $fn eq 'install_ssl' && $input->{domain} eq $d;
 die if -e '/tmp/reassigned' || -e '/tmp/alias';

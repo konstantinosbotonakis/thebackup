@@ -180,11 +180,19 @@ func TestSSLVirtualHostScope(t *testing.T) {
 		t.Fatal("ambiguous virtual host")
 	}
 	for _, ip := range []string{"", "localhost", "203.0.113.1", "0.0.0.0", "ff02::1", "::", "127.0.0.1:8080", "::1%lo"} {
-		if _, err = localHTTPS(ip); err == nil {
+		if _, err = localHTTPS(ip, ""); err == nil {
 			t.Fatal("allowed nonlocal or invalid endpoint", ip)
 		}
 	}
-	if addr, err := localHTTPS("127.0.0.1"); err != nil || addr != "127.0.0.1:443" {
-		t.Fatal(addr, err)
+	const nat = "192.0.2.5 203.0.113.1\n127.0.0.1 203.0.113.1\nbroken\n203.0.113.9 203.0.113.2\n127.0.0.1 0.0.0.0\n"
+	for _, ip := range []string{"127.0.0.1", "203.0.113.1", "::ffff:203.0.113.1"} {
+		if addr, err := localHTTPS(ip, nat); err != nil || addr != "127.0.0.1:443" {
+			t.Fatal(ip, addr, err)
+		}
+	}
+	for _, ip := range []string{"203.0.113.2", "203.0.113.3", "0.0.0.0", "192.0.2.5"} {
+		if addr, err := localHTTPS(ip, nat); err == nil {
+			t.Fatal("not an address of this server", ip, addr)
+		}
 	}
 }

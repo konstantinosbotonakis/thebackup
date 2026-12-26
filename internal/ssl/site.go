@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -198,7 +199,12 @@ func (s Site) Revision() string {
 	return system.ReviewDigest([]any{s.Target, s.Current, s.AutoSSL, s.ip, s.Names, s.Required})
 }
 
-func localHTTPS(ip string) (string, error) {
+// natList holds one "local public" pair per line on a server behind NAT.
+const natList = "/var/cpanel/cpnat"
+
+// localHTTPS finds the address of the website on this server. Behind NAT,
+// cPanel can name the public address, which only the router has.
+func localHTTPS(ip, pairs string) (string, error) {
 	addr, err := netip.ParseAddr(ip)
 	if err != nil || addr.IsUnspecified() || addr.IsMulticast() || addr.Zone() != "" {
 		return "", Unavailable
@@ -207,10 +213,27 @@ func localHTTPS(ip string) (string, error) {
 	if err != nil {
 		return "", Unavailable
 	}
+	here := map[netip.Addr]bool{}
 	for _, local := range interfaces {
-		network, err := netip.ParsePrefix(local.String())
-		if err == nil && network.Addr().Unmap() == addr.Unmap() {
-			return net.JoinHostPort(addr.String(), "443"), nil
+		if network, err := netip.ParsePrefix(local.String()); err == nil {
+			here[network.Addr().Unmap()] = true
+		}
+	}
+	candidates := []netip.Addr{addr.Unmap()}
+	for line := range strings.Lines(pairs) {
+		pair := strings.Fields(line)
+		if len(pair) != 2 {
+			continue
+		}
+		local, e1 := netip.ParseAddr(pair[0])
+		public, e2 := netip.ParseAddr(pair[1])
+		if e1 == nil && e2 == nil && public.Unmap() == addr.Unmap() {
+			candidates = append(candidates, local.Unmap())
+		}
+	}
+	for _, candidate := range candidates {
+		if here[candidate] {
+			return net.JoinHostPort(candidate.String(), "443"), nil
 		}
 	}
 	return "", Unavailable
@@ -222,7 +245,11 @@ func (s Site) Handshake(ctx context.Context) ([]*x509.Certificate, error) {
 	if s.Current == nil {
 		return nil, Unavailable
 	}
-	addr, err := localHTTPS(s.ip)
+	pairs, err := os.ReadFile(natList)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, Unavailable
+	}
+	addr, err := localHTTPS(s.ip, string(pairs))
 	if err != nil {
 		return nil, err
 	}
