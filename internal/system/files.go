@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	Version   = "0.1.1"
+	Version   = "0.1.2"
 	ConfigDir = "/etc/thebackup"
 	DataDir   = "/var/lib/thebackup"
 	Socket    = "/run/thebackup/panel.sock"
