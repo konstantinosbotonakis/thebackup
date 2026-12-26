@@ -984,3 +984,29 @@ both("a time zone that the service does not know is refused beside its field", a
   await press(p, "save_job");
   assert.equal(p.requests.find((r) => r.Action === "savePlan").Plan.Times[0].Calendar.Zone, "Europe/Athens");
 });
+
+both("a copy of a job or filter gets a name that fits", async (lang) => {
+  const Name = "n".repeat(80);
+  const p = await start(lang, service(undefined, {}, { accountFilters: () => ({ Filters: [{ ID: id("9"), Version: id("8"), Name, Filter: { Status: "any", All: true } }] }) }));
+  await p.run('load("cedarstore", "plans")');
+  await p.run(`duplicatePlan(${quoted(fullPlan({ Name }))})`);
+  const length = () => p.document.querySelector("#view").querySelectorAll("input").find((n) => n.maxLength === 80).value.length;
+  assert.equal(length(), 80);
+  await p.run("filterLibrary()");
+  await p.document.querySelector(`#view [aria-label="${(await say(p, "duplicate")) + " · " + Name}"]`).click();
+  assert.equal(length(), 80);
+});
+
+both("a shared job with the name of another one says so", async (lang) => {
+  const Filter = { Status: "any", All: true };
+  const taken = { Version: id("a"), Plan: fullPlan({ ID: id("1"), Name: "Every night" }), Filter };
+  const p = await start(lang, service(undefined, {}, { groupJobs: () => ({ Groups: [taken] }), groupProfiles: () => ({ GroupProfiles: {} }), saveGroup: () => ({}) }));
+  await p.run('load("cedarstore", "plans")');
+  await p.run(`editPlan({ ...${quoted(taken.Plan)}, ID: "", Name: "every NIGHT" }, { Filter: ${quoted(Filter)} }, [], [${quoted(taken)}])`);
+  await press(p, "save_job");
+  assert.ok(text(p, "#notice").startsWith(await say(p, "use_a_unique_job_name")));
+  assert.ok(!p.requests.some((r) => r.Action === "saveGroup"));
+  await p.run(`editPlan(${quoted(taken.Plan)}, ${quoted(taken)}, [], [${quoted(taken)}])`);
+  await press(p, "save_job");
+  assert.ok(p.requests.some((r) => r.Action === "saveGroup"));
+});

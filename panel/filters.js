@@ -92,7 +92,7 @@ async function filterLibrary(message = "") {
             action(t("use_in_job"), () => newSharedJob(f)),
             action(t("edit_2"), () => editFilter(f)),
             action(t("duplicate"), () =>
-              editFilter({ Name: t("copy_4", { name: f.Name }), Filter: f.Filter }),
+              editFilter({ Name: copyName(f.Name), Filter: f.Filter }),
             ),
             ...(!used.length ? [action(t("remove_2"), () => removeFilter(f), "link bad")] : []),
           ),

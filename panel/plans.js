@@ -650,11 +650,14 @@ function sharedPlanList() {
     if (shared.isConnected) shared.replaceChildren(div("row", el("p", "bad", e.message)));
   });
 }
+// The service accepts names of up to 80 characters, with the added word.
+const copyName = (name) =>
+  t("copy_4", { name: Array.from(name).slice(0, 80 - t("copy_4", { name: "" }).length).join("") });
 function duplicatePlan(p, group = null, library = [], jobs = []) {
   const copy = {
     ...p,
     ID: "",
-    Name: t("copy_4", { name: Array.from(p.Name).slice(0, 75).join("") }),
+    Name: copyName(p.Name),
     Disabled: true,
   };
   const selection = group && {
@@ -856,10 +859,10 @@ function editPlan(p = {}, group = null, library = [], jobs = [], peers = []) {
   async function save() {
     if (!name.reportValidity()) return;
     const Name = name.value.trim();
+    const others = group ? jobs.map((job) => job.Plan) : state.Plans;
     if (
       !Name ||
-      (!group &&
-        state.Plans?.some((item) => item.ID !== p.ID && item.Name.toLowerCase() === Name.toLowerCase()))
+      others?.some((item) => item.ID !== p.ID && item.Name.toLowerCase() === Name.toLowerCase())
     ) {
       notice(t("use_a_unique_job_name"), true);
       name.focus();
