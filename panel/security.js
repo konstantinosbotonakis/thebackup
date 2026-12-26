@@ -213,7 +213,10 @@ function recoveryCodes(v) {
 }
 
 async function showSecurity() {
+  const seq = ++browseID;
+  modal("lock", t("two_step_verification"), el("p", "", t("checking")));
   const { Security: v } = await api("mfaStatus");
+  if (seq !== browseID || !$("dialog").open) return;
   if (v.Admin && v.Enrolled && !v.Verified) return requestFactor(v);
   const actions = [];
   const settings = [];
@@ -366,7 +369,11 @@ function factorSettings(v) {
 }
 
 async function manageFactors() {
+  const seq = ++browseID;
+  const current = () => seq === browseID && $("dialog").open;
+  modal("lock", t("manage_verification"), el("p", "", t("checking")));
   const { Security: v } = await api("mfaManage");
+  if (!current()) return;
   const targets = v.Targets || [];
   const find = el("input", "");
   find.type = "search";
@@ -428,7 +435,7 @@ async function manageFactors() {
         ? [
             btn(t("end_all_sessions"), async () => {
               await api("mfaSignOut", data);
-              await manageFactors();
+              if (current()) await manageFactors();
             }),
           ]
         : []),
@@ -438,7 +445,7 @@ async function manageFactors() {
               t("remove_setup_requirement"),
               async () => {
                 await api("mfaRelease", data);
-                await manageFactors();
+                if (current()) await manageFactors();
               },
               "link bad",
             ),

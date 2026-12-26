@@ -1405,3 +1405,25 @@ both("verifying while the protection is off says how to go on", async (lang) => 
   assert.ok(text(p, "#notice").startsWith(await say(p, "verified_open_security_again_to_continue")));
 });
 
+// Each of these windows needs an answer first. Somebody may be elsewhere by then.
+for (const [open, action, reply] of [
+  ["showSecurity()", "mfaStatus", () => ({ Security: factor() })],
+  ["manageFactors()", "mfaManage", () => ({ Security: factor({ Targets: [] }) })],
+  ["viewNotices()", "privacy", () => ({ Privacy: { Policy: "Text", AcceptedAt: hours(1) } })],
+])
+  test("a late answer to " + action + " leaves the window alone that is open by then", async () => {
+    const late = held(reply);
+    const p = await start("en", service(undefined, {}, { [action]: late }));
+    await p.run('load("cedarstore", "history")');
+    p.run(open);
+    await p.settle();
+    const loading = p.document.querySelector("#body .skeleton");
+    p.document.querySelector("#dialog").close();
+    await p.run("annotate(state.Points[0])");
+    p.document.querySelector("#body input").value = "before the move";
+    late.go();
+    await p.settle();
+    assert.equal(p.document.querySelector("#body input")?.value, "before the move");
+    assert.ok(loading, "nothing said that the window is on its way");
+  });
+

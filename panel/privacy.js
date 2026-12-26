@@ -92,8 +92,9 @@ async function manageNotices() {
 
 async function viewNotices() {
   const seq = ++browseID;
+  modal("lock", t("privacy_and_terms"), el("p", "", t("loading_notices")));
   const { Privacy: p } = await api("privacy");
-  if (seq !== browseID) return;
+  if (seq !== browseID || !$("dialog").open) return;
   if (!p.AcceptedAt) return requestNotices(p);
   modal(
     "lock",
