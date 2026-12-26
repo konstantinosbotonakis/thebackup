@@ -80,7 +80,7 @@ func sameWork(j job.Job, other job.Job) bool {
 	if j.Capture() {
 		return other.Capture() && other.PlanID == j.PlanID
 	}
-	return j.Action == other.Action && j.RouteKind == other.RouteKind && j.Point == other.Point && j.Path == other.Path && j.Parent == other.Parent &&
+	return j.Action == other.Action && j.PlanID == other.PlanID && j.RouteKind == other.RouteKind && j.Point == other.Point && j.Path == other.Path && j.Parent == other.Parent &&
 		j.LockSet == other.LockSet && j.Target == other.Target && j.Folder == other.Folder && j.MessageKey == other.MessageKey
 }
 

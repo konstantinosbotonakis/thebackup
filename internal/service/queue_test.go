@@ -53,6 +53,14 @@ func TestQueueOrderAndWarnings(t *testing.T) {
 	}
 }
 
+// Two clone jobs of one account go to the same server. Both have to run.
+func TestSameWork(t *testing.T) {
+	first, second := job.Job{Action: "clone", Target: "standby", PlanID: system.Token()}, job.Job{Action: "clone", Target: "standby", PlanID: system.Token()}
+	if sameWork(first, second) || !sameWork(first, first) {
+		t.Fatal("clone jobs are mixed up")
+	}
+}
+
 func TestQueuePolicyAndRetries(t *testing.T) {
 	for _, p := range []plan.QueuePolicy{{Restore: "urgent"}, {Retries: 4}, {Retries: -1}, {DelaySeconds: 1}, {StaleHours: 8761}, {SlowMinutes: -1}} {
 		if p.Valid() {
