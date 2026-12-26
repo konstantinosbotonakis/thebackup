@@ -1202,3 +1202,23 @@ test("the steps of a reassignment keep the keyboard and announce themselves", as
     delete kind.inert;
   }
 });
+
+both("the monitor names the default backup in the language of the page", async (lang) => {
+  const row = { Account: "cedarstore", PlanID: "", Name: "Default backup", Monitor: { GapMinutes: 60 }, Status: "Idle" };
+  const p = await start(
+    lang,
+    service(undefined, {}, {
+      queue: () => ({ Queue: { Items: [], Limits: { Workers: 2 }, Warnings: [], Critical: 0 } }),
+      recentJobs: () => ({ RecentJobs: { Hours: 72, Total: 0, Rows: [] } }),
+      monitoring: () => ({ Monitoring: { Rows: [row], Recent: [{ ...row, Reason: "missing", Minutes: 60, Since: hours(2), Closed: hours(1) }], Checked: hours(0), Delivery: { Frequency: "" }, Last: { Status: "" } } }),
+    }),
+  );
+  await p.run('load("cedarstore", "queue")');
+  await p.run("monitorScreen()");
+  const name = () => p.document.querySelector("#view .monitor-row strong").textContent;
+  assert.equal(name(), await say(p, "default_backup"));
+  const view = p.document.querySelector("#view .monitor-filters select");
+  view.value = "cleared";
+  view.onchange();
+  assert.equal(name(), await say(p, "default_backup"));
+});

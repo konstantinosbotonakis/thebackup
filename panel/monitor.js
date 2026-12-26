@@ -174,6 +174,8 @@ async function monitorScreen() {
   ])
     status.append(new Option(title, key));
   let limit = 50;
+  // Only the backup without a job has its name from the service.
+  const nameOfJob = (row) => (row.PlanID ? row.Name : t("default_backup"));
   function draw() {
     const all = report.Rows || [],
       recent = report.Recent || [];
@@ -182,7 +184,7 @@ async function monitorScreen() {
     const matches = (history ? recent : all).filter(
       (r) =>
         (status.value !== "critical" || r.Alerts?.length) &&
-        (r.Name + " " + r.Account).toLowerCase().includes(filter),
+        (nameOfJob(r) + " " + r.Account).toLowerCase().includes(filter),
     );
     count.textContent = t("of_3", { count: Math.min(limit, matches.length), count2: matches.length });
     const rows = document.createDocumentFragment();
@@ -190,7 +192,7 @@ async function monitorScreen() {
       const alerts = history ? [row.Reason] : row.Alerts || [];
       const detail = div(
         "grow",
-        el("strong", "", row.Name),
+        el("strong", "", nameOfJob(row)),
         el("small", "muted", [row.Shared ? t("shared_job") : "", row.Account].filter(Boolean).join(" · ")),
       );
       const issues = div("monitor-info");
@@ -227,7 +229,7 @@ async function monitorScreen() {
       const item = div("row monitor-row", detail, issues);
       if (row.Account && accounts.some((a) => a.Name === row.Account && !a.Held)) {
         const activity = btn(t("activity"), () => load(row.Account, "activity"), "", "activity");
-        activity.setAttribute("aria-label", t("activity_for", { account: row.Account }) + " · " + row.Name);
+        activity.setAttribute("aria-label", t("activity_for", { account: row.Account }) + " · " + nameOfJob(row));
         item.append(activity);
       }
       rows.append(item);
