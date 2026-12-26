@@ -133,11 +133,13 @@ vault(){
  exit 1
 }
 letters(){ grep -c "The recovery vault was $1updated at" /lab/captured||:; }
+# Good and bad news so far, for example 12 for one good and two bad letters.
+mailed(){ for n in $(seq 80);do if test "$(letters '')$(letters 'not ')" = "$1";then return;fi;sleep .25;done;exit 1; }
 vault Completed
 test "$(letters '')$(letters 'not ')" = 00
 mv /lab/vault /lab/vault-away
 vault Failed
-test "$(letters 'not ')" = 1
+mailed 01
 grep -q 'the recovery vault was not updated: restic .* failed (exit status' /lab/log
 if grep -E 'vault.key|/lab/vault' /lab/captured;then exit 1;fi
 stop;start
@@ -145,7 +147,7 @@ vault Failed
 test "$(letters 'not ')" = 1
 mv /lab/vault-away /lab/vault
 vault Completed
-test "$(letters '')$(letters 'not ')" = 11
+mailed 11
 vault Completed
 test "$(letters '')" = 1
 # A disk that cannot save the status must not hide the failure on the page.
@@ -153,14 +155,12 @@ mv /var/lib/thebackup/vault-schedule.json /lab/schedule
 mkdir /var/lib/thebackup/vault-schedule.json
 sleep 1
 stop;start
-for n in $(seq 40);do if [[ $(letters 'not ') = 2 ]];then break;fi;sleep .25;done
-test "$(letters 'not ')" = 2
+mailed 12
 rmdir /var/lib/thebackup/vault-schedule.json
 mv /lab/schedule /var/lib/thebackup/vault-schedule.json
 [[ $(ctl root '{"Action":"vaultStatus"}') = *'"Status":"Failed"'* ]]
 stop;start
-for n in $(seq 40);do if [[ $(letters '') = 2 ]];then break;fi;sleep .25;done
-test "$(letters '')$(letters 'not ')" = 22
+mailed 22
 [[ $(ctl root '{"Action":"vaultStatus"}') = *'"Status":"Completed"'* ]]
 echo 'PASS: one message when the recovery vault stops, one when it works again, and the reason in the log'
 count=$(wc -c </lab/captured)
