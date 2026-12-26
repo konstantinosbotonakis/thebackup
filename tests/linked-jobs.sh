@@ -13,8 +13,11 @@ create(){
  if [[ -n ${2:-} ]];then after=$(printf ',"After":{"PlanID":"%s","Minutes":%s}' "$2" "$3");fi
  ctl root "$(printf '{"Action":"saveGroup","Group":{"Plan":{"Name":"%s","Scope":{"Parts":["home"]}},"Filter":{"Status":"active","Rows":[[{"Field":"account","Values":["alice"]}]]}%s}}' "$1" "$after")" >/dev/null
 }
+# Midnight must not pass during the test, so use a place where it is about noon.
+ZONE=$(printf 'Etc/GMT%+d' $((10#$(date -u +%H)-12)))
+export ZONE
 enableclock(){
- group "$1"|perl -MJSON::PP -0777 -ne 'my $g=decode_json($_);$g->{Plan}{Times}=[{At=>"00:00"}];print encode_json({Action=>"saveGroup",Group=>$g})'|thebackup ctl >/dev/null
+ group "$1"|perl -MJSON::PP -0777 -ne 'my $g=decode_json($_);$g->{Plan}{Times}=[{At=>"00:00",Calendar=>{Zone=>$ENV{ZONE}}}];print encode_json({Action=>"saveGroup",Group=>$g})'|thebackup ctl >/dev/null
 }
 settled(){
  for i in $(seq 280);do

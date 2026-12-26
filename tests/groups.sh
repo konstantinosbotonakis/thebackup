@@ -94,7 +94,10 @@ test "$(preview '{"Filter":{"Status":"active","Rows":[[{"Field":"disk","Values":
 preview '{"Filter":{"Status":"active","Rows":[[{"Field":"inodes","Values":["10"],"Exclude":true}]]}}' | grep -q '"Unavailable":\["bob"\]'
 echo 'PASS: OR within rows, AND between rows, quota boundaries, missing usage, tags, reseller denial and directory isolation'
 limits true
-save=$(printf '{"Action":"saveGroup","Group":{"Plan":{"Name":"Retail fleet","Scope":{"Parts":["home","mysql"],"MySQL":{"Mode":"only","Names":["store"]}},"Times":[{"At":"00:00"}]},"Filter":%s}}' "$filter")
+# Midnight must not pass during the test, so use a place where it is about noon.
+ZONE=$(printf 'Etc/GMT%+d' $((10#$(date -u +%H)-12)))
+export ZONE
+save=$(printf '{"Action":"saveGroup","Group":{"Plan":{"Name":"Retail fleet","Scope":{"Parts":["home","mysql"],"MySQL":{"Mode":"only","Names":["store"]}},"Times":[{"At":"00:00","Calendar":{"Zone":"%s"}}]},"Filter":%s}}' "$ZONE" "$filter")
 deny alice "$save"
 ctl root "$save" >/dev/null
 waitjob alice Queued
@@ -194,7 +197,7 @@ ctl root '{"Action":"groupJobs"}' |grep -q '"Enrolled":\["delta"\]'
 echo 'PASS: fresh keys and isolated automatic enrolment, destination change, reused name, suspended match and no inherited reseller grant'
 adduser -D foxtrot
 record foxtrot root growth
-change=$(first | perl -MJSON::PP -0777 -ne 'my $g=decode_json($_);$g->{Plan}{Times}=[{At=>"00:00"}];print encode_json({Action=>"saveGroup",Group=>$g})')
+change=$(first | perl -MJSON::PP -0777 -ne 'my $g=decode_json($_);$g->{Plan}{Times}=[{At=>"00:00",Calendar=>{Zone=>$ENV{ZONE}}}];print encode_json({Action=>"saveGroup",Group=>$g})')
 ctl root "$change" >/dev/null
 for n in $(seq 240);do if test -f /etc/thebackup/foxtrot.json && status foxtrot >/dev/null 2>&1;then break;fi;sleep .2;done
 waitjob foxtrot Completed

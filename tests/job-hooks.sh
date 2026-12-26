@@ -114,7 +114,10 @@ crash(){
 }
 add "Slow before" wait backupJob before all "$plan" 30
 before=$(wc -l </lab/captures)
-first |perl -MJSON::PP -0777 -ne 'my $g=decode_json($_);$g->{Plan}{Times}=[{At=>"00:00"}];print encode_json({Action=>"saveGroup",Group=>$g})'|thebackup ctl >/dev/null
+# Midnight must not pass during the test, so use a place where it is about noon.
+ZONE=$(printf 'Etc/GMT%+d' $((10#$(date -u +%H)-12)))
+export ZONE
+first |perl -MJSON::PP -0777 -ne 'my $g=decode_json($_);$g->{Plan}{Times}=[{At=>"00:00",Calendar=>{Zone=>$ENV{ZONE}}}];print encode_json({Action=>"saveGroup",Group=>$g})'|thebackup ctl >/dev/null
 crash 1
 waitrun Interrupted
 test "$(wc -l </lab/captures)" = "$before"

@@ -79,7 +79,9 @@ test "$(row carol)" = 'carol.example.test||||||'
 [[ $(row parked) = *'Suspended in WHM.'* ]]
 test ! -e /tmp/captures
 approval=$(choices|field '$d->{GroupProfiles}{local}')
-nightly="\"Destination\":\"local\",\"Approval\":\"$approval\",\"Schedule\":\"04:00\",\"Calendar\":{\"Zone\":\"Europe/Athens\"},\"Retention\":{\"Last\":2,\"Daily\":7}"
+# Four o'clock must not pass during the test, so use a place where it is about noon.
+zone=$(printf 'Etc/GMT%+d' $((10#$(date -u +%H)-12)))
+nightly="\"Destination\":\"local\",\"Approval\":\"$approval\",\"Schedule\":\"04:00\",\"Calendar\":{\"Zone\":\"$zone\"},\"Retention\":{\"Last\":2,\"Daily\":7}"
 on(){ printf '{"Action":"switchOn","Account":"%s",%s}' "$1" "${2:-$nightly}"; }
 # Customers can neither look nor change anything.
 for op in accountChoices switchOn switchOff newAccountsOn newAccountsOff;do
@@ -98,7 +100,7 @@ finish alice;finish bob
 test "$(sort /tmp/captures|tr '\n' ' ')" = 'alice bob '
 test "$(ls /etc/thebackup/*.json|wc -l)" = 2
 test "$(ctl '{"Action":"list"}'|field '$d->{Others}')" = 2
-test "$(ctl '{"Action":"status","Account":"alice"}'|field 'join "|",$d->{State}{Schedule},$d->{State}{Calendar}{Zone},$d->{State}{Retention}{Daily}')" = '04:00|Europe/Athens|7'
+test "$(ctl '{"Action":"status","Account":"alice"}'|field 'join "|",$d->{State}{Schedule},$d->{State}{Calendar}{Zone},$d->{State}{Retention}{Daily}')" = "04:00|$zone|7"
 # These backups open without a key, because nobody asked for encryption.
 RESTIC_CACHE_DIR=/tmp/c restic -r /var/lib/thebackup/repositories/alice --insecure-no-password snapshots >/dev/null
 # Their customers see the icon and may bring back files, email and databases.

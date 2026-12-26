@@ -125,8 +125,11 @@ mv /usr/local/cpanel/scripts/pkgacct /usr/local/cpanel/scripts/pack-original
 mv /usr/local/cpanel/scripts/paused-package /usr/local/cpanel/scripts/pkgacct
 ctl root "$(libraryAction saveAccountFilter '{"Name":"Single shop","Filter":{"Status":"active","Rows":[[{"Field":"account","Values":["alice"]}]]}}')" >/dev/null
 touch /tmp/hold
+# Midnight must not pass during the test, so use a place where it is about noon.
+ZONE=$(printf 'Etc/GMT%+d' $((10#$(date -u +%H)-12)))
+export ZONE
 scheduled=$(jobRequest "Daily" false "" ""|perl -MJSON::PP -0777 -ne '
- my $d=decode_json($_);$d->{Group}{Plan}{Times}=[{At=>"00:00"}];print encode_json($d);')
+ my $d=decode_json($_);$d->{Group}{Plan}{Times}=[{At=>"00:00",Calendar=>{Zone=>$ENV{ZONE}}}];print encode_json($d);')
 ctl root "$scheduled" >/dev/null
 for i in $(seq 400);do if test -e /tmp/in-package;then break;fi;sleep .1;done
 test -e /tmp/in-package

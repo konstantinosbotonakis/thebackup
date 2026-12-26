@@ -215,8 +215,11 @@ elif [[ $1 = refresh ]];then
  # A successful scheduled clone can activate a later backup. No user in
  # this isolated fixture matches the linked job, so it must end skipped.
  ctl root "$(printf '{"Action":"saveGroup","Group":{"Plan":{"Name":"After standby","Scope":{"Parts":["home"]}},"After":{"PlanID":"%s"},"Filter":{"Status":"active","Rows":[[{"Field":"account","Values":["carol"]}]]}}}' "$plan")" >/dev/null
+ # Midnight must not pass during the test, so use a place where it is about noon.
+ ZONE=$(printf 'Etc/GMT%+d' $((10#$(date -u +%H)-12)))
+ export ZONE
  scheduled=$(ctl root '{"Action":"groupJobs"}'|perl -MJSON::PP -0777 -ne '
- my $g=decode_json($_)->{Groups}[0];$g->{Plan}{Times}=[{At=>"00:00"}];
+ my $g=decode_json($_)->{Groups}[0];$g->{Plan}{Times}=[{At=>"00:00",Calendar=>{Zone=>$ENV{ZONE}}}];
  print encode_json({Action=>"saveGroup",Confirmation=>"standby",Group=>$g})')
  ctl root "$scheduled" >/dev/null
  for i in $(seq 100);do if test "$(job ID)" != "$old";then break;fi;sleep .1;done

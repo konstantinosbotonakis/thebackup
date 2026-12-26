@@ -121,7 +121,9 @@ rows=$(ctl root "$inventory")
 [[ $rows == *alice_shop* && $rows == *67108864* && $rows != *hidden_login* && $rows != *bob_* ]]
 denied root '{"Action":"databaseInventory","Engine":"postgres","Account":"reports"}'
 denied root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Foreign","Scope":{"Parts":["mysql"],"MySQL":{"Mode":"only","Names":["bob_shop"]}}}}'
-save '{"Name":"Selected databases","NoRetry":true,"Times":[{"At":"00:00"}],"Scope":{"Parts":["mysql","postgres"],"MySQL":{"Mode":"only","Names":["alice_shop","alice_logs"],"MaxMiB":4},"Postgres":{"Mode":"except","Names":["alice_reports"]}}}'
+# Midnight must not pass during the test, so use a place where it is about noon.
+zone=$(printf 'Etc/GMT%+d' $((10#$(date -u +%H)-12)))
+save '{"Name":"Selected databases","NoRetry":true,"Times":[{"At":"00:00","Calendar":{"Zone":"'"$zone"'"}}],"Scope":{"Parts":["mysql","postgres"],"MySQL":{"Mode":"only","Names":["alice_shop","alice_logs"],"MaxMiB":4},"Postgres":{"Mode":"except","Names":["alice_reports"]}}}'
 waitjob
 [[ $status == *'"Action":"scheduled"'* && $status == *'"SelectedDatabases":2'* && $status == *'"SkippedDatabases":3'* ]]
 filtered=$(printf %s "$status" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
