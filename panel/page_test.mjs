@@ -712,3 +712,22 @@ test("the keyboard goes on with the first of the older backups", async () => {
   await c.settle();
   assert.ok(c.document.activeElement === c.document.querySelectorAll(".ask-line")[10]);
 });
+
+both("messages that cannot come back are not announced as coming back", async (lang) => {
+  const reason = "The storage is unavailable. Check it before retrying.";
+  const p = await start(
+    lang,
+    customer(
+      { Jobs: [ready()] },
+      {
+        mailReview: () => ({ Mail: { Folders: [], Targets: ["info@cedarstore.example"] } }),
+        restoreMail: () => plain(reason, 503),
+      },
+    ),
+  );
+  await p.run(`(saveAsk({ account: "cedarstore", part: "email", job: "${id("1")}", goal: "merge" }), render())`);
+  await p.settle();
+  assert.ok(text(p, "#notice").includes(await p.run(`said("${reason}")`)));
+  assert.equal(text(p, ".ask h2"), await say(p, "your_messages_are_ready"));
+  assert.equal(p.document.querySelector(".band-pulse"), null);
+});

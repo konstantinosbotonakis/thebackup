@@ -472,13 +472,17 @@ async function restoreMailbox(job) {
     address = user + "@" + domain;
   // Once only, also when the page refreshes in between.
   saveAsk({ ...ask, goal: "" });
-  const { Mail } = await api("mailReview", { ID: job.ID });
-  if (!Mail.Targets?.includes(address)) {
-    // The mailbox is gone. Let the customer pick another one.
-    render();
-    return mailReview(job);
+  try {
+    const { Mail } = await api("mailReview", { ID: job.ID });
+    if (Mail.Targets?.includes(address))
+      return await submit("restoreMail", { ID: job.ID, Target: address, Folder: "", Merge: merge });
+  } finally {
+    // Nothing is on its way after a refusal, or while conditions wait for an
+    // answer. The page then offers the messages instead.
+    if (active && ask.job === job.ID) render();
   }
-  return submit("restoreMail", { ID: job.ID, Target: address, Folder: "", Merge: merge });
+  // The mailbox is gone. Let the customer pick another one.
+  return mailReview(job);
 }
 
 const runningTexts = {
