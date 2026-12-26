@@ -1807,6 +1807,7 @@
   "risk_at_that_moment": "Anyone buying at that moment can lose their cart or order. Maintenance mode on your website prevents this.",
   "risk_newer_data": "Everything written after {date} will be missing from your website: orders, customers, changes to products and texts.",
   "risk_newer_data_undated": "Everything written after the backup will be missing from your website: orders, customers, changes to products and texts.",
+  "risk_one_by_one": "This database has tables in the old MyISAM format. If the database server crashes at that very moment, your website can be left without some of its tables. None is deleted, but the server administrator has to put them back.",
   "risk_order_numbers": "New orders can get numbers that were already used.",
   "risk_payments": "Payments made since then are not cancelled, even though their orders no longer show.",
   "risk_undo_newer_data": "Everything written after the restore will be missing from your website. It stays in the database {copy}.",

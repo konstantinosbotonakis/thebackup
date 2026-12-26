@@ -413,7 +413,7 @@ function followed(box, job) {
     "check",
     "good",
     title,
-    ...(note ? [el("p", "muted", note)] : jobNotes(job)),
+    ...(job.Problem ? problemBox(job) : note ? [el("p", "muted", note)] : jobNotes(job)),
     ...(job.State === "Partial" ? [el("p", "muted", t("links_were_skipped"))] : []),
     ...(job.Action === "copy" || job.Action === "restoreDatabase" || job.Action === "restoreMail"
       ? [el("code", "ask-place", job.Action === "copy" ? "~/" + job.Result : job.Target || job.Result)]

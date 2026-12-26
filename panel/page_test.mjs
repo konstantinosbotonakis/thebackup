@@ -458,6 +458,59 @@ both("a download without a valid code asks for the code", async (lang) => {
   assert.equal(text(p, "#notice"), "");
 });
 
+const swapped = (more) =>
+  job({
+    ID: id("5"),
+    Action: "restoreDatabase",
+    State: "Completed",
+    PrepareSwap: true,
+    Path: "mysql/cedar_shop.sql",
+    Result: "cedar_tb123456789abc",
+    Finished: hours(1),
+    Point: id("a"),
+    ...more,
+  });
+
+both("a replacement names the risk of the old table format only where there is one", async (lang) => {
+  let OneByOne = true;
+  const Swap = { Engine: "mysql", Live: "cedar_shop", Copy: "cedar_tb123456789abc", Revision: id("6") };
+  const answers = {
+    databaseSwapReview: () => ({ Swap: { ...Swap, CurrentTables: 2, RestoredTables: 2, OneByOne } }),
+  };
+  const p = await start(lang, service(undefined, { Jobs: [swapped({ CanSwap: true })] }, answers));
+  await p.run('load("cedarstore", "activity")');
+  const risk = await say(p, "risk_one_by_one");
+  await p.run("reviewDatabaseSwitch(state.Jobs[0], false)");
+  assert.ok(text(p, "#dialog").includes(risk));
+  OneByOne = undefined;
+  await p.run("reviewDatabaseSwitch(state.Jobs[0], false)");
+  assert.ok(text(p, "#dialog").includes(await say(p, "risk_versions")));
+  assert.ok(!text(p, "#dialog").includes(risk));
+});
+
+both("a replacement of damaged data does not promise an undo", async (lang) => {
+  const Problem =
+    "The replacement is complete. The previous data had a damaged table, so there is no undo. It is still in the second database.";
+  const done = swapped({
+    Action: "restoreDatabaseInPlace",
+    PrepareSwap: false,
+    Target: "cedar_shop",
+    Problem,
+  });
+  const customer = account("cedarstore", { Role: "Account" });
+  const p = await start(lang, service([customer], { Jobs: [done] }));
+  await p.run(`(() => {
+    const box = document.createElement("div");
+    document.body.append(box);
+    box.id = "finished";
+    followed(box, state.Jobs[0]);
+  })()`);
+  const shown = text(p, "#finished");
+  assert.ok(shown.includes(await p.run(`said(${JSON.stringify(Problem)})`)));
+  assert.ok(!shown.includes(await say(p, "check_your_site_undo_possible")));
+  if (lang === "el") assert.ok(!shown.includes("damaged"));
+});
+
 test("settings are saved with the version that the form started from", async () => {
   let version = "a";
   const answer = service(undefined, {}, { policy: (r) => (r.Version === version ? {} : plain("changed", 409)) });

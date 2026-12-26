@@ -124,7 +124,7 @@ function storyDays(rows) {
 }
 const problemBox = (j) =>
   j.Problem && j.State !== "Cancelled"
-    ? [el("p", j.State === "Review" ? "why calm" : "why", said(j.Problem))]
+    ? [el("p", ["Review", "Completed"].includes(j.State) ? "why calm" : "why", said(j.Problem))]
     : [];
 const factLine = (...parts) => el("p", "muted point-facts", parts.filter(Boolean).join(" · "));
 

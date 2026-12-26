@@ -14,8 +14,8 @@ cd "$(dirname "$0")/.."
 # Slowest first, so that parts and parallel runs end at about the same time.
 all=(install-faults install-alma mail-rules deleted orphan-retention recovery-history database-users mail-mdbox queue suspended recovery ftp ssl
  orphan-sftp forwarders orphan-absent mail-maildir mail-restrictions storage bringback archives monitor linked-jobs
- plans location bringback-refuse groups databases account-incremental panels reseller switch-mysql dns cron mail-pages
- hooks switch-mariadb choose job-hooks account-scale account-recovery history-batch postgres mail-filter object-lock
+ plans location bringback-refuse groups databases account-incremental panels reseller switch-mysql-myisam switch-mysql dns cron mail-pages
+ hooks switch-mariadb-myisam switch-mariadb choose job-hooks account-scale account-recovery history-batch postgres mail-filter object-lock
  storage-capacity pilot damaged mfa filter-library account-powerloss sftp conditions files mail-scale clone ftp-quota
  switch-postgres switch-postgres-10 activity fairness answers cron-alma group-scale install mail-alerts s3 history-scale root-files)
 
@@ -43,6 +43,8 @@ run(){
   switch-postgres-10) TEST_DATABASE_SWITCH=1 TEST_POSTGRES=10 bash tests/postgres-run.sh;;
   switch-mariadb) TEST_DATABASE_SWITCH=1 TEST_IMAGES=mariadb:10.11 bash tests/database-users.sh;;
   switch-mysql) TEST_DATABASE_SWITCH=1 TEST_IMAGES=mysql:8.0 bash tests/database-users.sh;;
+  switch-mariadb-myisam) TEST_TABLES=MyISAM TEST_DATABASE_SWITCH=1 TEST_IMAGES=mariadb:10.11 bash tests/database-users.sh;;
+  switch-mysql-myisam) TEST_TABLES=MyISAM TEST_DATABASE_SWITCH=1 TEST_IMAGES=mysql:8.0 bash tests/database-users.sh;;
   cron-alma)
    image=thebackup-alma-cron:local
    docker build --platform linux/amd64 -t "$image" - <tests/Dockerfile.cron-alma

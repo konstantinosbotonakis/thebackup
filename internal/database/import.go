@@ -18,7 +18,7 @@ var (
 )
 
 // Problems are the reasons that a person can do something about.
-var Problems = []error{ImportFull, ImportParts, ImportUnknown, ImportLost, ImportRefused, PostgresExtension, SwapParts, SwapTooLarge}
+var Problems = []error{ImportFull, ImportParts, ImportUnknown, ImportLost, ImportRefused, PostgresExtension, SwapParts, SwapTooLarge, SwapUnreadable}
 
 var mysqlError = regexp.MustCompile(`(?m)^ERROR (\d+) \(\w+\)(?: at line (\d+))?`)
 

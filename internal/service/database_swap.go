@@ -76,7 +76,7 @@ func (t *Tenant) inspectPair(ctx context.Context, uid uint32, p database.Pair, r
 		info, err = database.InspectPG(ctx, t.repo.Account, p)
 	}
 	if err != nil {
-		return database.Inspection{}, err
+		return info, err
 	}
 	if err = t.swapAllowed(ctx, uid, p); err != nil {
 		return database.Inspection{}, err
@@ -145,7 +145,7 @@ func (t *Tenant) reviewSwitch(ctx context.Context, uid uint32, id string, undo, 
 	v = database.SwapReview{Engine: p.Engine, Live: p.Live, Copy: p.Copy, Undo: undo,
 		CurrentTables: len(info.Live.Names), RestoredTables: len(info.Copy.Names),
 		CurrentBytes: info.Live.Bytes, RestoredBytes: info.Copy.Bytes,
-		OnlyCurrent: database.Difference(info.Live.Names, info.Copy.Names), OnlyRestored: database.Difference(info.Copy.Names, info.Live.Names)}
+		OnlyCurrent: database.Difference(info.Live.Names, info.Copy.Names), OnlyRestored: database.Difference(info.Copy.Names, info.Live.Names), OneByOne: info.OneByOne}
 	v.Revision = system.ReviewDigest([]any{t.repo.ID, t.repo.Identity, id, uid, before.Grant, p, undo, p.Approved(info)})
 	return v, info, nil
 }
@@ -193,7 +193,9 @@ func (t *Tenant) switchDatabase(ctx context.Context, j *job.Job) error {
 			after, check = t.inspectPair(finish, j.UID, p, false)
 		}
 	}
-	if check != nil {
+	// A table that was already damaged moves like any other.
+	damaged := errors.Is(check, database.SwapUnreadable)
+	if check != nil && !damaged {
 		return database.SwapUnknown
 	}
 	moved, untouched := p.Exchanged(before, after)
@@ -204,6 +206,12 @@ func (t *Tenant) switchDatabase(ctx context.Context, j *job.Job) error {
 		return database.SwapUnknown
 	}
 	j.DBStamp = p.Stamp(after, true)
+	if damaged {
+		j.DBStamp = ""
+	}
+	if damaged && j.Action != "undoDatabase" {
+		j.Problem = "The replacement is complete. The previous data had a damaged table, so there is no undo. It is still in the second database."
+	}
 	j.Tables = len(after.Live.Names)
 	return nil
 }

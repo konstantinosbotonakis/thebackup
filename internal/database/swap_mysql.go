@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,7 +43,7 @@ func (im *dbImage) fingerprint(write func(io.Writer) error) error {
 		return err
 	}
 	if err != nil || w.n == 0 {
-		return SwapUnsupported
+		return SwapUnreadable
 	}
 	im.Content = hex.EncodeToString(h.Sum(nil))
 	im.Bytes = w.n
@@ -215,11 +216,12 @@ func mysqlTables(ctx context.Context, p Pair, catalog string) (live, staged dbIm
 	return live, staged, nil
 }
 
-// mysqlImages lists databases with the internal number of every table. A table
-// keeps its number when RENAME moves it to another database. A partitioned table
-// never has one.
+// mysqlImages lists databases with the number of every table. A table keeps its
+// number when RENAME moves it to another database. A partitioned table never has
+// one. While a table has its temporary name, the server is still moving tables, or
+// it crashed.
 func mysqlImages(ctx context.Context, catalog string, dbs ...string) ([]dbImage, error) {
-	rows, err := mysqlQuery(ctx, `SELECT t.TABLE_SCHEMA,HEX(t.TABLE_NAME),`+mysqlMovable+`,i.TABLE_ID FROM information_schema.TABLES t
+	rows, err := mysqlQuery(ctx, `SELECT t.TABLE_SCHEMA,HEX(t.TABLE_NAME),`+mysqlMovable+`,`+mysqlNumber+` FROM information_schema.TABLES t
  LEFT JOIN information_schema.`+catalog+` i ON BINARY i.NAME=BINARY REPLACE(CONCAT(t.TABLE_SCHEMA,'/',t.TABLE_NAME),'-','@002d')
  WHERE t.TABLE_SCHEMA IN ('`+strings.Join(dbs, "','")+`') ORDER BY BINARY t.TABLE_SCHEMA,BINARY t.TABLE_NAME;`)
 	if err != nil {
@@ -235,10 +237,14 @@ func mysqlImages(ctx context.Context, catalog string, dbs ...string) ([]dbImage,
 		if e != nil || fields[2] != "1" || !plan.DatabaseIdentifier.Match(name) {
 			return nil, SwapParts
 		}
+		if strings.HasPrefix(string(name), swapPrefix) {
+			return nil, SwapUnsupported
+		}
 		image := &images[slices.Index(dbs, fields[0])]
 		image.Names = append(image.Names, string(name))
-		if n, e := strconv.ParseUint(fields[3], 10, 64); e == nil && n > 0 {
+		if tableNumber.MatchString(fields[3]) {
 			image.tables = append(image.tables, fields[1]+":"+fields[3])
+			image.myisam = image.myisam || fields[3][0] == 'm'
 		}
 	}
 	for _, image := range images {
@@ -249,7 +255,13 @@ func mysqlImages(ctx context.Context, catalog string, dbs ...string) ([]dbImage,
 	return images, nil
 }
 
-const mysqlMovable = `COALESCE(t.ENGINE='InnoDB' AND t.CREATE_OPTIONS NOT LIKE '%partitioned%',0)`
+const mysqlMovable = `COALESCE(t.ENGINE IN ('InnoDB','MyISAM') AND t.CREATE_OPTIONS NOT LIKE '%partitioned%',0)`
+
+// InnoDB numbers its tables. MyISAM does not, but RENAME keeps the second in which
+// a table was made.
+const mysqlNumber = `IF(t.ENGINE='MyISAM',CONCAT('m',UNIX_TIMESTAMP(t.CREATE_TIME)),i.TABLE_ID)`
+
+var tableNumber = regexp.MustCompile(`^m?[1-9][0-9]*$`)
 
 func mysqlDigest(list []string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(list, ","))))
@@ -294,6 +306,7 @@ func InspectMySQL(ctx context.Context, a account.Account, p Pair, review bool) (
 	if info.Live, info.Copy, err = mysqlTables(ctx, p, catalog); err != nil {
 		return info, err
 	}
+	info.OneByOne = (info.Live.myisam || info.Copy.myisam) && !strings.Contains(version, "MariaDB")
 	read := func(im *dbImage, db string, limit time.Duration) error {
 		ctx := ctx
 		if review {
@@ -317,8 +330,12 @@ func InspectMySQL(ctx context.Context, a account.Account, p Pair, review bool) (
 	return info, nil
 }
 
+const swapPrefix = "tbswap"
+
 // Move every current table to a unique temporary name, then move in
 // the staged set. One RENAME statement either switches both sets or fails.
+// Only a crash of MySQL can stop it halfway, and only with MyISAM tables. The
+// temporary name then shows a person which table it is.
 func mysqlRename(p Pair, info Inspection) (string, error) {
 	if !p.Valid() || p.Engine != plan.MySQLEngine {
 		return "", refuse.Denied
@@ -334,10 +351,11 @@ func mysqlRename(p Pair, info Inspection) (string, error) {
 		}
 	}
 	var moves, finish []string
-	prefix := "tbswap" + system.Token()[:18]
+	prefix := swapPrefix + system.Token()[:8]
 	table := func(db, name string) string { return "\x60" + db + "\x60.\x60" + name + "\x60" }
 	for i, name := range info.Live.Names {
-		tmp := table(p.Copy, prefix+strconv.Itoa(i))
+		tmp := prefix + strconv.Itoa(i) + "_" + name
+		tmp = table(p.Copy, tmp[:min(len(tmp), 64)])
 		moves = append(moves, table(p.Live, name)+" TO "+tmp)
 		finish = append(finish, tmp+" TO "+table(p.Copy, name))
 	}
@@ -381,7 +399,7 @@ func SwitchMySQL(ctx context.Context, a account.Account, p Pair, info Inspection
 		if staged.Identity != info.Copy.Identity {
 			return info, err
 		}
-		info.Live.Names, info.Live.tables = live.Names, live.tables
+		info.Live = live
 		patient := time.Since(start) < mysqlPatience
 		good, e := exchangeMySQL(ctx, a, p, info, catalog, patient, owned)
 		if good && !owned {
@@ -424,18 +442,23 @@ func exchangeMySQL(ctx context.Context, a account.Account, p Pair, info Inspecti
 	}
 	quiet := "1"
 	if patient {
-		quiet = `(SELECT COUNT(*) FROM information_schema.INNODB_TRX x JOIN information_schema.PROCESSLIST l ON l.ID=x.trx_mysql_thread_id
- WHERE l.DB='` + p.Live + `' AND l.TIME>=3)=0`
+		long := "x.trx_id IS NOT NULL"
+		if info.Live.myisam {
+			// A query that only reads MyISAM tables has no transaction.
+			long += " OR l.COMMAND<>'Sleep'"
+		}
+		quiet = `(SELECT COUNT(*) FROM information_schema.PROCESSLIST l LEFT JOIN information_schema.INNODB_TRX x ON l.ID=x.trx_mysql_thread_id
+ WHERE l.DB='` + p.Live + `' AND l.TIME>=3 AND (` + long + `))=0`
 	}
-	// Recheck the live names and the physical InnoDB IDs of the staged tables
-	// on the same connection as RENAME. The largest supported list fits in 1 MiB.
+	// Recheck the live names and the numbers of the staged tables on the same
+	// connection as RENAME. The largest supported list fits in 1 MiB.
 	query := "SET SESSION lock_wait_timeout=3,group_concat_max_len=1048576;\n" + mysqlSwitchGuard(a, p, catalog) +
-		fmt.Sprintf(`SET @tb_staged=(SELECT COUNT(*)=%[1]d AND COUNT(i.TABLE_ID)=%[1]d
- AND SHA2(GROUP_CONCAT(CONCAT(HEX(t.TABLE_NAME),':',i.TABLE_ID) ORDER BY BINARY t.TABLE_NAME),256)='%[2]s'
+		fmt.Sprintf(`SET @tb_staged=(SELECT COUNT(*)=%[1]d AND COUNT(%[5]s)=%[1]d
+ AND SHA2(GROUP_CONCAT(CONCAT(HEX(t.TABLE_NAME),':',%[5]s) ORDER BY BINARY t.TABLE_NAME),256)='%[2]s'
  FROM information_schema.TABLES t LEFT JOIN information_schema.%[3]s i
  ON BINARY i.NAME=BINARY REPLACE(CONCAT(t.TABLE_SCHEMA,'/',t.TABLE_NAME),'-','@002d')
  WHERE t.TABLE_SCHEMA='%[4]s');
-`, len(info.Copy.Names), info.Copy.Identity, catalog, p.Copy) +
+`, len(info.Copy.Names), info.Copy.Identity, catalog, p.Copy, mysqlNumber) +
 		"SET @tb_quiet=" + quiet + ";\n" +
 		fmt.Sprintf(`SET @tb_live=(SELECT COUNT(*)=%[1]d AND SUM(%[2]s)=%[1]d
  AND SHA2(GROUP_CONCAT(HEX(t.TABLE_NAME) ORDER BY BINARY t.TABLE_NAME),256)='%[3]s'
@@ -462,7 +485,7 @@ func exchangeMySQL(ctx context.Context, a account.Account, p Pair, info Inspecti
 // it still waits for a table, so end it then.
 func limitRename(ctx context.Context, p Pair) {
 	for system.Pause(ctx) {
-		id, err := mysqlQuery(ctx, `SELECT ID FROM information_schema.PROCESSLIST WHERE INFO LIKE 'RENAME TABLE %`+p.Copy+`%tbswap%'
+		id, err := mysqlQuery(ctx, `SELECT ID FROM information_schema.PROCESSLIST WHERE INFO LIKE 'RENAME TABLE %`+p.Copy+`%`+swapPrefix+`%'
  AND STATE LIKE 'Waiting for%lock' AND TIME>=3 AND ID<>CONNECTION_ID();`)
 		if n, e := strconv.ParseUint(id, 10, 64); err == nil && e == nil {
 			_ = mysqlLocal(ctx, "", fmt.Sprintf("KILL QUERY %d;", n), nil)

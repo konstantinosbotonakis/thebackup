@@ -17,13 +17,14 @@ import (
 
 var (
 	SwapUnsupported = refuse.New(http.StatusBadRequest, "This database cannot be exchanged safely. Keep the restored copy and check the server requirements.")
-	SwapParts       = refuse.New(http.StatusBadRequest, "A replacement can only move ordinary InnoDB tables. This database has other parts, such as views, triggers, foreign keys, MyISAM tables or permissions for single tables. Restore a copy instead.")
+	SwapParts       = refuse.New(http.StatusBadRequest, "A replacement can only move ordinary InnoDB and MyISAM tables. This database has other parts, such as views, triggers, foreign keys, other table formats or permissions for single tables. Restore a copy instead.")
 	SwapBusy        = refuse.New(http.StatusConflict, "Pause application traffic and close connections to both databases before reviewing the change.")
 	SwapConflict    = refuse.New(http.StatusConflict, "Database data, permissions or ownership changed. Check both databases and prepare a fresh review.")
 	SwapCopyChanged = refuse.New(http.StatusConflict, "The prepared copy has changed. Check its contents and prepare a new copy from the backup.")
 	UndoChanged     = refuse.New(http.StatusConflict, "The databases or their permissions have changed since replacement. Automatic undo is unavailable. Check both databases.")
 	SwapUnknown     = errors.New("The database switch could not be verified. Keep writes paused and check both database names before continuing.")
 	SwapDenied      = errors.New("The replacement did not happen and nothing changed. Try again at a quieter time.")
+	SwapUnreadable  = refuse.New(http.StatusBadRequest, SwapUnsupported.Error()) // The second database.
 	SwapTooLarge    = refuse.New(http.StatusBadRequest, "Reading these databases takes too long for a review. The restored copy is complete. Use it under its own name.")
 	SwapCopyBusy    = refuse.New(http.StatusBadRequest, "Another program uses the second database. Close it, for example phpMyAdmin, then try again.")
 	stagedName      = regexp.MustCompile(`^[a-z0-9]{1,16}_tb[a-f0-9]{12}$`)
@@ -38,15 +39,22 @@ type dbImage struct {
 	Identity, Content string
 	Bytes             int64
 	tables            []string // Name and number of every MySQL table that has one. Proves an exchange, excluded from the portable review.
+	myisam            bool
 }
 
 func (im dbImage) shares(other dbImage) bool {
 	return slices.ContainsFunc(im.tables, func(t string) bool { return slices.Contains(other.tables, t) })
 }
 
+func (im dbImage) without(other dbImage) dbImage {
+	im.tables = slices.DeleteFunc(slices.Clone(im.tables), func(t string) bool { return slices.Contains(other.tables, t) })
+	return im
+}
+
 type Inspection struct {
 	Live, Copy dbImage
 	Access     string
+	OneByOne   bool `json:"-"`
 	Grants     []pgDBGrant
 	pgACL      map[uint32]string // Exact precondition for the rename transaction, excluded from the portable review.
 }
@@ -57,6 +65,7 @@ type SwapReview struct {
 	CurrentBytes, RestoredBytes   int64
 	OnlyCurrent, OnlyRestored     []string
 	Undo                          bool
+	OneByOne                      bool `json:",omitempty"` // A crash of the server can leave the move half done.
 }
 
 // Approved is what an operator can rely on until the exchange. PostgreSQL needs
@@ -86,11 +95,13 @@ func (p Pair) Exchanged(before, after Inspection) (moved, untouched bool) {
 		before.Live, before.Copy = before.Copy, before.Live
 		return system.ReviewDigest(after) == system.ReviewDigest(before), untouched
 	}
-	// One statement moves every table or none, and a number is never used twice.
-	// So one restored table on the live side, or one live table on the other,
-	// proves the move. The website may have emptied the rest since then.
+	// One statement moves every table or none. So one restored table on the live
+	// side, or one live table on the other, proves the move. The website may have
+	// emptied the rest since then. Two MyISAM tables of the same second have the
+	// same number and prove nothing.
+	live, staged := before.Live.without(before.Copy), before.Copy.without(before.Live)
 	same := after.Access == before.Access
-	moved = !before.Copy.shares(after.Copy) && (before.Copy.shares(after.Live) || before.Live.shares(after.Copy))
+	moved = !staged.shares(after.Copy) && (staged.shares(after.Live) || live.shares(after.Copy))
 	return same && moved, same && system.ReviewDigest(after.Copy) == system.ReviewDigest(before.Copy)
 }
 

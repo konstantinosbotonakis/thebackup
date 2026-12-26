@@ -127,10 +127,22 @@ If you only need to inspect a backup, use **Restore a copy**.
 
 Only the operator who prepared the copy can apply it. After a successful replacement, the same operator can choose **Review undo**. Each action is available for up to 24 hours while its source job remains in Activity. Undo requires the previous data and the permissions to match the verified result. On MySQL and MariaDB, new data on the website does not prevent undo. It moves to the second database. On PostgreSQL, any new write prevents automatic undo. Both databases remain on the account even after the review expires.
 
-The service compares streamed SQL exports and database metadata. For a live MySQL or MariaDB database it uses the internal table numbers instead of the content, because the content keeps changing. It refuses to exchange empty databases or sets above 4,096 tables per database. On PostgreSQL, a change during the short interval between the checks and the switch can prevent undo.
+The service compares streamed SQL exports and database metadata. For a live MySQL or MariaDB database it uses the internal table numbers instead of the content, because the content keeps changing. MyISAM tables have no number, so their creation time takes its place. It refuses to exchange empty databases or sets above 4,096 tables per database. On PostgreSQL, a change during the short interval between the checks and the switch can prevent undo.
 
-- **MySQL and MariaDB** require a local server, a trusted administrative socket login and a native dump client. The service exchanges InnoDB tables in one rename statement. It checks for MySQL 8 or later or MariaDB 10.6.2 or later, case-sensitive names and ordinary tables. Views, routines, events, triggers, foreign keys and table or column grants prevent replacement. Database privileges stay with each name. The import itself uses the restricted login described above.
+- **MySQL and MariaDB** require a local server, a trusted administrative socket login and a native dump client. The service exchanges InnoDB and MyISAM tables in one rename statement. It checks for MySQL 8 or later or MariaDB 10.6.2 or later, case-sensitive names and ordinary tables. Views, routines, events, triggers, foreign keys, other table formats and table or column grants prevent replacement. Database privileges stay with each name. The import itself uses the restricted login described above.
+- **MyISAM tables** are common in older shops. MySQL moves them one after the other and cannot take back a move that a crash cut short. The review says so when it applies. MariaDB takes the move back itself, and so does MySQL when all tables use InnoDB. A normal restart of the server lets the move finish.
 - **PostgreSQL** requires local peer access, PostgreSQL 10 or later, matching database settings and the hosting account as owner. A maintenance connection to `postgres` exchanges database names and reapplies supported database grants in a single transaction. The service refuses unsupported privileges and ownership. Only the account login reads or imports the database contents.
+
+If a table was already damaged before the replacement, it moves with the others. TheBackup cannot read it afterwards, so it does not offer undo. The other tables of the previous data stay readable in the second database.
+
+### If MySQL crashed during the move
+
+This concerns only databases with MyISAM tables on MySQL. **Activity** then says that the switch could not be verified. No table is deleted. Each one is in the original database or in the second one, and a name such as `tbswap1a2b3c4d12_oc_order` belongs to the current data of the table `oc_order`. Keep the website in maintenance mode while you put the tables back.
+
+1. If the second database still has restored tables, going back is the shorter way. Move every restored table that is already in the original database to the second one, then move the `tbswap` tables back under their own names.
+2. If all restored tables are in the original database, only rename the remaining `tbswap` tables inside the second database.
+
+Use `RENAME TABLE first.oc_order TO second.oc_order;` as an administrator of the database server. If MySQL lists a table but cannot find its file, the crash came between two steps. The `.MYD` file, the `.MYI` file or both already have the next name, in one of the two database folders. Move them back to the folder and name that MySQL lists, run `FLUSH TABLES;` and go on.
 
 ## Database users and grants
 

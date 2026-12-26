@@ -11,6 +11,12 @@ if [[ $engine = mysql ]];then
  extra='"MySQLReplace":true'
  table=inventory
  disabled=/lab/disabled
+ # One table in the other format, because a shop can have both.
+ mixed=' ENGINE=MyISAM'
+ if [[ $TEST_TABLES = MyISAM ]];then mixed=' ENGINE=InnoDB';fi
+ # MariaDB takes back a move that a crash cut short. MySQL does so only for InnoDB.
+ one_by_one=1
+ if [[ $(sql -e 'SELECT VERSION()') = *MariaDB* ]];then one_by_one=;fi
  runsql(){ sql "$1" -e "$2"; }
  neighbour(){ test "$(runsql bob_live 'SELECT id FROM inventory')" = 22; }
  grantcheck(){ test "$(privs alice_reader alice_live)" = SELECT; test -z "$(privs alice_reader "$copy")"; }
@@ -23,6 +29,7 @@ else
  extra='"PostgresReplace":true'
  table=stock
  disabled=/tmp/pg-feature-off
+ mixed=
  runsql(){ su-exec alice psql -X -v ON_ERROR_STOP=1 -At "$1" -c "$2"; }
  pg postgres -c 'CREATE ROLE alice_reader LOGIN; GRANT CONNECT,CREATE ON DATABASE alice_shop TO alice_reader;'
  neighbour(){ test "$(pg bob_store -c 'SELECT id FROM stock')" = 2; }
@@ -69,7 +76,7 @@ if [[ ${TEST_PERFORMANCE:-0} = 1 ]];then
   runsql "$db" "INSERT INTO stock SELECT g,'keep' FROM generate_series(2,100001) g" >/dev/null
  fi
 fi
-runsql "$db" "CREATE TABLE only_live(id int);INSERT INTO only_live VALUES(42);" >/dev/null
+runsql "$db" "CREATE TABLE only_live(id int)$mixed;INSERT INTO only_live VALUES(42);" >/dev/null
 ctl root "$(printf '{"Action":"policy","Account":"alice",%s}' "$flags")" >/dev/null
 deny ctl alice "$prepare"
 deny ctl partner "$prepare"
@@ -81,7 +88,7 @@ if test "$engine" = mysql;then
  runsql "$db" 'CREATE VIEW active_items AS SELECT * FROM inventory'
  ctl alice "$prepare" >/dev/null
  job Failed
- [[ $(value Problem) = *'ordinary InnoDB tables'* ]]
+ [[ $(value Problem) = *'ordinary InnoDB and MyISAM tables'* ]]
  test -z "$(value Result)"
  runsql "$db" 'DROP VIEW active_items'
 fi
@@ -100,8 +107,8 @@ neighbour
 deny ctl root "$(review "$stage" false)"
 deny ctl partner "$(review "$stage" false)"
 deny ctl bob "$(review "$stage" false)"
-ctl alice "$(review "$stage" false)"|DB=$db COPY=$copy perl -MJSON::PP -0777 -ne '
- my $d=decode_json($_)->{Swap};die unless $d->{CurrentTables}==2 && $d->{RestoredTables}==1 && $d->{Live} eq $ENV{DB} && $d->{Copy} eq $ENV{COPY} && $d->{OnlyCurrent}[0]=~/only_live/;'
+ctl alice "$(review "$stage" false)"|DB=$db COPY=$copy ONE_BY_ONE=${one_by_one:-} perl -MJSON::PP -0777 -ne '
+ my $d=decode_json($_)->{Swap};die unless !$d->{OneByOne} == !$ENV{ONE_BY_ONE} && $d->{CurrentTables}==2 && $d->{RestoredTables}==1 && $d->{Live} eq $ENV{DB} && $d->{Copy} eq $ENV{COPY} && $d->{OnlyCurrent}[0]=~/only_live/;'
 switch=$(request_switch alice "$stage" false)
 deny ctl alice "$(printf '%s' "$switch"|sed "s/$db/bob_live/")"
 deny ctl alice "$(printf '%s' "$switch"|sed 's/"Overwrite":true/"Overwrite":false/')"
@@ -121,17 +128,22 @@ if test "$engine" = mysql;then
  runsql "$db" 'CREATE VIEW active_items AS SELECT * FROM inventory'
  deny ctl alice "$(review "$stage" false)"
  runsql "$db" 'DROP VIEW active_items'
- runsql "$db" 'CREATE TABLE parts(id int) PARTITION BY HASH(id) PARTITIONS 2'
+ runsql "$db" 'CREATE TABLE parts(id int) ENGINE=InnoDB PARTITION BY HASH(id) PARTITIONS 2'
  deny ctl alice "$(review "$stage" false)"
- runsql "$db" 'DROP TABLE parts;CREATE TABLE plain(id int) ENGINE=MyISAM'
+ runsql "$db" 'DROP TABLE parts;CREATE TABLE plain(id int) ENGINE=MEMORY'
  deny ctl alice "$(review "$stage" false)"
- runsql "$db" 'DROP TABLE plain'
- # A foreign key here, and one of another database that points here.
- for kids in "$db.kids" bob_live.kids;do
-  sql -e "CREATE TABLE $kids(id int,FOREIGN KEY(id) REFERENCES $db.inventory(id))"
-  deny ctl alice "$(review "$stage" false)"
-  sql -e "DROP TABLE $kids"
- done
+ runsql "$db" 'DROP TABLE plain;CREATE TABLE tbswap1a2b3c4d0_plain(id int)'
+ deny ctl alice "$(review "$stage" false)"
+ runsql "$db" 'DROP TABLE tbswap1a2b3c4d0_plain'
+ # A foreign key here, and one of another database that points here. MyISAM has
+ # none.
+ if [[ $TEST_TABLES = InnoDB ]];then
+  for kids in "$db.kids" bob_live.kids;do
+   sql -e "CREATE TABLE $kids(id int,FOREIGN KEY(id) REFERENCES $db.inventory(id))"
+   deny ctl alice "$(review "$stage" false)"
+   sql -e "DROP TABLE $kids"
+  done
+ fi
  # The server decides how patterns in the grant tables are read.
  defaults=$(sql -e 'SELECT @@GLOBAL.sql_mode')
  for mode in "$defaults" NO_BACKSLASH_ESCAPES;do
@@ -169,7 +181,10 @@ test "$(live "$db")" = newer
 test "$(live "$copy")" = saved
 neighbour
 echo "PASS: $engine actor and target binding, separate grants, disabled feature, stale live edit and sibling isolation"
-if test "$engine" = mysql;then source /tests/database-live.sh;else source /tests/postgres-busy.sh;fi
+if test "$engine" = mysql;then
+ source /tests/database-live.sh
+ if [[ $TEST_TABLES = MyISAM ]];then source /tests/database-myisam.sh;fi
+else source /tests/postgres-busy.sh;fi
 before=$(date +%s%3N)
 switch=$(request_switch alice "$stage" false)
 ctl alice "$switch" >/dev/null

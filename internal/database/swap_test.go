@@ -1,6 +1,7 @@
 package database
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -43,8 +44,17 @@ func TestLiveDatabaseProof(t *testing.T) {
 			t.Errorf("%s: moved=%v untouched=%v", name, moved, untouched)
 		}
 	}
+	// Two MyISAM tables made in the same second have the same number.
+	twins := Inspection{Live: image("cache:m5 items:m2", ""), Copy: image("cache:m5 items:m4", "backup"), Access: "grants"}
+	after := Inspection{Live: twins.Copy, Copy: twins.Live, Access: "grants"}
+	if moved, untouched := mysql.Exchanged(twins, after); !moved || untouched {
+		t.Fatal("tables of the same second hid the exchange")
+	}
+	if moved, untouched := mysql.Exchanged(twins, twins); moved || !untouched {
+		t.Fatal("tables of the same second looked like an exchange")
+	}
 	// Undo looks at the previous data. New orders on the website do not matter.
-	after := Inspection{Live: image("saved", ""), Copy: image("live", "orders")}
+	after = Inspection{Live: image("saved", ""), Copy: image("live", "orders")}
 	stamp := mysql.Stamp(after, true)
 	after.Live = image("later", "")
 	if mysql.Stamp(after, true) != stamp || postgres.Stamp(after, true) == postgres.Stamp(Inspection{Live: image("saved", ""), Copy: after.Copy}, true) {
@@ -73,8 +83,22 @@ func TestLiveDatabaseProof(t *testing.T) {
 func TestMySQLRenameOrdering(t *testing.T) {
 	pair := Pair{Engine: plan.MySQLEngine, Live: "alice_live", Copy: "alice_tb000000000000"}
 	before := Inspection{Live: dbImage{Names: []string{"items", "old"}}, Copy: dbImage{Names: []string{"items", "new"}}}
-	if _, err := mysqlRename(pair, before); err != nil {
+	long := strings.Repeat("n", 64)
+	before.Live.Names = append(before.Live.Names, "zone", "zz"+long[2:])
+	statement, err := mysqlRename(pair, before)
+	if err != nil {
 		t.Fatal(err)
+	}
+	// After a crash of MySQL the name must still say which table this is.
+	for _, step := range []string{"_zone`,", "_zznnnn"} {
+		if !strings.Contains(statement, step) {
+			t.Fatal("temporary name without", step)
+		}
+	}
+	for _, name := range regexp.MustCompile("`[^`]+`").FindAllString(statement, -1) {
+		if len(name) > 66 {
+			t.Fatal("name too long for the server", name)
+		}
 	}
 	for _, bad := range []string{"a.b", "x\x60y", "/other", "~", "mysql;x", "\nfoo"} {
 		before.Copy.Names[0] = bad

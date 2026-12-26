@@ -25,6 +25,7 @@ function switchRisks(v, undo, point) {
         t("risk_at_that_moment"),
         t("risk_versions"),
       ];
+  if (v.OneByOne) risks.push(t("risk_one_by_one"));
   return div(
     "switch-risks",
     el("strong", "", icon("problem"), t("read_before_you_continue")),

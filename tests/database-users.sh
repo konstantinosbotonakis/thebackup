@@ -22,6 +22,8 @@ trap 'rm -rf -- "$temp"; remove_engine' EXIT
 export GOOS=linux CGO_ENABLED=0
 client=mariadb:10.11
 images=${TEST_IMAGES:-mariadb:10.11 mysql:8.0}
+# The format of tables that do not name one.
+format=${TEST_TABLES:-InnoDB}
 for image in "$client" $images;do
  if ! docker image inspect "$image" >/dev/null 2>&1;then docker pull -q "$image";fi
 done
@@ -38,15 +40,22 @@ for image in $images;do
   test ! -e /tmp/grants
   mkdir /tmp/grants
   chown mysql:mysql /tmp/grants /run/mysqld
+  # The client cannot reach the files. It asks for a damaged table by name.
+  while sleep .2;do
+   if test -s /run/mysqld/damage;then
+    truncate -s 3 "/tmp/grants/$(cat /run/mysqld/damage).MYD"
+    rm /run/mysqld/damage
+   fi
+  done &
   if command -v mariadbd >/dev/null;then
    mariadb-install-db --user=mysql --datadir=/tmp/grants >/tmp/init.log 2>&1
-   exec mariadbd --user=mysql --datadir=/tmp/grants --skip-networking --socket=/run/mysqld/mysqld.sock
+   exec mariadbd --user=mysql --datadir=/tmp/grants --skip-networking --socket=/run/mysqld/mysqld.sock "$@"
   else
    mysqld --initialize-insecure --user=mysql --datadir=/tmp/grants >/tmp/init.log 2>&1
-   exec mysqld --user=mysql --datadir=/tmp/grants --skip-networking --socket=/run/mysqld/mysqld.sock
-  fi')
- echo "Testing account-scoped grants on $image"
- docker run --rm --platform "linux/$GOARCH" --network none -e TEST_DATABASE_SWITCH="${TEST_DATABASE_SWITCH:-0}" -e TEST_PERFORMANCE="${TEST_PERFORMANCE:-0}" --entrypoint /bin/bash \
+   exec mysqld --user=mysql --datadir=/tmp/grants --skip-networking --socket=/run/mysqld/mysqld.sock "$@"
+  fi' server "--default-storage-engine=$format")
+ echo "Testing account-scoped grants on $image with $format tables"
+ docker run --rm --platform "linux/$GOARCH" --network none -e TEST_DATABASE_SWITCH="${TEST_DATABASE_SWITCH:-0}" -e TEST_PERFORMANCE="${TEST_PERFORMANCE:-0}" -e TEST_TABLES="$format" --entrypoint /bin/bash \
     -v "$socket:/run/mysqld" -v "$temp/thebackup:/thebackup:ro" -v "$temp/restic:/restic:ro" -v "$PWD/tests:/tests:ro" \
     "$client" /tests/db-users-lab.sh
  remove_engine
