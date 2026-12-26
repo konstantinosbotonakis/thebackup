@@ -7,6 +7,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
 	"math/big"
@@ -158,6 +159,33 @@ func TestSSLSelfSignedCurrentCertificate(t *testing.T) {
 	for _, rows := range [][]installedSSL{{own, own}, {{Servername: "x.test", FQDNs: []string{"shop.test"}}}, {{Servername: "shop.test", PEM: "none"}}} {
 		if _, err := testSite().withInstalled(rows); err != Unavailable {
 			t.Fatal("contradicting configuration accepted")
+		}
+	}
+}
+
+// Nobody can use the service names of an expired certificate any more. They
+// must not keep a valid one away that covers the website.
+func TestSSLExpiredCurrentCertificate(t *testing.T) {
+	now := time.Now()
+	saved, savedKey := testPair(t, now, "shop.test", "www.shop.test")
+	store := NewSSLArchive()
+	testkit.Must(t, store.AddPEM(savedKey))
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	testkit.Must(t, err)
+	names := []string{"shop.test", "www.shop.test", "cpanel.shop.test"}
+	for _, tc := range []struct {
+		left time.Duration
+		want string
+	}{{time.Hour, "Missing coverage for a current name"}, {-time.Hour, "Chain not trusted by this server"}} {
+		cert := &x509.Certificate{SerialNumber: big.NewInt(8), DNSNames: names, NotBefore: now.Add(-48 * time.Hour), NotAfter: now.Add(tc.left)}
+		der, err := x509.CreateCertificate(rand.Reader, cert, &x509.Certificate{Subject: pkix.Name{CommonName: "Lab"}}, &key.PublicKey, key)
+		testkit.Must(t, err)
+		base := testSite()
+		base.owned["cpanel.shop.test"] = true
+		site, err := base.withInstalled([]installedSSL{{Servername: "shop.test", FQDNs: names, PEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))}})
+		testkit.Must(t, err)
+		if _, issue := store.Validate(saved, site, now, true); issue != tc.want {
+			t.Errorf("%s left: %s", tc.left, issue)
 		}
 	}
 }

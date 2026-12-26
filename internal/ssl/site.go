@@ -184,8 +184,9 @@ func (site Site) withInstalled(installed []installedSSL) (Site, error) {
 				return Site{}, Unavailable
 			}
 			// The homemade certificate of cPanel names every service as well.
-			// Nobody trusts it, so losing those names loses nothing.
-			if !bytes.Equal(leaf.RawIssuer, leaf.RawSubject) {
+			// Nobody trusts it or an expired one, so losing those names loses
+			// nothing.
+			if !bytes.Equal(leaf.RawIssuer, leaf.RawSubject) && time.Now().Before(leaf.NotAfter) {
 				site.Required = append(site.Required, n)
 			}
 		}
