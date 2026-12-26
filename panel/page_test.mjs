@@ -1033,3 +1033,20 @@ both("the review of deleted accounts names the day on which the service deletes"
   await press(p, "continue", body);
   assert.ok(text(p, "#body").includes(await day(inDays(7))));
 });
+
+both("the accounts page shows a new rule for deleted accounts, however its window closes", async (lang) => {
+  const view = (Mode) => ({ Mode, Revision: "r", Suggested: "admin@example.test", Accounts: [] });
+  const p = await start(
+    lang,
+    service(undefined, {}, { list: () => ({ Accounts: [account("cedarstore")], Deleted: view("") }), deletedAccounts: () => ({ Deleted: view("") }), saveDeletedRule: () => ({ Deleted: view("ask") }) }),
+  );
+  await p.run('load("cedarstore", "accounts")');
+  assert.ok(text(p).includes(await say(p, "their_backups_stay_forever")));
+  await p.run("deletedAccounts()");
+  const body = p.document.querySelector("#body");
+  await body.querySelectorAll("input")[1].click();
+  await press(p, "continue", body);
+  await press(p, "save", body);
+  p.document.querySelector("#dialog").close();
+  assert.ok(text(p).includes(await say(p, "you_get_an_email_and_decide")));
+});

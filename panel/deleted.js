@@ -353,7 +353,6 @@ async function deletedAccounts() {
       const [mood, text] = deletedHealth(d);
       const change = async () => {
         view = await keepDeletedAccount(d, !d.Keep);
-        departed = view;
         result();
       };
       return div(
@@ -369,7 +368,9 @@ async function deletedAccounts() {
           : [btn(d.Keep ? t("stop_keeping") : t("keep_backups"), change, "link")]),
       );
     };
+    // The page behind shows the rule too, and the window can close in many ways.
     departed = view;
+    render();
     show(
       {
         "": t("backups_stay_forever"),
