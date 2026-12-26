@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"encoding/json"
 	"os/exec"
 	"slices"
 	"strings"
@@ -102,5 +103,24 @@ func TestOtherFoldersStayPacked(t *testing.T) {
 		if got := strings.Join(skipped, " "); got != want {
 			t.Errorf("%q skips %s", folder, got)
 		}
+	}
+}
+
+// These rows have the form of a real server: numbers as text, null for a
+// mailbox that is new in the cache of cPanel, and fields that we do not use.
+func TestRealMailboxRows(t *testing.T) {
+	var pops []popRow
+	testkit.Must(t, json.Unmarshal([]byte(`[{"email":"old@shop.test","login":"old@shop.test","suspended_incoming":0,"suspended_login":0},
+{"email":"new@shop.test","login":"new@shop.test","suspended_incoming":0,"suspended_login":null},
+{"email":"off@shop.test","suspended_login":1},{"email":"unknown@shop.test"},{"email":"bad@@shop.test","suspended_login":0}]`), &pops))
+	if got := activeMailboxes(pops); !slices.Equal(got, []string{"new@shop.test", "old@shop.test"}) {
+		t.Fatal(got)
+	}
+	var rows []mailboxRow
+	testkit.Must(t, json.Unmarshal([]byte(`[{"_diskquota":"52428800","_diskused":"3036","diskquota":"50.00","diskusedpercent_float":0.0057,"domain":"shop.test","email":"info@shop.test","has_suspended":0,"hold_outgoing":0,"login":"info@shop.test","mtime":1798225616,"suspended_incoming":0,"suspended_login":0,"suspended_outgoing":0,"user":"info"}]`), &rows))
+	boxes, err := parseMailboxes(rows, map[string]bool{"shop.test": true})
+	testkit.Must(t, err)
+	if box := boxes["info@shop.test"]; box.QuotaMB != 50 || box.Used != 3036 || box.restricted() {
+		t.Fatal(box)
 	}
 }

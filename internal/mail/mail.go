@@ -109,14 +109,20 @@ func Mailboxes(ctx context.Context, r storage.Repository, id string) ([]string, 
 	return slices.Compact(boxes), nil
 }
 
+type popRow struct {
+	Email     string
+	Suspended signIn `json:"suspended_login"`
+}
+
 func Targets(ctx context.Context, a account.Account) ([]string, error) {
-	var entries []struct {
-		Email     string
-		Suspended signIn `json:"suspended_login"`
-	}
+	var entries []popRow
 	if err := a.UAPI(ctx, "Email", "list_pops", map[string]string{"skip_main": "1", "no_validate": "1"}, &entries); err != nil {
 		return nil, err
 	}
+	return activeMailboxes(entries), nil
+}
+
+func activeMailboxes(entries []popRow) []string {
 	var targets []string
 	for _, entry := range entries {
 		if entry.Suspended == "0" && ValidMailbox(entry.Email) {
@@ -124,7 +130,7 @@ func Targets(ctx context.Context, a account.Account) ([]string, error) {
 		}
 	}
 	slices.Sort(targets)
-	return slices.Compact(targets), nil
+	return slices.Compact(targets)
 }
 
 // DiscardTree removes a folder that an account's own processes could reach
