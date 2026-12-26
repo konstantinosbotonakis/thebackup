@@ -296,7 +296,10 @@ func (s *Service) bringBack(ctx context.Context, base string, c *call, q foundRe
 	}
 	repo := base + "/" + q.Path
 	if t := s.failedReturn(name, repo); t != nil {
-		return s.createReturned(ctx, c, t, q.ID)
+		if err := s.renewReturn(t, q); err != nil {
+			return err
+		}
+		return s.createReturned(ctx, c, s.registry()[name], q.ID)
 	}
 	if s.registry()[name] != nil {
 		return account.Present
@@ -366,6 +369,34 @@ func (s *Service) bringBack(ctx context.Context, base string, c *call, q foundRe
 		return err
 	}
 	return s.createReturned(ctx, c, s.registry()[name], pt.ID)
+}
+
+// renewReturn takes the nightly backup from this request. An earlier attempt may
+// have asked for another one, or for none. The caller holds enrol.lock.
+func (s *Service) renewReturn(t *Tenant, q foundReturn) error {
+	a := t.storageRepo().Account
+	hold := *a.Held
+	if hold.Policy.Schedule == q.Schedule && hold.Policy.Calendar == q.Calendar {
+		return nil
+	}
+	hold.Policy.Schedule, hold.Policy.Calendar = q.Schedule, q.Calendar
+	if err := hold.Policy.Validate(a); err != nil {
+		return err
+	}
+	a.Held = &hold
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.retired || t.managing || active(t.state) || slices.ContainsFunc(t.state.Jobs, hooks.AfterPending) {
+		return refuse.Busy
+	}
+	if err := system.WriteJSON(filepath.Join(system.ConfigDir, a.Name+".json"), a); err != nil {
+		return err
+	}
+	if err := s.reloadTenant(a.Name); err != nil {
+		return err
+	}
+	t.retired = true
+	return nil
 }
 
 func (s *Service) createReturned(ctx context.Context, c *call, t *Tenant, id string) error {

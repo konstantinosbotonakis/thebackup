@@ -154,8 +154,9 @@ test "$(last)" = Failed && test ! -e /lab/calls
 flock -u 8;exec 8>&-
 test "$(ctl '{"Action":"findAccounts","Destination":"storagebox"}'|field 'join(" ",map {$_->{Name}.($_->{Present}?"!":"")} @{$d->{Found}})')" = 'alice bob!'
 # The older of two dates. Hold the configuration lock, so the restart falls
-# between the new hosting account and its activation.
-ctl "$(back alice "$(point alice 1)")" >/dev/null
+# between the new hosting account and its activation. This time the window asks
+# for another nightly backup, and the last answer counts.
+ctl "$(back alice "$(point alice 1)"|sed 's/04:00/05:15/')" >/dev/null
 exec 9>>/var/lib/thebackup/enrol.lock;flock 9
 for i in $(seq 200);do if test -e /var/cpanel/users/alice;then break;fi;sleep .1;done
 sleep 1.5
@@ -170,7 +171,7 @@ test "$(grep -c alice /lab/calls)" = 1
 test "$(keys)" = $((first+1)) && test "$(sha256sum "$own")" = "$sum"
 test -z "$(find /etc/thebackup -name '.returning-*')"
 state=$(ctl '{"Action":"status","Account":"alice"}')
-printf %s "$state"|field '$d->{State}{Schedule} eq "04:00"&&$d->{State}{Calendar}{Zone} eq "Europe/Athens"&&$d->{State}{ExpiryHold}&&@{$d->{State}{Points}}==2&&!@{$d->{State}{Jobs}||[]}?1:0'|grep -qx 1
+printf %s "$state"|field '$d->{State}{Schedule} eq "05:15"&&$d->{State}{Calendar}{Zone} eq "Europe/Athens"&&$d->{State}{ExpiryHold}&&@{$d->{State}{Points}}==2&&!@{$d->{State}{Jobs}||[]}?1:0'|grep -qx 1
 ctl '{"Action":"backup","Account":"alice"}' >/dev/null;finish alice
 test "$(ctl '{"Action":"checkStorage","Account":"alice"}'|field '$d->{StorageCheck}{Points}')" = 3
 echo 'PASS: an older backup came back, survived a restart, kept its history and accepts new backups'
