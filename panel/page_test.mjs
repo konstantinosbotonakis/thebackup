@@ -1050,3 +1050,21 @@ both("the accounts page shows a new rule for deleted accounts, however its windo
   p.document.querySelector("#dialog").close();
   assert.ok(text(p).includes(await say(p, "you_get_an_email_and_decide")));
 });
+
+both("nothing was deleted is only said when the service refused", async (lang) => {
+  let answer;
+  const p = await start(lang, service(undefined, {}, { removeDeleted: () => answer() }));
+  await p.run('load("cedarstore", "accounts")');
+  const title = async (reply) => {
+    answer = reply;
+    await p.run(`removeDeletedAccount(${quoted(gone())})`);
+    const body = p.document.querySelector("#body");
+    await body.querySelector("input").click();
+    await press(p, "delete_for_good", body);
+    return text(p, "#modalTitle");
+  };
+  const nothing = await say(p, "nothing_was_deleted");
+  assert.equal(await title(() => plain("access denied", 403)), nothing);
+  assert.notEqual(await title(() => plain("Operation unavailable", 503)), nothing);
+  assert.notEqual(await title(() => { throw new TypeError("Failed to fetch"); }), nothing);
+});

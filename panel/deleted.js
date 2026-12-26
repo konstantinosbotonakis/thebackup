@@ -74,9 +74,11 @@ function removeDeletedAccount(d) {
         await api("removeDeleted", { Approval: d.ID, Confirmation: d.Name }, d.Name);
       } catch (error) {
         if (error.locked || error.privacy) throw error;
+        // Without an answer from the service nobody knows whether it began.
+        const refused = error.status >= 400 && error.status < 500;
         return modal(
           "problem",
-          t("nothing_was_deleted"),
+          refused ? t("nothing_was_deleted") : t("delete_backups_of", { name: d.Name }),
           el("p", "bad", error.message),
           btn(t("close"), () => $("dialog").close()),
         );
