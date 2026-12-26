@@ -679,6 +679,7 @@
   "download_cron_table": "Download cron table",
   "download_cron_table_2": "Download cron table?",
   "download_database_dump": "Download database dump",
+  "download_failed": "The download did not start. Try again.",
   "download_folder": "Download folder",
   "download_from_protected_set": "Download from protected set",
   "download_from_this_copy_even_when": "Download from this copy even when the primary is offline.",

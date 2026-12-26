@@ -422,6 +422,42 @@ both("the vault names the account it cannot save", async (lang) => {
   if (lang === "el") assert.ok(!text(p).includes("The vault cannot"));
 });
 
+both("a download that fails says why, and a sign-in that is missing is asked for", async (lang) => {
+  let reply = () => ({}),
+    list = () => ({ Accounts: [account("cedarstore")] });
+  const p = await start(lang, service(undefined, {}, { form: () => reply(), list: () => list() }));
+  await p.run('load("cedarstore", "history")');
+  const fetch = async () => {
+    await p.run(`download("${id("1")}")`);
+    return text(p, "#notice");
+  };
+  assert.equal(await fetch(), "");
+  const gone = "This download is no longer available. Refresh the page and start it again.";
+  reply = () => plain(gone, 404);
+  const shown = await fetch();
+  assert.ok(shown.includes(await p.run(`said("${gone}")`)));
+  if (lang === "el") assert.ok(!shown.includes("no longer"));
+  reply = () => login(200);
+  assert.ok((await fetch()).includes(await say(p, "download_failed")));
+  list = () => login(200);
+  assert.ok((await fetch()).includes(await say(p, "signed_out")));
+});
+
+both("a download without a valid code asks for the code", async (lang) => {
+  const Security = { Enrolled: true, Verified: false, Actor: "root", Admin: true };
+  let locked = false;
+  const list = () =>
+    locked ? Response.json({ Security }, { status: 428 }) : { Accounts: [account("cedarstore")] };
+  const p = await start(lang, service(undefined, {}, { form: () => plain("Refresh to continue.", 428), list }));
+  await p.run('load("cedarstore", "history")');
+  const title = await say(p, "verify_your_identity");
+  assert.ok(!p.document.body.textContent.includes(title));
+  locked = true;
+  await p.run(`download("${id("1")}")`);
+  assert.ok(p.document.body.textContent.includes(title));
+  assert.equal(text(p, "#notice"), "");
+});
+
 both("bringing accounts back asks for the restore conditions once", async (lang) => {
   const Items = [
     { ID: "one", Text: "Tell the customer first." },

@@ -679,6 +679,7 @@
   "download_cron_table": "Λήψη πίνακα cron",
   "download_cron_table_2": "Λήψη πίνακα cron;",
   "download_database_dump": "Λήψη εξαγωγής βάσης",
+  "download_failed": "Η λήψη δεν ξεκίνησε. Δοκιμάστε ξανά.",
   "download_folder": "Λήψη φακέλου",
   "download_from_protected_set": "Λήψη από προστατευμένο σύνολο",
   "download_from_this_copy_even_when": "Λήψη από αυτό το αντίγραφο ακόμη και όταν το κύριο δεν είναι διαθέσιμο.",

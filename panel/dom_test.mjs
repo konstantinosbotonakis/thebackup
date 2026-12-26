@@ -283,6 +283,16 @@ class Element extends Item {
   hidePopover() {
     this.shown = false;
   }
+  // The answer to a form opens in the frame that it names.
+  async submit() {
+    const [frame, answer] = [this.document.querySelector(`[name="${this.target}"]`), this.document.answer];
+    const fields = Object.fromEntries(this.children.map((n) => [n.name, n.value]));
+    const reply = await answer({ Action: "form", ...fields });
+    if (!(reply instanceof Response)) return; // A download changes nothing on the page.
+    const body = { textContent: await reply.text() };
+    frame.contentDocument = { body, contentType: reply.headers.get("Content-Type").split(";")[0] };
+    await frame.onload();
+  }
 }
 for (const [property, attribute] of Object.entries(reflected))
   Object.defineProperty(Element.prototype, property, {
@@ -307,7 +317,7 @@ export function open(html, answer, { session = storage() } = {}) {
     listeners = {},
     past = [];
   let ids = 0;
-  const document = { focused: null, hidden: false, title: "" };
+  const document = { focused: null, hidden: false, title: "", answer };
   const create = (tag) => new Element(document, tag);
   document.body = create("body");
   for (const [, tag, rest] of html.split("<script")[0].matchAll(/<(\w+)([^>]*\bid="[^>]*)>/g)) {

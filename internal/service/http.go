@@ -35,7 +35,7 @@ var (
 	noEntry     = refuse.New(http.StatusForbidden, "Access denied")
 	unreadable  = refuse.New(http.StatusBadRequest, "Invalid request")
 	wrongClient = refuse.New(http.StatusBadRequest, "Invalid client")
-	noDownload  = refuse.New(http.StatusNotFound, "Download unavailable")
+	noDownload  = refuse.New(http.StatusNotFound, "This download is no longer available. Refresh the page and start it again.")
 	hidden      = refuse.New(http.StatusInternalServerError, "Operation unavailable. Check the service log.")
 )
 

@@ -1952,42 +1952,42 @@ open {"Action":"fetch","ID":"<download of alice>"}
 open {"Action":"fetch","ID":"<download of partner>"}
   root alice partner bob stranger: 403 Access denied
 open {"Action":"fetch","Account":"alice"}
-  root alice partner: 404 Download unavailable
+  root alice partner: 404 This download is no longer available. Refresh the page and start it again.
   bob stranger: 403 Access denied
 open {"Action":"fetch","Account":"alice","ID":"<download of root>"}
   root: 200 {}
-  alice partner: 404 Download unavailable
+  alice partner: 404 This download is no longer available. Refresh the page and start it again.
   bob stranger: 403 Access denied
 open {"Action":"fetch","Account":"alice","ID":"<download of alice>"}
-  root: 404 Download unavailable
+  root: 404 This download is no longer available. Refresh the page and start it again.
   alice: 200 {}
-  partner: 404 Download unavailable
+  partner: 404 This download is no longer available. Refresh the page and start it again.
   bob stranger: 403 Access denied
 open {"Action":"fetch","Account":"alice","ID":"<download of partner>"}
-  root alice: 404 Download unavailable
+  root alice: 404 This download is no longer available. Refresh the page and start it again.
   partner: 200 {}
   bob stranger: 403 Access denied
 open {"Action":"fetch","Account":"carol"}
-  root: 404 Download unavailable
+  root: 404 This download is no longer available. Refresh the page and start it again.
   alice partner bob stranger: 403 Access denied
 open {"Action":"fetch","Account":"carol","ID":"<download of root>"}
-  root: 404 Download unavailable
+  root: 404 This download is no longer available. Refresh the page and start it again.
   alice partner bob stranger: 403 Access denied
 open {"Action":"fetch","Account":"carol","ID":"<download of alice>"}
-  root: 404 Download unavailable
+  root: 404 This download is no longer available. Refresh the page and start it again.
   alice partner bob stranger: 403 Access denied
 open {"Action":"fetch","Account":"carol","ID":"<download of partner>"}
-  root: 404 Download unavailable
+  root: 404 This download is no longer available. Refresh the page and start it again.
   alice partner bob stranger: 403 Access denied
 closed {"Action":"fetch","Account":"alice","ID":"<download of alice>"}
-  root: 404 Download unavailable
+  root: 404 This download is no longer available. Refresh the page and start it again.
   alice: 200 {}
-  partner: 404 Download unavailable
+  partner: 404 This download is no longer available. Refresh the page and start it again.
   bob stranger: 403 Access denied
 narrow {"Action":"fetch","Account":"alice","ID":"<download of alice>"}
-  root: 404 Download unavailable
+  root: 404 This download is no longer available. Refresh the page and start it again.
   alice: 200 {}
-  partner: 404 Download unavailable
+  partner: 404 This download is no longer available. Refresh the page and start it again.
   bob stranger: 403 Access denied
 pilot {"Action":"fetch","Account":"alice","ID":"<download of alice>"}
   root alice partner bob stranger: 403 This pilot covers only its own accounts and a shorter list of actions.
@@ -1995,16 +1995,16 @@ two-step {"Action":"fetch","Account":"alice","ID":"<download of alice>"}
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"fetch","Account":"alice","ID":"<download of alice>"}
-  root: 404 Download unavailable
+  root: 404 This download is no longer available. Refresh the page and start it again.
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 conditions {"Action":"fetch","Account":"alice","ID":"<download of alice>"}
-  root: 404 Download unavailable
+  root: 404 This download is no longer available. Refresh the page and start it again.
   alice: 200 {}
-  partner: 404 Download unavailable
+  partner: 404 This download is no longer available. Refresh the page and start it again.
   bob stranger: 403 Access denied
 suspended {"Action":"fetch","Account":"alice","ID":"<download of alice>"}
-  root: 404 Download unavailable
+  root: 404 This download is no longer available. Refresh the page and start it again.
   alice partner bob stranger: 403 Access denied
 damaged {"Action":"fetch","Account":"alice","ID":"<download of alice>"}
   root alice partner bob stranger: 403 Access denied
@@ -2565,22 +2565,22 @@ open {"Action":"historyDownload"}
 open {"Action":"historyDownload","HistoryID":"<alice>","Approval":"<point>","ID":"<point>"}
   root alice partner bob stranger: 403 Access denied
 open {"Action":"historyDownload","Account":"alice"}
-  root: 404 Download unavailable
+  root: 404 This download is no longer available. Refresh the page and start it again.
   alice partner bob stranger: 403 Access denied
 open {"Action":"historyDownload","Account":"alice","HistoryID":"<alice>","Approval":"<point>","ID":"<point>"}
-  root: 404 Download unavailable
+  root: 404 This download is no longer available. Refresh the page and start it again.
   alice partner bob stranger: 403 Access denied
 open {"Action":"historyDownload","Account":"carol"}
-  root: 404 Download unavailable
+  root: 404 This download is no longer available. Refresh the page and start it again.
   alice partner bob stranger: 403 Access denied
 open {"Action":"historyDownload","Account":"carol","HistoryID":"<alice>","Approval":"<point>","ID":"<point>"}
-  root: 404 Download unavailable
+  root: 404 This download is no longer available. Refresh the page and start it again.
   alice partner bob stranger: 403 Access denied
 closed {"Action":"historyDownload","Account":"alice","HistoryID":"<alice>","Approval":"<point>","ID":"<point>"}
-  root: 404 Download unavailable
+  root: 404 This download is no longer available. Refresh the page and start it again.
   alice partner bob stranger: 403 Access denied
 narrow {"Action":"historyDownload","Account":"alice","HistoryID":"<alice>","Approval":"<point>","ID":"<point>"}
-  root: 404 Download unavailable
+  root: 404 This download is no longer available. Refresh the page and start it again.
   alice partner bob stranger: 403 Access denied
 pilot {"Action":"historyDownload","Account":"alice","HistoryID":"<alice>","Approval":"<point>","ID":"<point>"}
   root alice partner bob stranger: 403 This pilot covers only its own accounts and a shorter list of actions.
@@ -2588,14 +2588,14 @@ two-step {"Action":"historyDownload","Account":"alice","HistoryID":"<alice>","Ap
   root alice partner bob: 428 {Security}
   stranger: 403 access denied
 notices {"Action":"historyDownload","Account":"alice","HistoryID":"<alice>","Approval":"<point>","ID":"<point>"}
-  root: 404 Download unavailable
+  root: 404 This download is no longer available. Refresh the page and start it again.
   alice partner bob: 428 {Privacy}
   stranger: 403 access denied
 conditions {"Action":"historyDownload","Account":"alice","HistoryID":"<alice>","Approval":"<point>","ID":"<point>"}
-  root: 404 Download unavailable
+  root: 404 This download is no longer available. Refresh the page and start it again.
   alice partner bob stranger: 403 Access denied
 suspended {"Action":"historyDownload","Account":"alice","HistoryID":"<alice>","Approval":"<point>","ID":"<point>"}
-  root: 404 Download unavailable
+  root: 404 This download is no longer available. Refresh the page and start it again.
   alice partner bob stranger: 403 Access denied
 damaged {"Action":"historyDownload","Account":"alice","HistoryID":"<alice>","Approval":"<point>","ID":"<point>"}
   root alice partner bob stranger: 403 Access denied

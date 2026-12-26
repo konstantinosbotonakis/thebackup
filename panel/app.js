@@ -1947,10 +1947,29 @@ async function browse(point, path) {
     files,
   );
 }
+// A download never opens as a page. What does open is the reason why it failed.
+const reasons = el("iframe", "");
+reasons.name = "reasons";
+reasons.hidden = true;
+reasons.onload = async () => {
+  const page = reasons.contentDocument,
+    reason = page?.body?.textContent.trim();
+  if (!reason) return;
+  try {
+    // Ask again for a missing sign-in or code, and drop what is out of date.
+    await load();
+    if (!active) return; // The page asks for the code now.
+    throw new Error(page.contentType === "text/plain" ? said(reason) : t("download_failed"));
+  } catch (error) {
+    report(error);
+  }
+};
+document.body.append(reasons);
 function download(id, extra = {}) {
   const form = el("form", "");
   form.method = "post";
   form.action = location.pathname + location.search;
+  form.target = reasons.name;
   for (const [name, value] of Object.entries({ id, account: active.Name, session: sessionToken, ...extra })) {
     const input = el("input", "");
     input.type = "hidden";

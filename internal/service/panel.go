@@ -17,7 +17,7 @@ func ServePanel(w http.ResponseWriter, r *http.Request) {
 	h.Set("Referrer-Policy", "same-origin")
 	h.Set("X-Content-Type-Options", "nosniff")
 	nonce := system.Token()
-	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; img-src data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'")
+	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; img-src data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'")
 	if r.Method == "GET" {
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		io.WriteString(w, panel.Page(nonce, r.URL.Query().Get("lang")))
@@ -61,12 +61,10 @@ func ServePanel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
-	// A download submitted from an older tab must render the current
-	// acknowledgement flow without presenting a raw API response.
+	// The answer to a form opens in a hidden frame of the page, which shows it
+	// as text and asks for the open question again.
 	if resp.StatusCode == http.StatusPreconditionRequired && r.Header.Get("Content-Type") == "application/x-www-form-urlencoded" {
-		h.Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(resp.StatusCode)
-		io.WriteString(w, panel.Page(nonce, r.URL.Query().Get("lang")))
+		http.Error(w, "Refresh to continue.", resp.StatusCode)
 		return
 	}
 	for _, k := range []string{"Content-Type", "Content-Length", "Content-Disposition", "Content-Security-Policy"} {

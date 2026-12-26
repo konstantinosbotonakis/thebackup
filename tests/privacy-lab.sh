@@ -19,8 +19,8 @@ notice_tests(){
  form=$(printf '%s' "$fetch"|perl -MJSON::PP -0777 -ne 'print "account=alice&id=",decode_json($_)->{ID}')
  printf '%s' "$form"|su -s /bin/sh alice -c "REMOTE_USER=alice REQUEST_METHOD=POST SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example HTTPS=on HTTP_ORIGIN=https://lab.example CONTENT_LENGTH=${#form} CONTENT_TYPE=application/x-www-form-urlencoded /usr/local/thebackup/thebackup panel" >/lab/download
  grep -qi '^Status: 428' /lab/download
- grep -qi '^Content-Type: text/html' /lab/download
- grep -q '<!doctype html>' /lab/download
+ grep -qi '^Content-Type: text/plain' /lab/download
+ grep -qx 'Refresh to continue.' /lab/download
  if grep -q 'synthetic alice' /lab/download;then exit 1;fi
  for request in "$listing" "$copy" "$download" "$fetch" '{"Action":"status","Account":"alice"}';do
   if challenge=$(ctl alice "$request" 2>/lab/err);then exit 1;fi

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -225,6 +226,7 @@ func (s *Service) downloadHistory(ctx context.Context, c *call, in historyFile) 
 		if file != nil {
 			file.Close()
 		}
+		log.Printf("download from the history of %s: %v", c.account, err)
 		return nil, "", noDownload
 	}
 	return file, name, nil

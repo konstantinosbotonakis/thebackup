@@ -131,7 +131,7 @@ func TestFactorLinux(t *testing.T) {
 			if status != 200 && bytes.Contains(body, []byte("synthetic alice")) {
 				t.Fatal("download leaked")
 			}
-			if transport != "" && status == 428 && !bytes.Contains(body, []byte("<!doctype html>")) {
+			if transport != "" && status == 428 && string(body) != "Refresh to continue.\n" {
 				t.Fatal("raw challenge in download window")
 			}
 			return reply{}
