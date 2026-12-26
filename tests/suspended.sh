@@ -114,3 +114,16 @@ unsuspend carol
 until_jobs carol 'scheduled:Completed scheduled:Cancelled backup:Completed'
 test ! -e /lab/mail
 echo 'PASS: a backup that a suspension stopped is made up without an alarm'
+
+# Nobody can back up an account that was deleted in WHM.
+adduser -D dave
+printf 'STARTDATE=123\nOWNER=root\n' >/var/cpanel/users/dave
+stop
+thebackup enrol dave /tmp/dave-store >/dev/null
+start
+ctl '{"Action":"queuePolicy","Account":"dave","QueuePolicy":{"StaleHours":1}}' >/dev/null
+test "$(old)" = dave
+deluser dave
+rm /var/cpanel/users/dave
+test -z "$(old)"
+echo 'PASS: no warning about the backups of a deleted account'

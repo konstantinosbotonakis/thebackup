@@ -52,6 +52,10 @@ func TestSwitchAccount(t *testing.T) {
 	if tenant.request(Request{Action: "backup"}, 0, "Administrator", now) != accountOff {
 		t.Fatal("a manual backup ran while the account was off")
 	}
+	tenant.state.QueuePolicy.StaleHours = 1
+	if w := queueWarnings(map[string]*Tenant{"alice": tenant}, now.AddDate(0, 0, 3)); len(w) != 0 {
+		t.Fatal("overdue although nobody wants a backup", w)
+	}
 	if member, usage, err := sampleAccount(t.Context(), "alice", tenant); usage != nil || err != nil || member.Name != "" {
 		t.Fatal("a shared job reaches an account that is off")
 	}

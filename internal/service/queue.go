@@ -241,7 +241,7 @@ func queueWarnings(tenants map[string]*Tenant, now time.Time) []queueWarning {
 		}
 		state := t.view()
 		hours := state.QueuePolicy.StaleHours
-		if hours <= 0 {
+		if hours <= 0 || state.Off {
 			continue
 		}
 		var latest time.Time
@@ -251,7 +251,7 @@ func queueWarnings(tenants map[string]*Tenant, now time.Time) []queueWarning {
 			}
 		}
 		old := func(since time.Time) bool { return now.Sub(since) >= time.Duration(hours)*time.Hour }
-		if !old(latest) || t.suspended(now) || !old(t.resumedAt()) {
+		if !old(latest) || t.repo.MissingAccount() || t.suspended(now) || !old(t.resumedAt()) {
 			continue
 		}
 		warnings = append(warnings, queueWarning{name, latest, hours})
