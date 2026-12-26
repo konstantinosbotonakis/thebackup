@@ -46,6 +46,7 @@ chmod +x /usr/local/cpanel/{bin/whmapi1,scripts/pkgacct}
 cat >/tmp/example.test.db <<'ZONE'
 example.test. 3600 IN SOA ns1.example.test. admin.example.test. 2026122401 3600 900 86400 600
 ; line numbers must include this comment
+$TTL 14400
 example.test. 3600 IN NS ns1.example.test.
 ns1.example.test. 3600 IN A 192.0.2.9
 www.example.test. 300 IN A 192.0.2.11

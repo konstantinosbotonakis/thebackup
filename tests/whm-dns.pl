@@ -34,13 +34,15 @@ my $serial;
 for my $i (0..$#lines) {
  my $line=$lines[$i];
  chomp $line;
- if ($line=~/^;/) {push @rows,{type=>'comment',line_index=>$i};next}
+ if ($line=~/^([;\$])/) {push @rows,{type=>$1 eq ';'?'comment':'control',line_index=>$i,text_b64=>encode_base64($line,'')};next}
  my ($name,$ttl,$class,$type,$data)=split / /,$line,5;
  die unless $class eq 'IN';
  my @fields=$type eq 'TXT' ? $data=~/"([^"]*)"/g : split(/ /,$data);
  s/\\(\d{3})/chr $1/ge for @fields;
  $serial=$fields[2] if $type eq 'SOA';
- push @rows,{type=>'record',dname_b64=>encode_base64($name,''),record_type=>$type,ttl=>0+$ttl,line_index=>$i,data_b64=>[map {encode_base64($_,'')} @fields]};
+ # Like cPanel: the zone itself with its full name, everything below it short.
+ $name=~s/(?<=.)\.example\.test\.$//;
+ push @rows,{type=>'record',dname_raw=>$name,dname_b64=>encode_base64($name,''),record_type=>$type,ttl=>0+$ttl,line_index=>$i,data_b64=>[map {encode_base64($_,'')} @fields]};
 }
 if ($fn eq 'parse_zone') {
  reply(\@rows,1);
