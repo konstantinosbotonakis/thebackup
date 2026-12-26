@@ -111,7 +111,8 @@ function requestFactor(v, alternate) {
           const { Security } = await api("mfaUnlock", { Auth: { Code } });
           rememberSession(Security, true);
           await load();
-          if (v.Verified) notice(t("verified_open_security_again_to_continue"));
+          // Somebody was on the way to the security settings.
+          if (v.Verified || v.Mode === "off") notice(t("verified_open_security_again_to_continue"));
         },
       ),
       btn(

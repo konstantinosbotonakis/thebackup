@@ -1393,3 +1393,15 @@ test("a second question for the code keeps what somebody typed", async () => {
   assert.equal(field(p).value, "1234");
 });
 
+both("verifying while the protection is off says how to go on", async (lang) => {
+  const answers = {
+    mfaStatus: () => ({ Security: factor({ Mode: "off", Verified: false }) }),
+    mfaUnlock: () => ({ Security: factor({ Mode: "off", Session: id("7") }) }),
+  };
+  const p = await start(lang, service(undefined, {}, answers));
+  await p.run("showSecurity()");
+  field(p).value = "123456";
+  await press(p, "verify");
+  assert.ok(text(p, "#notice").startsWith(await say(p, "verified_open_security_again_to_continue")));
+});
+
