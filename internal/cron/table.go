@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -198,10 +199,20 @@ func allowedShells(live Table, login string) map[string]bool {
 	if len(allowed) == 0 {
 		allowed[defaultShell] = true
 	}
-	for _, shell := range []string{login, "/usr/local/cpanel/bin/jailshell", "/usr/local/cpanel/bin/noshell"} {
+	allowed[login] = true
+	for _, shell := range jails {
 		allowed[shell] = true
 	}
 	return allowed
+}
+
+// jails are the login shells of cPanel that hold an account back.
+var jails = []string{"/usr/local/cpanel/bin/jailshell", "/usr/local/cpanel/bin/noshell"}
+
+// LeavesJail tells that an undo would lead a customer out of a jail that the
+// administrator chose after the restore.
+func LeavesJail(live, previous Table, login string) bool {
+	return slices.Contains(jails, login) && !KeepsShell(live, previous, login)
 }
 
 // KeepsShell tells if a customer can bring the whole saved table back.

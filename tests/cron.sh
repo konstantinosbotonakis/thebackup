@@ -171,6 +171,23 @@ waitjob Completed
 if crontab -u alice -l 2>/tmp/absent;then exit 1;fi
 grep -qx 'no crontab for alice' /tmp/absent
 echo 'PASS: full cron restore, post-restore edit guard and exact undo to an absent table'
+# The administrator puts the account in a jail between a restore and its undo.
+printf 'SHELL=/bin/bash\n5 5 * * * /bin/echo free\n' >/tmp/free
+crontab -u alice /tmp/free
+ctl alice "$(selectjob alice replace)" >/dev/null
+waitjob Completed
+login=$(awk -F: '$1=="alice"{print $7}' /etc/passwd)
+sed -i 's#^\(alice:.*:\)[^:]*$#\1/usr/local/cpanel/bin/jailshell#' /etc/passwd
+undo=$(undojob)
+ctl alice "$undo" >/dev/null
+waitjob Failed
+[[ $status = *'different shell'* ]]
+check /tmp/original
+sed -i "s#^\(alice:.*:\)[^:]*\$#\1$login#" /etc/passwd
+ctl alice "$undo" >/dev/null
+waitjob Completed
+check /tmp/free
+echo 'PASS: an undo does not lead out of a jail that came after the restore'
 crontab -u alice /tmp/current
 plan=$(ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Cron only","Scope":{"Parts":["cron"]}}}' | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Plans}[0]{ID}')
 test "${#plan}" = 64

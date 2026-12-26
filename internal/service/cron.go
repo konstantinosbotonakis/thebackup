@@ -140,6 +140,15 @@ func (t *Tenant) restoreCron(ctx context.Context, j *job.Job) error {
 	if system.ReviewDigest(live) != before {
 		return cron.Changed
 	}
+	if j.Action == "undoCron" && j.UID != 0 {
+		login, err := cron.LoginShell(r.Name)
+		if err != nil {
+			return err
+		}
+		if cron.LeavesJail(live, next, login) {
+			return cron.Shell
+		}
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
