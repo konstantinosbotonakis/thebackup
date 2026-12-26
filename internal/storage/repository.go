@@ -495,7 +495,15 @@ func (r Repository) Recover(ctx context.Context, id string) (string, error) {
 	if r.Directory != "" {
 		return r.RestoreTree(ctx, id, r.Name, false)
 	}
-	return r.RestoreTree(ctx, id, "cpmove-"+r.Name, false)
+	points, err := r.Snapshots(ctx)
+	if err != nil {
+		return "", err
+	}
+	name := r.Name
+	if pt, ok := FindPoint(points, id); ok {
+		name = r.NameAt(pt.Time)
+	}
+	return r.RestoreTree(ctx, id, "cpmove-"+name, false)
 }
 func (r Repository) RestoreTree(ctx context.Context, id, name string, requireAccount bool) (string, error) {
 	pts, err := r.Snapshots(ctx)

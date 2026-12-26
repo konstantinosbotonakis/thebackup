@@ -266,8 +266,11 @@ func readUsage(data []byte) (map[string]int64, error) {
 }
 
 func (s *Service) switchOn(ctx context.Context, name string, start backupStart) error {
+	renamed := s.takeOver(name)
 	if t := s.registry()[name]; t != nil {
-		if err := t.start(start, time.Now()); err != nil {
+		if err := t.start(start, time.Now()); renamed && errors.Is(err, accountOn) {
+			return accountRenamed // It goes on with its own schedule.
+		} else if err != nil {
 			return err
 		}
 	} else {
@@ -429,7 +432,7 @@ func (s *Service) addNewAccounts(ctx context.Context) {
 		}
 		if err = s.switchOn(ctx, name, *rule); ctx.Err() != nil {
 			return
-		} else if err != nil {
+		} else if err != nil && !errors.Is(err, accountRenamed) {
 			log.Printf("cannot switch on backups for the new account %s: %v", name, err)
 			problems[name] = err.Error()
 		}

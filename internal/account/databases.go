@@ -45,6 +45,21 @@ func (a Account) Databases(ctx context.Context, e plan.DatabaseEngine) ([]plan.D
 	return out, nil
 }
 
+func listed(rows []plan.DatabaseInfo) func(string) bool {
+	return func(name string) bool {
+		return slices.ContainsFunc(rows, func(d plan.DatabaseInfo) bool { return d.Name == name })
+	}
+}
+
+// PresentDatabase asks cPanel what it calls a database of a saved backup now.
+func (a Account) PresentDatabase(ctx context.Context, e plan.DatabaseEngine, name string) (string, error) {
+	if len(a.Former) == 0 {
+		return name, nil
+	}
+	rows, err := a.Databases(ctx, e)
+	return a.Present(name, listed(rows)), err
+}
+
 // Always resolve into a fresh scope. A scheduled job and the editor can be
 // looking at the same in-memory policy.
 func (a Account) ResolveDatabases(ctx context.Context, s plan.CaptureScope, validateNames bool) (plan.CaptureScope, error) {
@@ -69,6 +84,10 @@ func (a Account) ResolveDatabases(ctx context.Context, s plan.CaptureScope, vali
 		if err != nil {
 			return s, err
 		}
+		for i, name := range f.Names {
+			f.Names[i] = a.Present(name, listed(rows))
+		}
+		f.Names = plan.Normalized(f.Names)
 		if err = f.Resolve(rows, validateNames); err != nil {
 			return s, err
 		}

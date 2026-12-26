@@ -158,6 +158,9 @@ func Serve(ctx context.Context, pilots []string) error {
 	for _, file := range files {
 		names = append(names, strings.TrimSuffix(filepath.Base(file), ".json"))
 	}
+	if names, err = finishRenames(names); err != nil {
+		return err
+	}
 	seen := lastSeen(seenPath)
 	svc.clock.opened(seen, time.Now())
 	if err = svc.openAccounts(names); err != nil {

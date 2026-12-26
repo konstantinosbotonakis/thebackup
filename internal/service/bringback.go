@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -120,12 +122,18 @@ func (s *Service) findAccounts(ctx context.Context, base string) ([]foundAccount
 	found := []foundAccount{}
 	for _, folder := range folders {
 		if name, ok := foundName(folder); ok {
-			present := s.failedReturn(name, base+"/"+folder) == nil && (s.registry()[name] != nil || configured(name) || (account.Account{Identity: account.Identity{Name: name, UID: 1, Home: "/home/" + name}}).Vacant() != nil)
-			found = append(found, foundAccount{Folder: folder, Name: name, Present: present})
+			found = append(found, foundAccount{Folder: folder, Name: name, Present: s.present(name, base+"/"+folder)})
 		}
 	}
 	slices.SortFunc(found, func(a, b foundAccount) int { return strings.Compare(a.Folder, b.Folder) })
 	return found, nil
+}
+
+func (s *Service) present(name, repo string) bool {
+	if s.failedReturn(name, repo) != nil {
+		return false
+	}
+	return s.registry()[name] != nil || configured(name) || (account.Account{Identity: account.Identity{Name: name, UID: 1, Home: "/home/" + name}}).Vacant() != nil
 }
 
 // foundRepository opens a backup without any saved configuration, with the
@@ -146,6 +154,54 @@ func foundRepository(repo, key string) (storage.Repository, func(), error) {
 		return r, nil, err
 	}
 	return r, func() { os.Remove(r.Key) }, nil
+}
+
+// foundNames learns from the backups what cPanel called the account, because the
+// folder keeps the name from the day it was made. Each backup is one more look at
+// the storage place, so it searches for the day of a rename.
+func foundNames(ctx context.Context, r *storage.Repository, points []storage.Point) error {
+	name := func(i int) (string, error) {
+		var list system.Bounded
+		if err := r.Run(ctx, r.Work, &list, "ls", "--json", "--no-cache", points[i].ID, "/cp"); err != nil {
+			return "", storage.Because(foundUnreadable, err)
+		}
+		found := ""
+		for line := range bytes.Lines(list.Bytes()) {
+			var n storage.Node
+			if json.Unmarshal(line, &n) != nil || n.Type != "file" || path.Dir(n.Path) != "/cp" {
+				continue
+			}
+			if found != "" || !system.Username.MatchString(n.Name) || n.Name == "root" {
+				return "", refuse.AccountPackageInvalid
+			}
+			found = n.Name
+		}
+		if found == "" {
+			return "", refuse.AccountPackageInvalid
+		}
+		return found, nil
+	}
+	var failed error
+	for i := 0; i < len(points); {
+		present, err := name(i)
+		if err != nil {
+			return err
+		}
+		if i == 0 {
+			if r.Name == present {
+				return nil
+			}
+			r.Name = present
+		} else {
+			r.Former = slices.Insert(r.Former, 0, account.FormerName{Name: present, Until: points[i-1].Time})
+		}
+		i += 1 + sort.Search(len(points)-i-1, func(n int) bool {
+			other, err := name(i + 1 + n)
+			failed = errors.Join(failed, err)
+			return other != present
+		})
+	}
+	return failed
 }
 
 // foundPoints also learns the account identifier that every snapshot carries.
@@ -173,7 +229,11 @@ func foundPoints(ctx context.Context, r *storage.Repository) ([]storage.Point, e
 	if err != nil {
 		return nil, foundUnreadable
 	}
-	return slices.DeleteFunc(points, func(p storage.Point) bool { return !fullPackage(p) }), nil
+	whole := slices.DeleteFunc(points, func(p storage.Point) bool { return !fullPackage(*r, p) })
+	if err = foundNames(ctx, r, whole); err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(whole, func(p storage.Point) bool { return !fullPackage(*r, p) }), nil
 }
 
 type foundPlace struct{ Destination string }
@@ -223,6 +283,7 @@ func (s *Service) showFound(ctx context.Context, _ *call, in foundFolder) (Resul
 		defer func() { <-s.reads }()
 		one, err := readFound(ctx, base, in)
 		if err == nil {
+			one.Present = one.Name != "" && s.present(one.Name, base+"/"+in.Path)
 			res.Found = []foundAccount{*one}
 		}
 		return err
@@ -257,8 +318,9 @@ func readFound(ctx context.Context, base string, q foundFolder) (*foundAccount, 
 		return nil, err
 	}
 	defer done()
-	found := &foundAccount{Folder: q.Path, Name: name}
+	r.Name = name
 	points, err := foundPoints(ctx, &r)
+	found := &foundAccount{Folder: q.Path, Name: r.Name}
 	if errors.Is(err, foundWrongKey) && q.Key == "" {
 		found.Encrypted = true
 		return found, nil
@@ -272,8 +334,9 @@ func readFound(ctx context.Context, base string, q foundFolder) (*foundAccount, 
 // foundIdentity reads the old identity from the package. cPanel packages do not
 // keep the owner number, so record it as unknown. The hosting account does not
 // exist yet, and activation always saves its new identity.
-func foundIdentity(ctx context.Context, r storage.Repository, point, name string) (account.Account, error) {
-	a := account.Account{Identity: account.Identity{Name: name, UID: 65534, GID: 65534, Home: "/home/" + name}, ID: r.ID, Repo: r.Repo, Open: r.Keyless}
+func foundIdentity(ctx context.Context, r storage.Repository, point string) (account.Account, error) {
+	name := r.Name
+	a := account.Account{Identity: account.Identity{Name: name, UID: 65534, GID: 65534, Home: "/home/" + name}, Former: r.Former, ID: r.ID, Repo: r.Repo, Open: r.Keyless}
 	var config system.Bounded
 	if err := r.Run(ctx, r.Work, &config, "dump", "--no-cache", point, "/cp/"+name); err != nil {
 		return a, storage.Because(refuse.AccountPackageInvalid, err)
@@ -294,8 +357,9 @@ func foundIdentity(ctx context.Context, r storage.Repository, point, name string
 }
 
 func (s *Service) bringBack(ctx context.Context, base string, c *call, q foundReturn) error {
-	name, ok := foundName(q.Path)
-	if !ok || name != c.account || !system.Digest.MatchString(q.ID) {
+	folder, ok := foundName(q.Path)
+	name := c.account
+	if !ok || !system.Username.MatchString(name) || name == "root" || !system.Digest.MatchString(q.ID) {
 		return refuse.Invalid
 	}
 	repo := base + "/" + q.Path
@@ -316,6 +380,7 @@ func (s *Service) bringBack(ctx context.Context, base string, c *call, q foundRe
 		return err
 	}
 	defer done()
+	r.Name = folder
 	points, err := foundPoints(ctx, &r)
 	if err != nil {
 		return err
@@ -324,7 +389,10 @@ func (s *Service) bringBack(ctx context.Context, base string, c *call, q foundRe
 	if !ok {
 		return refuse.Missing
 	}
-	a, err := foundIdentity(ctx, r, pt.ID, name)
+	if r.Name != name {
+		return refuse.Invalid
+	}
+	a, err := foundIdentity(ctx, r, pt.ID)
 	if err != nil {
 		return err
 	}

@@ -3,7 +3,8 @@
 // started, closing the window changes nothing.
 function pickAccounts(picture, place, found, again) {
   const rows = found.map((f) => ({ ...f, key: "", state: f.Present ? "present" : "reading" }));
-  for (const r of rows) r.twins = rows.filter((o) => o !== r && o.Name === r.Name);
+  const pair = () => rows.forEach((r) => (r.twins = rows.filter((o) => o !== r && o.Name === r.Name)));
+  pair();
   const waiting = rows.filter((r) => r.state === "reading");
   const chosen = () => rows.filter((r) => r.on);
   const show = (title, ...items) => {
@@ -50,7 +51,10 @@ function pickAccounts(picture, place, found, again) {
         const [seen] = (await api("readFound", data)).Found;
         r.points = seen.Points || [];
         r.point = r.points[0]?.ID;
-        r.state = seen.Encrypted ? "locked" : r.point ? "ready" : "empty";
+        r.state = seen.Encrypted ? "locked" : seen.Present ? "present" : r.point ? "ready" : "empty";
+        // The folder keeps an older name when cPanel renamed the account.
+        r.Name = seen.Name;
+        pair();
         // The same account can be here twice. Start with one of them.
         r.on = r.state === "ready" && !r.twins.some((o) => o.on);
       } catch (error) {

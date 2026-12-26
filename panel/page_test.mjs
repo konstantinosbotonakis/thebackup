@@ -65,6 +65,8 @@ async function start(lang, answer, options) {
   await page.settle();
   return page;
 }
+// What the service finds in a folder without a rename.
+const nameOf = (request) => request.Path.replace("thebackup-", "");
 const text = (page, where = "#view") => page.document.querySelector(where).textContent;
 const both = (name, run) => {
   for (const lang of ["en", "el"]) test(name + " (" + lang + ")", () => run(lang));
@@ -578,7 +580,7 @@ both("bringing accounts back asks for the restore conditions once", async (lang)
     lang,
     service(undefined, {}, {
       restoreConditions: () => ({ Conditions: { Items: [...Items, { ID: "off", Text: "Old", Disabled: true }] } }),
-      readFound: () => ({ Found: [{ Points: [point("a", 5)] }] }),
+      readFound: (r) => ({ Found: [{ Name: nameOf(r), Points: [point("a", 5)] }] }),
       bringBack: (r) => {
         sent.push(r);
         if (r.Acceptance) return {};
@@ -1121,7 +1123,7 @@ test("only the accounts that the question names come back", async () => {
     "en",
     service(undefined, {}, {
       readFound: (r) => {
-        const answer = { Found: [{ Points: [point("a", 5)] }] };
+        const answer = { Found: [{ Name: nameOf(r), Points: [point("a", 5)] }] };
         return r.Path.endsWith("labshop") ? new Promise((done) => (second = () => done(answer))) : answer;
       },
       restoreConditions: () => ({ Conditions: { Items: [] } }),
@@ -1139,7 +1141,7 @@ test("only the accounts that the question names come back", async () => {
 });
 
 test("choosing an account to bring back keeps the keyboard on it", async () => {
-  const p = await start("en", service(undefined, {}, { readFound: (r) => ({ Found: [r.Path.endsWith("labshop") ? { Encrypted: true } : { Points: [point("a", 5)] }] }) }));
+  const p = await start("en", service(undefined, {}, { readFound: (r) => ({ Found: [{ Name: nameOf(r), ...(r.Path.endsWith("labshop") ? { Encrypted: true } : { Points: [point("a", 5)] }) }] }) }));
   await picking(p, ["cedarstore", "labshop"]);
   const body = p.document.querySelector("#body");
   const box = body.querySelector("input:not(:disabled)");
@@ -1576,4 +1578,19 @@ both("a backup with an incomplete database says which one, and does not look fai
   await p.document.querySelector(".story-line").click();
   assert.ok(text(p).includes("cedar_shop"));
   assert.ok(text(p).includes(lang === "en" ? Problem : "μια βάση σε αυτό δεν είναι πλήρης"));
+});
+
+test("an account that cPanel renamed comes back under its present name", async () => {
+  const sent = [];
+  const p = await start("en", service(undefined, {}, {
+    readFound: (r) => ({ Found: [{ Name: nameOf(r) === "labshop" ? "cedarstore" : "cedarwood", Points: [point("a", 5)] }] }),
+    restoreConditions: () => ({ Conditions: { Items: [] } }),
+    bringBack: (r) => (sent.push([r.Account, r.Path]), {}),
+  }));
+  await picking(p, ["cedarstore", "labshop"]);
+  const boxes = p.document.querySelectorAll("#body input");
+  assert.deepEqual(boxes.map((b) => [b.getAttribute("aria-label"), b.checked]), [["cedarwood", true], ["cedarstore", true]]);
+  await press(p, "continue", p.document.querySelector("#body"));
+  await press(p, "bring_accounts_back", p.document.querySelector("#body"));
+  assert.deepEqual(sent.map((s) => s[0]), ["cedarwood", "cedarstore"]);
 });

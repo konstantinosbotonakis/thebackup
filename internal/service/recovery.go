@@ -33,7 +33,7 @@ func RestoreMissing(ctx context.Context, r storage.Repository, id, accepted stri
 	if !ok {
 		return refuse.Missing
 	}
-	if !fullPackage(pt) {
+	if !fullPackage(r, pt) {
 		return errors.New("full account restore requires a complete account snapshot")
 	}
 	dest, err := r.StageAccount(ctx, pt, system.Token())

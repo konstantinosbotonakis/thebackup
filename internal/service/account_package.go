@@ -32,7 +32,7 @@ func (t *Tenant) createAccount(ctx context.Context, j *job.Job) error {
 		return err
 	}
 	pt, ok := storage.FindPoint(points, j.Point)
-	if !ok || !fullPackage(pt) {
+	if !ok || !fullPackage(r, pt) {
 		return refuse.Missing
 	}
 	dest, err := r.StageAccount(ctx, pt, j.ID)

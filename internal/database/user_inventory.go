@@ -84,7 +84,7 @@ func validGrants(e plan.DatabaseEngine, p []string) bool {
 
 func decodeDBUsers(r storage.Repository, e plan.DatabaseEngine, b []byte) (Logins, error) {
 	var index dbUserIndex
-	if e.Module() == "" || len(b) > maxDBIndex || system.ReadJSON(bytes.NewReader(b), &index) != nil || index.Version != 1 || index.Account != r.Name || index.Repository != r.ID || index.Engine != e || index.Users == nil {
+	if e.Module() == "" || len(b) > maxDBIndex || system.ReadJSON(bytes.NewReader(b), &index) != nil || index.Version != 1 || !r.Knows(index.Account) || index.Repository != r.ID || index.Engine != e || index.Users == nil {
 		return nil, refuse.Invalid
 	}
 	canonical, err := json.Marshal(index)
@@ -164,6 +164,20 @@ func StageDBUsers(ctx context.Context, r storage.Repository, dir string, item pl
 		}
 	}
 	return nil
+}
+
+// Renamed gives the logins and databases of an older backup the names that they
+// have since cPanel renamed the account.
+func (l Logins) Renamed(present func(string) string) Logins {
+	out := make(Logins, len(l))
+	for name, saved := range l {
+		grants := make(dbGrants, len(saved))
+		for db, rights := range saved {
+			grants[present(db)] = rights
+		}
+		out[present(name)] = grants
+	}
+	return out
 }
 
 func SavedDBUsers(ctx context.Context, r storage.Repository, e plan.DatabaseEngine, id string) (Logins, error) {

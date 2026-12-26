@@ -58,15 +58,17 @@ func parseArchive(v string) (*ArchiveInfo, error) {
 }
 
 func (r Repository) archiveRoot(pt Point, home bool) string {
+	// cPanel only accepts a package whose name is the one inside.
+	name := r.NameAt(pt.Time)
 	switch {
 	case home:
-		return "home-" + r.Name
+		return "home-" + name
 	case pt.Partial:
-		return "partial-" + r.Name
+		return "partial-" + name
 	case pt.Account:
-		return "cpmove-" + r.Name
+		return "cpmove-" + name
 	default:
-		return "directory-" + r.Name
+		return "directory-" + name
 	}
 }
 

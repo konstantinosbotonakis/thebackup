@@ -8,7 +8,6 @@ import (
 	"maps"
 	"net/http"
 	"os"
-	"os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -223,18 +222,6 @@ func (b *deletedBook) follow(missing map[string]string, now time.Time) {
 	}
 }
 
-// renamed tells whether the account goes on under another name. cPanel keeps
-// the user number and the creation time when it renames one, and no other
-// account has both.
-func renamed(a account.Account) bool {
-	u, err := user.LookupId(strconv.FormatUint(uint64(a.UID), 10))
-	if err != nil || u.Username == a.Name {
-		return false
-	}
-	who, _, err := account.Metadata(u.Username)
-	return err == nil && who.UID == a.UID && who.Created == a.Created
-}
-
 // deletedIssue explains why the backups of a deleted account have to stay.
 func (t *Tenant) deletedIssue() error {
 	if t.repo.Held != nil {
@@ -243,7 +230,7 @@ func (t *Tenant) deletedIssue() error {
 	if t.view().ExpiryHold {
 		return deletedPaused
 	}
-	if renamed(t.repo.Account) {
+	if _, _, renamed := t.repo.Successor(); renamed {
 		return deletedRenamed
 	}
 	return t.repo.Vacant()
@@ -567,6 +554,7 @@ func (s *Service) deletedLoop(ctx context.Context) {
 	tick := time.NewTicker(5 * time.Minute)
 	defer tick.Stop()
 	for {
+		s.followRenames()
 		s.checkDeleted(ctx, time.Now(), monitor.SendNotice)
 		select {
 		case <-ctx.Done():

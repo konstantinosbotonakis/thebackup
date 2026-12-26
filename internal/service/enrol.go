@@ -131,6 +131,9 @@ func (s *Service) provision(ctx context.Context, name string, q enrolment, first
 	if !system.Username.MatchString(name) {
 		return refuse.Invalid
 	}
+	if s.takeOver(name) {
+		return accountRenamed
+	}
 	lock, err := system.Acquire("enrol.lock")
 	if err != nil {
 		return err
@@ -168,7 +171,8 @@ func (s *Service) provision(ctx context.Context, name string, q enrolment, first
 	own := a.Repo + "-" + a.ID
 	if used, err := usedBefore(a.Name); err != nil {
 		return err
-	} else if used {
+	} else if used || s.usesAddress(a.Repo) {
+		// Also after a rename, when another account gets the old name.
 		a.Repo = own
 	}
 	a.Open = !q.Encrypted
@@ -181,9 +185,6 @@ func (s *Service) provision(ctx context.Context, name string, q enrolment, first
 	if errors.Is(err, storage.AddressTaken) && a.Repo != own {
 		// An earlier attempt or another server was here first. Leave it alone
 		// and take an address of our own.
-		if s.usesAddress(a.Repo) {
-			return storage.InUse
-		}
 		a.Repo = own
 		err = enrolWith(ctx, a, first)
 	}

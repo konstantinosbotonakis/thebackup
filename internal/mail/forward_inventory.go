@@ -251,7 +251,7 @@ func SavedForwarders(ctx context.Context, r storage.Repository, id string) (Forw
 		return index, err
 	}
 	defer clear(data.Bytes())
-	if int64(data.Len()) != node.Size || system.ReadJSON(bytes.NewReader(data.Bytes()), &index) != nil || index.Version != 1 || index.Account != r.Name || index.Repository != r.ID || index.Skipped < 0 || len(index.Rules) > maxForwardRules {
+	if int64(data.Len()) != node.Size || system.ReadJSON(bytes.NewReader(data.Bytes()), &index) != nil || index.Version != 1 || !r.Knows(index.Account) || index.Repository != r.ID || index.Skipped < 0 || len(index.Rules) > maxForwardRules {
 		return index, refuse.Invalid
 	}
 	owned := map[string]bool{}

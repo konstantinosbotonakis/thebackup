@@ -135,12 +135,14 @@ unreadable(){
  stop;cp -p /lab/book $book;comeback alice;start
 }
 
-# cPanel keeps the user number and the creation time of an account it renames.
+# An account that cPanel renamed is not deleted. When its new name already has
+# backups of its own, the old ones stay in the list and no rule removes them.
 renamed(){
  begin
  sed 's/^USER=.*/USER=karl/' /var/cpanel/users/carol >/var/cpanel/users/karl;rm /var/cpanel/users/carol
  mv /home/carol /home/karl;sed -i 's/^carol:/karl:/;s#/home/carol:#/home/karl:#' /etc/passwd /etc/group /etc/shadow
- stop;start;for i in $(seq 100);do if grep -q '"carol"' $book;then break;fi;sleep .1;done
+ stop;thebackup enrol karl /storage/karl >/dev/null
+ start;for i in $(seq 100);do if grep -q '"carol"' $book;then break;fi;sleep .1;done
  untouched due_now carol
  until_is carol Issue 'This account has another name*'
  untouched refuse 'another name' "$(one removeDeleted carol)"

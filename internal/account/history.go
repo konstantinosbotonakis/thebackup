@@ -21,6 +21,7 @@ type HistoryOrigin struct {
 type PriorAccount struct {
 	Origin *HistoryOrigin `json:",omitempty"`
 	Identity
+	Former        []FormerName `json:",omitempty"`
 	ID, Repo      string
 	RepositoryIDs map[string]string
 	Copies        []Replica
@@ -33,7 +34,7 @@ type PriorAccount struct {
 }
 
 func (p PriorAccount) Account() Account {
-	return Account{Origin: p.Origin, Identity: p.Identity, ID: p.ID, Repo: p.Repo, Copies: p.Copies, Open: p.Open, RepositoryIDs: p.RepositoryIDs, Held: &p.Hold, SeparateEnv: true, Domain: p.Domain}
+	return Account{Origin: p.Origin, Identity: p.Identity, Former: p.Former, ID: p.ID, Repo: p.Repo, Copies: p.Copies, Open: p.Open, RepositoryIDs: p.RepositoryIDs, Held: &p.Hold, SeparateEnv: true, Domain: p.Domain}
 }
 func (a Account) Generations() []Account {
 	all := make([]Account, 1, len(a.History)+1)
@@ -65,7 +66,7 @@ func (a Account) ValidHistory() bool {
 	for i, entry := range a.Generations() {
 		if i > 0 {
 			p := a.History[i-1]
-			if p.Origin != nil && (p.Origin.Created == "" || p.Origin.UID == 0) || p.Name != a.Name || p.UID == 0 || p.GID == 0 || p.Created == "" || !filepath.IsAbs(p.Home) || p.Home == "/" || p.Archived.IsZero() || p.Count < -1 ||
+			if p.Origin != nil && (p.Origin.Created == "" || p.Origin.UID == 0) || p.Name != a.Name || !validNames(p.Former) || p.UID == 0 || p.GID == 0 || p.Created == "" || !filepath.IsAbs(p.Home) || p.Home == "/" || p.Archived.IsZero() || p.Count < -1 ||
 				!system.Digest.MatchString(p.ID) || !system.ValidRepo(p.Repo) || entry.ValidateCopies() != nil || !system.Digest.MatchString(p.Hold.Snapshot) ||
 				p.Hold.LocalState != "" && !system.Digest.MatchString(p.Hold.LocalState) || p.Hold.Policy.Validate(entry) != nil {
 				return false

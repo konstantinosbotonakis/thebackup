@@ -34,10 +34,29 @@ func (t *Tenant) dbUsers(ctx context.Context, uid uint32, e plan.DatabaseEngine,
 		return nil, refuse.Denied
 	}
 	users, err := database.SavedDBUsers(ctx, t.repo, e, id)
+	if err == nil && t.repo.NameAt(pt.Time) != t.repo.Name {
+		users, err = t.renamedLogins(ctx, e, users)
+	}
 	if err == nil && !t.dbUserAllowed(ctx, uid, e) {
 		return nil, refuse.Denied
 	}
 	return users, err
+}
+
+// renamedLogins gives the logins of a backup from before a rename the names that
+// cPanel uses now. A deleted one gets the name that cPanel would accept.
+func (t *Tenant) renamedLogins(ctx context.Context, e plan.DatabaseEngine, users database.Logins) (database.Logins, error) {
+	now, err := database.Directory(ctx, t.repo.Account, e, "")
+	if err != nil {
+		return nil, err
+	}
+	live := func(name string) bool { return now.Databases[name] || now.Logins[name] != nil }
+	return users.Renamed(func(name string) string {
+		if present := t.repo.Present(name, live); live(present) {
+			return present
+		}
+		return t.repo.Present(name, func(other string) bool { return other != name })
+	}), nil
 }
 
 func (t *Tenant) planDBUser(ctx context.Context, uid uint32, e plan.DatabaseEngine, id, name string) (database.UserReview, error) {
@@ -72,7 +91,7 @@ func (t *Tenant) planDBUser(ctx context.Context, uid uint32, e plan.DatabaseEngi
 		if j.PrepareSwap || j.Action != "restoreDatabase" || j.Point != id || j.State != "Completed" || j.Tables < 1 || !live.Databases[j.Result] || uid != 0 && !t.ownsJob(uid, j) {
 			continue
 		}
-		db := e.DumpName(j.Path)
+		db := t.repo.Present(e.DumpName(j.Path), func(name string) bool { return live.Databases[name] })
 		if saved[db] != nil && !slices.Contains(v.Destinations[db], j.Result) {
 			v.Destinations[db] = append(v.Destinations[db], j.Result)
 		}

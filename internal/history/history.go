@@ -110,7 +110,7 @@ func RotateHistory(a account.Account, hold account.RecoveryHold, view View, sele
 	if view.Name != a.Name || len(view.Entries) == 0 || view.Entries[0].ID != a.ID || view.Busy {
 		return account.Account{}, refuse.AccountChanged
 	}
-	prior := account.PriorAccount{Origin: a.Origin, Identity: a.Identity, ID: a.ID, Repo: a.Repo, Copies: a.Copies, Open: a.Open, RepositoryIDs: a.RepositoryIDs, Domain: a.Domain,
+	prior := account.PriorAccount{Origin: a.Origin, Identity: a.Identity, Former: a.Former, ID: a.ID, Repo: a.Repo, Copies: a.Copies, Open: a.Open, RepositoryIDs: a.RepositoryIDs, Domain: a.Domain,
 		Hold: hold, Archived: now.UTC(), Count: view.Entries[0].Count, Latest: view.Entries[0].Latest}
 	histories := slices.Clone(a.History)
 	var next account.Account

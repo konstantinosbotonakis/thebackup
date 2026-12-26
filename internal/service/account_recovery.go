@@ -140,8 +140,10 @@ func (s *Service) holdMissing(t *Tenant, q holdRequest) error {
 	return nil
 }
 
-func fullPackage(p storage.Point) bool {
-	return p.Account && !p.Partial && system.Digest.MatchString(p.ID) && system.Digest.MatchString(p.Tree) && p.Bytes > 0 && (p.Archive == nil || system.Digest.MatchString(p.Archive.Snapshot))
+// fullPackage tells whether cPanel can create the account from a backup. It would
+// use the name inside, so a backup from before a rename does not count.
+func fullPackage(r storage.Repository, p storage.Point) bool {
+	return r.NameAt(p.Time) == r.Name && p.Account && !p.Partial && system.Digest.MatchString(p.ID) && system.Digest.MatchString(p.Tree) && p.Bytes > 0 && (p.Archive == nil || system.Digest.MatchString(p.Archive.Snapshot))
 }
 
 func accountSource(r storage.Repository, label string) (storage.Repository, error) {
@@ -206,7 +208,7 @@ func (s *Service) recoveryPoints(ctx context.Context, t *Tenant, label string) (
 	}
 	catalog := &accountCatalog{}
 	for _, pt := range read.points {
-		if !fullPackage(pt) {
+		if !fullPackage(read.source, pt) {
 			catalog.Skipped++
 			continue
 		}
@@ -229,7 +231,7 @@ func (s *Service) createMissing(ctx context.Context, c *call, q accountCreation,
 	}
 	r, previous := read.source, read.previous
 	pt, ok := storage.FindPoint(read.points, q.ID)
-	if !ok || !fullPackage(pt) || q.Overwrite || q.Confirmation != r.Name || q.Approval != sourceApproval(r, pt, previous) {
+	if !ok || !fullPackage(r, pt) || q.Overwrite || q.Confirmation != r.Name || q.Approval != sourceApproval(r, pt, previous) {
 		return refuse.AccountChanged
 	}
 	t.mu.Lock()

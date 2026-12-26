@@ -84,7 +84,7 @@ func (c *call) queuePlan(input any, j job.Job, check func(*job.State, *job.Job, 
 
 // follows makes a job continue an earlier one of the same account.
 func follows(j *job.Job, source job.Job) {
-	j.Parent, j.Path, j.Point, j.Totals = source.ID, source.Path, source.Point, source.Totals
+	j.Parent, j.Path, j.Point, j.Totals, j.LiveName = source.ID, source.Path, source.Point, source.Totals, source.LiveName
 }
 
 // done answers a change of one account with its new status.

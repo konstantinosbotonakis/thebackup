@@ -67,6 +67,9 @@ func (s *Service) enrolMember(ctx context.Context, g groups.GroupJob, who accoun
 	if g.Enrol == "" || g.Profile == "" || who.Name == "" {
 		return nil, refuse.Invalid
 	}
+	if s.takeOver(who.Name) {
+		return s.registry()[who.Name], nil
+	}
 	lock, err := system.Acquire("enrol.lock")
 	if err != nil {
 		return nil, err

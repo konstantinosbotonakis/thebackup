@@ -111,7 +111,7 @@ func (s *Service) accountStatus(t *Tenant, uid uint32, role string, res Result) 
 		j.DBStamp = ""
 		j.CloneBinding = ""
 		if uid != 0 && (j.PrepareSwap || j.Action == "restoreDatabaseInPlace" || j.Action == "undoDatabase") && (!t.ownsJob(uid, *j) || !t.swapAccess(uid, state, database.DumpEngine(j.Path))) {
-			j.Point, j.Path, j.Target, j.Result, j.DBEngine, j.Tables, j.PrepareSwap = "", "", "", "", "", 0, false
+			j.Point, j.Path, j.Target, j.Result, j.LiveName, j.DBEngine, j.Tables, j.PrepareSwap = "", "", "", "", "", "", 0, false
 		}
 		j.DBUser = nil
 		if uid != 0 && (j.Action == "restoreDBUser" || j.Action == "undoDBUser") && (j.UID != uid || !t.dbUserAccess(uid, state, j.DBEngine)) {

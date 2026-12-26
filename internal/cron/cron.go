@@ -30,8 +30,15 @@ func Identity(a account.Account) error {
 func SavedCron(ctx context.Context, r storage.Repository, point string) (Table, error) {
 	// Only the regular table named for this account can supply commands.
 	// An absent component is not an instruction to erase a schedule.
-	file := "cron/" + r.Name
-	node, _, err := r.Browse(ctx, point, file)
+	var file string
+	var node storage.Node
+	err := refuse.Missing
+	for _, name := range r.Names() {
+		file = "cron/" + name
+		if node, err = r.Entry(ctx, point, file); !errors.Is(err, refuse.Missing) {
+			break
+		}
+	}
 	if err != nil {
 		return Table{}, err
 	}

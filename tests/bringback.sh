@@ -3,7 +3,7 @@
 # "return" follows one account through a restart, "refuse" covers the rest.
 set -Eeuo pipefail
 mode=${1:-return}
-case $mode in return)lost=(alice);;refuse)lost=(broken carol);;*)exit 1;;esac
+case $mode in return)lost=(alice dora);;refuse)lost=(broken carol);;*)exit 1;;esac
 test -e /.dockerenv && test ! -e /usr/local/cpanel || exit 1
 mkdir -p /usr/local/thebackup /usr/local/cpanel/scripts /run/thebackup /var/cpanel/users /var/cpanel/suspended /run/sshd /lab
 cp /thebackup /usr/local/thebackup/thebackup
@@ -112,6 +112,14 @@ for u in "${lost[@]}" bob;do finish "$u";done
 if [[ $mode = return ]];then
  echo 'second visit' >>/home/alice/index.html
  ctl '{"Action":"backup","Account":"alice"}' >/dev/null;finish alice
+ # cPanel renames an account. Its folder in the storage box keeps the old name.
+ stop
+ sed 's/^USER=.*/USER=dorothy/' /var/cpanel/users/dora >/var/cpanel/users/dorothy;rm /var/cpanel/users/dora
+ mv /home/dora /home/dorothy;sed -i 's/^dora:/dorothy:/;s#/home/dora:#/home/dorothy:#' /etc/passwd /etc/group /etc/shadow
+ echo 'after the rename' >/home/dorothy/index.html
+ start;for i in $(seq 100);do if test -e /etc/thebackup/dorothy.json;then break;fi;sleep .1;done
+ ctl '{"Action":"backup","Account":"dorothy"}' >/dev/null;finish dorothy
+ lost=(alice dorothy)
 else broken=$(perl -MJSON::PP -0777 -ne 'print decode_json($_)->{ID}' /etc/thebackup/broken.json);key=$(cat "/etc/thebackup/$(perl -MJSON::PP -0777 -ne 'print decode_json($_)->{Copies}[0]{KeyID}' /etc/thebackup/carol.json).key");fi
 stop
 # The server is gone. Bob was already created again by hand on the new one.
@@ -121,7 +129,7 @@ start
 connect
 mkdir -p /home/box/thebackup/photos /home/box/thebackup/thebackup-old;chown -R box /home/box/thebackup/{photos,thebackup-old}
 found=$(ctl '{"Action":"findAccounts","Destination":"storagebox"}')
-test "$(printf %s "$found"|field 'join(" ",map {$_->{Name}.($_->{Present}?"!":"")} @{$d->{Found}})')" = "$([[ $mode = return ]]&&echo 'alice bob!'||echo 'bob! broken carol')"
+test "$(printf %s "$found"|field 'join(" ",map {$_->{Name}.($_->{Present}?"!":"")} @{$d->{Found}})')" = "$([[ $mode = return ]]&&echo 'alice bob! dora'||echo 'bob! broken carol')"
 folder(){ printf %s "$found"|field "(grep {\$_->{Name} eq \"$1\"} @{\$d->{Found}})[0]->{Folder}"; }
 look(){ printf '{"Action":"readFound","Destination":"storagebox","Path":"%s","Key":"%s"}' "$(folder "$1")" "${2:-}"; }
 point(){ ctl "$(look "$1" "${3:-}")"|field "\$d->{Found}[0]{Points}[$2]{ID}"; }
@@ -145,7 +153,7 @@ crash after "$again"
 test ! -e /etc/thebackup/alice.json && test "$(keys)" = $((first+1))
 crash saved "$again"
 test -e /etc/thebackup/alice.json && test "$(sha256sum "$own")" = "$sum" && test "$(keys)" = $((first+1))
-test "$(ctl '{"Action":"findAccounts","Destination":"storagebox"}'|field 'join(" ",map {$_->{Name}.($_->{Present}?"!":"")} @{$d->{Found}})')" = 'alice bob!'
+test "$(ctl '{"Action":"findAccounts","Destination":"storagebox"}'|field 'join(" ",map {$_->{Name}.($_->{Present}?"!":"")} @{$d->{Found}})')" = 'alice bob! dora'
 echo 'PASS: a service that dies in between goes on with the same key'
 # A first attempt that stops before cPanel can be repeated from the same window.
 exec 8>>/var/lib/thebackup/restorepkg.lock;flock 8
@@ -154,7 +162,7 @@ last(){ ctl '{"Action":"status","Account":"alice"}'|field '$d->{Recovery}{LastCr
 for i in $(seq 200);do if [[ $(last) = Failed ]];then break;fi;sleep .2;done
 test "$(last)" = Failed && test ! -e /lab/calls
 flock -u 8;exec 8>&-
-test "$(ctl '{"Action":"findAccounts","Destination":"storagebox"}'|field 'join(" ",map {$_->{Name}.($_->{Present}?"!":"")} @{$d->{Found}})')" = 'alice bob!'
+test "$(ctl '{"Action":"findAccounts","Destination":"storagebox"}'|field 'join(" ",map {$_->{Name}.($_->{Present}?"!":"")} @{$d->{Found}})')" = 'alice bob! dora'
 # The older of two dates. Hold the configuration lock, so the restart falls
 # between the new hosting account and its activation. This time the window asks
 # for another nightly backup, and the last answer counts.
@@ -177,6 +185,17 @@ printf %s "$state"|field '$d->{State}{Schedule} eq "05:15"&&$d->{State}{Calendar
 ctl '{"Action":"backup","Account":"alice"}' >/dev/null;finish alice
 test "$(ctl '{"Action":"checkStorage","Account":"alice"}'|field '$d->{StorageCheck}{Points}')" = 3
 echo 'PASS: an older backup came back, survived a restart, kept its history and accepts new backups'
+seen=$(ctl "$(look dora)")
+test "$(printf %s "$seen"|field 'join "|",$d->{Found}[0]{Name},$d->{Found}[0]{Folder} =~ /^dora/?1:0,scalar @{$d->{Found}[0]{Points}}')" = 'dorothy|1|1'
+request=$(back dora "$(point dora 0)")
+refuse . "$request"
+ctl "${request/\"Account\":\"dora\"/\"Account\":\"dorothy\"}" >/dev/null
+wait_for dorothy
+test "$(cat /home/dorothy/index.html)" = 'after the rename';test ! -e /var/cpanel/users/dora
+kept=$(ctl '{"Action":"status","Account":"dorothy"}'|field 'join " ",map {$_->{ID}} @{$d->{State}{Points}}')
+test "$(wc -w <<<"$kept")" = 2
+test "$(basename "$(thebackup recover dorothy "${kept##* }")")" = cpmove-dora
+echo 'PASS: a renamed account came back under its present name, with the backups of its former one'
 exit
 fi
 test "$(ctl "$(look carol)"|field '$d->{Found}[0]{Encrypted}&&!$d->{Found}[0]{Points}?1:0')" = 1

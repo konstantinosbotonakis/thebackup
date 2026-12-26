@@ -85,6 +85,17 @@ func (t *Tenant) inspectPair(ctx context.Context, uid uint32, p database.Pair, r
 }
 
 func (t *Tenant) restoreSQLCopy(ctx context.Context, j *job.Job, f *os.File) error {
+	if j.PrepareSwap {
+		e := database.DumpEngine(j.Path)
+		saved := e.DumpName(j.Path)
+		present, err := t.repo.PresentDatabase(ctx, e, saved)
+		if err != nil {
+			return err
+		}
+		if present != saved {
+			j.LiveName = present
+		}
+	}
 	p := database.SwapPair(*j)
 	if j.PrepareSwap {
 		if err := t.swapAllowed(ctx, j.UID, p); err != nil {

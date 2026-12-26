@@ -1,6 +1,7 @@
 package database
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -107,7 +108,7 @@ func (p Pair) Exchanged(before, after Inspection) (moved, untouched bool) {
 
 func SwapPair(j job.Job) Pair {
 	e := DumpEngine(j.Path)
-	return Pair{e, e.DumpName(j.Path), j.Result}
+	return Pair{e, cmp.Or(j.LiveName, e.DumpName(j.Path)), j.Result}
 }
 func (p Pair) Valid() bool {
 	return p.Engine.Module() != "" && p.Engine.ValidName(p.Live) && p.Engine.ValidName(p.Copy) && stagedName.MatchString(p.Copy) && !strings.EqualFold(p.Live, p.Copy)

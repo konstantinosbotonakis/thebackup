@@ -3,6 +3,7 @@ package database
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"thebackup/internal/account"
@@ -102,5 +103,13 @@ func TestPGGrantCannotExpand(t *testing.T) {
 	view.Current["alice_shop"] = []string{"CONNECT"}
 	if _, err := view.Changes(change); err == nil {
 		t.Fatal("cannot safely reverse partial grants")
+	}
+}
+
+func TestLoginsFollowTheAccountName(t *testing.T) {
+	saved := Logins{"old_web": {"old_shop": {"SELECT"}, "blog": {"INSERT"}}}
+	got := saved.Renamed(func(name string) string { return strings.Replace(name, "old_", "new_", 1) })
+	if len(got) != 1 || !slices.Equal(got["new_web"]["new_shop"], []string{"SELECT"}) || !slices.Equal(got["new_web"]["blog"], []string{"INSERT"}) || saved["old_web"]["old_shop"] == nil {
+		t.Fatal(got, saved)
 	}
 }

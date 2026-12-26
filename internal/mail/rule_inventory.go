@@ -54,7 +54,7 @@ func (v RouteLive) Index(r storage.Repository, k plan.RouteKind) RouteIndex {
 	return x
 }
 func (i RouteIndex) Valid(r storage.Repository, k plan.RouteKind) bool {
-	if i.Version != 1 || i.Kind != k || i.Account != r.Name || i.Repository != r.ID || len(i.Domains) == 0 || i.Skipped < 0 || i.Skipped > maxRoutingRules || len(i.Entries) > maxRoutingRules-i.Skipped {
+	if i.Version != 1 || i.Kind != k || !r.Knows(i.Account) || i.Repository != r.ID || len(i.Domains) == 0 || i.Skipped < 0 || i.Skipped > maxRoutingRules || len(i.Entries) > maxRoutingRules-i.Skipped {
 		return false
 	}
 	for n, d := range i.Domains {
@@ -64,7 +64,7 @@ func (i RouteIndex) Valid(r storage.Repository, k plan.RouteKind) bool {
 	}
 	seen := map[string]bool{}
 	for n, e := range i.Entries {
-		if !e.Valid(k, r.Name) || n > 0 && i.Entries[n-1].Scope > e.Scope {
+		if !e.Valid(k, i.Account) || n > 0 && i.Entries[n-1].Scope > e.Scope {
 			return false
 		}
 		if _, ok := slices.BinarySearch(i.Domains, RoutingDomain(e.Scope)); k != plan.GlobalFilters && !ok {
@@ -330,6 +330,12 @@ func SavedMailRules(ctx context.Context, r storage.Repository, id string, k plan
 	defer clear(data.Bytes())
 	if int64(data.Len()) != node.Size || system.ReadJSON(bytes.NewReader(data.Bytes()), &x) != nil || !x.Valid(r, k) {
 		return x, refuse.Invalid
+	}
+	// The filters of the whole account carry its name.
+	for i := range x.Entries {
+		if x.Entries[i].Scope == x.Account {
+			x.Entries[i].Scope = r.Name
+		}
 	}
 	return x, nil
 }

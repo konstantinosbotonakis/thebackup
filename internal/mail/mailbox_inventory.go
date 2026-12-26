@@ -161,7 +161,7 @@ func StageMailboxes(ctx context.Context, r storage.Repository, dir string, p pla
 
 func DecodeMailboxes(r storage.Repository, data []byte) ([]MailboxSettings, error) {
 	var index MailboxIndex
-	if system.ReadJSON(bytes.NewReader(data), &index) != nil || index.Version != 1 || index.Account != r.Name || index.Repository != r.ID || index.Entries == nil || len(index.Entries) > MaxMailboxCount {
+	if system.ReadJSON(bytes.NewReader(data), &index) != nil || index.Version != 1 || !r.Knows(index.Account) || index.Repository != r.ID || index.Entries == nil || len(index.Entries) > MaxMailboxCount {
 		return nil, refuse.Invalid
 	}
 	// Require every flag and quota, including explicit false and zero.

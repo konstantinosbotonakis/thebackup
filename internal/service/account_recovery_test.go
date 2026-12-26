@@ -19,16 +19,21 @@ func TestAccountRecoveryAdmission(t *testing.T) {
 	a := account.Account{ID: system.Token(), Identity: account.Identity{Name: "alice", UID: 1001}, Held: &account.RecoveryHold{Snapshot: system.Token()}}
 	r := storage.Repository{Account: a, Work: t.TempDir()}
 	pt := storage.Point{ID: system.Token(), Account: true, Tree: system.Token(), Bytes: 1}
-	if !fullPackage(pt) {
+	if !fullPackage(r, pt) {
 		t.Fatal("missing full package")
+	}
+	renamed := r
+	renamed.Former = []account.FormerName{{Name: "alicia", Until: time.Now()}}
+	if fullPackage(renamed, pt) {
+		t.Fatal("cPanel would create the account under its former name")
 	}
 	partial := pt
 	partial.Partial = true
-	if fullPackage(partial) || fullPackage(storage.Point{ID: pt.ID}) {
+	if fullPackage(r, partial) || fullPackage(r, storage.Point{ID: pt.ID}) {
 		t.Fatal("incomplete point")
 	}
 	pt.Archive = &storage.ArchiveInfo{Format: plan.PlainTar}
-	if fullPackage(pt) {
+	if fullPackage(r, pt) {
 		t.Fatal("missing archive")
 	}
 	j := job.Job{ID: system.Token(), Point: pt.ID, Action: "restoreMissing", State: "Running", Stage: "applyAccount", Attempt: 1}

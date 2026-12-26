@@ -313,14 +313,14 @@ func SavedFTP(ctx context.Context, r storage.Repository, point string) (Index, [
 	if err != nil {
 		return index, nil, err
 	}
-	if system.ReadJSON(bytes.NewReader(raw), &index) != nil || index.Version != 1 || index.Source.Name != r.Name ||
+	if system.ReadJSON(bytes.NewReader(raw), &index) != nil || index.Version != 1 || !r.Knows(index.Source.Name) ||
 		index.Source.UID == 0 || index.Source.GID == 0 || !filepath.IsAbs(index.Source.Home) || filepath.Clean(index.Source.Home) != index.Source.Home ||
 		index.Source.Home == "/" || len(index.Entries) > 4096 {
 		return index, nil, refuse.Invalid
 	}
 	seen := map[string]bool{}
 	for _, e := range index.Entries {
-		if !Login(e.Login, r.Name) || seen[e.Login] || e.Folder != "" && !ftpFolder(e.Folder) || e.QuotaMB < UnknownFTPQuota || e.QuotaMB > 2147483647 {
+		if !Login(e.Login, index.Source.Name) || seen[e.Login] || e.Folder != "" && !ftpFolder(e.Folder) || e.QuotaMB < UnknownFTPQuota || e.QuotaMB > 2147483647 {
 			return index, nil, refuse.Invalid
 		}
 		seen[e.Login] = true

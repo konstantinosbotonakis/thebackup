@@ -153,6 +153,7 @@ type Job struct {
 	CloneBinding                           string              `json:",omitempty"`
 	Clone                                  *CloneStats         `json:",omitempty"`
 	PrepareSwap, CanSwap                   bool                `json:",omitempty"`
+	LiveName                               string              `json:",omitempty"` // What cPanel calls the saved database after a rename of the account.
 	DBStamp                                string              `json:",omitempty"`
 	LockSet                                string              `json:",omitempty"`
 	DBUser                                 *DBUserSelection    `json:",omitempty"`

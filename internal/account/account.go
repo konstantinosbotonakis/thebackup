@@ -40,6 +40,7 @@ type Account struct {
 	Open            bool              `json:",omitempty"` // The primary accepts an empty password.
 	Directory       string            `json:",omitempty"`
 	Identity
+	Former   []FormerName `json:",omitempty"` // The oldest first.
 	ID       string
 	Repo     string
 	Reseller *Identity
@@ -201,7 +202,7 @@ func ReadAccount(dir, name string) (Account, error) {
 	} else if a.UID == 0 {
 		return a, refuse.Invalid
 	}
-	if !a.ValidHistory() || !a.ValidReseller() || a.Name != name || name == "root" || !system.Digest.MatchString(a.ID) || !system.ValidRepo(a.Repo) {
+	if !a.ValidHistory() || !a.ValidReseller() || !validNames(a.Former) || a.Name != name || name == "root" || !system.Digest.MatchString(a.ID) || !system.ValidRepo(a.Repo) {
 		return a, refuse.Invalid
 	}
 	if a.Held != nil && (a.Held.LocalState != "" && !system.Digest.MatchString(a.Held.LocalState) || !system.Digest.MatchString(a.Held.Snapshot) || a.Held.Policy.Validate(a) != nil) {
