@@ -226,6 +226,8 @@ func Serve(ctx context.Context, pilots []string) error {
 		}
 		close(deletedDone)
 	}()
+	loginsDone := make(chan struct{})
+	go func() { svc.loginLoop(run); close(loginsDone) }()
 	activityDone := make(chan struct{})
 	go func() { svc.activityLoop(run); close(activityDone) }()
 	monitorDone := make(chan struct{})
@@ -248,6 +250,7 @@ func Serve(ctx context.Context, pilots []string) error {
 	<-orphanDone
 	<-newDone
 	<-deletedDone
+	<-loginsDone
 	if err != http.ErrServerClosed {
 		return err
 	}

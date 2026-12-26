@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"errors"
+	"log"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,4 +82,36 @@ func (t *Tenant) recoverDatabase(ctx context.Context, j *job.Job, f *os.File) (e
 	}
 	j.Tables, err = (database.Importer{User: login, Password: password, DB: db, UID: a.UID, Gid: a.GID}).Restore(ctx, f, strings.HasSuffix(j.Path, ".gz"))
 	return err
+}
+
+// loginLoop removes temporary database logins that a restore had to leave. After
+// a start of the whole server the database server can come later than this
+// service.
+func (s *Service) loginLoop(ctx context.Context) {
+	for system.PauseFor(ctx, time.Minute) {
+		for _, t := range s.registry() {
+			t.removeLogins(ctx)
+		}
+	}
+}
+
+func (t *Tenant) removeLogins(ctx context.Context) {
+	for _, j := range t.view().Jobs {
+		if j.Action != "restoreDatabase" || j.CleanupUser == "" || j.Active() || ctx.Err() != nil {
+			continue
+		}
+		if database.Revoke(ctx, t.repo.Account, &j, "") != nil {
+			continue // The log has the reason since the job or the last start.
+		}
+		t.mu.Lock()
+		s := t.state
+		if i := s.JobIndex(j.ID); i >= 0 {
+			s.Jobs = slices.Clone(s.Jobs)
+			s.Jobs[i].CleanupUser = ""
+			if err := t.save(s); err != nil {
+				log.Printf("cannot record the removed database login of job %s: %v", j.ID, err)
+			}
+		}
+		t.mu.Unlock()
+	}
 }
