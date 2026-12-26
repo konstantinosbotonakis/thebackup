@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
+	"strings"
 	"time"
 
 	"thebackup/internal/refuse"
@@ -24,50 +26,86 @@ func (a Account) UAPI(ctx context.Context, module, fn string, params map[string]
 
 // Some APIs accept several values for one parameter, e.g. DNS record adds.
 func (a Account) UAPIInput(ctx context.Context, module, fn string, params map[string]any, out any) error {
+	params["cpanel.user"] = a.Name
+	params["cpanel.module"] = module
+	params["cpanel.function"] = fn
+	var reply struct {
+		Metadata struct{ Result int }
+		Data     struct{ UAPI answer }
+	}
+	err := a.ask(ctx, params, &reply, "whmapi1", "--output=json", "--input=json", "uapi_cpanel")
+	if errors.Is(err, refuse.Denied) || errors.Is(err, refuse.Invalid) {
+		return err
+	}
+	if err == nil && (reply.Metadata.Result != 1 || len(reply.Data.UAPI.Warnings) != 0 && (fn == "set_default_address" || fn == "list_default_address" || fn == "list_filters" || fn == "store_filter" || fn == "delete_filter" || fn == "get_filter")) {
+		err = rejected
+	}
+	if err == nil {
+		err = reply.Data.UAPI.read(out)
+	}
+	if err != nil {
+		return fmt.Errorf("WHM %s %s %w", module, fn, err)
+	}
+	return nil
+}
+
+var (
+	unavailable = errors.New("is unavailable")
+	rejected    = errors.New("rejected the operation")
+	unreadable  = errors.New("gave an empty or invalid result")
+)
+
+// answer is what a UAPI function returns, whichever way it was called.
+type answer struct {
+	Status           int
+	Errors, Warnings []json.RawMessage
+	Data             json.RawMessage
+}
+
+func (r answer) read(out any) error {
+	if r.Status != 1 || len(r.Errors) != 0 {
+		return fmt.Errorf("%w%s", rejected, r.reason())
+	}
+	if out != nil && (bytes.Equal(r.Data, []byte("null")) || json.Unmarshal(r.Data, out) != nil) {
+		return unreadable
+	}
+	return nil
+}
+
+// reason is the first error of cPanel for the service log, which only root can read.
+func (r answer) reason() string {
+	var text string
+	if len(r.Errors) == 0 || json.Unmarshal(r.Errors[0], &text) != nil {
+		return ""
+	}
+	text = strings.Join(strings.Fields(text), " ")
+	return ": " + strings.ToValidUTF8(text[:min(len(text), 300)], "")
+}
+
+// ask runs a program of cPanel for the account and reads its whole reply.
+func (a Account) ask(ctx context.Context, input map[string]any, reply any, program string, args ...string) error {
 	live, _, err := Identify(a.Name)
 	if err != nil || live != a.Identity {
 		return refuse.Denied
 	}
-	params["cpanel.user"] = a.Name
-	params["cpanel.module"] = module
-	params["cpanel.function"] = fn
-	payload, err := json.Marshal(params)
+	payload, err := json.Marshal(input)
 	if err != nil {
 		return refuse.Invalid
 	}
 	defer clear(payload)
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/local/cpanel/bin/whmapi1", "--output=json", "--input=json", "uapi_cpanel")
+	cmd := exec.CommandContext(ctx, "/usr/local/cpanel/bin/"+program, args...)
 	cmd.Env = []string{"PATH=/usr/local/cpanel/bin:/usr/sbin:/usr/bin:/bin", "HOME=/root", "LANG=C"}
 	cmd.Stdin = bytes.NewReader(payload)
 	var b system.Bounded
 	cmd.Stdout = &b
 	system.Isolate(cmd)
-	if err = cmd.Run(); err != nil {
-		return fmt.Errorf("WHM %s %s unavailable", module, fn)
+	if cmd.Run() != nil {
+		return unavailable
 	}
-	var reply struct {
-		Metadata struct{ Result int }
-		Data     struct {
-			UAPI struct {
-				Status   int
-				Errors   []json.RawMessage
-				Warnings []json.RawMessage
-				Data     json.RawMessage
-			}
-		}
-	}
-	if err = json.Unmarshal(b.Bytes(), &reply); err != nil || reply.Metadata.Result != 1 || reply.Data.UAPI.Status != 1 || len(reply.Data.UAPI.Errors) != 0 || len(reply.Data.UAPI.Warnings) != 0 && (fn == "set_default_address" || fn == "list_default_address" || fn == "list_filters" || fn == "store_filter" || fn == "delete_filter" || fn == "get_filter") {
-		return fmt.Errorf("WHM %s %s rejected the operation", module, fn)
-	}
-	if out != nil {
-		if bytes.Equal(reply.Data.UAPI.Data, []byte("null")) {
-			return fmt.Errorf("empty WHM %s %s result", module, fn)
-		}
-		if err = json.Unmarshal(reply.Data.UAPI.Data, out); err != nil {
-			return fmt.Errorf("invalid WHM %s %s result", module, fn)
-		}
+	if json.Unmarshal(b.Bytes(), reply) != nil {
+		return unreadable
 	}
 	return nil
 }

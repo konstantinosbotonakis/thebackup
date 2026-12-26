@@ -10,6 +10,7 @@ export PATH=/usr/local/thebackup:$PATH
 adduser -D alice
 printf 'STARTDATE=123\nOWNER=root\n' >/var/cpanel/users/alice
 cp /tests/whm-ftp.pl /usr/local/cpanel/bin/whmapi1
+cp /usr/local/cpanel/bin/whmapi1 /usr/local/cpanel/bin/uapi
 cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
 #!/bin/sh
 set -eu
@@ -17,7 +18,7 @@ test "$2" = alice
 mkdir -p "$3/cpmove-alice/homedir"
 cp /lab/ftp-users "$3/cpmove-alice/proftpdpasswd"
 SCRIPT
-chmod +x /usr/local/cpanel/{bin/whmapi1,scripts/pkgacct}
+chmod +x /usr/local/cpanel/{bin/{whmapi1,uapi},scripts/pkgacct}
 cd /lab
 umask 077
 dir=/home/alice/public_html/incoming

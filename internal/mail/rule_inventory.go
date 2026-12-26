@@ -154,20 +154,20 @@ func mailboxFilterLists(ctx context.Context, a account.Account, v *RouteLive, sc
 	slices.Sort(names)
 	total, size := 0, 0
 	for batch := range slices.Chunk(names, forwardBatchSize) {
-		params := map[string]string{}
+		questions := make([]account.Question, len(batch))
 		for i, name := range batch {
-			cmd, err := json.Marshal([]any{"Email", "list_filters", map[string]string{"account": name}})
-			if err != nil {
-				return err
-			}
-			params[account.BatchKey(i)] = string(cmd)
+			questions[i] = account.Question{Module: "Email", Function: "list_filters", Arguments: map[string]string{"account": name}}
 		}
 		var results []struct {
 			Status           int
 			Errors, Warnings []json.RawMessage
 			Data             []FilterRow
 		}
-		if a.UAPI(ctx, "Batch", "strict", params, &results) != nil || len(results) != len(batch) {
+		if err := a.Batch(ctx, questions, &results); err != nil {
+			unread(a, "mailbox filters", err)
+			return RouteUnavailable
+		}
+		if len(results) != len(batch) {
 			return RouteUnavailable
 		}
 		for i, item := range results {

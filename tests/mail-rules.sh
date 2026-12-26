@@ -14,6 +14,7 @@ for u in alice bob partner;do
  printf 'STARTDATE=123\nOWNER=partner\n' >"/var/cpanel/users/$u"
 done
 cp /tests/whm-mail-rules.pl /usr/local/cpanel/bin/whmapi1
+cp /usr/local/cpanel/bin/whmapi1 /usr/local/cpanel/bin/uapi
 cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
 #!/bin/bash
 set -eu
@@ -25,7 +26,7 @@ echo native-account-data >"$dest/va/example.test"
 echo native-rule >"$dest/vf/example.test"
 if test -f /lab/injected;then echo unsafe >"$dest/thebackup-globalFilters.json";fi
 SCRIPT
-chmod +x /usr/local/cpanel/{bin/whmapi1,scripts/pkgacct}
+chmod +x /usr/local/cpanel/{bin/{whmapi1,uapi},scripts/pkgacct}
 cd /lab
 touch route-test writes service-log
 cat >exim.conf <<'CONF'

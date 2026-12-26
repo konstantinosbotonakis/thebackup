@@ -228,20 +228,17 @@ func Inventory(ctx context.Context, a account.Account, only string) (Server, []A
 // exactQuotas asks for a group of quotas in one call. If one of them fails,
 // cPanel stops there, and each login is asked for on its own.
 func exactQuotas(ctx context.Context, a account.Account, group []*Account) {
-	commands := map[string]string{}
-	arguments := make([]map[string]string, len(group))
+	questions := make([]account.Question, len(group))
 	for i, e := range group {
 		user, domain, _ := strings.Cut(e.Login, "@")
-		arguments[i] = map[string]string{"account": user, "domain": domain}
-		command, _ := json.Marshal([]any{"Ftp", "get_quota", arguments[i]})
-		commands[account.BatchKey(i)] = string(command)
+		questions[i] = account.Question{Module: "Ftp", Function: "get_quota", Arguments: map[string]string{"account": user, "domain": domain}}
 	}
 	var results []struct {
 		Status int
 		Errors []json.RawMessage
 		Data   json.RawMessage
 	}
-	if len(group) > 1 && a.UAPI(ctx, "Batch", "strict", commands, &results) != nil || len(results) != len(group) {
+	if len(group) > 1 && a.Batch(ctx, questions, &results) != nil || len(results) != len(group) {
 		results = nil
 	}
 	for i, e := range group {
@@ -249,7 +246,7 @@ func exactQuotas(ctx context.Context, a account.Account, group []*Account) {
 		var exact json.RawMessage
 		if results != nil && results[i].Status == 1 && len(results[i].Errors) == 0 {
 			exact = results[i].Data
-		} else if a.UAPI(ctx, "Ftp", "get_quota", arguments[i], &exact) != nil {
+		} else if a.UAPI(ctx, "Ftp", "get_quota", questions[i].Arguments, &exact) != nil {
 			continue
 		}
 		if quota, ok := ftpQuota(strings.Trim(string(exact), `"`)); ok {

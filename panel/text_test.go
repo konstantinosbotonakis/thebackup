@@ -82,7 +82,8 @@ func TestServiceTexts(t *testing.T) {
 	checked := 0
 	// These only appear on the command line or in the service log.
 	private := []string{"two accounts use the same key", "Review each condition. To accept all, append --accept-conditions followed by the Approval value.",
-		"recovery requires an empty configuration directory and no existing state for the imported accounts"}
+		"recovery requires an empty configuration directory and no existing state for the imported accounts",
+		"is unavailable", "rejected the operation", "gave an empty or invalid result"}
 	check := func(at gotoken.Position, e ast.Expr) {
 		lit, ok := e.(*ast.BasicLit)
 		if !ok || lit.Kind != gotoken.STRING {

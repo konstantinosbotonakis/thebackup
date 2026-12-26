@@ -3,14 +3,18 @@
 use strict;
 use warnings;
 use JSON::PP;
-die unless -e '/.dockerenv' && -e '/lab/addresses' && join(' ',@ARGV) eq '--output=json --input=json uapi_cpanel';
+# The same file stands in for uapi, which is the only way to a batch.
+my $cli=$0=~m{/uapi$};
+die unless -e '/.dockerenv' && -e '/lab/addresses' && join(' ',@ARGV) eq ($cli?'--output=json --input=json --user=alice Batch strict':'--output=json --input=json uapi_cpanel');
 my $input=decode_json(do { local $/; <STDIN> });
+@$input{qw(cpanel.user cpanel.module cpanel.function)}=qw(alice Batch strict) if $cli;
 my ($user,$mod,$fn)=@$input{qw(cpanel.user cpanel.module cpanel.function)};
 die unless $user eq 'alice';
 open my $calls,'>>','/lab/calls' or die;print $calls "$fn\n";close $calls;
 sub reply {
  my ($data,$ok)=@_;
- print encode_json({metadata=>{result=>1},data=>{uapi=>{status=>$ok,errors=>$ok?undef:['unavailable'],data=>$data}}});
+ my $answer={status=>$ok,errors=>$ok?undef:['unavailable'],data=>$data};
+ print encode_json($cli?{result=>$answer}:{metadata=>{result=>1},data=>{uapi=>$answer}});
  exit;
 }
 my @owned=('example.test','other.test','protected.test');
@@ -46,6 +50,8 @@ sub table {
 }
 reply(undef,0) if -e '/lab/no-mail';
 if($mod eq 'Batch' && $fn eq 'strict'){
+ # Through WHM, the real one cannot load the module Email here.
+ reply(undef,0) unless $cli;
  my @out;
  my $n=scalar(keys %$input)-3;
  die unless $n>=1 && $n<=32;

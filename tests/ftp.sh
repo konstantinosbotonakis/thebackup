@@ -14,6 +14,7 @@ for u in alice bob partner;do
  printf 'STARTDATE=123\nOWNER=partner\n' >"/var/cpanel/users/$u"
 done
 cp /tests/whm-ftp.pl /usr/local/cpanel/bin/whmapi1
+cp /usr/local/cpanel/bin/whmapi1 /usr/local/cpanel/bin/uapi
 cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
 #!/bin/bash
 set -eu
@@ -25,7 +26,7 @@ if [[ " $* " != *' --skipftpusers '* ]];then
  grep '@example.test:' /lab/ftp-users >"$dest/proftpdpasswd"
 fi
 SCRIPT
-chmod +x /usr/local/cpanel/{bin/whmapi1,scripts/pkgacct}
+chmod +x /usr/local/cpanel/{bin/{whmapi1,uapi},scripts/pkgacct}
 cd /lab
 umask 077
 for name in old incoming shared media new; do

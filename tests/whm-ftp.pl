@@ -4,8 +4,11 @@
 use strict;
 use warnings;
 use JSON::PP;
-die unless -e '/.dockerenv' && join(' ',@ARGV) eq '--output=json --input=json uapi_cpanel';
+# The same file stands in for uapi, which is the only way to a batch.
+my $cli=$0=~m{/uapi$};
+die unless -e '/.dockerenv' && join(' ',@ARGV) eq ($cli?'--output=json --input=json --user=alice Batch strict':'--output=json --input=json uapi_cpanel');
 my $input=decode_json(do { local $/; <STDIN> });
+@$input{qw(cpanel.user cpanel.module cpanel.function)}=qw(alice Batch strict) if $cli;
 my $module=$input->{'cpanel.module'};
 my $fn=$input->{'cpanel.function'};
 die unless $input->{'cpanel.user'} eq 'alice';
@@ -13,7 +16,8 @@ umask 0077;
 open my $calls,'>>','/lab/calls' or die;print $calls "$fn\n";close $calls;
 sub reply {
  my ($data,$status)=@_;
- print encode_json({metadata=>{result=>1},data=>{uapi=>{status=>$status,errors=>$status?undef:['rejected'],data=>$data}}});
+ my $answer={status=>$status,errors=>$status?undef:['rejected'],data=>$data};
+ print encode_json($cli?{result=>$answer}:{metadata=>{result=>1},data=>{uapi=>$answer}});
  exit;
 }
 if ($module eq 'Features'){
@@ -47,6 +51,7 @@ sub exact {
  return "$row->[4]";
 }
 if ($fn eq 'strict'){
+ reply(undef,0) unless $cli;
  my $n=scalar(keys %$input)-3;
  die unless $n>1 && $n<=32;
  reply(undef,0) if -e '/lab/no-batch';

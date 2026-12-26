@@ -4,15 +4,19 @@
 use strict;
 use warnings;
 use JSON::PP;
-die unless -e '/.dockerenv' && -e '/lab/route-test' && join(' ',@ARGV) eq '--output=json --input=json uapi_cpanel';
+# The same file stands in for uapi, which is the only way to a batch.
+my $cli=$0=~m{/uapi$};
+die unless -e '/.dockerenv' && -e '/lab/route-test' && join(' ',@ARGV) eq ($cli?'--output=json --input=json --user=alice Batch strict':'--output=json --input=json uapi_cpanel');
 my $q=decode_json(do { local $/; <STDIN> });
+@$q{qw(cpanel.user cpanel.module cpanel.function)}=qw(alice Batch strict) if $cli;
 my ($account,$mod,$fn)=@$q{qw(cpanel.user cpanel.module cpanel.function)};
 die unless $account eq 'alice';
 open my $calls,'>>','/lab/calls' or die;print $calls "$fn\n";close $calls;
 sub reply {
  my ($data,$ok)=@_;
  my $warn= -e '/lab/warn' && $fn eq 'list_default_address';
- print encode_json({metadata=>{result=>1},data=>{uapi=>{status=>$ok,errors=>$ok?undef:['unavailable'],warnings=>$warn?['incomplete']:undef,data=>$data}}});
+ my $answer={status=>$ok,errors=>$ok?undef:['unavailable'],warnings=>$warn?['incomplete']:undef,data=>$data};
+ print encode_json($cli?{result=>$answer}:{metadata=>{result=>1},data=>{uapi=>$answer}});
  exit;
 }
 my @domains=qw(example.test other.test protected.test remote.test keep.test);
@@ -55,6 +59,8 @@ sub record {
  reply(undef,1);
 }
 if($mod eq 'Batch' && $fn eq 'strict'){
+ # Through WHM, the real one cannot load the module Email here.
+ reply(undef,0) unless $cli;
  my @items;
  my $n=scalar(keys %$q)-3;
  die unless $n>0&&$n<=32;

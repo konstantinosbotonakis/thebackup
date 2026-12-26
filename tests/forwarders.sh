@@ -13,6 +13,7 @@ for u in alice bob partner;do
  printf 'STARTDATE=123\nOWNER=partner\n' >"/var/cpanel/users/$u"
 done
 cp /tests/whm-forwarders.pl /usr/local/cpanel/bin/whmapi1
+cp /usr/local/cpanel/bin/whmapi1 /usr/local/cpanel/bin/uapi
 cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
 #!/bin/bash
 set -eu
@@ -24,7 +25,7 @@ awk '/@example[.]test:/' /lab/addresses >"$dest/va/example.test"
 awk '/^shop[.]test:/' /lab/domains >"$dest/vad/shop.test"
 if test -f /lab/injected;then echo unsafe >"$dest/thebackup-forwarders.json";fi
 SCRIPT
-chmod +x /usr/local/cpanel/{bin/whmapi1,scripts/pkgacct}
+chmod +x /usr/local/cpanel/{bin/{whmapi1,uapi},scripts/pkgacct}
 cd /lab
 cat >exim.conf <<'CONF'
 primary_hostname = mail.example.test
