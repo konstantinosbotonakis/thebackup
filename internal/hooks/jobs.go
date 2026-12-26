@@ -79,6 +79,11 @@ func ExecuteHooks(ctx context.Context, j *job.Job, phase string, load func() (Bo
 		if result.Attempt != j.Attempt || result.When != phase || result.Status != "Waiting" {
 			continue
 		}
+		if phase == "after" && ctx.Err() != nil {
+			// The service stops and this program has not started. A shared run
+			// goes on with it after the restart.
+			return ctx.Err()
+		}
 		j.Hooks = slices.Clone(j.Hooks)
 		result.Status = "Running"
 		j.Hooks[i] = result

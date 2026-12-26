@@ -1,9 +1,12 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -200,5 +203,40 @@ func TestGroupRunInterruptedBeforeHook(t *testing.T) {
 	r.Phase = "Accounts"
 	if r.valid() {
 		t.Fatal("released despite unresolved program")
+	}
+}
+
+// The service stops while the first of two notifications runs. The second one
+// did not start, so it still goes out after the restart.
+func TestWaitingAfterHookSurvivesStop(t *testing.T) {
+	now := time.Now()
+	s := Service{wake: make(chan struct{}, 1)}
+	s.runs.file = filepath.Join(t.TempDir(), "history")
+	r := groupRun{ID: system.Token(), PlanID: system.Token(), Version: system.Token(), Event: "backupJob", Phase: "After", Status: "Skipped", Created: now, Finished: now, gate: &atomic.Uint32{}}
+	r.Definition.Name = "Nightly"
+	r.Hooks = []job.HookReport{{Name: "First", When: "after", Attempt: 1, Status: "Waiting", Version: system.Token()}, {Name: "Second", When: "after", Attempt: 1, Status: "Waiting", Version: system.Token()}}
+	s.runs.items = []groupRun{r}
+	ctx, stop := context.WithCancel(t.Context())
+	run := func(hooks.Definition, job.Job) string { stop(); return "Cancelled" }
+	first := sampleHook()
+	r.Hooks[0].Version = system.ReviewDigest(first)
+	j := job.Job{Attempt: 1, State: r.Status, Hooks: r.Hooks}
+	load := func() (hooks.Book, error) { return hooks.Book{Items: []hooks.Definition{first}}, nil }
+	record := func(j job.Job) error { r.Hooks = j.Hooks; return s.runs.save(r) }
+	if hooks.ExecuteHooks(ctx, &j, "after", load, record, run) == nil {
+		t.Fatal("a stopped notification counts as sent")
+	}
+	data, err := os.ReadFile(s.runs.file)
+	testkit.Must(t, err)
+	var saved []groupRun
+	testkit.Must(t, json.Unmarshal(data, &saved))
+	restarted := Service{wake: make(chan struct{}, 1)}
+	restarted.runs.file = s.runs.file
+	testkit.Must(t, restarted.attachRuns(saved))
+	if got := restarted.runs.snapshot()[0].Hooks; got[0].Status != "Cancelled" || got[1].Status != "Waiting" {
+		t.Fatal("wrong notifications after the restart", got)
+	}
+	if id, next := restarted.advanceRuns(t.Context(), now, "", true, false); id != r.ID || next == nil {
+		t.Fatal("nobody sends the second notification")
 	}
 }
