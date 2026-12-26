@@ -10,7 +10,7 @@ Choose **Restore → Prepare preview**, then open **Activity → Review changes*
 
 WHM administrators can enable original-location recovery for the account in **Settings**. This gives applications running as that user permission to change files through the service. A reseller's copy permission does not include that access.
 
-The service runs file operations as the account user and checks the contents again before exchanging files. It skips links, hard-linked files and special entries. If another process edits a target, prepare a new preview. Each file exchange is atomic. The service attempts to roll back earlier exchanges if a later one fails. A crash or cancellation can leave some changes applied.
+The service runs file operations as the account user and checks the contents again before exchanging files. It skips links, hard-linked files, special entries and files that the account itself may not read. To replace such a file, remove it first and prepare a new preview. If another process edits a target, prepare a new preview. Each file exchange is atomic. The service attempts to roll back earlier exchanges if a later one fails. A crash or cancellation can leave some changes applied.
 
 **Undo restore** in **Activity** checks the affected files and returns previous versions. It moves files added by the restore into the private recovery folder and leaves new directories in place. Undo is available for up to 30 days while the job remains in Activity. The hidden `.thebackup-undo-…` folder in the account's home uses disk space and stays there after the undo window. Keep it intact until you no longer need its contents. This operation requires a filesystem that supports atomic exchanges on the same volume.
 

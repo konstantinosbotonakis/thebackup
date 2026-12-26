@@ -97,6 +97,10 @@ func stampAt(parent int, name string) (fileStamp, error) {
 		return fileStamp{}, UnsafeTarget
 	}
 	fd, err := unix.Openat(parent, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	if err == unix.EACCES {
+		// Hosts lock infected files this way. One of them must not stop the rest.
+		return fileStamp{}, UnsafeTarget
+	}
 	if err != nil {
 		return fileStamp{}, err
 	}
@@ -131,7 +135,7 @@ func stamp(root int, p string) (fileStamp, error) {
 	if err == unix.ENOENT {
 		return fileStamp{}, nil
 	}
-	if err == unix.ELOOP || err == unix.ENOTDIR {
+	if err == unix.ELOOP || err == unix.ENOTDIR || err == unix.EACCES {
 		return fileStamp{}, UnsafeTarget
 	}
 	if err != nil {

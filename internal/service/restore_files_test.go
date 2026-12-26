@@ -151,6 +151,32 @@ func TestRestoreRejectsRedirection(t *testing.T) {
 	}
 }
 
+// Hosts take all rights from an infected file. The rest of the website must
+// still come back, and nobody touches the locked file.
+func TestRestoreBesideLockedFiles(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read every file")
+	}
+	home := restoreHome(t)
+	testkit.Must(t, os.MkdirAll("site/sub", 0755))
+	testkit.Must(t, os.WriteFile("site/index.php", []byte("infected"), 0000))
+	testkit.Must(t, os.Chmod("site/sub", 0000))
+	t.Cleanup(func() { os.Chmod("site/sub", 0700) })
+	n, data := sampleFiles(t)
+	plan, err := files.PreviewFiles(home, bytes.NewReader(data), n)
+	testkit.Must(t, err)
+	for _, item := range plan.Items {
+		locked := item.Path == "site/index.php" || item.Path == "site/sub/file"
+		if locked && item.Action != "skip" || item.Path == "site/unchanged" && item.Action != "create" {
+			t.Fatal("wrong plan", item)
+		}
+	}
+	testkit.Must(t, files.ApplyFiles(home, files.UndoPrefix+system.Token(), plan, bytes.NewReader(data), true, false))
+	assertContent(t, "site/unchanged", "same")
+	testkit.Must(t, os.Chmod("site/index.php", 0600))
+	assertContent(t, "site/index.php", "infected")
+}
+
 func TestReviewExpiryAndPolicy(t *testing.T) {
 	r := storage.Repository{Account: account.Account{Identity: account.Identity{Name: "alice", UID: 10}}, Work: t.TempDir()}
 	tenant, err := openTenant(r)
