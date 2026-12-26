@@ -382,6 +382,12 @@ func (s *Service) newAccountLoop(ctx context.Context) {
 	}
 }
 
+func (n *newAccountStore) replaced(rule *backupStart) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.rule != rule
+}
+
 func (s *Service) addNewAccounts(ctx context.Context) {
 	n := &s.newAccounts
 	n.mu.Lock()
@@ -408,6 +414,12 @@ func (s *Service) addNewAccounts(ctx context.Context) {
 		created, err := strconv.ParseInt(who.Created, 10, 64)
 		if err != nil || created < rule.Since.Unix() {
 			continue
+		}
+		// Each account takes a while. The administrator may have taken the rule
+		// back or changed it since the last one.
+		if n.replaced(rule) {
+			n.signal()
+			return
 		}
 		if err = s.switchOn(ctx, name, *rule); ctx.Err() != nil {
 			return

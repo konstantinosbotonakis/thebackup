@@ -191,3 +191,26 @@ ctl "$(on gina)" >/dev/null
 finish gina
 test "$(ctl '{"Action":"status","Account":"gina"}'|field 'join "|",$d->{State}{Schedule},$d->{State}{Retention}{Daily},$d->{State}{MailRecovery}?1:0')" = '04:00|7|1'
 echo 'PASS: a failed attempt leaves nothing behind that stops the next one'
+# The rule for new accounts is taken back while it switches several of them on.
+cat >/usr/local/thebackup/restic.slow <<'SCRIPT'
+#!/bin/bash
+if [[ $1 = init ]];then
+ touch /tmp/making
+ while test -e /tmp/slow-init;do sleep .1;done
+fi
+exec /restic "$@"
+SCRIPT
+chmod 755 /usr/local/thebackup/restic.slow
+mv /usr/local/thebackup/restic.slow /usr/local/thebackup/restic
+ctl "{\"Action\":\"newAccountsOn\",$nightly}" >/dev/null
+account hana "$(($(date +%s)+1))";account ivan "$(($(date +%s)+1))"
+touch /tmp/slow-init
+stop;start
+for i in $(seq 200);do if test -e /tmp/making;then break;fi;sleep .1;done
+test -e /tmp/making
+ctl '{"Action":"newAccountsOff"}' >/dev/null
+rm /tmp/making /tmp/slow-init
+for i in $(seq 200);do if test -e /etc/thebackup/hana.json;then break;fi;sleep .1;done
+finish hana
+test ! -e /tmp/making;test ! -e /etc/thebackup/ivan.json
+echo 'PASS: no more accounts follow a rule that was taken back'
