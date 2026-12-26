@@ -102,6 +102,16 @@ attempt(){
  set -e
 }
 
+# Between two steps a backup has no helper process, so ask the service first.
+# With two-step verification it only answers with a question. Then read the jobs
+# that it saved.
+running(){
+ local reply
+ reply=$(printf '{"Action":"queue"}' | "$bin/thebackup" ctl 2>&1 || true)
+ if [[ $reply = *'"State":"Running"'* ]];then return 0;fi
+ [[ $reply = *'"Security"'* && -n $(grep -ls '"State":"Running"' /var/lib/thebackup/*/{state.json,account-recovery-*}) ]]
+}
+
 # What is here already? An installation has a list of its files. Without one,
 # or after a removal that did not finish, continue as for a new server.
 doing=
@@ -113,9 +123,7 @@ if [[ -d $bin && ! -L $bin ]];then
  pid=$(systemctl show -p MainPID thebackup.service)
  pid=${pid#MainPID=}
  if [[ ${1:-} != --now && ${pid:-0} != 0 ]];then
-  # Between two steps a backup has no helper process, so ask the service first.
-  reply=$(printf '{"Action":"queue"}' | "$bin/thebackup" ctl 2>&1 || true)
-  if [[ $reply = *'"State":"Running"'* ]] || pgrep -P "$pid" >/dev/null;then
+  if running || pgrep -P "$pid" >/dev/null;then
    stop 'A backup or restore is running. Try again when it is done, or add --now to interrupt it.'
   fi
  fi

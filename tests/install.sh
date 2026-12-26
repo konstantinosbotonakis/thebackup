@@ -1,7 +1,8 @@
 #!/bin/bash
 # These commands validate the package contract with test doubles. They
 # cannot validate a real cPanel installation or systemd.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "failed at line $LINENO: $BASH_COMMAND"' ERR
 test -f /.dockerenv
 test ! -e /usr/local/cpanel
 source /tests/install-lab.sh
@@ -176,9 +177,25 @@ for path in "$PATH" "/tmp/blind:$PATH";do
  grep -q 'A backup or restore is running' /tmp/update.log
  test "$(main)" = "$first"
 done
+# With two-step verification the service does not even say that it is busy.
+totp(){ perl -MDigest::SHA=hmac_sha1 -e 'my %v;@v{"A".."Z",2..7}=0..31;my $key=pack "B160",join "",map {sprintf "%05b",$v{$_}} split //,shift;
+ my $h=hmac_sha1(pack("Q>",int(time/30)),$key);printf "%06d",(unpack("N",substr $h,ord(substr $h,19)&15,4)&0x7fffffff)%1000000' "$1"; }
+setup=$(thebackup ctl <<<'{"Action":"mfaBegin"}' | perl -MJSON::PP -0777 -ne 'my $s=decode_json($_)->{Security};print "$s->{SetupKey} $s->{Ticket}"')
+thebackup ctl <<<"{\"Action\":\"mfaConfirm\",\"Auth\":{\"Code\":\"$(totp "${setup% *}")\",\"Ticket\":\"${setup#* }\"}}" | perl -MJSON::PP -0777 -ne 'die unless decode_json($_)->{Security}{Verified}'
+if thebackup ctl <<<'{"Action":"queue"}' >/dev/null 2>&1;then exit 1;fi
+if PATH="/tmp/blind:$PATH" ./install.sh >/tmp/update.log 2>&1;then echo 'interrupted a running backup';exit 1;fi
+grep -q 'A backup or restore is running' /tmp/update.log
+test "$(main)" = "$first"
 rm /tmp/hold
+for n in $(seq 250);do if ! grep -q '"State":"Running"' /var/lib/thebackup/*/state.json;then break;fi;sleep .2;done
+PATH="/tmp/blind:$PATH" ./install.sh | grep -q 'installed again'
+systemctl disable --now thebackup.service
+rm /etc/thebackup/two-factor
+./install.sh >/dev/null
+systemctl enable thebackup.service
 until_job Completed
 ./install.sh | grep -q 'installed again'
+echo 'PASS: an update also waits when two-step verification hides the running work'
 thebackup ctl <<<'{"Action":"status","Account":"tbdemo"}'|perl -MJSON::PP -0777 -ne '
  my $s=decode_json($_)->{State};die unless @{$s->{Points}}==2 && $s->{Jobs}[0]{State} eq "Completed"'
 echo 'PASS: an update waits for running work and keeps accounts and backups'
