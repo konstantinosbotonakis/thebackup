@@ -1,10 +1,10 @@
 # TheBackup and JetBackup
 
-This page compares TheBackup 0.1.0 with JetBackup 5.4. The JetBackup details come from its website and guides, read on 25 December 2026. Prices and features change, so check there before you decide.
+This page compares TheBackup 0.1.1 with JetBackup 5.4. The JetBackup details come from its website and guides, read on 25 December 2026. Prices and features change, so check there before you decide.
 
 TheBackup is free and open source. Both can run on the same server.
 
-| | TheBackup 0.1.0 | JetBackup 5.4 |
+| | TheBackup 0.1.1 | JetBackup 5.4 |
 | --- | --- | --- |
 | Price | Free, MIT licence | [$8.95 a month or $89.95 a year](https://www.jetbackup.com/pricing/), per server |
 | Accounts per server | Unlimited | [Unlimited](https://www.jetbackup.com/pricing/) |
