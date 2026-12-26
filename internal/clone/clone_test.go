@@ -267,6 +267,30 @@ func TestCloneAuthority(t *testing.T) {
 	}
 }
 
+// A receipt binds an account from the moment cPanel gets its package, not
+// before. Otherwise one failed attempt would refuse a new owner for good.
+func TestCloneReceiptBeforeFirstAccount(t *testing.T) {
+	q := Request{Run: system.Token(), Account: "alice", Source: system.Token(), Receiver: system.Token(), Domain: "alice.example.test", Refresh: true}
+	old := cloneReceipt{Origin: "west", Receiver: system.Token(), Source: system.Token(), Domain: "old.example.test", Staging: true}
+	for _, tc := range []struct {
+		name string
+		edit func(*cloneReceipt)
+		want bool
+	}{
+		{"nothing created", func(*cloneReceipt) {}, true},
+		{"unresolved transfer", func(r *cloneReceipt) { r.Pending, r.Run = true, system.Token() }, false},
+		{"account created", func(r *cloneReceipt) { r.Target.Name = "alice" }, false},
+	} {
+		r := old
+		tc.edit(&r)
+		before := r
+		r.rebind("east", q)
+		if r.allows("east", q) != tc.want || !tc.want && r != before || !r.Staging {
+			t.Error(tc.name, r)
+		}
+	}
+}
+
 func TestCloneEncryptedCache(t *testing.T) {
 	dir := t.TempDir()
 	key := cloneCacheKey{}

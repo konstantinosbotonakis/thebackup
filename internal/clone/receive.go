@@ -33,6 +33,14 @@ func (r cloneReceipt) allows(origin string, q Request) bool {
 	return r.Origin == origin && r.Receiver == q.Receiver && r.Source == q.Source && r.Domain == q.Domain && !r.Pending && (r.Run == "" || r.Run != q.Run) && (r.Target.Name == "" || q.Refresh && r.Target.Name == q.Account)
 }
 
+// rebind starts over as long as nothing was created here. An attempt that ended
+// on the way must not tie the account to its owner, domain or server of that day.
+func (r *cloneReceipt) rebind(origin string, q Request) {
+	if r.Target.Name == "" && !r.Pending {
+		r.Origin, r.Receiver, r.Source, r.Domain = origin, q.Receiver, q.Source, q.Domain
+	}
+}
+
 // cPanel may already route this primary domain to a different account,
 // even when the requested Unix username is free.
 func cloneDomainMatches(domain, account string) bool {
@@ -113,6 +121,7 @@ func receiveClone(ctx context.Context, origin, protocol string, w Wire) error {
 	} else if err != nil {
 		return reply("refused")
 	}
+	r.rebind(origin, q)
 	if !r.allows(origin, q) || !r.ready(q) {
 		return reply("refused")
 	}

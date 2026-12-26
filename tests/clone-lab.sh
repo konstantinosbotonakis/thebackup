@@ -177,10 +177,15 @@ if [[ $1 = interrupt ]];then
   deny ctl root "${q/$peer/0000}"
   ctl root "$q" >/dev/null
  done
+ # Nothing arrived yet, so the account may still change its owner.
+ sed -i 's/OWNER=partner/OWNER=root/' /var/cpanel/users/alice
+ runjob 0
+ waitjob Failed
+ sed -i 's/OWNER=root/OWNER=partner/' /var/cpanel/users/alice
  runjob 0
  waitjob Failed
  test -z "$(job Unconfirmed)"
- echo 'PASS: transfer interrupted after two complete blocks without a cPanel handoff'
+ echo 'PASS: transfer interrupted after two complete blocks without a cPanel handoff, and a new owner before the first copy'
 elif [[ $1 = initial ]];then
  source /tests/hook-lab.sh
  plan=$(ctl root '{"Action":"groupJobs"}'|field Groups.0.Plan.ID)
