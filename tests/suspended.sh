@@ -43,7 +43,9 @@ alarms(){ ctl '{"Action":"monitoring"}'|field '$d->{Monitoring}{Critical}'; }
 old(){ ctl '{"Action":"queue"}'|field 'join " ",map{$_->{Account}}@{$d->{Queue}{Warnings}}'; }
 suspend(){ echo unpaid >"/var/cpanel/suspended/$1";echo SUSPENDED=1 >>"/var/cpanel/users/$1"; }
 unsuspend(){ rm "/var/cpanel/suspended/$1";sed -i /SUSPENDED/d "/var/cpanel/users/$1"; }
-nightly(){ ctl "{\"Action\":\"policy\",\"Account\":\"$1\",\"Schedule\":\"00:00\",\"AlertEmail\":\"ops@example.test\",\"Monitor\":{\"GapMinutes\":${2:-0}}}" >/dev/null; }
+# Midnight must not pass during the test, so use a place where it is about noon.
+zone=$(printf 'Etc/GMT%+d' $((10#$(date -u +%H)-12)))
+nightly(){ ctl "{\"Action\":\"policy\",\"Account\":\"$1\",\"Schedule\":\"00:00\",\"Calendar\":{\"Zone\":\"$zone\"},\"AlertEmail\":\"ops@example.test\",\"Monitor\":{\"GapMinutes\":${2:-0}}}" >/dev/null; }
 
 suspend alice
 start
