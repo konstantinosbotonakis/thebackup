@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -228,7 +229,8 @@ func (r Repository) StoreChecked(ctx context.Context, dir, kind string, p plan.B
 			return err
 		}
 	}
-	promote := []string{"tag", "--add", "ready", "--remove", draft}
+	promote := []string{"tag", "--json", "--add", "ready", "--remove", draft}
+	parts := 1
 	if p.Scope.Format != "" {
 		pt := Point{ID: summary.ID, Files: summary.Files, Bytes: summary.Bytes}
 		tags := []string{kind}
@@ -243,6 +245,7 @@ func (r Repository) StoreChecked(ctx context.Context, dir, kind string, p plan.B
 			return err
 		}
 		promote = append(promote, "--add", archive.Tag(), archive.Snapshot)
+		parts++
 	}
 	if check != nil {
 		if err = check(); err != nil {
@@ -252,10 +255,32 @@ func (r Repository) StoreChecked(ctx context.Context, dir, kind string, p plan.B
 	// A failed tag operation can have an ambiguous outcome. Never
 	// discard an object after publication has started.
 	draft = ""
-	if err = r.Run(ctx, r.Work, nil, append(promote, summary.ID)...); err != nil {
+	var marked system.Bounded
+	if err = r.Run(ctx, r.Work, &marked, append(promote, summary.ID)...); err == nil && changedSnapshots(marked.Bytes()) != parts {
+		err = errors.New("restic tag left a backup unmarked")
+	}
+	if err != nil {
 		return errors.Join(refuse.PublicationUnknown, err)
 	}
 	return nil
+}
+
+// changedSnapshots reads how many marks "restic tag" really set. It also ends
+// without an error when it could not save them, for example on a full disk.
+func changedSnapshots(output []byte) int {
+	dec := json.NewDecoder(bytes.NewReader(output))
+	for {
+		var row struct {
+			Type  string `json:"message_type"`
+			Count int    `json:"changed_snapshots"`
+		}
+		if dec.Decode(&row) != nil {
+			return 0
+		}
+		if row.Type == "summary" {
+			return row.Count
+		}
+	}
 }
 
 func (pt *Point) ReadTags(tags []string) error {
