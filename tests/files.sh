@@ -39,6 +39,11 @@ mkdir -p "$dest/../gone/private/deep"
 echo picture >"$dest/../gone/private/deep/logo.png"
 chmod 755 "$dest/../gone" "$dest/../gone/private/deep"
 chmod 711 "$dest/../gone/private"
+mkdir -p "$dest/../public_html/shop"
+echo page >"$dest/../public_html/shop/index.html"
+chmod 755 "$dest/../public_html/shop"
+chmod 750 "$dest/../public_html"
+chgrp nobody "$dest/../public_html"
 mkdir "$dest/../big"
 head -c 2000000 /dev/urandom >"$dest/../big/one"
 head -c 2000000 /dev/urandom >"$dest/../big/two"
@@ -180,6 +185,25 @@ waitjob Completed
 test "$(cat /home/alice/gone/private/deep/logo.png)" = picture
 test "$(cd /home/alice;stat -c '%U:%a' gone gone/private gone/private/deep|xargs)" = 'alice:755 alice:711 alice:755'
 echo 'PASS: missing folders above a restored file come back with their saved rights'
+# cPanel closes the web folder for everybody but the web server. After a restore
+# the website must open again, for the whole folder and for one file of it.
+for path in homedir/public_html homedir/public_html/shop/index.html;do
+ rm -rf /home/alice/public_html
+ ctl alice "$(request previewFiles "$point" $path)" >/dev/null
+ waitjob Completed
+ ctl alice "$(request applyFiles "$(value ID)")" >/dev/null
+ waitjob Completed
+ test "$(cd /home/alice;stat -c '%U:%G:%a' public_html public_html/shop|xargs)" = 'alice:nobody:750 alice:alice:755'
+ test "$(cat /home/alice/public_html/shop/index.html)" = page
+done
+# A link in its place leads nowhere. Root must not follow it.
+mkdir -m 700 /srv/private;chown alice:alice /srv/private
+rm -rf /home/alice/public_html;ln -s /srv/private /home/alice/public_html
+ctl alice "$(request previewFiles "$point" homedir/public_html)" >/dev/null
+waitjob Completed
+test "$(stat -c '%G' /srv/private)" = alice
+rm /home/alice/public_html
+echo 'PASS: a deleted web folder comes back readable for the web server'
 denied alice "$(request copy "$point" 'homedir/odd/../../mysql')"
 denied alice "$(request copy "$point" 'homedir/odd\u0000')"
 ctl alice "$(request copy "$point" 'homedir/odd/\ufffd\ufffd')" >/dev/null

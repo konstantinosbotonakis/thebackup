@@ -10,8 +10,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/user"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,6 +40,7 @@ type Change struct {
 	Path          string
 	Before, After fileStamp
 	Action        string
+	Web           bool `json:",omitempty"` // The web server has to read this folder.
 }
 
 type Plan struct {
@@ -237,6 +240,7 @@ func PreviewFiles(root int, src io.Reader, n storage.Node) (Plan, error) {
 				if before.Hash == "" {
 					item.Action = "mkdir"
 					item.After.Mode = folderMode(uint32(h.Mode))
+					item.Web = h.Gname == storage.WebGroup
 				} else if before.Hash == "directory" {
 					return nil
 				}
@@ -293,6 +297,44 @@ func addParents(root int, plan *Plan) error {
 
 // folderMode keeps the rights of a saved folder, without writing for others.
 func folderMode(saved uint32) uint32 { return saved&0755 | 0700 }
+
+// OpenToWeb gives new folders the group that they had in the backup. cPanel keeps
+// public_html closed for everybody but its account and the web server, and an
+// account cannot give a folder to that group itself. This runs as root, so it
+// follows no link and touches only folders of the account.
+func OpenToWeb(home string, uid uint32, plan Plan) error {
+	group, err := user.LookupGroup(storage.WebGroup)
+	if err != nil {
+		return err
+	}
+	gid, err := strconv.Atoi(group.Gid)
+	if err != nil {
+		return err
+	}
+	root, err := unix.Open(home, unix.O_DIRECTORY|unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(root)
+	var failed error
+	for _, item := range plan.Items {
+		if item.Action != "mkdir" || !item.Web {
+			continue
+		}
+		fd, err := DirectoryFD(root, item.Path, false)
+		if err != nil {
+			failed = errors.Join(failed, err)
+			continue
+		}
+		var stat unix.Stat_t
+		if err = unix.Fstat(fd, &stat); err == nil && stat.Uid == uid {
+			err = unix.Fchown(fd, -1, gid)
+		}
+		unix.Close(fd)
+		failed = errors.Join(failed, err)
+	}
+	return failed
+}
 
 func stageFile(root int, item Change, src io.Reader) error {
 	parent, err := DirectoryFD(root, path.Dir(item.Path), true)

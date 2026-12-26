@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -130,6 +132,16 @@ func (t *Tenant) commitFiles(ctx context.Context, j job.Job) error {
 	}
 	if err = files.Worker(ctx, r, j, manifest, src, nil); err != nil {
 		return err
+	}
+	var plan files.Plan
+	if _, err = manifest.Seek(0, io.SeekStart); err == nil {
+		err = system.ReadJSON(manifest, &plan)
+	}
+	if err == nil {
+		err = files.OpenToWeb(r.Home, r.UID, plan)
+	}
+	if err != nil {
+		log.Printf("%s: the web server may not read the folders of job %s: %v", r.Name, j.ID, err)
 	}
 	if j.Totals != nil && j.Totals.Skipped > 0 {
 		return system.Omitted

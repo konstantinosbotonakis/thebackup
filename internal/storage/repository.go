@@ -61,7 +61,12 @@ type Node struct {
 	Modified         time.Time `json:"mtime"`
 	// The name is not valid text. Restic can only bring back its whole folder.
 	WholeFolder bool `json:",omitempty"`
+	Web         bool `json:"-"` // It belonged to the group of the web server.
 }
+
+// WebGroup is the group of the web server on cPanel. It had another number on
+// older systems.
+const WebGroup = "nobody"
 
 func For(a account.Account) (Repository, error) {
 	r := Repository{Account: a, Restic: system.ResticBin, Key: account.KeyPath(a), Work: filepath.Join(system.DataDir, a.ID)}
@@ -447,10 +452,15 @@ func (r Repository) list(ctx context.Context, id, p string, inside func(Node, in
 		if inside == nil && current.Path != "" {
 			return nil
 		}
-		var n Node
-		if err := json.Unmarshal(line, &n); err != nil {
+		var row struct {
+			Node
+			GID uint32
+		}
+		if err := json.Unmarshal(line, &row); err != nil {
 			return err
 		}
+		n := row.Node
+		n.Web = row.GID == 65534 || row.GID == 99
 		if n.Path == "/"+p {
 			current = n
 			return nil
