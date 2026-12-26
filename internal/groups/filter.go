@@ -83,7 +83,7 @@ func (f *GroupFilter) Bind(library []SavedFilter) error {
 				}
 				re, err := regexp.Compile(r.Values[0])
 				if err != nil {
-					return refuse.Invalid
+					return FilterPattern
 				}
 				r.re = re
 				continue

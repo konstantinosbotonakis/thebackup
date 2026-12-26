@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"maps"
 	"net/http"
 	"time"
@@ -238,6 +237,8 @@ func (s *Service) annotate(_ context.Context, c *call, in noteChange) (Result, e
 	}))
 }
 
+var protectionsMissing = refuse.New(http.StatusConflict, "Some protected recovery points are not in the list any more. Confirm that you have reviewed them, then try again.")
+
 type expiryRelease struct {
 	ID                     string
 	AcknowledgeMissingPins bool
@@ -254,7 +255,7 @@ func (s *Service) resumeExpiry(_ context.Context, c *call, in expiryRelease) (Re
 		if !in.AcknowledgeMissingPins {
 			for id, note := range state.Notes {
 				if note.At(now).Pinned && !storage.HasPoint(state.Points, id) {
-					return errors.New("unmatched recovery protections require review")
+					return protectionsMissing
 				}
 			}
 		}

@@ -21,6 +21,7 @@ import (
 var FilterChanged = refuse.New(http.StatusConflict, "The saved filter or its linked jobs changed. Refresh and review the current selection.")
 var FilterInUse = refuse.New(http.StatusConflict, "This filter is still linked to a shared job. Remove its links before deleting it.")
 var FilterNameTaken = refuse.New(http.StatusBadRequest, "Choose a different filter name. Another filter already uses this one.")
+var FilterPattern = refuse.New(http.StatusBadRequest, "This expression for account names is not valid. Check its brackets and special characters.")
 var filterInvalid = refuse.New(http.StatusBadRequest, "Enter a name and a valid account selection. Saved filters cannot contain other saved filters.")
 
 type SavedFilter struct {
