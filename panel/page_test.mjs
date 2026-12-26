@@ -1382,3 +1382,14 @@ test("a code works the way the authenticator shows it", async () => {
   assert.match(text(p, ".factor-entry"), /not accepted/);
 });
 
+test("a second question for the code keeps what somebody typed", async () => {
+  const late = held(challenge);
+  const session = { getItem: () => JSON.stringify({ tab: "history", account: "cedarstore" }), setItem() {} };
+  const p = await start("en", service(undefined, {}, { list: challenge, status: late }), { session });
+  assert.equal(heading(p), "Verify your identity");
+  field(p).value = "1234";
+  late.go();
+  await p.settle();
+  assert.equal(field(p).value, "1234");
+});
+

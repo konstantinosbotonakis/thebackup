@@ -87,8 +87,12 @@ function codeEntry(label, action, numeric, run) {
   return div("factor-entry", el("label", "", label, input), error, submit);
 }
 
-function requestFactor(v, alternate = false) {
+function requestFactor(v, alternate) {
   rememberSession();
+  // The page sends several requests at once and each of them can ask for the
+  // code. A later one must not take away what somebody is typing.
+  const field = $("view").querySelector(".factor-entry input");
+  if (alternate === undefined && field && (field.value || field === document.activeElement)) return;
   if (v.Enrolled) {
     const title = v.Verified ? t("verify_again") : t("verify_your_identity");
     authPage(
