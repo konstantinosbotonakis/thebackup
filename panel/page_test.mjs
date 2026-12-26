@@ -1137,3 +1137,18 @@ test("only the accounts that the question names come back", async () => {
   await press(p, "bring_accounts_back", body);
   assert.deepEqual(p.requests.filter((r) => r.Action === "bringBack").map((r) => r.Account), ["cedarstore"]);
 });
+
+test("choosing an account to bring back keeps the keyboard on it", async () => {
+  const p = await start("en", service(undefined, {}, { readFound: (r) => ({ Found: [r.Path.endsWith("labshop") ? { Encrypted: true } : { Points: [point("a", 5)] }] }) }));
+  await picking(p, ["cedarstore", "labshop"]);
+  const body = p.document.querySelector("#body");
+  const box = body.querySelector("input:not(:disabled)");
+  box.focus();
+  await box.click();
+  assert.equal(p.document.activeElement.getAttribute("aria-label"), "cedarstore");
+  assert.equal(p.document.activeElement.checked, false);
+  const key = p.button(await say(p, "i_have_the_key"), body);
+  key.focus();
+  await key.click();
+  assert.equal(p.document.activeElement.type, "password");
+});

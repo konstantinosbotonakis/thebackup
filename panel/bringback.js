@@ -28,12 +28,18 @@ function pickAccounts(picture, place, found, again) {
     };
     // Draw one row at a time. Another one can hold a half-typed key.
     const draw = (r) => {
+      const node = document.activeElement;
+      const held = r.node.contains(node) || (r.held && node === document.body);
       r.node.replaceChildren(
         ...accountRow(r, () => {
           for (const o of r.on ? [r, ...r.twins] : [r]) draw(o);
           tally();
         }),
       );
+      // The new row has new fields. While it is being read it has none to use.
+      const next = held && r.node.querySelector("input:enabled, button");
+      if (next) next.focus();
+      r.held = held && !next;
     };
     const read = async (r) => {
       r.state = "reading";
