@@ -1454,3 +1454,31 @@ for (const [name, open, steps, action] of [
     assert.equal(p.document.querySelector("#dialog").open, true);
   });
 
+test("a mailbox search that works again takes the old error away", async () => {
+  const saved = (i) => ({ Saved: { Address: "user" + i + "@cedarstore.example", QuotaMB: 1 }, Revision: id("9") });
+  let busy = false;
+  const answers = {
+    mailboxReview: () =>
+      busy
+        ? plain("another operation is already running for this account", 409)
+        : { Mailbox: { Total: 120, Accounts: Array.from({ length: 50 }, (_, i) => saved(i)) } },
+  };
+  const p = await start("en", service(undefined, {}, answers));
+  await p.run('load("cedarstore", "history")');
+  await p.run("mailboxSettings(state.Points[0])");
+  const find = async (word) => {
+    const query = p.document.querySelector("#body .mailbox-search input");
+    query.value = word;
+    query.oninput();
+    await pass(p, 1);
+  };
+  const problems = () => p.document.querySelectorAll("#body .window-problem").length;
+  busy = true;
+  await find("u");
+  await find("us");
+  assert.equal(problems(), 1);
+  busy = false;
+  await find("user");
+  assert.equal(problems(), 0);
+  assert.match(text(p, "#body .mailbox-search"), /1–50 of 120/);
+});

@@ -60,6 +60,8 @@ async function mailboxSettings(point) {
       while (pending && open()) {
         const job = pending;
         pending = null;
+        // The error of an earlier search says nothing about this one.
+        $("body").querySelector(".window-problem")?.remove();
         controls.inert = list.inert = true;
         previous.disabled = next.disabled = true;
         count.textContent = t("checking");
