@@ -221,3 +221,74 @@ test "$(find "$copy" -type f -printf '%P\n')" = homedir/public_html/index.html
 save 'Only databases' '["mysql"]'
 waitjob Failed
 echo 'PASS: files saved for an account without databases, a job for databases only still says that there are none'
+# cPanel's packager leaves a database out when one table is damaged or one view is
+# broken, and still reports success. Of the first it leaves a file with a number.
+mariadb -uroot <<'SQL'
+CREATE DATABASE alice_good;CREATE TABLE alice_good.pages(id int);INSERT INTO alice_good.pages VALUES(1);
+CREATE DATABASE alice_worn;USE alice_worn;
+CREATE TABLE customers(id int);INSERT INTO customers VALUES(1);
+CREATE TABLE orders(id int) ENGINE=MyISAM;INSERT INTO orders VALUES(1),(2);
+CREATE TABLE payments(id int);INSERT INTO payments VALUES(7);FLUSH TABLES;
+CREATE DATABASE alice_view CHARACTER SET latin7;USE alice_view;
+CREATE TABLE base(id int);CREATE TABLE stock(id int);INSERT INTO stock VALUES(5);
+CREATE VIEW report AS SELECT id FROM base;DROP TABLE base;
+SQL
+cp /tmp/db/alice_worn/orders.MYD /tmp/orders.MYD
+truncate -s 3 /tmp/db/alice_worn/orders.MYD
+mariadb -uroot -e 'FLUSH TABLES'
+cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
+#!/bin/bash
+dest="${!#}/cpmove-alice";mkdir -p "$dest/homedir" "$dest/mysql"
+for db in $(mariadb -uroot -N -e "SHOW DATABASES LIKE 'alice\\_%'");do
+ test ! -e "/tmp/skip-$db" || continue
+ mariadb-dump -uroot --force --no-data --no-create-info --databases "$db" >/tmp/out 2>/dev/null || continue
+ cp /tmp/out "$dest/mysql/$db.create"
+ mariadb-dump -uroot --force "$db" >"$dest/mysql/$db.sql.68363395183982" 2>/dev/null || continue
+ mv "$dest/mysql/$db.sql.68363395183982" "$dest/mysql/$db.sql"
+done
+exit 0
+SCRIPT
+newest(){
+ point=$(printf %s "$result" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
+ copy=$(thebackup recover alice "$point")
+}
+gaps(){ printf %s "$result" | perl -MJSON::PP -0777 -ne 'print join " ",@{decode_json($_)->{State}{Jobs}[0]{Databases}//[]}'; }
+ctl root '{"Action":"backup","Account":"alice"}' >/dev/null
+waitjob Partial
+[[ $(value Problem) = *'a database in it is not complete'* && $(gaps) = 'alice_view alice_worn' ]]
+newest
+test "$(cd "$copy/mysql";ls | xargs)" = 'alice_good.create alice_good.sql alice_view.create alice_view.sql alice_worn.create alice_worn.sql'
+grep -q 'CREATE DATABASE.*latin7' "$copy/mysql/alice_view.create"
+grep -q 'INSERT INTO `stock`.*(5)' "$copy/mysql/alice_view.sql"
+grep -q 'INSERT INTO `customers`.*(1)' "$copy/mysql/alice_worn.sql"
+grep -q 'INSERT INTO `payments`.*(7)' "$copy/mysql/alice_worn.sql"
+tail -1 "$copy/mysql/alice_good.sql" | grep -q 'Dump completed'
+if grep -q 'Dump completed' "$copy"/mysql/alice_{view,worn}.sql;then exit 1;fi
+condition=$(ctl root '{"Action":"restoreConditions"}' | perl -MJSON::PP -0777 -ne '
+ my $c=decode_json($_)->{Conditions};
+ print encode_json({Action=>"removeCondition",Approval=>$c->{Revision},Condition=>{ID=>$c->{Items}[0]{ID}}})')
+ctl root "$condition" >/dev/null
+ctl alice "$(request restoreDatabase alice_worn.sql)" >/dev/null
+waitjob Failed
+[[ $(value Problem) = *'stops in the middle'* ]]
+no_user
+save 'One worn database' '["mysql"],"MySQL":{"Mode":"only","Names":["alice_worn"]}'
+waitjob Partial
+test "$(gaps)" = alice_worn
+echo 'PASS: a database with a damaged table or a broken view is saved as far as possible, and named'
+# After the repair, also when the packager left out a healthy one.
+cp /tmp/orders.MYD /tmp/db/alice_worn/orders.MYD
+mariadb -uroot -e 'FLUSH TABLES;DROP VIEW alice_view.report'
+touch /tmp/skip-alice_view
+ctl root '{"Action":"backup","Account":"alice"}' >/dev/null
+waitjob Completed
+test -z "$(value Problem)$(gaps)"
+newest
+tail -1 "$copy/mysql/alice_view.sql" | grep -q 'Dump completed'
+grep -A1 'INSERT INTO `orders`' "$copy/mysql/alice_worn.sql" | grep -q '(1),'
+touch /tmp/thebackup-sql-unlisted
+ctl root '{"Action":"backup","Account":"alice"}' >/dev/null
+waitjob Partial
+[[ $(value Problem) = *'could not name the databases'* && -z $(gaps) ]]
+rm /tmp/thebackup-sql-unlisted
+echo 'PASS: complete again after the repair, and a warning when cPanel names no databases'

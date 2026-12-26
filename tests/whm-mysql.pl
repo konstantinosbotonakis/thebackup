@@ -16,6 +16,11 @@ if ($p->{'cpanel.module'} eq 'StatsBar'){
  print encode_json({metadata=>{result=>1},data=>{uapi=>{status=>1,errors=>undef,data=>[{id=>'mysqldatabases',_maxed=>$full ? '1' : '0'}]}}});
  exit;
 }
+# The database server does not answer, and the plan includes databases.
+if (-e '/tmp/thebackup-sql-unlisted' && ($fn eq 'list_databases' || $p->{'cpanel.module'} eq 'Features')){
+ print encode_json({metadata=>{result=>1},data=>{uapi=>$fn eq 'has_feature' ? {status=>1,errors=>undef,data=>1} : {status=>0,errors=>['No connection'],data=>undef}}});
+ exit;
+}
 die unless $p->{'cpanel.module'} eq 'Mysql';
 if ($full && $fn eq 'create_database'){
  print encode_json({metadata=>{result=>1},data=>{uapi=>{status=>0,errors=>['You have reached your maximum allotment of databases (3).'],data=>undef}}});

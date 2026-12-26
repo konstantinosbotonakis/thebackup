@@ -50,11 +50,14 @@ function needsAttention(j) {
   if (j.State === "Partial") return !!j.Problem || !["copy", "applyFiles"].includes(j.Action);
   return ["Failed", "Conflict", "Interrupted"].includes(j.State) || !!j.Unconfirmed || !!j.HookIssue;
 }
+// The backup is there, but a database in it is not complete.
+const savedWithGap = (j) => isBackup(j) && j.State === "Partial" && !!j.Warning && j.Problem === j.Warning;
 const onlyMainSaved = (j) => isBackup(j) && j.State === "Partial" && j.Stage === "replicate";
 function storyTitle(j) {
   const title = j.LockSet ? t("download_from_protected_set") : jobTitle(j) || j.Action;
   if (inProgress(j)) return title;
   if (onlyMainSaved(j)) return t("story_only_main");
+  if (savedWithGap(j)) return t("story_database_gap");
   if (j.State === "Completed" && !j.Unconfirmed) {
     if (j.PlanName) return t("story_plan", { name: j.PlanName });
     return j.PrepareSwap ? t("done_prepare_swap") : doneTexts[j.Action] || title;
@@ -205,6 +208,7 @@ function jobNotes(j) {
   if (j.Result && did("restoreDatabase")) notes.push(databaseResult(j));
   if (j.Result && did("restoreDatabaseInPlace", "undoDatabase")) notes.push(switchResult(j));
   if (j.Path && did("prepareMail", "restoreMail")) notes.push(mailResult(j));
+  if (j.Databases) notes.push(line(t("databases_2") + ": " + j.Databases.join(", ")));
   if (j.Result && j.CanUndo && did("applyFiles")) notes.push(line(t("previous_files"), "~/" + j.Result));
   if (j.State === "Partial" && !j.Problem && did("copy", "applyFiles")) notes.push(line(t("unsupported_items_skipped")));
   if (j.State === "Conflict" && did("applyFiles", "undoFiles"))

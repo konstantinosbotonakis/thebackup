@@ -294,6 +294,13 @@ function safety() {
       backUp(t("try_again")),
       "bad",
     );
+  if (past && savedWithGap(past))
+    return view(
+      t("story_database_gap"),
+      say(said(past.Problem), past.Databases && t("databases_2") + ": " + past.Databases.join(", ") + "."),
+      backUp(t("try_again")),
+      "bad",
+    );
   if (!last)
     return view(
       t("no_backup_yet"),

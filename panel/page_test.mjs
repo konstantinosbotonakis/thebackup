@@ -1560,3 +1560,20 @@ both("a website that is still closed after a restore is not called an unsupporte
   assert.ok(shown.includes(lang === "en" ? Problem : "ο web server δεν μπορεί ακόμη"), shown);
   assert.ok(!shown.includes(await say(p, "unsupported_items_skipped")));
 });
+
+both("a backup with an incomplete database says which one, and does not look failed or safe", async (lang) => {
+  const Problem =
+    "The backup is saved, but a database in it is not complete. Repair its damaged table or remove its broken view in phpMyAdmin, then make a new backup.";
+  const gap = job({ State: "Partial", Stage: "retention", Finished: hours(0), Problem, Warning: Problem, Databases: ["cedar_shop"] });
+  const p = await start(lang, service(undefined, { Jobs: [gap] }));
+  await p.run('load("cedarstore", "history")');
+  const title = await say(p, "story_database_gap");
+  assert.ok(text(p).includes(title) && text(p).includes("cedar_shop"));
+  assert.ok(!text(p).includes(await say(p, "the_last_backup_failed")));
+  await p.run('load("cedarstore", "activity")');
+  assert.ok(p.document.querySelector(".story-line .badge.fail"));
+  assert.ok(text(p, ".story-line").includes(title));
+  await p.document.querySelector(".story-line").click();
+  assert.ok(text(p).includes("cedar_shop"));
+  assert.ok(text(p).includes(lang === "en" ? Problem : "μια βάση σε αυτό δεν είναι πλήρης"));
+});

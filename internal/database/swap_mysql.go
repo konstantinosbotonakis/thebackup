@@ -53,9 +53,37 @@ func (im *dbImage) fingerprint(write func(io.Writer) error) error {
 // Only the local administrative client handles catalogue queries and the
 // fixed exchange. The original SQL import always uses a one-database login.
 func mysqlLocal(ctx context.Context, dump string, query string, output io.Writer) error {
+	if dump != "" && (!plan.MySQLEngine.ValidName(dump) || query != "") {
+		return refuse.Denied
+	}
+	cmd, err := mysqlProgram(ctx, dump != "")
+	if err != nil {
+		return err
+	}
+	if dump != "" {
+		cmd.Args = append(cmd.Args, "--skip-comments", "--single-transaction", "--quick", "--hex-blob", "--skip-triggers", "--no-tablespaces", "--skip-lock-tables", "--order-by-primary", "--max-allowed-packet=1G", dump)
+	} else {
+		cmd.Args = append(cmd.Args, "--connect-timeout=5", "--skip-reconnect", "--batch", "--skip-column-names", "--local-infile=0", "--binary-mode")
+	}
+	if query != "" {
+		cmd.Stdin = strings.NewReader(mysqlSession + query + "\n")
+	}
+	cmd.Stdout = output
+	if err = cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return SwapUnsupported
+	}
+	return nil
+}
+
+// mysqlProgram is the client, or the program that exports a database, with the
+// login of the administrator over the local socket.
+func mysqlProgram(ctx context.Context, export bool) (*exec.Cmd, error) {
 	owner, err := user.Lookup("mysql")
 	if err != nil || owner.Uid == "0" {
-		return SwapUnsupported
+		return nil, SwapUnsupported
 	}
 	socket := ""
 	for _, file := range []string{"/var/lib/mysql/mysql.sock", "/run/mysqld/mysqld.sock", "/run/mariadb/mariadb.sock"} {
@@ -66,48 +94,30 @@ func mysqlLocal(ctx context.Context, dump string, query string, output io.Writer
 		}
 	}
 	if socket == "" {
-		return SwapUnsupported
+		return nil, SwapUnsupported
 	}
 	defaults := "--no-defaults"
 	if e := system.Private("/root/.my.cnf", false); e == nil {
 		defaults = "--defaults-file=/root/.my.cnf"
 	} else if !errors.Is(e, os.ErrNotExist) {
-		return SwapUnsupported
+		return nil, SwapUnsupported
 	}
 	client := "/usr/bin/mysql"
 	if _, err = os.Stat("/usr/bin/mariadb"); err == nil {
 		client = "/usr/bin/mariadb"
 	}
 	args := []string{defaults, "--user=root", "--protocol=SOCKET", "--host=localhost", "--socket=" + socket}
-	if dump != "" {
-		if !plan.MySQLEngine.ValidName(dump) || query != "" {
-			return refuse.Denied
-		}
-		if client == "/usr/bin/mysql" {
-			client = "/usr/bin/mysqldump"
-			args = append(args, "--set-gtid-purged=OFF")
-		} else {
-			client = "/usr/bin/mariadb-dump"
-		}
-		args = append(args, "--skip-comments", "--single-transaction", "--quick", "--hex-blob", "--skip-triggers", "--no-tablespaces", "--skip-lock-tables", "--order-by-primary", "--max-allowed-packet=1G", dump)
-	} else {
-		args = append(args, "--connect-timeout=5", "--skip-reconnect", "--batch", "--skip-column-names", "--local-infile=0", "--binary-mode")
+	if export && client == "/usr/bin/mysql" {
+		client = "/usr/bin/mysqldump"
+		args = append(args, "--set-gtid-purged=OFF")
+	} else if export {
+		client = "/usr/bin/mariadb-dump"
 	}
 	cmd := exec.CommandContext(ctx, client, args...)
 	cmd.Dir = "/"
 	cmd.Env = []string{"LANG=C", "HOME=/nonexistent", "MYSQL_HISTFILE=/dev/null", "MYSQL_TEST_LOGIN_FILE=/nonexistent"}
-	if query != "" {
-		cmd.Stdin = strings.NewReader(mysqlSession + query + "\n")
-	}
-	cmd.Stdout = output
 	system.Isolate(cmd)
-	if err = cmd.Run(); err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return SwapUnsupported
-	}
-	return nil
+	return cmd, nil
 }
 
 // The server can have other defaults. With NO_BACKSLASH_ESCAPES the patterns in

@@ -209,6 +209,9 @@ func outcome(j *job.Job, now time.Time, ctxErr, err error) {
 		return
 	}
 	if err == nil {
+		if j.Warning != "" {
+			j.State, j.Problem = "Partial", j.Warning
+		}
 		return
 	}
 	j.Unconfirmed = errors.Is(err, refuse.PublicationUnknown)
@@ -498,7 +501,17 @@ func (t *Tenant) captureJob(ctx context.Context, j *job.Job) ([]storage.Point, e
 		if err = t.beforeHooks(ctx, j); err != nil {
 			return nil, err
 		}
-		if err = capture.Capture(ctx, r, plan, j.ID, check); err != nil {
+		// Written down before the backup is published, so that a restart in
+		// between does not lose it.
+		report := func(names []string, warning error) error {
+			if warning == nil {
+				j.Databases, j.Warning = nil, ""
+				return nil
+			}
+			j.Databases, j.Warning = names, warning.Error()
+			return t.checkpoint(*j)
+		}
+		if err = capture.Capture(ctx, r, plan, j.ID, check, report); err != nil {
 			if !errors.Is(err, refuse.PublicationUnknown) || ctx.Err() != nil {
 				return nil, err
 			}

@@ -187,6 +187,8 @@ type Job struct {
 	Return                                 bool                `json:",omitempty"` // Activate after creation.
 	Started, RetryAt                       time.Time
 	Stage, Problem                         string      `json:",omitempty"`
+	Warning                                string      `json:",omitempty"` // The backup is saved, but not everything is in it.
+	Databases                              []string    `json:",omitempty"` // Those that are not complete in this backup.
 	PlanID, PlanName                       string      `json:",omitempty"`
 	MessageKey                             string      `json:",omitempty"`
 	Merge                                  bool        `json:",omitempty"`

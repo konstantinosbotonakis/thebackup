@@ -47,6 +47,8 @@ TheBackup checks the account’s database list before and after packaging. If an
 
 Allow staging space for all databases of the selected type. cPanel may write all their dumps to the private staging area. For a component job, TheBackup keeps only the selected account's dumps and verifies the stored file list. This also applies when you choose **All databases**. Native account-wide grant scripts stay out of these jobs.
 
+cPanel’s packager leaves out a whole MySQL database when one of its tables is damaged or one of its views points to a table that is gone, and it still reports success. TheBackup then exports that database itself and keeps everything the server can read. The backup is saved, but the job ends as **Partial**, names the database and sends the alert email. Repair the table or delete the view in phpMyAdmin, then make a new backup. A restore from an incomplete copy says so too and cannot replace the live database. With a database server on another machine, TheBackup only names the database that is missing.
+
 To save logins and privileges, select **MySQL / MariaDB users** or **PostgreSQL users** in the job. A users-only job does not need a database dump. If you also apply a database name or size filter for that engine, the inventory includes only logins with access to the selected databases and only their matching grants.
 
 A full account backup keeps the native package, which can contain credentials. It adds a separate user inventory when cPanel can supply it. If the inventory is unavailable, the full backup can still finish. Choose a dedicated user component when you need the job to fail on an unreadable inventory.

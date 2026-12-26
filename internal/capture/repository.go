@@ -17,7 +17,8 @@ import (
 	"thebackup/internal/system"
 )
 
-func Capture(ctx context.Context, r storage.Repository, p plan.BackupPlan, runID string, check func() error) error {
+// Capture saves one backup. The report names databases that are not complete.
+func Capture(ctx context.Context, r storage.Repository, p plan.BackupPlan, runID string, check func() error, report func([]string, error) error) error {
 	if r.Directory != "" {
 		if err := system.CheckDirectory(r.Directory, r.Repo); err != nil {
 			return err
@@ -74,6 +75,13 @@ func Capture(ctx context.Context, r storage.Repository, p plan.BackupPlan, runID
 		}
 	}
 	if err = stageSSL(p.Scope, dir); err != nil {
+		return err
+	}
+	names, warning := database.Rescue(ctx, r.Account, dir, p)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err = report(names, warning); err != nil {
 		return err
 	}
 	if err = mail.StageMailboxes(ctx, r, dir, p); err != nil {
