@@ -1247,3 +1247,11 @@ test("new keys for S3 show the region that they are tried with", async () => {
     assert.equal(field.closest("details"), null);
   }
 });
+
+both("the recovery review says why an account could not be created", async (lang) => {
+  const Problem = "The package needs a home directory and matching cPanel account configuration.";
+  const info = { Name: "cedarstore", Missing: true, Plans: 0, Schedules: 0, Protected: 0, PreviousUID: 1, PreviousHome: "/home/cedarstore", PreviousCreated: "1", LastCreation: job({ Action: "restoreMissing", State: "Failed", Point: id("a"), Problem }) };
+  const p = await start(lang, service([account("cedarstore", { Held: true, Missing: true })], {}, { status: () => ({ Recovery: info }) }));
+  await p.run('load("cedarstore", "history")');
+  assert.ok(text(p).includes(await p.run(`said(${quoted(Problem)})`)));
+});

@@ -60,6 +60,7 @@ function recoveryStatus(job) {
     "creation-status",
     el("strong", "", title + " · " + (job.Target || t("primary_storage"))),
     el("p", "muted", when(job.Created) + " · " + t("point", { point: job.Point.slice(0, 12) })),
+    ...(job.Problem ? [el("p", job.State === "Review" ? "" : "bad", said(job.Problem))] : []),
     ...jobProgress(job),
     ...(job.Conditions ? [conditionReceipt(job)] : []),
   );
