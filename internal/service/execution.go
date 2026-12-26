@@ -379,7 +379,7 @@ func (t *Tenant) finish(parent, ctx context.Context, j job.Job, points []storage
 	if j.Action == "scheduled" && j.GroupVersion == "" && errors.Is(err, account.Suspended) {
 		s.Owe(j.PlanID)
 	}
-	alert := s.AlertEmail != "" && !errors.Is(err, account.Suspended) && (j.State == "Failed" || j.State == "Partial") && now.Sub(s.LastAlert) >= time.Hour
+	alert := s.AlertEmail != "" && !errors.Is(err, account.Suspended) && (j.State == "Failed" || j.State == "Partial") && !withinHour(s.LastAlert, now)
 	if alert {
 		s.LastAlert = now
 	}

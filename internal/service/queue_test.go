@@ -199,3 +199,33 @@ func TestQueueBusyPlanAndUserLimit(t *testing.T) {
 	}
 	testkit.Must(t, enqueue(&s, job.Job{ID: system.Token(), Action: "copy", UID: 11}, true))
 }
+
+// The clock ran a year ahead and is right again. A customer must not wait a year
+// for the next backup, nor the administrator for the next message.
+func TestLimitsAfterWrongClock(t *testing.T) {
+	now := time.Now()
+	tenant, err := openTenant(storage.Repository{Work: t.TempDir()})
+	testkit.Must(t, err)
+	ask := func(at time.Time) error {
+		return tenant.request(Request{Action: "backup"}, 22, "Account", at)
+	}
+	testkit.Must(t, tenant.save(job.State{OnDemand: true, AlertEmail: "ops@example.test", LastRequest: now.AddDate(1, 0, 0), LastAlert: now.AddDate(1, 0, 0)}))
+	testkit.Must(t, ask(now))
+	s := tenant.view()
+	s.Jobs[0].State = "Running"
+	testkit.Must(t, tenant.save(s))
+	stopped, stop := context.WithCancel(t.Context())
+	stop() // Nothing is sent.
+	tenant.finish(stopped, t.Context(), s.Jobs[0], nil, refuse.LowSpace)
+	if at := tenant.view().LastAlert; at.After(time.Now()) {
+		t.Fatal("no message until", at)
+	}
+	if ask(now.Add(59*time.Minute)) != rateLimit || ask(now.Add(time.Hour)) != nil {
+		t.Fatal("wrong limit after the clock was set right")
+	}
+	// Nor may a backup from that time hide that there was none since.
+	tenant.state = job.State{QueuePolicy: plan.QueuePolicy{StaleHours: 24}, Points: []storage.Point{{Time: now.AddDate(1, 0, 0)}, {Time: now.AddDate(0, 0, -2)}}}
+	if w := queueWarnings(map[string]*Tenant{"alice": tenant}, now); len(w) != 1 || !w[0].LastFull.Equal(now.AddDate(0, 0, -2)) {
+		t.Fatal("no warning about an old backup", w)
+	}
+}

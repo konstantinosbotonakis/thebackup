@@ -129,12 +129,19 @@ func (c *call) queueBackup(in backupInput) error {
 		if allowed := state.OnDemand; c.role == "Reseller" && !c.tenant.permits(c.uid, "backup", allowed) || c.role != "Reseller" && !allowed {
 			return item, refuse.Denied
 		}
-		if now.Sub(state.LastRequest) < time.Hour {
+		if withinHour(state.LastRequest, now) {
 			return item, rateLimit
 		}
 		state.LastRequest = now
 		return item, nil
 	})
+}
+
+// withinHour tells that at came less than an hour ago. A moment in the future is
+// left from a clock that ran ahead and does not count.
+func withinHour(at, now time.Time) bool {
+	age := now.Sub(at)
+	return age >= 0 && age < time.Hour
 }
 
 // scheduled queues the next backup of the schedule. It is no error when

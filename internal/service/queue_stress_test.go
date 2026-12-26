@@ -234,8 +234,8 @@ func TestQueueScale(t *testing.T) {
 	s := &Service{tenants: map[string]*Tenant{}}
 	for i := range 1000 {
 		tenant := &Tenant{}
-		tenant.state.Schedule, tenant.state.LastScheduled = "02:00", "9999"
-		tenant.state.Calendar.Zone = "Europe/Athens"
+		tenant.state.Schedule, tenant.state.Calendar.Zone = "02:00", "Europe/Athens"
+		tenant.state.LastScheduled = tenant.state.Calendar.Slot(now, "02:00")
 		tenant.state.Monitor.GapMinutes, tenant.state.MonitorSince = 3000, now
 		for range 100 {
 			tenant.state.Jobs = append(tenant.state.Jobs, job.Job{ID: system.Token(), Action: "scheduled", State: "Completed", Finished: now})

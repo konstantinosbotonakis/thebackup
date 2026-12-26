@@ -246,7 +246,7 @@ func queueWarnings(tenants map[string]*Tenant, now time.Time) []queueWarning {
 		}
 		var latest time.Time
 		for _, pt := range state.Points {
-			if !pt.Partial && pt.Time.After(latest) {
+			if !pt.Partial && pt.Time.After(latest) && !pt.Time.After(now) {
 				latest = pt.Time
 			}
 		}

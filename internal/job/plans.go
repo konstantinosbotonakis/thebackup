@@ -21,10 +21,12 @@ func (s State) Plan(id string) (plan.BackupPlan, error) {
 	return plan.BackupPlan{}, refuse.Missing
 }
 
-// slot is the run that a schedule still owes, or empty.
+// slot is the run that a schedule still owes, or empty. A last run in the
+// future comes from a clock that ran ahead. It must not stop the schedule until
+// then.
 func (s *State) slot(c plan.Calendar, now time.Time, clock, last string) string {
 	slot := cmp.Or(c.Slot(now, clock), c.Missed(s.Seen, now, clock))
-	if last >= slot {
+	if last == slot || last > slot && !c.Ahead(last, now) {
 		return ""
 	}
 	return slot

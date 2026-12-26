@@ -89,6 +89,13 @@ func (c Calendar) Slot(now time.Time, clock string) string {
 	return fmt.Sprintf("%sT%02d:%02d", now.Format(time.DateOnly), at/60, at%60)
 }
 
+// Ahead tells that a run time lies in the future. The hour that comes twice in
+// autumn does not count, so it has to be some hours away.
+func (c Calendar) Ahead(slot string, now time.Time) bool {
+	loc, err := c.Location()
+	return err == nil && slot > now.Add(3*time.Hour).In(loc).Format("2006-01-02T15:04")
+}
+
 // Missed is the newest run time after seen on the days before the present one.
 // It finds what a server that was off over midnight, or for days, left out.
 func (c Calendar) Missed(seen, now time.Time, clock string) string {
