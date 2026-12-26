@@ -180,6 +180,8 @@ Open **Backups → Cron jobs**. Choose **Show commands** only when you can revie
 - Use **Select missing** to add jobs without removing current ones. The comparison skips duplicates and flags commands that already run at another time. Selecting a second schedule leaves both in effect.
 - Use **Compare full tables** to review a replacement. This restores all jobs, comments and settings together. Jobs absent from the backup stop running. A job that needs a different sequence of environment assignments requires this option.
 
+An account can only bring back jobs and tables that keep its current shell. When a backup is older than the jail of an account, the administrator has to restore those jobs.
+
 Check each command and the account name before confirming. Restored commands can run as soon as their schedules allow. **Avoid editing this account's cron table during recovery.** TheBackup checks for changes immediately before calling `crontab` and reads the result back. A separate editor can still write between those steps. If Activity reports a partial or interrupted operation, inspect the current schedule before trying again.
 
 The same operator can choose **Activity → Undo cron restore** for up to 24 hours while the job remains in Activity. Undo checks the installed table before restoring the encrypted local copy. It cannot reverse work a command has already done.

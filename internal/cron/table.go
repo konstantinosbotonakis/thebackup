@@ -35,7 +35,7 @@ type Table struct {
 type cronEntry struct {
 	Schedule, Command string
 	Status            string
-	line              string
+	line, shell       string
 	environment       [32]byte
 	insert            int
 }
@@ -70,6 +70,7 @@ func parseCron(table Table) (cronFile, error) {
 	}
 	f.slots = make(map[[32]byte]int)
 	var env [32]byte
+	shell := defaultShell
 	hash := sha256.New()
 	offset := 0
 	for line := range strings.SplitSeq(strings.TrimSuffix(raw, "\n"), "\n") {
@@ -83,13 +84,16 @@ func parseCron(table Table) (cronFile, error) {
 			f.slots[env] = offset
 			hash.Write([]byte(trimmed + "\n"))
 			hash.Sum(env[:0])
+			if next, ok := cronShell(trimmed); ok {
+				shell = next
+			}
 		default:
 			parts := cronJobLine.FindStringSubmatch(trimmed)
 			if parts == nil || strings.TrimSpace(parts[2]) == "" || len(f.jobs) >= maxCronJobs {
 				return f, BadCron
 			}
 			schedule := strings.Join(strings.Fields(parts[1]), " ")
-			f.jobs = append(f.jobs, cronEntry{Schedule: schedule, Command: parts[2], line: line, environment: env})
+			f.jobs = append(f.jobs, cronEntry{Schedule: schedule, Command: parts[2], line: line, shell: shell, environment: env})
 		}
 		offset += len(line) + 1
 	}
@@ -158,10 +162,19 @@ func CompareCron(account, point string, uid uint32, current, backup Table) (Revi
 	return review, nil
 }
 
-// cronShells returns the shell of every job. Cron itself starts with /bin/sh.
+// defaultShell runs the jobs above the first SHELL line.
+const defaultShell = "/bin/sh"
+
+// cronShell reads the shell out of a line that sets one.
+func cronShell(line string) (string, bool) {
+	name, value, _ := strings.Cut(line, "=")
+	return strings.Trim(strings.TrimSpace(value), `"'`), strings.TrimSpace(name) == "SHELL"
+}
+
+// cronShells returns the shell of every job.
 func cronShells(table Table) map[string]bool {
 	shells := map[string]bool{}
-	shell := "/bin/sh"
+	shell := defaultShell
 	for line := range strings.SplitSeq(table.Text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || line[0] == '#' {
@@ -169,28 +182,50 @@ func cronShells(table Table) map[string]bool {
 		}
 		if !cronAssignment.MatchString(line) {
 			shells[shell] = true
-		} else if name, value, _ := strings.Cut(line, "="); strings.TrimSpace(name) == "SHELL" {
-			shell = strings.Trim(strings.TrimSpace(value), `"'`)
+		} else if next, ok := cronShell(line); ok {
+			shell = next
 			shells[shell] = true
 		}
 	}
 	return shells
 }
 
-// KeepsShell tells if a customer can bring the whole saved table back. The
-// administrator may have put the account in a jail since then, and the old
-// table would lead out of it.
-func KeepsShell(live, saved Table, login string) bool {
+// allowedShells are those that a customer can bring back jobs for. The
+// administrator may have put the account in a jail since the backup, and an
+// old job would lead out of it.
+func allowedShells(live Table, login string) map[string]bool {
 	allowed := cronShells(live)
 	if len(allowed) == 0 {
-		allowed["/bin/sh"] = true
+		allowed[defaultShell] = true
 	}
+	for _, shell := range []string{login, "/usr/local/cpanel/bin/jailshell", "/usr/local/cpanel/bin/noshell"} {
+		allowed[shell] = true
+	}
+	return allowed
+}
+
+// KeepsShell tells if a customer can bring the whole saved table back.
+func KeepsShell(live, saved Table, login string) bool {
+	allowed := allowedShells(live, login)
 	for shell := range cronShells(saved) {
-		if !allowed[shell] && shell != login && shell != "/usr/local/cpanel/bin/jailshell" && shell != "/usr/local/cpanel/bin/noshell" {
+		if !allowed[shell] {
 			return false
 		}
 	}
 	return true
+}
+
+// Restrict leaves a customer only the jobs and tables that keep the shell. A
+// single job can also lead out of the jail: without a setting above it, it goes
+// above the line that sets the shell of the current jobs.
+func (v *Review) Restrict(login string) {
+	v.OtherShell = !KeepsShell(v.Current, v.Backup, login)
+	allowed := allowedShells(v.Current, login)
+	for i := range v.Jobs {
+		if e := &v.Jobs[i]; !allowed[e.shell] && (e.Status == "missing" || e.Status == "rescheduled") {
+			e.Status = "environment"
+		}
+	}
 }
 
 // Reconstruct the approved table from trusted records. Only row numbers,

@@ -76,7 +76,7 @@ func (t *Tenant) cronPreview(ctx context.Context, uid uint32, point string) (cro
 		if e != nil {
 			return cron.Review{}, e
 		}
-		review.OtherShell = !cron.KeepsShell(live, backup, login)
+		review.Restrict(login)
 	}
 	return review, err
 }

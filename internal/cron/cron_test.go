@@ -136,3 +136,40 @@ func TestCronKeepsShell(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A job from the time before a jail stands above every setting. Added there, it
+// would run ahead of the line that keeps the current jobs inside.
+func TestCronMergeKeepsShell(t *testing.T) {
+	const jailshell = "/usr/local/cpanel/bin/jailshell"
+	jail := "SHELL=\"" + jailshell + "\"\n"
+	live := Table{true, jail + "0 5 * * * /bin/true\n"}
+	saved := Table{true, "0 6 * * * /bin/echo old\n" + jail + "0 7 * * * /bin/echo jailed\n"}
+	v, err := CompareCron("tenant", "point", 20, live, saved)
+	testkit.Must(t, err)
+	if v.Jobs[0].Status != "missing" || v.Jobs[1].Status != "missing" {
+		t.Fatal("the administrator can add both", v.Jobs)
+	}
+	v.Restrict(jailshell)
+	if !v.OtherShell || v.Jobs[0].Status != "environment" || v.Jobs[1].Status != "missing" {
+		t.Fatal(v.Jobs)
+	}
+	pick := &job.CronSelection{Revision: v.Revision, Selected: []int{0}, Confirm: true}
+	if merged, err := v.Selected(pick, false); err != refuse.Invalid {
+		t.Fatalf("a job leaves the jail: %q %v", merged.Text, err)
+	}
+	pick.Selected = []int{1}
+	merged, err := v.Selected(pick, false)
+	testkit.Must(t, err)
+	if !KeepsShell(live, merged, jailshell) {
+		t.Fatalf("%q", merged.Text)
+	}
+	// Without a jail nothing changes, and a table that already has such jobs keeps them.
+	for _, tc := range []struct{ live, login string }{{jail + "0 5 * * * /bin/true\n", "/bin/sh"}, {"0 1 * * * /bin/true\n" + jail, jailshell}, {"", jailshell}} {
+		v, err := CompareCron("tenant", "point", 20, Table{true, tc.live}, Table{true, "0 6 * * * /bin/echo old\n"})
+		testkit.Must(t, err)
+		v.Restrict(tc.login)
+		if v.Jobs[0].Status != "missing" {
+			t.Errorf("%q (%s): %s", tc.live, tc.login, v.Jobs[0].Status)
+		}
+	}
+}
