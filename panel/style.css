@@ -3265,6 +3265,25 @@ dialog:has(.link-stage) .close {
 dialog:has(.link-stage) .close:hover {
   background: #ffffff24;
 }
+/* On a low screen or with a large zoom the picture scrolls away with the rest.
+   Beside it, only a line of the window would be left to read. */
+@media (max-height: 560px) {
+  #body:has(> .link-stage) {
+    overflow: auto;
+    scroll-padding-bottom: 80px;
+  }
+  .link-stage ~ .modal-main {
+    flex: none;
+    overflow: visible;
+  }
+  .link-stage ~ .modal-foot {
+    position: sticky;
+    bottom: 0;
+  }
+  dialog:has(.link-stage) .close {
+    background: #1c2350;
+  }
+}
 .checks {
   display: grid;
   gap: 14px;
