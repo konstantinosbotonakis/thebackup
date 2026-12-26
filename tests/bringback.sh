@@ -201,13 +201,23 @@ crash saved "$(back carol "$(point carol 0 "$key")" "$key")"
 stop;rm /etc/thebackup/carol.json;start
 echo 'PASS: a foreign key is never touched'
 # Every request first shows the restore conditions, and goes on once they are accepted.
-ctl "{\"Action\":\"saveCondition\",\"Approval\":\"$(ctl '{"Action":"restoreConditions"}'|field '$d->{Conditions}{Revision}')\",\"Condition\":{\"Text\":\"Tell the customer first\"}}" >/dev/null
+condition(){ ctl "{\"Action\":\"saveCondition\",\"Approval\":\"$(ctl '{"Action":"restoreConditions"}'|field '$d->{Conditions}{Revision}')\",\"Condition\":{\"Text\":\"$1\"}}" >/dev/null; }
+condition 'Tell the customer first'
 agreed(){
  local answer
  if ctl "$1" >/dev/null 2>&1;then echo 'no conditions shown';exit 1;fi
  answer=$(field 'JSON::PP->new->encode({Ticket=>$d->{Ticket},Accepted=>[map {$_->{ID}} @{$d->{Items}}]})' </tmp/reply)
  ctl "${1%\}},\"Acceptance\":$answer}" >/dev/null
 }
+# Other conditions stop an account that still waits. Nothing has reached cPanel,
+# so the same window can start it again.
+queue(){ ctl "{\"Action\":\"queueLimits\",\"Limits\":{\"Paused\":$1,\"Workers\":2,\"BackupWorkers\":2}}" >/dev/null; }
+queue true
+agreed "$(back carol "$(point carol 0 "$key")" "$key")"
+condition 'Check the address'
+queue false
+for i in $(seq 100);do if ctl '{"Action":"status","Account":"carol"}'|grep -q '"State":"Conflict"';then break;fi;sleep .1;done
+test "$(ctl '{"Action":"findAccounts","Destination":"storagebox"}'|field 'join(" ",map {$_->{Name}.($_->{Present}?"!":"")} @{$d->{Found}})')" = 'bob! broken carol'
 # Two at once: the encrypted one with its key, and one that cPanel rejects.
 agreed "$(back broken "$own")"
 agreed "$(back carol "$(point carol 0 "$key")" "$key")"

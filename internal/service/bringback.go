@@ -102,10 +102,14 @@ func (s *Service) failedReturn(name, repo string) *Tenant {
 	if len(jobs) == 0 && unfinishedReturn(t.repo.Key) {
 		return t
 	}
-	if len(jobs) == 0 || !jobs[0].Return || jobs[0].Unconfirmed || jobs[0].State != "Failed" && jobs[0].State != "Cancelled" && jobs[0].State != "Interrupted" {
+	if len(jobs) == 0 || !jobs[0].Return || jobs[0].Unconfirmed {
 		return nil
 	}
-	return t
+	switch jobs[0].State {
+	case "Failed", "Cancelled", "Interrupted", "Conflict": // Conflict: the restore conditions changed.
+		return t
+	}
+	return nil
 }
 
 func (s *Service) findAccounts(ctx context.Context, base string) ([]foundAccount, error) {
