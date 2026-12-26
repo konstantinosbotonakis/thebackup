@@ -667,3 +667,22 @@ both("a page that cannot load does not go on loading", async (lang) => {
   assert.equal(text(p, "#notice"), "");
   assert.ok(text(p).includes("cedarstore"));
 });
+
+test("a slow list of mailboxes is asked for once while a backup runs", async () => {
+  let go;
+  const mailboxes = () => new Promise((next) => (go = () => next({ Mailboxes: ["info@cedarstore.example"] })));
+  const p = await start("en", customer({ Jobs: [job()] }, { mailboxes }));
+  await p.run('answer({ part: "email", point: state.Points[0].ID })');
+  for (let i = 0; i < 3; i++) await p.wait();
+  assert.equal(p.requests.filter((r) => r.Action === "mailboxes").length, 1);
+  go();
+  await p.settle();
+  assert.match(text(p, ".ask-list"), /info@cedarstore\.example/);
+});
+
+both("somebody who was signed out while choosing a mailbox can sign in again", async (lang) => {
+  const p = await start(lang, customer({}, { mailboxes: () => login(200) }));
+  await p.run('answer({ part: "email", point: state.Points[0].ID })');
+  await press(p, "sign_in_again");
+  assert.equal(p.page.reloaded, true);
+});

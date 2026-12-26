@@ -194,21 +194,37 @@ function askWhich(box, point) {
   const email = ask.part === "email",
     key = active.Name + ask.part + point.ID,
     list = div("panel ask-list");
+  if (found.key !== key) {
+    // A running job draws this page every few seconds. Ask only once.
+    const next = { key };
+    found = next;
+    next.reading = readItems(point)
+      .then((items) => (next.items = items))
+      .catch((error) => {
+        if (error.locked || error.privacy) {
+          found = {};
+          return report(error);
+        }
+        next.problem = error;
+      });
+  }
   const draw = () => {
-    if (found.key !== key)
-      return list.replaceChildren(...["", "w82", "w64"].map((w) => div("skeleton " + w)));
     if (found.problem)
       return list.replaceChildren(
-        el("p", "bad", found.problem),
-        btn(
-          t("try_again"),
-          () => {
-            found = {};
-            render();
-          },
-          "link",
-        ),
+        el("p", "bad", found.problem.message),
+        found.problem.signedOut
+          ? signIn()
+          : btn(
+              t("try_again"),
+              () => {
+                found = {};
+                render();
+              },
+              "link",
+            ),
       );
+    if (!found.items)
+      return list.replaceChildren(...["", "w82", "w64"].map((w) => div("skeleton " + w)));
     if (!found.items.length)
       return list.replaceChildren(el("p", "muted", email ? t("no_mailboxes_here") : t("no_databases_here")));
     list.replaceChildren(
@@ -230,14 +246,7 @@ function askWhich(box, point) {
     askedFrom(point),
     list,
   );
-  if (found.key === key) return;
-  readItems(point)
-    .then((items) => (found = { key, items }))
-    .catch((error) => {
-      if (error.locked || error.privacy) return report(error);
-      found = { key, problem: error.message };
-    })
-    .finally(() => list.isConnected && draw());
+  found.reading.then(() => list.isConnected && draw());
 }
 const askedFrom = (point) =>
   el("p", "muted", t("backup_from_day", { day: dayName(point.Time), time: clockOf(point.Time) }));
