@@ -30,14 +30,19 @@ func (r Repository) Leftovers(ctx context.Context, now time.Time, lockDays int) 
 		Time                   time.Time
 		Tags                   []string
 	}
-	var waiting []snapshot
+	var waiting, packages []snapshot
+	exists := map[string]bool{}
 	for _, raw := range all {
 		var s snapshot
 		if err := json.Unmarshal(raw, &s); err != nil {
 			return nil, err
 		}
+		exists[s.ID], exists[s.Original] = true, true
 		if slices.Contains(s.Tags, "ready") {
 			ready = append(ready, raw)
+			if slices.Contains(s.Tags, archivePayload) {
+				packages = append(packages, s)
+			}
 		} else {
 			waiting = append(waiting, s)
 		}
@@ -73,6 +78,17 @@ func (r Repository) Leftovers(ctx context.Context, now time.Time, lockDays int) 
 			continue
 		}
 		ids = append(ids, s.ID)
+	}
+	// The connection can break between a backup and its package, when both get
+	// published or expire. A package alone is of no use, and nothing shows it.
+	for _, s := range packages {
+		var pt Point
+		if pt.ReadTags(s.Tags) != nil || pt.Archive == nil || exists[pt.Archive.Source] || s.Hostname != r.ID || !system.Digest.MatchString(s.ID) || s.Time.IsZero() {
+			continue
+		}
+		if now.Sub(s.Time) > leftoverAge && !now.Before(s.Time.UTC().AddDate(0, 0, lockDays)) {
+			ids = append(ids, s.ID)
+		}
 	}
 	return ids, nil
 }

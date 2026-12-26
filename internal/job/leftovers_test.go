@@ -158,3 +158,45 @@ func TestLeftoversKeepArchives(t *testing.T) {
 		t.Fatal("kept a package that nothing needs", n, err)
 	}
 }
+
+// The connection broke while a backup and its package expired. The package
+// alone would take its space forever.
+func TestLeftoverPackageWithoutBackup(t *testing.T) {
+	bin := os.Getenv("TEST_RESTIC")
+	if bin == "" {
+		t.Skip("requires restic")
+	}
+	root := t.TempDir()
+	r := storage.Repository{Account: account.Account{Identity: account.Identity{Name: "alice"}, ID: system.Token(), Repo: filepath.Join(root, "repo")}, Work: root, Restic: bin, Key: filepath.Join(root, "key")}
+	testkit.Must(t, os.WriteFile(r.Key, []byte(system.Token()), 0600))
+	ctx := t.Context()
+	testkit.Must(t, r.Run(ctx, root, nil, "init"))
+	stage := filepath.Join(root, "stage")
+	testkit.Must(t, os.MkdirAll(filepath.Join(stage, "homedir"), 0700))
+	save := func(content string) {
+		t.Helper()
+		testkit.Must(t, os.WriteFile(filepath.Join(stage, "homedir", "index.php"), []byte(content), 0600))
+		testkit.Must(t, r.StoreRun(ctx, stage, "account", plan.BackupPlan{Scope: plan.CaptureScope{Format: plan.GzipTar}}, system.Token()))
+	}
+	save("first")
+	save("second")
+	points, err := r.Snapshots(ctx)
+	testkit.Must(t, err)
+	testkit.Must(t, r.Run(ctx, root, nil, "forget", points[1].ID))
+	now := time.Now()
+	if ids, err := r.Leftovers(ctx, now, 0); err != nil || len(ids) != 0 {
+		t.Fatal("removes something that may still be in work", ids, err)
+	}
+	later := now.Add(48 * time.Hour)
+	if ids, err := r.Leftovers(ctx, later, 7); err != nil || len(ids) != 0 {
+		t.Fatal("ignores the lock of the storage place", ids, err)
+	}
+	if n, err := RemoveLeftovers(ctx, r, State{}, later); n != 1 || err != nil {
+		t.Fatal("the package without its backup stays", n, err)
+	}
+	left, err := r.Snapshots(ctx)
+	testkit.Must(t, err)
+	if len(left) != 1 || left[0].ID != points[0].ID || left[0].Archive.Snapshot != points[0].Archive.Snapshot {
+		t.Fatal("touched the complete backup", left)
+	}
+}
