@@ -38,7 +38,8 @@ account(){
  echo "site of $1" >"/home/$1/index.html"
  printf 'USER=%s\nDNS=%s.example.test\nSTARTDATE=%s\nOWNER=root\n' "$1" "$1" "$2" >"/var/cpanel/users/$1"
 }
-for u in alice bob carol dave;do account "$u" 123;done
+made=123
+for u in alice bob carol dave;do account "$u" $((made++));done
 cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
 #!/bin/bash
 set -eu
@@ -134,6 +135,18 @@ unreadable(){
  stop;cp -p /lab/book $book;comeback alice;start
 }
 
+# cPanel keeps the user number and the creation time of an account it renames.
+renamed(){
+ begin
+ sed 's/^USER=.*/USER=karl/' /var/cpanel/users/carol >/var/cpanel/users/karl;rm /var/cpanel/users/carol
+ mv /home/carol /home/karl;sed -i 's/^carol:/karl:/;s#/home/carol:#/home/karl:#' /etc/passwd /etc/group /etc/shadow
+ stop;start;for i in $(seq 100);do if grep -q '"carol"' $book;then break;fi;sleep .1;done
+ untouched due_now carol
+ until_is carol Issue 'This account has another name*'
+ untouched refuse 'another name' "$(one removeDeleted carol)"
+ test "$(snapshots $local/carol)" = 1
+}
+
 # Two administrators have the list open. One keeps an account.
 window(){
  missing bob;begin
@@ -195,7 +208,7 @@ schedule(){
  comeback bob;comeback dave;stop;start
 }
 
-for scenario in unreadable window meanwhile away schedule;do "$scenario";echo "PASS: $scenario";done
+for scenario in unreadable window meanwhile away schedule renamed;do "$scenario";echo "PASS: $scenario";done
 exit
 fi
 for op in deletedAccounts saveDeletedRule keepDeleted releaseDeleted removeDeleted;do

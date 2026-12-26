@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -33,6 +34,7 @@ const (
 var deletedChanged = refuse.New(http.StatusConflict, "The list of deleted accounts changed. Open it again.")
 var deletedPaused = refuse.New(http.StatusBadRequest, "Automatic deletion is paused for this account. Open it to allow deletion again.")
 var deletedNoMail = refuse.New(http.StatusBadRequest, "Enter an email address for the warnings.")
+var deletedRenamed = refuse.New(http.StatusConflict, "This account has another name in cPanel now, so its backups stay. To remove them anyway, open its histories and choose Retention.")
 var deletedUnavailable = refuse.New(http.StatusConflict, "The rule for deleted accounts is unreadable, so nothing is deleted. Check the service log.")
 
 type deletedMode string
@@ -214,6 +216,18 @@ func (b *deletedBook) follow(missing map[string]string, now time.Time) {
 	}
 }
 
+// renamed tells whether the account goes on under another name. cPanel keeps
+// the user number and the creation time when it renames one, and no other
+// account has both.
+func renamed(a account.Account) bool {
+	u, err := user.LookupId(strconv.FormatUint(uint64(a.UID), 10))
+	if err != nil || u.Username == a.Name {
+		return false
+	}
+	who, _, err := account.Metadata(u.Username)
+	return err == nil && who.UID == a.UID && who.Created == a.Created
+}
+
 // deletedIssue explains why the backups of a deleted account have to stay.
 func (t *Tenant) deletedIssue() error {
 	if t.repo.Held != nil {
@@ -221,6 +235,9 @@ func (t *Tenant) deletedIssue() error {
 	}
 	if t.view().ExpiryHold {
 		return deletedPaused
+	}
+	if renamed(t.repo.Account) {
+		return deletedRenamed
 	}
 	return t.repo.Vacant()
 }

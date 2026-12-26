@@ -164,6 +164,8 @@ The time counts from the moment TheBackup first saw that the account was gone, n
 
 Backups go from every storage place, second copies included. TheBackup first checks that the account and its home directory are really gone and that it can read every copy. If one storage place is offline, nothing goes anywhere, and it tries again later. Changing the rule or keeping an account also stops a removal that still waits in the queue. Keeping an account also pauses its **Orphan retention**. After an interrupted removal it continues on its own when a rule is active. Protected backups stay, and so does the account while it has any. Read-only storage and storage with Object Lock block the removal. An account that returned from another server first needs **Resume automatic expiry**.
 
+An account that cPanel renamed is not deleted. Its old name stays in the list, and no rule removes its backups. Switch on backups for the new name.
+
 When the last backup is gone, the account leaves the list. TheBackup removes its job history and storage cache, and keeps a small record of the account in `/var/lib/thebackup/retired`, its key and the empty repository. A new account with the same username gets a new repository beside the old one. The rule is stored in `/var/lib/thebackup/deleted-accounts.json` and does not move to another server with the recovery vault.
 
 A username that cPanel already gave to a new customer is not covered. See [Expire backups from a disconnected history](recovery.md#expire-backups-from-a-disconnected-history).
