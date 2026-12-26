@@ -34,6 +34,10 @@ func (s *Service) encryptStorage(ctx context.Context, t *Tenant, q encryptionCha
 	if err = r.VerifyIdentity(ctx); err != nil {
 		return err
 	}
+	// A read-only place must refuse before the page shows its backups as open.
+	if _, err = r.StorageArgs(ctx, []string{"key"}); err != nil {
+		return err
+	}
 	save := func(state bool) error {
 		*open = state
 		if err := system.WriteJSON(filepath.Join(system.ConfigDir, a.Name+".json"), a); err != nil {

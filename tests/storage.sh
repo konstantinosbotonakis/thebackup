@@ -146,6 +146,19 @@ if storage|perl -MJSON::PP -0777 -ne 'my ($p)=grep {$_->{Name} eq "primary"} @{d
 fi
 ctl root "$(policy primary '' active 0 3)" >/dev/null
 echo 'PASS: unlock-free inspection, read-only restore, disabled access and unchanged repository data'
+# A refused change must leave the page with the truth about the encryption.
+encryption(){ printf '{"Action":"encryptStorage","Account":"alice","Encrypted":%s}' "$1"; }
+opened(){ storage|perl -MJSON::PP -0777 -ne 'my ($r)=grep {!$_->{Label}} @{decode_json($_)->{Storage}{Repositories}};print $r->{Open}?"open":"encrypted"'; }
+ctl root "$(encryption true)" >/dev/null
+test "$(opened)" = encrypted
+ctl root "$(policy primary '' readonly 0 3)" >/dev/null
+if ctl root "$(encryption false)" >/lab/response 2>&1;then exit 1;fi
+grep -q 'read-only' /lab/response
+test "$(opened)" = encrypted
+ctl root "$(policy primary '' active 0 3)" >/dev/null
+ctl root "$(encryption false)" >/dev/null
+test "$(opened)" = open
+echo 'PASS: read-only storage refuses a change of the encryption and still shows the right state'
 attach mirror second >/dev/null
 deny attach mirror duplicate
 deny remove mirror
