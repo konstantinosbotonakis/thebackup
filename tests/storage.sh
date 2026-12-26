@@ -260,3 +260,22 @@ run backup Failed
 [[ $status == *'identity does not match'* ]]
 test "$(wc -l </lab/captures)" = 2
 echo 'PASS: a replacement repository with the same password was rejected before packaging'
+if test -x /rclone;then
+ # The engine takes one pair of S3 keys for both ends of a copy.
+ mkdir -p /srv/other/thebackup
+ other=$(head -c 36 /dev/urandom|base64|tr / _)
+ RCLONE_AUTH_KEY="\"second,$other\"" /rclone serve s3 /srv/other --addr 127.0.0.1:19001 >/lab/other.log 2>&1 &
+ trap 'kill "$!";if [[ -n ${pid:-} ]];then stop;fi;kill "$server"' EXIT
+ for i in $(seq 100);do if (echo >/dev/tcp/127.0.0.1/19001) 2>/dev/null;then break;fi;sleep .1;done
+ printf '%s\n' '{"cloud":"s3:http://127.0.0.1:19000/thebackup/hosts","twin":"s3:http://127.0.0.1:19000/thebackup/twin","other":"s3:http://127.0.0.1:19001/thebackup/hosts"}' >/etc/thebackup/destinations
+ pair='{"AccessKey":"%s","SecretKey":"%s","Region":"us-east-1"}'
+ printf '{"cloud":'"$pair"',"twin":'"$pair"',"other":'"$pair"'}\n' labuser "$secret" labuser "$secret" second "$other" >/etc/thebackup/storage-credentials
+ ctl root '{"Action":"enrol","Account":"bob","Destination":"cloud"}' >/dev/null
+ copy_to(){ ctl root "$(printf '{"Action":"attachStorage","Account":"bob","Destination":"%s","Target":"%s","Approval":"%s"}' "$1" "$1" "$(version "$1")")"; }
+ if copy_to other >/lab/response 2>&1;then exit 1;fi
+ grep -q 'different access keys' /lab/response
+ test -z "$(find /srv/other -type f)"
+ copy_to twin >/dev/null
+ run backup Completed bob
+ echo 'PASS: a copy between two S3 places with different keys is refused with the reason'
+fi

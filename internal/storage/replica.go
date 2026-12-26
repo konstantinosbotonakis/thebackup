@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"thebackup/internal/account"
 	"thebackup/internal/refuse"
@@ -12,6 +15,13 @@ import (
 )
 
 var IncompleteCopy = errors.New("secondary copy failed")
+var otherKeys = refuse.New(http.StatusConflict, "The main backup and this copy would be in S3 storage with different access keys. The backup engine can only use one pair of keys for both. Choose a place with the same keys, an SFTP server or a folder.")
+
+func objectKeys(env []string) []string {
+	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
+		return !strings.HasPrefix(kv, "AWS_ACCESS_KEY_ID=") && !strings.HasPrefix(kv, "AWS_SECRET_ACCESS_KEY=")
+	})
+}
 
 func (r Repository) NamedCopy(label string) (Repository, error) {
 	if !system.Username.MatchString(label) {
@@ -67,6 +77,9 @@ func InitialiseCopy(ctx context.Context, a account.Account, label, dest string, 
 		return a, err
 	}
 	dst := r.SourceForCopy(cp)
+	if Backend(r.Repo) == "s3" && Backend(cp.Repo) == "s3" && !slices.Equal(objectKeys(r.credentials()), objectKeys(dst.credentials())) {
+		return a, otherKeys
+	}
 	if _, err = dst.StorageArgs(ctx, []string{"init"}); err != nil {
 		return a, err
 	}

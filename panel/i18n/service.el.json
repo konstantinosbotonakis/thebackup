@@ -296,6 +296,7 @@
   "recovered account is on hold": "ο λογαριασμός που ανακτήθηκε είναι σε δέσμευση",
   "no usable recovery points in the primary repository": "δεν υπάρχουν σημεία επαναφοράς που να μπορούν να χρησιμοποιηθούν στο κύριο αποθετήριο",
   "account exists or lookup failed": "ο λογαριασμός υπάρχει ή ο έλεγχος απέτυχε",
+  "The main backup and this copy would be in S3 storage with different access keys. The backup engine can only use one pair of keys for both. Choose a place with the same keys, an SFTP server or a folder.": "Το κύριο αντίγραφο και αυτό το επιπλέον αντίγραφο θα ήταν σε αποθηκευτικό χώρο S3 με διαφορετικά κλειδιά πρόσβασης. Η μηχανή αντιγράφων χρησιμοποιεί μόνο ένα ζευγάρι κλειδιών και για τα δύο. Επιλέξτε θέση με τα ίδια κλειδιά, server SFTP ή φάκελο.",
   "secondary copy failed": "ένα επιπλέον αντίγραφο απέτυχε",
   "item unavailable": "το στοιχείο δεν είναι διαθέσιμο",
   "The owner or permissions changed. Review access again.": "Ο ιδιοκτήτης ή τα δικαιώματα άλλαξαν. Ελέγξτε ξανά την πρόσβαση.",
