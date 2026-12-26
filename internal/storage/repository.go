@@ -244,10 +244,6 @@ func (s *dumpSink) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func ReadFrom(b *system.Bounded, reader io.Reader) (int64, error) {
-	return io.Copy(struct{ io.Writer }{b}, reader)
-}
-
 func (r Repository) Snapshots(ctx context.Context) ([]Point, error) {
 	if r.ExpectedID() != "" {
 		if err := r.VerifyIdentity(ctx); err != nil {

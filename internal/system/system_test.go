@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -44,5 +45,18 @@ func TestExtraction(t *testing.T) {
 	}
 	if _, err := os.Stat("escape"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("escaped")
+	}
+}
+
+// Some programs run as the account and could send without end.
+func TestOutputLimit(t *testing.T) {
+	for _, limit := range []int{0, 1 << 20} {
+		out := Bounded{Limit: limit}
+		cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", "head -c 40000000 /dev/zero")
+		cmd.Stdout = &out
+		err := cmd.Run()
+		if err == nil || !out.Full || out.Len() > 32<<20 || limit > 0 && out.Len() > limit {
+			t.Fatal("the output of a program has no limit", limit, out.Len(), err)
+		}
 	}
 }

@@ -33,7 +33,7 @@ func TestDiskReserveAndOutputLimit(t *testing.T) {
 		t.Fatal("unsafe staging reserve")
 	}
 	var b system.Bounded
-	if _, err := ReadFrom(&b, strings.NewReader(strings.Repeat("x", 33<<20))); err != refuse.TooLarge {
+	if _, err := b.ReadFrom(strings.NewReader(strings.Repeat("x", 33<<20))); err != refuse.TooLarge {
 		t.Fatal("unbounded output")
 	}
 }

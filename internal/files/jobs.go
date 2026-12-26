@@ -121,8 +121,11 @@ func PrepareFiles(ctx context.Context, r storage.Repository, j *job.Job, node st
 	if err != nil {
 		return err
 	}
-	var out system.Bounded
-	if err = Worker(ctx, r, *j, bytes.NewReader(input), src, &out); err != nil {
+	// The worker runs as the account. A plan needs about 400 bytes per file.
+	out := system.Bounded{Limit: 128 << 20}
+	if err = Worker(ctx, r, *j, bytes.NewReader(input), src, &out); out.Full {
+		return refuse.TooLarge
+	} else if err != nil {
 		return err
 	}
 	var p Plan

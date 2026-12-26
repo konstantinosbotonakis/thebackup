@@ -4,8 +4,10 @@ package system
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -83,13 +85,25 @@ func SyncDir(path string) error {
 	return dir.Sync()
 }
 
-type Bounded struct{ bytes.Buffer }
+// Bounded keeps the output of a program, up to a limit.
+type Bounded struct {
+	bytes.Buffer
+	Limit int  // Zero means 32 MiB.
+	Full  bool // The program sent more, and the rest is missing.
+}
 
 func (b *Bounded) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > 32<<20 {
+	if b.Len()+len(p) > cmp.Or(b.Limit, 32<<20) {
+		b.Full = true
 		return 0, refuse.TooLarge
 	}
 	return b.Buffer.Write(p)
+}
+
+// ReadFrom replaces the one of the buffer, which knows no limit. A running
+// program hands over its output this way.
+func (b *Bounded) ReadFrom(r io.Reader) (int64, error) {
+	return io.Copy(struct{ io.Writer }{b}, r)
 }
 
 func ValidPath(p string) bool { return ExactPath(p) && !strings.ContainsAny(p, "\r\n\\") }
