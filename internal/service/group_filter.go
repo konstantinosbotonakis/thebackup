@@ -26,6 +26,10 @@ func sampleAccount(ctx context.Context, name string, t *Tenant) (groups.Member, 
 		return groups.Member{}, nil, nil
 	}
 	who, details, err := account.Metadata(name)
+	if err != nil && t != nil && t.repo.MissingAccount() {
+		// Deleted in cPanel. Its backups stay, but no job waits for it.
+		return groups.Member{}, nil, nil
+	}
 	if err != nil || t != nil && who != t.repo.Identity {
 		return groups.Member{Name: name, New: t == nil}, nil, groups.MissingAttribute
 	}

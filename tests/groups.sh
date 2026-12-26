@@ -206,3 +206,30 @@ test "$(find /srv/profiles -maxdepth 2 -name config|wc -l)" = 2
 test "$(grep -c ^delta$ /tmp/captures)" = 2
 test "$(grep -c ^foxtrot$ /tmp/captures)" = 1
 echo 'PASS: scheduled new account discovery, existing storage reused and no duplicate after restart'
+
+# An account that no longer exists in cPanel keeps its old backups. It must not
+# spoil the runs of all others.
+settled(){
+ for n in $(seq 240);do
+  run=$(ctl root '{"Action":"groupRuns"}' | perl -MJSON::PP -0777 -ne 'my $r=decode_json($_)->{GroupRuns}[0];my $c=$r->{Counts};print "$r->{Status} $c->{Queued}/$c->{Matched}, $c->{Unavailable} unavailable" if $r->{Phase} eq "Done"')
+  if [[ -n $run ]];then return;fi
+  sleep .2
+ done
+ exit 1
+}
+record alice partner shop
+deluser foxtrot 2>/dev/null
+rm /var/cpanel/users/foxtrot
+selection=$(preview "$(first)")
+[[ $selection == *delta* && $selection != *foxtrot* ]] || { echo "$selection";exit 1; }
+ctl root "$(run_request)" | grep -q '"Queued":true'
+settled
+test "$run" = 'Completed 1/1, 0 unavailable' || { echo "$run";exit 1; }
+limits true
+ctl root "$(run_request)" | grep -q '"Queued":true'
+deluser delta 2>/dev/null
+rm /var/cpanel/users/delta
+limits false
+settled
+test "$run" = 'Cancelled 1/1, 0 unavailable' || { echo "$run";exit 1; }
+echo 'PASS: a deleted account leaves shared jobs, also while its backup waits'

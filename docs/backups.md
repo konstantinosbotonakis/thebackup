@@ -152,7 +152,7 @@ Once the account is active again, its schedules continue by themselves. One run 
 
 ## Accounts deleted from cPanel
 
-When an account no longer exists in cPanel, its backups stay and its schedules stop. **Accounts** shows it as deleted. From there you can bring it back, keep its backups forever or delete them at once.
+When an account no longer exists in cPanel, its backups stay, its schedules stop and shared jobs leave it out. **Accounts** shows it as deleted. From there you can bring it back, keep its backups forever or delete them at once.
 
 To let backups go by themselves, choose **Change** beside **When an account is deleted** at the end of the list. Nothing is deleted until you do.
 
