@@ -31,6 +31,7 @@ gzip -c /tmp/original.sql >"$dest/mysql/alice_shop.sql.gz"
 echo "GRANT failure" >"$dest/mysql/grants.txt"
 echo "CREATE TABLE bob_live.forbidden(id int);" >"$dest/mysql/alice_bad.sql"
 echo "SELECT SLEEP(60);" >"$dest/mysql/alice_slow.sql"
+cp /tmp/cut.sql "$dest/mysql/alice_cut.sql"
 ln -s /etc/passwd "$dest/mysql/fake.sql"
 SCRIPT
 chmod +x /usr/local/cpanel/scripts/pkgacct
@@ -101,6 +102,10 @@ rm /tmp/thebackup-sql-full
 ctl alice "$(request restoreDatabase alice_bad.sql)" >/dev/null
 waitjob Failed
 [[ $(value Problem) = *'needs more rights than a restore has'* ]]
+no_user
+ctl alice "$(request restoreDatabase alice_cut.sql)" >/dev/null
+waitjob Failed
+[[ $(value Problem) = *'stops in the middle'* ]]
 no_user
 test "$(mariadb -uroot -N -e 'SHOW TABLES FROM bob_live')" = ''
 test "$(mariadb -uroot -N -e 'SELECT name FROM alice_live.inventory WHERE id=1')" = modified

@@ -1,6 +1,7 @@
 package database
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -15,10 +16,11 @@ var (
 	ImportLost    = errors.New("The database server closed the connection during the restore. Try again. If that does not help, one record is larger than the server accepts.")
 	ImportFull    = errors.New("The disk of the database server is almost full, so the restore stopped. Delete the incomplete database and free some space.")
 	ImportRefused = errors.New("The database server refused a part of the backup. The number of the error is in the service log.")
+	ImportCut     = errors.New("The backup of this database stops in the middle, for example at a table that was already damaged. The new database is incomplete. Try another recovery point.")
 )
 
 // Problems are the reasons that a person can do something about.
-var Problems = []error{ImportFull, ImportParts, ImportUnknown, ImportLost, ImportRefused, PostgresExtension, SwapParts, SwapTooLarge, SwapUnreadable}
+var Problems = []error{ImportFull, ImportParts, ImportUnknown, ImportLost, ImportRefused, ImportCut, PostgresExtension, SwapParts, SwapTooLarge, SwapUnreadable}
 
 var mysqlError = regexp.MustCompile(`(?m)^ERROR (\d+) \(\w+\)(?: at line (\d+))?`)
 
@@ -75,4 +77,37 @@ func (r *spaceReader) Read(p []byte) (int, error) {
 	n, err := r.in.Read(p)
 	r.left -= n
 	return n, err
+}
+
+// dumpReader notices a dump that stops too early. The program that writes one
+// names itself at the start and says at the end that it is done. When it fails
+// in between, the rest is missing and the part before it imports without an
+// error. Dumps of other programs have no such name, so nothing is known.
+type dumpReader struct {
+	in         io.Reader
+	head, tail []byte
+	done       bool
+	end        error
+}
+
+var (
+	dumpName = regexp.MustCompile(`(?m)^-- (MySQL|MariaDB) dump `)
+	dumpDone = []byte("\n-- Dump completed")
+)
+
+func (r *dumpReader) Read(p []byte) (int, error) {
+	n, err := r.in.Read(p)
+	r.head = append(r.head, p[:min(n, 1024-len(r.head))]...)
+	// The line can arrive in two pieces.
+	r.tail = append(r.tail, p[:n]...)
+	r.done = r.done || bytes.Contains(r.tail, dumpDone)
+	r.tail = append(r.tail[:0], r.tail[max(0, len(r.tail)-len(dumpDone)):]...)
+	r.end = err
+	return n, err
+}
+
+// cut is only true when everything was read. The database server can refuse a
+// statement before that.
+func (r *dumpReader) cut() bool {
+	return r.end != nil && (r.end != io.EOF || !r.done && dumpName.Match(r.head))
 }

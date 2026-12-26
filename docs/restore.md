@@ -101,7 +101,7 @@ Open **Backups → MySQL** to download an SQL dump or restore a copy. The servic
 
 WHM administrators have access by default. To enable self-service, choose **Settings → Allow the account to download and restore MySQL backups**. This gives local processes running under the account access to its database dumps. A reseller's home-directory grant does not include database access.
 
-The importer supports plain and gzip-compressed SQL files in the package's `mysql` directory and a local MySQL or MariaDB Unix socket. It requires a free database slot and a free database user slot. The temporary login can create tables only. A dump with views, triggers, events, stored programs, another schema or a privileged definer fails, and **Activity** names the reason. Import such a dump in phpMyAdmin. The import stops before the disk of the database server is full. Check the activity result and application data before relying on a copy.
+The importer supports plain and gzip-compressed SQL files in the package's `mysql` directory and a local MySQL or MariaDB Unix socket. It requires a free database slot and a free database user slot. The temporary login can create tables only. A dump with views, triggers, events, stored programs, another schema or a privileged definer fails, and **Activity** names the reason. Import such a dump in phpMyAdmin. A dump can also stop in the middle, for example at a table that was damaged when the backup was made. **Activity** then says that the copy is incomplete, and you cannot use it for a replacement. The import stops before the disk of the database server is full. Check the activity result and application data before relying on a copy.
 
 ## PostgreSQL recovery
 

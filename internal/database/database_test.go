@@ -61,6 +61,13 @@ func TestSQLImport(t *testing.T) {
 	if _, err = c.Restore(t.Context(), strings.NewReader("INVALID SQL;\n"), false); err == nil {
 		t.Fatal("invalid import accepted")
 	}
+	cut, err := os.Open("/tmp/cut.sql")
+	testkit.Must(t, err)
+	if _, err = c.Restore(t.Context(), cut, false); err != ImportCut {
+		t.Fatal("dump that stops at a damaged table", err)
+	}
+	cut.Close()
+	testkit.Must(t, c.client(t.Context(), strings.NewReader("DROP TABLE a_customers,orders;\n"), nil))
 	if err = c.load(t.Context(), strings.NewReader("DROP TABLE inventory;\n"), fullDir()); !errors.Is(err, ImportFull) {
 		t.Fatal("import on a full disk", err)
 	}

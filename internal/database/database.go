@@ -169,7 +169,12 @@ func (c Importer) Restore(ctx context.Context, in io.Reader, compressed bool) (i
 		defer gz.Close()
 		in = gz
 	}
-	if err := c.load(ctx, in, c.dataDir(ctx)); err != nil {
+	dump := dumpReader{in: in}
+	err := c.load(ctx, &dump, c.dataDir(ctx))
+	if ctx.Err() == nil && dump.cut() {
+		return 0, ImportCut
+	}
+	if err != nil {
 		return 0, err
 	}
 	var count system.Bounded
