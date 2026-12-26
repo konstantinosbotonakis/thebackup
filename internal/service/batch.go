@@ -100,6 +100,8 @@ func batchResult(name string, err error, success BatchResult) BatchResult {
 		item.Reason = "Already busy"
 	case errors.Is(err, account.Suspended):
 		item.Reason = "Suspended in WHM. Backups are paused."
+	case errors.Is(err, accountOff):
+		item.Reason = accountOff.Error()
 	default:
 		item.Reason = "Could not save job"
 	}

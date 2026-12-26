@@ -52,6 +52,10 @@ func TestSwitchAccount(t *testing.T) {
 	if tenant.request(Request{Action: "backup"}, 0, "Administrator", now) != accountOff {
 		t.Fatal("a manual backup ran while the account was off")
 	}
+	several := Service{tenants: map[string]*Tenant{"alice": tenant}, wake: make(chan struct{}, 1)}
+	if res, err := several.dispatch(t.Context(), Request{Action: "batchBackup", Targets: []string{"alice"}}, 0); err != nil || res.Batch[0].Reason != accountOff.Error() {
+		t.Fatal("wrong reason among several accounts", res.Batch, err)
+	}
 	tenant.state.QueuePolicy.StaleHours = 1
 	if w := queueWarnings(map[string]*Tenant{"alice": tenant}, now.AddDate(0, 0, 3)); len(w) != 0 {
 		t.Fatal("overdue although nobody wants a backup", w)
