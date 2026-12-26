@@ -7,6 +7,8 @@ use JSON::PP;
 use MIME::Base64 qw(encode_base64);
 die unless -e '/.dockerenv' && join(' ',@ARGV) eq '--output=json --input=json uapi_cpanel';
 my $input=decode_json(do { local $/; <STDIN> });
+# WHM refuses the whole call when a value is a list or an object.
+if(grep {ref} values %$input){print encode_json({metadata=>{result=>0,reason=>'API failure: uapi_cpanel does not support nested data structures'}});exit}
 sub reply {
  my ($data,$status)=@_;
  print encode_json({metadata=>{result=>1},data=>{uapi=>{status=>$status,errors=>$status?undef:['rejected'],data=>$data}}});
@@ -50,11 +52,12 @@ print $log "$serial\n";
 close $log;
 my $new=$serial+1;
 $lines[0]=~s/\b$serial\b/$new/ or die;
-for my $i (@{$input->{remove}||[]}) {
+sub several{my ($name)=@_;map {$input->{$_}} sort grep {/^\Q$name\E(-\d+)?$/} keys %$input}
+for my $i (several('remove')) {
  die unless defined $lines[$i] && $lines[$i]=~/ IN (A|AAAA|TXT|MX|CNAME) /;
  splice @lines,$i,1;
 }
-for my $item (@{$input->{add}||[]}) {
+for my $item (several('add')) {
  my $rr=decode_json($item);
  my ($name,$type,$ttl,$data)=@$rr{qw(dname record_type ttl data)};
  die if exists $rr->{line_index} || $name!~/(^|\.)example\.test\.$/ || $type!~/^(A|AAAA|MX|TXT|CNAME)$/;

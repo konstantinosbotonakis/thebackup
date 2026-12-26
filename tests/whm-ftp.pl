@@ -56,7 +56,7 @@ if ($fn eq 'strict'){
  die unless $n>1 && $n<=32;
  reply(undef,0) if -e '/lab/no-batch';
  reply([map {
-  my ($m,$f,$q)=@{decode_json($input->{sprintf 'command-%03d',$_})};
+  my ($m,$f,$q)=@{decode_json($input->{sprintf 'command-%04d',$_})};
   die unless $m eq 'Ftp' && $f eq 'get_quota';
   {status=>1,errors=>undef,data=>exact($q)}
  } 0..$n-1],1);

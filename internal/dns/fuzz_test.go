@@ -48,7 +48,10 @@ func FuzzArchivedZone(f *testing.F) {
 		if err != nil {
 			return
 		}
-		for _, text := range params["add"].([]string) {
+		for name, text := range params {
+			if !strings.HasPrefix(name, "add-") {
+				continue
+			}
 			var r dnsRecord
 			testkit.Must(t, json.Unmarshal([]byte(text), &r))
 			if !slices.ContainsFunc(want.Records, func(w dnsRecord) bool { return w.key() == r.key() && w.TTL == r.TTL && slices.Equal(w.Data, r.Data) }) {

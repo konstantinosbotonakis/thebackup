@@ -55,7 +55,7 @@ func (p Plan) SelectSSL(choice *job.SSLSelection) (Material, error) {
 func InstallSSL(ctx context.Context, a account.Account, site Site, m Material) (bool, error) {
 	// whmapi1 accepts decoded parameter values over JSON stdin. Never put
 	// credentials in URLs, process arguments, history, stderr or API results.
-	params := map[string]any{"domain": site.Target, "vhost_names": []string{site.Target}, "cert": string(PublicPEM([]*x509.Certificate{m.Leaf}))}
+	params := map[string]string{"domain": site.Target, "cert": string(PublicPEM([]*x509.Certificate{m.Leaf}))}
 	if len(m.key) > 0 {
 		params["key"] = string(m.key)
 	}
@@ -68,7 +68,7 @@ func InstallSSL(ctx context.Context, a account.Account, site Site, m Material) (
 		Warning      []string `json:"warning_domains"`
 		Working      []string `json:"working_domains"`
 	}
-	if err := a.UAPIInput(ctx, "SSL", "install_ssl", params, &answer); err != nil {
+	if err := a.UAPI(ctx, "SSL", "install_ssl", params, &answer); err != nil {
 		return false, err
 	}
 	if answer.User != "" && answer.User != a.Name || answer.Domain != "" && !strings.EqualFold(answer.Domain, site.Target) {

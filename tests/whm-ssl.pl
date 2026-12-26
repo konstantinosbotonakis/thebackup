@@ -5,6 +5,8 @@ use warnings;
 use JSON::PP;
 die unless -e '/.dockerenv' && join(' ',@ARGV) eq '--output=json --input=json uapi_cpanel';
 my $input=decode_json(do { local $/; <STDIN> });
+# WHM refuses the whole call when a value is a list or an object.
+if(grep {ref} values %$input){print encode_json({metadata=>{result=>0,reason=>'API failure: uapi_cpanel does not support nested data structures'}});exit}
 my $module=$input->{'cpanel.module'};
 my $fn=$input->{'cpanel.function'};
 die unless $input->{'cpanel.user'} eq 'alice';
@@ -44,7 +46,7 @@ if ($fn eq 'installed_hosts'){
  my $crt=readfile('/lab/live.crt');
  reply([{servername=>$d,certificate_text=>$crt,certificate=>{is_autossl=>0},ip=>'127.0.0.1',fqdns=>[$d,"www.$d","cpanel.$d"]}],1);
 }
-die unless $fn eq 'install_ssl' && $input->{domain} eq $d && join(',',@{$input->{vhost_names}}) eq $d;
+die unless $fn eq 'install_ssl' && $input->{domain} eq $d;
 die if -e '/tmp/reassigned' || -e '/tmp/alias';
 my $which;
 for my $name (qw(old saved alternate)) {

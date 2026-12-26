@@ -125,6 +125,12 @@ func CheckMailboxUser(ctx context.Context, a account.Account, address string, mi
 	if !MailboxName(address) || a.UID == 0 || a.GID == 0 {
 		return refuse.Denied
 	}
+	// Dovecot remembers an address for a while, on cPanel for an hour, also one
+	// that does not exist. Ask without that memory when a mailbox is missing.
+	forget := func() error { return Command(ctx, Doveadm, "auth", "cache", "flush", address).Run() }
+	if missing && forget() != nil {
+		return MailboxUnavailable
+	}
 	cmd := Command(ctx, Doveadm, "-f", "json", "user", address)
 	var data system.Bounded
 	cmd.Stdout = &data
@@ -134,9 +140,8 @@ func CheckMailboxUser(ctx context.Context, a account.Account, address string, mi
 		if !errors.As(err, &status) || status.ExitCode() != 67 || ctx.Err() != nil {
 			return MailboxChanged
 		}
-		// Dovecot remembers this answer, on cPanel for an hour. A mailbox that is
-		// created now would stay unreachable, so let it forget the address.
-		if Command(ctx, Doveadm, "auth", "cache", "flush", address).Run() != nil {
+		// A mailbox that is created now would otherwise stay unreachable.
+		if forget() != nil {
 			return MailboxUnavailable
 		}
 		return nil

@@ -138,7 +138,7 @@ func (t *Tenant) restoreDNS(ctx context.Context, j *job.Job) error {
 	var reply struct {
 		Serial *uint32 `json:"new_serial"`
 	}
-	writeErr := r.UAPIInput(finish, "DNS", "mass_edit_zone", params, &reply)
+	writeErr := r.UAPI(finish, "DNS", "mass_edit_zone", params, &reply)
 	actual, err := dns.LiveZone(finish, r.Account, zone)
 	if err != nil {
 		return dns.Unverified

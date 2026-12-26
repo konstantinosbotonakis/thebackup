@@ -52,7 +52,7 @@ if($mod eq 'Batch' && $fn eq 'strict'){
  my $n=scalar(keys %$input)-3;
  die unless $n>=1 && $n<=32;
  for my $i (0..$n-1){
-  my ($module,$name,$args)=@{decode_json($input->{sprintf "command-%03d",$i})};
+  my ($module,$name,$args)=@{decode_json($input->{sprintf "command-%04d",$i})};
   die unless $module eq 'Email' && ($name eq 'list_forwarders'||$name eq 'list_domain_forwarders');
   my $isdomain=$name eq 'list_domain_forwarders';
   my $domain=$args->{domain};

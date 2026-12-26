@@ -189,7 +189,7 @@ func (r Review) Selected(pick *job.DNSSelection, overwrite bool) ([]Change, erro
 
 // Use one serial-guarded request for the entire selection. Only use
 // zero-based line numbers from the newest UAPI read, never the browser.
-func ZoneUpdate(zone string, live Zone, changes []Change) (map[string]any, Zone, error) {
+func ZoneUpdate(zone string, live Zone, changes []Change) (map[string]string, Zone, error) {
 	expected := Zone{Authority: live.Authority, Protected: live.Protected, Unusual: live.Unusual}
 	replace := map[recordKey]bool{}
 	var add []string
@@ -224,15 +224,15 @@ func ZoneUpdate(zone string, live Zone, changes []Change) (map[string]any, Zone,
 		return nil, Zone{}, Alias
 	}
 	slices.SortFunc(expected.Records, recordOrder)
-	params := map[string]any{"zone": zone, "serial": strconv.FormatUint(uint64(live.Serial), 10)}
-	if len(remove) > 0 {
-		slices.Sort(remove)
-		slices.Reverse(remove)
-		params["remove"] = remove
+	params := map[string]string{"zone": zone, "serial": strconv.FormatUint(uint64(live.Serial), 10)}
+	slices.Sort(remove)
+	slices.Reverse(remove)
+	lines := make([]string, len(remove))
+	for i, line := range remove {
+		lines[i] = strconv.FormatUint(uint64(line), 10)
 	}
-	if len(add) > 0 {
-		params["add"] = add
-	}
+	account.Several(params, "add", add)
+	account.Several(params, "remove", lines)
 	return params, expected, nil
 }
 

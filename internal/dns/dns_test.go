@@ -114,15 +114,13 @@ func TestDNSReviewUsesCurrentLineNumbers(t *testing.T) {
 	testkit.Must(t, err)
 	req, want, err := ZoneUpdate(review.Zone, live, changes)
 	testkit.Must(t, err)
-	if req["serial"] != "42" || !slices.Equal(req["remove"].([]uint32), []uint32{8, 7}) || len(req["add"].([]string)) != 2 {
+	if req["serial"] != "42" || req["remove-0000"] != "8" || req["remove-0001"] != "7" || req["add-0000"] == "" || len(req) != 6 {
 		t.Fatal(req)
 	}
-	for _, b := range req["add"].([]string) {
-		if strings.Contains(b, "line_index") {
-			t.Fatal("sent stale line")
-		}
+	if strings.Contains(req["add-0000"]+req["add-0001"], "line_index") {
+		t.Fatal("sent stale line")
 	}
-	if !strings.Contains(req["add"].([]string)[1], `"data":["first","second"]`) {
+	if !strings.Contains(req["add-0001"], `"data":["first","second"]`) {
 		t.Fatal(req)
 	}
 	next := slices.Clone(raw[:3])

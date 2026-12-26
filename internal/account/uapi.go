@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -17,29 +18,28 @@ import (
 )
 
 // Use WHM's stdin JSON interface to keep database and FTP credentials
-// and SSL keys out of the process list.
+// and SSL keys out of the process list. WHM refuses lists and objects as
+// values, see Several.
 func (a Account) UAPI(ctx context.Context, module, fn string, params map[string]string, out any) error {
-	input := make(map[string]any, len(params)+3)
-	for key, value := range params {
-		input[key] = value
-	}
-	return a.UAPIInput(ctx, module, fn, input, out)
-}
-
-// Some APIs accept several values for one parameter, e.g. DNS record adds.
-func (a Account) UAPIInput(ctx context.Context, module, fn string, params map[string]any, out any) error {
-	params["cpanel.user"] = a.Name
-	params["cpanel.module"] = module
-	params["cpanel.function"] = fn
+	input := make(map[string]string, len(params)+3)
+	maps.Copy(input, params)
+	input["cpanel.user"], input["cpanel.module"], input["cpanel.function"] = a.Name, module, fn
+	defer clear(input)
 	var reply struct {
-		Metadata struct{ Result int }
-		Data     struct{ UAPI answer }
+		Metadata struct {
+			Result int
+			Reason string
+		}
+		Data struct{ UAPI answer }
 	}
-	err := a.ask(ctx, params, &reply, "whmapi1", "--output=json", "--input=json", "uapi_cpanel")
+	err := a.ask(ctx, input, &reply, "whmapi1", "--output=json", "--input=json", "uapi_cpanel")
 	if errors.Is(err, refuse.Denied) || errors.Is(err, refuse.Invalid) {
 		return err
 	}
-	if err == nil && (reply.Metadata.Result != 1 || len(reply.Data.UAPI.Warnings) != 0 && (fn == "set_default_address" || fn == "list_default_address" || fn == "list_filters" || fn == "store_filter" || fn == "delete_filter" || fn == "get_filter")) {
+	if err == nil && reply.Metadata.Result != 1 {
+		err = fmt.Errorf("%w%s", rejected, reason(reply.Metadata.Reason))
+	}
+	if err == nil && len(reply.Data.UAPI.Warnings) != 0 && (fn == "set_default_address" || fn == "list_default_address" || fn == "list_filters" || fn == "store_filter" || fn == "delete_filter" || fn == "get_filter") {
 		err = rejected
 	}
 	if err == nil {
@@ -66,7 +66,11 @@ type answer struct {
 
 func (r answer) read(out any) error {
 	if r.Status != 1 || len(r.Errors) != 0 {
-		return fmt.Errorf("%w%s", rejected, r.reason())
+		var first string
+		if len(r.Errors) > 0 {
+			_ = json.Unmarshal(r.Errors[0], &first)
+		}
+		return fmt.Errorf("%w%s", rejected, reason(first))
 	}
 	if out != nil && (bytes.Equal(r.Data, []byte("null")) || json.Unmarshal(r.Data, out) != nil) {
 		return unreadable
@@ -74,13 +78,11 @@ func (r answer) read(out any) error {
 	return nil
 }
 
-// reason is the first error of cPanel for the service log, which only root can read.
-func (r answer) reason() string {
-	var text string
-	if len(r.Errors) == 0 || json.Unmarshal(r.Errors[0], &text) != nil {
+// reason shortens what cPanel says for the service log, which only root can read.
+func reason(text string) string {
+	if text = strings.Join(strings.Fields(text), " "); text == "" {
 		return ""
 	}
-	text = strings.Join(strings.Fields(text), " ")
 	return ": " + strings.ToValidUTF8(text[:min(len(text), 300)], "")
 }
 
@@ -110,7 +112,7 @@ func (a Account) Unread(what string, err error) {
 }
 
 // ask runs a program of cPanel for the account and reads its whole reply.
-func (a Account) ask(ctx context.Context, input map[string]any, reply any, program string, args ...string) error {
+func (a Account) ask(ctx context.Context, input map[string]string, reply any, program string, args ...string) error {
 	live, _, err := Identify(a.Name)
 	if err != nil || live != a.Identity {
 		return refuse.Denied
