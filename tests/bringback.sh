@@ -125,7 +125,9 @@ test "$(printf %s "$found"|field 'join(" ",map {$_->{Name}.($_->{Present}?"!":""
 folder(){ printf %s "$found"|field "(grep {\$_->{Name} eq \"$1\"} @{\$d->{Found}})[0]->{Folder}"; }
 look(){ printf '{"Action":"readFound","Destination":"storagebox","Path":"%s","Key":"%s"}' "$(folder "$1")" "${2:-}"; }
 point(){ ctl "$(look "$1" "${3:-}")"|field "\$d->{Found}[0]{Points}[$2]{ID}"; }
-back(){ printf '{"Action":"bringBack","Account":"%s","Destination":"storagebox","Path":"%s","ID":"%s","Key":"%s","Schedule":"04:00","Calendar":{"Zone":"Europe/Athens"}}' "$1" "$(folder "$1")" "$2" "${3:-}"; }
+# Four o'clock must not pass during the test, so use a place where it is about noon.
+zone=$(printf 'Etc/GMT%+d' $((10#$(date -u +%H)-12)))
+back(){ printf '{"Action":"bringBack","Account":"%s","Destination":"storagebox","Path":"%s","ID":"%s","Key":"%s","Schedule":"04:00","Calendar":{"Zone":"%s"}}' "$1" "$(folder "$1")" "$2" "${3:-}" "$zone"; }
 active(){ ctl "{\"Action\":\"status\",\"Account\":\"$1\"}"|field '$d->{Recovery}?0:1'; }
 wait_for(){ for i in $(seq 240);do if [[ $(active "$1") = 1 ]];then return;fi;sleep .25;done;ctl "{\"Action\":\"status\",\"Account\":\"$1\"}";exit 1; }
 if [[ $mode = return ]];then
@@ -171,7 +173,7 @@ test "$(grep -c alice /lab/calls)" = 1
 test "$(keys)" = $((first+1)) && test "$(sha256sum "$own")" = "$sum"
 test -z "$(find /etc/thebackup -name '.returning-*')"
 state=$(ctl '{"Action":"status","Account":"alice"}')
-printf %s "$state"|field '$d->{State}{Schedule} eq "05:15"&&$d->{State}{Calendar}{Zone} eq "Europe/Athens"&&$d->{State}{ExpiryHold}&&@{$d->{State}{Points}}==2&&!@{$d->{State}{Jobs}||[]}?1:0'|grep -qx 1
+printf %s "$state"|field '$d->{State}{Schedule} eq "05:15"&&$d->{State}{Calendar}{Zone} eq "'"$zone"'"&&$d->{State}{ExpiryHold}&&@{$d->{State}{Points}}==2&&!@{$d->{State}{Jobs}||[]}?1:0'|grep -qx 1
 ctl '{"Action":"backup","Account":"alice"}' >/dev/null;finish alice
 test "$(ctl '{"Action":"checkStorage","Account":"alice"}'|field '$d->{StorageCheck}{Points}')" = 3
 echo 'PASS: an older backup came back, survived a restart, kept its history and accepts new backups'

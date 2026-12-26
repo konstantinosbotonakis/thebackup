@@ -74,7 +74,9 @@ if [[ $1 = source ]];then
  activity=$(ctl root '{"Action":"previewActivityRetention","Activity":{"LogDays":30,"AlertDays":60,"QueueHours":12}}'|perl -MJSON::PP -0777 -ne 'my $a=decode_json($_)->{Activity};print encode_json({Action=>"saveActivityRetention",Activity=>$a->{Policy},Approval=>$a->{Approval}})')
  ctl root "$activity" >/dev/null
  ctl root '{"Action":"policy","Account":"alice","OnDemand":true,"Monitor":{"GapMinutes":2880},"Format":"tar.gz","DatabaseRecovery":true,"PostgresRecovery":true,"MySQLReplace":true,"PostgresReplace":true,"MySQLUsers":true,"PostgresUsers":true,"OriginalRestore":true,"MailRecovery":true,"MailboxRecovery":true,"MailboxRestrictions":true,"ForwardRecovery":true,"DomainForwardRecovery":true,"MailRules":{"Defaults":true,"Global":true,"Mailbox":true},"Retention":{"Last":2},"AlertEmail":"ops@example.invalid"}' >/dev/null
- ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Website","Monitor":{"RunMinutes":75,"WaitMinutes":15},"Scope":{"Format":"tar","Parts":["home"],"Exclude":["**/*.log"]},"Times":[{"At":"00:00","Calendar":{"Zone":"Europe/Athens"}}],"Retention":{"Last":2}}}' >/dev/null
+ # Midnight must not pass during the test, so use a place where it is about noon.
+ zone=$(printf 'Etc/GMT%+d' $((10#$(date -u +%H)-12)))
+ ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Website","Monitor":{"RunMinutes":75,"WaitMinutes":15},"Scope":{"Format":"tar","Parts":["home"],"Exclude":["**/*.log"]},"Times":[{"At":"00:00","Calendar":{"Zone":"'"$zone"'"}}],"Retention":{"Last":2}}}' >/dev/null
  for n in $(seq 160);do
   if [[ -e /tmp/captures && $(wc -l </tmp/captures) = 2 ]]; then break;fi
   sleep .25
@@ -122,7 +124,8 @@ if [[ $1 = source ]];then
  deny ctl alice '{"Action":"vaultStatus"}'
  deny ctl partner '{"Action":"vaultBackup"}'
  deny ctl root '{"Action":"vaultSchedule","Schedule":"25:02"}'
- ctl root '{"Action":"vaultSchedule","Schedule":"00:00"}' >/dev/null
+ # The vault always uses UTC. The hour that has begun comes again in a day.
+ ctl root "{\"Action\":\"vaultSchedule\",\"Schedule\":\"$(date -u +%H:00)\"}" >/dev/null
  for n in $(seq 200);do
   result=$(thebackup vault status)
   if [[ $result = *Completed* ]];then break;fi
