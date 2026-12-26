@@ -408,6 +408,10 @@ export function open(html, answer, { session = storage() } = {}) {
       for (const [, { run }] of waiting) run();
       await settle();
     },
+    async fire(name) {
+      listeners[name]?.({});
+      await settle();
+    },
     async back() {
       state.value = past.pop() ?? null;
       listeners.popstate?.({ state: state.value });

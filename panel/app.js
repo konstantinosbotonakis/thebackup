@@ -142,6 +142,9 @@ const tabs = {
   policy: t("settings"),
   vault: t("recovery_vault"),
 };
+// When the account was read, and the page that shows it.
+let asked = 0,
+  drawn;
 let sessionToken = "",
   sessionTimer;
 let accounts = [],
@@ -364,6 +367,7 @@ async function load(name = active?.Name ?? lastView().account, next = tab || las
   render();
 }
 function takeState(detail) {
+  asked = Date.now();
   state = detail?.State || { Recovery: detail?.Recovery };
   state.Protection = detail?.Protection;
   state.SettingsVersion = detail?.SettingsVersion;
@@ -399,6 +403,7 @@ function render() {
   redraw(drawPage);
 }
 function drawPage() {
+  drawn = undefined;
   if (offline) notice();
   offline = false;
   rememberView();
@@ -465,6 +470,7 @@ function drawPage() {
     plans: planList,
     policy: settings,
   })[tab]();
+  drawn = $("view").firstChild;
   if (
     (working() && tab !== "policy" && tab !== "plans") ||
     (tab === "accounts" && (accounts.some((a) => a.Active) || departed?.Accounts.some((d) => d.Removing)))
@@ -486,12 +492,14 @@ function renderLater() {
   clearTimeout(timer);
   timer = setTimeout(() => {
     if (occupied()) return renderLater();
-    refresh().catch((error) => {
-      report(error);
-      if (error.offline) renderLater();
-    });
+    askAgain();
   }, 4000);
 }
+const askAgain = () =>
+  refresh().catch((error) => {
+    report(error);
+    if (error.offline) renderLater();
+  });
 // While a job runs, only its account has news. The list of all accounts can be
 // long, so it follows at the end.
 async function refresh() {
@@ -2012,6 +2020,12 @@ window.addEventListener("pagehide", () => {
 });
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) load().catch(report);
+});
+// A page can stay open for days. Somebody who comes back must not read "today"
+// at the backup of yesterday. A longer task or a form in its place stays.
+window.addEventListener("visibilitychange", () => {
+  const old = Date.now() - asked > 300000 && ["history", "activity", "accounts"].includes(tab);
+  if (old && drawn?.isConnected && !document.hidden && !occupied()) askAgain();
 });
 window.addEventListener("beforeunload", (e) => unsaved() && e.preventDefault());
 window.addEventListener("popstate", (e) => goBack(e.state).catch(report));

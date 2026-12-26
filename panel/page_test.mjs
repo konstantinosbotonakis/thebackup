@@ -831,3 +831,34 @@ both("a download still starts when the clock of the computer is wrong", async (l
   await p.run(`(saveAsk({ account: "cedarstore", part: "files", job: "${id("1")}", goal: "fetch" }), render())`);
   assert.equal(p.requests.length > 0 && text(p, ".ask h2"), await say(p, "your_download_is_ready"));
 });
+
+test("somebody who comes back the next day does not read today at an old backup", async () => {
+  const Points = [point("a", 1)];
+  const p = await start("en", service([account("cedarstore")], { Points }));
+  await p.run('load("cedarstore", "history")');
+  const come = async () => {
+    p.document.hidden = true;
+    await p.fire("visibilitychange");
+    p.document.hidden = false;
+    p.requests.length = 0;
+    await p.fire("visibilitychange");
+    return p.requests.map((r) => r.Action);
+  };
+  assert.deepEqual(await come(), []);
+  await p.run("(() => { const now = Date.now; Date.now = () => now() + 86400000; })()");
+  assert.deepEqual(await come(), ["status", "list"]);
+  await p.run('load("cedarstore", "policy")');
+  await p.run("(() => { const now = Date.now; Date.now = () => now() + 86400000; })()");
+  assert.deepEqual(await come(), []);
+});
+
+test("coming back does not take somebody out of a longer task", async () => {
+  const p = await start("en", service([account("cedarstore", { HistoryCount: 1 })]));
+  await p.run('load("cedarstore", "accounts")');
+  await p.run("reassignHistories().catch(() => {})");
+  const work = p.document.querySelector(".reassign");
+  assert.ok(work);
+  await p.run("(() => { const now = Date.now; Date.now = () => now() + 86400000; })()");
+  await p.fire("visibilitychange");
+  assert.ok(work.isConnected);
+});
