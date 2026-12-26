@@ -79,3 +79,4 @@ dst 'test "$(wc -l </lab/calls)" = 5;sed -i "s/STARTDATE=444/STARTDATE=333/" /va
 src 'bash /tests/clone-lab.sh disabled'
 dst 'test "$(wc -l </lab/calls)" = 5;test "$(cat /home/bob/marker)" = neighbour'
 echo 'PASS: destination identity and receive permission changes blocked fresh transfers'
+src 'bash /tests/clone-lab.sh unpaired'

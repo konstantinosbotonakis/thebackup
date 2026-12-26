@@ -284,5 +284,22 @@ elif [[ $1 = cancelled ]];then
 elif [[ $1 = disabled ]];then
  runjob 0
  waitjob Failed
+elif [[ $1 = unpaired ]];then
+ # Tonight's run comes after somebody removed the pairing.
+ ctl root "$(ctl root '{"Action":"groupJobs"}'|perl -MJSON::PP -0777 -ne '
+ my $g=decode_json($_)->{Groups}[0];$g->{Plan}{Times}=[{At=>"23:59"}];
+ print encode_json({Action=>"saveGroup",Confirmation=>"standby",Group=>$g})')" >/dev/null
+ stop
+ thebackup clone-disable standby
+ touch -d "$(date -d "@$(($(date +%s)-86400))" +%Y-%m-%d) 23:00" /var/lib/thebackup/schedules-seen
+ start
+ for i in $(seq 200);do
+  run=$(ctl root '{"Action":"groupRuns"}'|perl -MJSON::PP -0777 -ne 'my $r=decode_json($_)->{GroupRuns}[0];print "$r->{Scheduled} $r->{Status} $r->{Counts}{Failed}"')
+  if [[ $run = '1 Failed 1' ]];then break;fi
+  sleep .1
+ done
+ test "$run" = '1 Failed 1' || { echo "last run: $run";exit 1; }
+ test "$(job State)" = Conflict
+ echo 'PASS: a scheduled clone without its pairing shows up in Run history'
 else exit 1;fi
 test "$(status|field State.Points)" = ""

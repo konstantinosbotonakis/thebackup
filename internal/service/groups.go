@@ -312,9 +312,11 @@ func (t *Tenant) queueGroup(g groups.GroupJob, member groups.Member, slot string
 
 // Reserve a scheduled slot before writing any account receipts. A crash
 // during admission aborts that invocation instead of repeating a hook.
+// Nobody waits for the answer of a scheduled run, so it also starts without its
+// pairing. Each account then names the reason, and Run history shows it.
 func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant, g groups.GroupJob, preview groups.Preview, start groupStart, now time.Time) (Result, error) {
 	slot := start.slot
-	if g.Clone != nil {
+	if g.Clone != nil && slot == "" {
 		if _, err := clone.Destination(g); err != nil {
 			return Result{}, err
 		}
