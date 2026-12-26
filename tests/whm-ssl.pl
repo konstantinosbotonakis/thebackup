@@ -65,8 +65,7 @@ save('/lab/live.crt',$input->{cert});
 save('/lab/live.chain',$input->{cert}.$input->{cabundle});
 save('/lab/live.key',$key);
 if (!-e '/tmp/no-reload'){
- system('/usr/sbin/nginx','-t','-q','-c','/lab/nginx.conf')==0 or die;
- system('/usr/sbin/nginx','-s','reload','-c','/lab/nginx.conf')==0 or die;
+ system('/lab/restart-web')==0 or die;
 }
 exit 1 if -e '/tmp/no-ack';
 reply({domain=>$d,user=>'alice',working_domains=>[$d,"www.$d"],warning_domains=>[]},1);

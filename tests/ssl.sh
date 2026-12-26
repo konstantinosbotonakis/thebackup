@@ -88,9 +88,20 @@ http {
  }
 }
 CONF
-nginx -c /lab/nginx.conf
+# In an emulated container the web server misses some reload signals, so every
+# change of its files stops and starts it.
+cat >/lab/restart-web <<'SCRIPT'
+#!/bin/bash
+set -eu
+nginx -t -q -c /lab/nginx.conf
+if test -s /lab/nginx.pid;then nginx -s stop -c /lab/nginx.conf;fi
+for _ in $(seq 100);do if test ! -s /lab/nginx.pid;then break;fi;sleep .05;done
+nginx -c /lab/nginx.conf >/dev/null 2>&1
+SCRIPT
+chmod 700 /lab/restart-web
+/lab/restart-web
 fingerprint(){ openssl x509 -in "$1.crt" -outform DER | sha256sum | cut -d' ' -f1; }
-# After a reload the old process of the web server still answers for a moment.
+# The web server needs a moment after a restart.
 served(){
  local digest trusted=(-verify_hostname "$1" -verify_return_error -CAfile ca.crt)
  if [[ $2 = homemade ]];then trusted=();fi
@@ -216,14 +227,14 @@ served example.test old
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 5 -keyout homemade.key -out homemade.crt -subj /CN=example.test -addext 'subjectAltName=DNS:example.test,DNS:www.example.test' 2>/dev/null
 openssl x509 -in homemade.crt -noout -text | grep -q CA:TRUE
 cp homemade.crt live.crt;cp homemade.crt live.chain;cp homemade.key live.key
-nginx -s reload -c /lab/nginx.conf
+/lab/restart-web
 served example.test homemade
 ctl root "$review" | OWN="$(fingerprint homemade)" perl -MJSON::PP -0777 -ne 'my $s=decode_json($_)->{SSL};die unless $s->{Current}{Fingerprint} eq $ENV{OWN} && !$s->{UndoPossible}'
 ctl root "$(selectcert root saved)" >/dev/null
 waitjob Completed
 served example.test saved
 cp old.crt live.crt;cp old.key live.key;cat old.crt intermediate.crt >live.chain
-nginx -s reload -c /lab/nginx.conf
+/lab/restart-web
 served example.test old
 echo 'PASS: homemade certificate replaced by the saved one, without promising an undo'
 touch /tmp/no-reload
