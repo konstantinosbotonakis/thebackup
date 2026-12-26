@@ -10,7 +10,8 @@ function pickAccounts(picture, place, found, again) {
     modal("box", title, ...items);
     $("body").prepend(picture.element);
   };
-  let nightly = true;
+  let nightly = true,
+    conditions = [];
 
   function choose() {
     picture.phase("");
@@ -70,7 +71,10 @@ function pickAccounts(picture, place, found, again) {
     Promise.all([reader(), reader()]).catch(report);
   }
 
-  function review() {
+  async function review() {
+    const { Items } = (await api("restoreConditions")).Conditions;
+    conditions = (Items || []).filter((item) => !item.Disabled);
+    const terms = conditionChecks(conditions, t("bring_accounts_back"), start);
     const box = el("input", "");
     box.type = "checkbox";
     box.checked = nightly;
@@ -98,7 +102,8 @@ function pickAccounts(picture, place, found, again) {
           el("small", "", t("nightly_backup_note")),
         ),
       ),
-      div("actions", btn(t("back"), choose), btn(t("bring_accounts_back"), start, "primary")),
+      ...(conditions.length ? [el("h3", "", t("restore_conditions")), terms.list] : []),
+      div("actions", ...(conditions.length ? [terms.count] : []), btn(t("back"), choose), terms.button),
     );
   }
 
@@ -151,8 +156,8 @@ function pickAccounts(picture, place, found, again) {
     for (const r of list) {
       r.step = "sending";
       if (open()) draw();
-      try {
-        await api(
+      const send = (Acceptance) =>
+        api(
           "bringBack",
           {
             Destination: place,
@@ -160,9 +165,17 @@ function pickAccounts(picture, place, found, again) {
             ID: r.point,
             Key: r.key,
             ...(nightly ? { Schedule: "04:00", Calendar: { Zone: browserZone() } } : {}),
+            Acceptance,
           },
           r.Name,
         );
+      try {
+        await send().catch((error) => {
+          // The service asks again for every account. The answer was given
+          // before the start, as long as the conditions are still the same.
+          if (JSON.stringify(error.review?.Items) !== JSON.stringify(conditions)) throw error;
+          return send(accepted(error.review));
+        });
         r.step = "queued";
       } catch (error) {
         if (error.locked || error.privacy) throw error;

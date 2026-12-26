@@ -2398,6 +2398,12 @@ progress.at-limit {
 .condition-list > * + * {
   border-top: 1px solid var(--line);
 }
+h3:has(+ .condition-list) {
+  margin-top: 24px;
+}
+h3 + .condition-list {
+  margin-top: 10px;
+}
 .condition-row,
 .condition-check {
   padding: 16px 3px;

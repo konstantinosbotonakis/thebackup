@@ -199,9 +199,17 @@ rm "/etc/thebackup/$broken.key"
 crash saved "$(back carol "$(point carol 0 "$key")" "$key")"
 stop;rm /etc/thebackup/carol.json;start
 echo 'PASS: a foreign key is never touched'
+# Every request first shows the restore conditions, and goes on once they are accepted.
+ctl "{\"Action\":\"saveCondition\",\"Approval\":\"$(ctl '{"Action":"restoreConditions"}'|field '$d->{Conditions}{Revision}')\",\"Condition\":{\"Text\":\"Tell the customer first\"}}" >/dev/null
+agreed(){
+ local answer
+ if ctl "$1" >/dev/null 2>&1;then echo 'no conditions shown';exit 1;fi
+ answer=$(field 'JSON::PP->new->encode({Ticket=>$d->{Ticket},Accepted=>[map {$_->{ID}} @{$d->{Items}}]})' </tmp/reply)
+ ctl "${1%\}},\"Acceptance\":$answer}" >/dev/null
+}
 # Two at once: the encrypted one with its key, and one that cPanel rejects.
-ctl "$(back broken "$own")" >/dev/null
-ctl "$(back carol "$(point carol 0 "$key")" "$key")" >/dev/null
+agreed "$(back broken "$own")"
+agreed "$(back carol "$(point carol 0 "$key")" "$key")"
 wait_for carol
 test "$(cat /home/carol/index.html)" = 'site of carol'
 ctl '{"Action":"storage"}'|field '(grep {$_->{Account} eq "carol"} @{$d->{Storage}{Repositories}})[0]->{Open}?1:0'|grep -qx 0

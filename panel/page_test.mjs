@@ -421,3 +421,48 @@ both("the vault names the account it cannot save", async (lang) => {
   assert.match(text(p), /brokenshop/);
   if (lang === "el") assert.ok(!text(p).includes("The vault cannot"));
 });
+
+both("bringing accounts back asks for the restore conditions once", async (lang) => {
+  const Items = [
+    { ID: "one", Text: "Tell the customer first." },
+    { ID: "two", Text: "Check the DNS." },
+  ];
+  const sent = [];
+  let asked = Items;
+  const names = ["cedarstore", "labshop"];
+  const p = await start(
+    lang,
+    service(undefined, {}, {
+      restoreConditions: () => ({ Conditions: { Items: [...Items, { ID: "off", Text: "Old", Disabled: true }] } }),
+      readFound: () => ({ Found: [{ Points: [point("a", 5)] }] }),
+      bringBack: (r) => {
+        sent.push(r);
+        if (r.Acceptance) return {};
+        return Response.json({ Ticket: "for " + r.Account, Expires: hours(-1), Items: asked }, { status: 428 });
+      },
+    }),
+  );
+  const open = async () => {
+    const found = JSON.stringify(names.map((Name) => ({ Name, Folder: "thebackup-" + Name })));
+    await p.run(`pickAccounts({ element: div(""), phase() {} }, "box", ${found}, () => {})`);
+    await press(p, "continue", p.document.querySelector("#body"));
+  };
+  await open();
+  const body = p.document.querySelector("#body");
+  assert.match(text(p, "#body"), /Tell the customer first/);
+  assert.ok(!text(p, "#body").includes("Old"));
+  assert.equal(p.button(await say(p, "bring_accounts_back"), body).disabled, true);
+  for (const box of body.querySelectorAll(".condition-check input")) await box.click();
+  await press(p, "bring_accounts_back", body);
+  const answered = sent.filter((r) => r.Acceptance);
+  assert.deepEqual(answered.map((r) => r.Acceptance), names.map((name) => ({ Ticket: "for " + name, Accepted: ["one", "two"] })));
+
+  // Another administrator changes them after the answer. Nothing is accepted unseen.
+  sent.length = 0;
+  asked = [{ ID: "three", Text: "New" }];
+  await open();
+  for (const box of body.querySelectorAll(".condition-check input")) await box.click();
+  await press(p, "bring_accounts_back", body);
+  assert.ok(sent.length === 2 && !sent.some((r) => r.Acceptance));
+  assert.ok(text(p, "#body").includes(await say(p, "review_all_restore_conditions_before_continuing")));
+});

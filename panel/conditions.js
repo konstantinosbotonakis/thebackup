@@ -176,29 +176,19 @@ async function manageConditions() {
   show();
 }
 
-function confirmConditions(account, action, data, review) {
+// Every condition has its own box. The button works once all are ticked.
+function conditionChecks(items, title, accept) {
   const checks = [];
   const list = div("condition-list conditions-private");
   const count = el("span", "muted");
   count.setAttribute("role", "status");
-  const submitReview = btn(
-    action.startsWith("undo") ? t("accept_and_undo") : t("accept_and_restore"),
-    async () => {
-      if (active?.Name !== account || !checks.every((input) => input.checked)) return;
-      return submit(action, {
-        ...data,
-        Acceptance: { Ticket: review.Ticket, Accepted: review.Items.map((item) => item.ID) },
-      });
-    },
-    "primary",
-    "check",
-  );
+  const button = btn(title, () => checks.every((input) => input.checked) && accept(), "primary", "check");
   function update() {
     const n = checks.filter((input) => input.checked).length;
     count.textContent = t("of_accepted", { n, count: checks.length });
-    submitReview.disabled = !checks.length || n !== checks.length;
+    button.disabled = n !== checks.length;
   }
-  for (const item of review.Items) {
+  for (const item of items) {
     const check = el("input", "");
     check.type = "checkbox";
     check.onchange = update;
@@ -206,6 +196,16 @@ function confirmConditions(account, action, data, review) {
     list.append(el("label", "condition-check", check, el("span", "condition-text", item.Text)));
   }
   update();
+  return { list, count, button };
+}
+const accepted = (review) => ({ Ticket: review.Ticket, Accepted: review.Items.map((item) => item.ID) });
+
+function confirmConditions(account, action, data, review) {
+  const { list, count, button } = conditionChecks(
+    review.Items,
+    action.startsWith("undo") ? t("accept_and_undo") : t("accept_and_restore"),
+    () => active?.Name === account && submit(action, { ...data, Acceptance: accepted(review) }),
+  );
   const target = [data.Path, data.Target].filter(Boolean).join(" → ");
   modal(
     "policy",
@@ -218,7 +218,7 @@ function confirmConditions(account, action, data, review) {
       "actions condition-actions",
       count,
       btn(t("cancel"), () => $("dialog").close()),
-      submitReview,
+      button,
     ),
   );
 }

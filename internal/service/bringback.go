@@ -240,7 +240,7 @@ func (s *Service) returnAccount(ctx context.Context, c *call, in foundReturn) (R
 		return Result{}, err
 	}
 	defer done()
-	return Result{}, foundIn(ctx, book, in.Destination, "key", func(ctx context.Context, base string) error { return s.bringBack(ctx, base, c.account, in) })
+	return Result{}, foundIn(ctx, book, in.Destination, "key", func(ctx context.Context, base string) error { return s.bringBack(ctx, base, c, in) })
 }
 
 func readFound(ctx context.Context, base string, q foundFolder) (*foundAccount, error) {
@@ -289,14 +289,14 @@ func foundIdentity(ctx context.Context, r storage.Repository, point, name string
 	return a, nil
 }
 
-func (s *Service) bringBack(ctx context.Context, base, wanted string, q foundReturn) error {
+func (s *Service) bringBack(ctx context.Context, base string, c *call, q foundReturn) error {
 	name, ok := foundName(q.Path)
-	if !ok || name != wanted || !system.Digest.MatchString(q.ID) {
+	if !ok || name != c.account || !system.Digest.MatchString(q.ID) {
 		return refuse.Invalid
 	}
 	repo := base + "/" + q.Path
 	if t := s.failedReturn(name, repo); t != nil {
-		return s.createReturned(ctx, t, q.ID)
+		return s.createReturned(ctx, c, t, q.ID)
 	}
 	if s.registry()[name] != nil {
 		return account.Present
@@ -365,10 +365,10 @@ func (s *Service) bringBack(ctx context.Context, base, wanted string, q foundRet
 	if err = s.reloadTenant(name); err != nil {
 		return err
 	}
-	return s.createReturned(ctx, s.registry()[name], pt.ID)
+	return s.createReturned(ctx, c, s.registry()[name], pt.ID)
 }
 
-func (s *Service) createReturned(ctx context.Context, t *Tenant, id string) error {
+func (s *Service) createReturned(ctx context.Context, c *call, t *Tenant, id string) error {
 	points, err := t.repo.Snapshots(ctx)
 	if err != nil {
 		return err
@@ -382,8 +382,10 @@ func (s *Service) createReturned(ctx context.Context, t *Tenant, id string) erro
 		previous = jobs[0].ID
 	}
 	create := accountCreation{ID: id, Confirmation: t.repo.Name, Approval: sourceApproval(t.repo, pt, previous)}
+	creation := t.systemCall("restoreMissing", time.Time{})
+	creation.common.Acceptance = c.common.Acceptance
 	for {
-		err = s.createMissing(ctx, t.systemCall("restoreMissing", time.Time{}), create, true)
+		err = s.createMissing(ctx, creation, create, true)
 		if !errors.Is(err, refuse.Busy) || !system.Pause(ctx) {
 			break
 		}
