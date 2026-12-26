@@ -91,7 +91,7 @@ func filterMdbox(ctx context.Context, r storage.Repository, tmp, dir string) err
 		}
 		result := make(map[string]bool, len(rows))
 		for _, row := range rows {
-			if !system.ValidPath(row.Mailbox) || result[row.Mailbox] {
+			if !SafeFolder(row.Mailbox) || result[row.Mailbox] {
 				return nil, refuse.Invalid
 			}
 			result[row.Mailbox] = true

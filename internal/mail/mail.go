@@ -223,8 +223,9 @@ func StageMail(ctx context.Context, r storage.Repository, src io.Reader, p, dir,
 		if name == prefix && h.Typeflag == tar.TypeDir {
 			return nil
 		}
+		// A folder can have a backslash in its name, or an old encoding.
 		relative, ok := strings.CutPrefix(name, prefix+"/")
-		if !ok || !system.ValidPath(relative) {
+		if !ok || !system.SafeName(relative) {
 			return refuse.Invalid
 		}
 		if elsewhere(relative, folder) {

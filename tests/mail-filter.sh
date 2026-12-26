@@ -9,7 +9,7 @@ for address in "$shop" "$target";do
   doveadm mailbox create -u "$address" -s "INBOX.$name"
   save "$address" "INBOX.$name" "exclude-content-$name"
  done
- for name in Spamhaus Archive Archive.Trash;do
+ for name in Spamhaus Archive Archive.Trash 'Sales\2020';do
   doveadm mailbox create -u "$address" -s "INBOX.$name"
   save "$address" "INBOX.$name" "keep-content-$name"
  done
@@ -80,8 +80,8 @@ for user in shop receipts; do
  ctl alice "$(printf '{"Account":"alice","Action":"prepareMail","ID":"%s","Path":"homedir/mail/example.test/%s"}' "$point" "$user")" >/dev/null
  waitjob Completed
  preview=$(value ID)
- count=7
- if [[ "$user" == receipts ]];then count=4;fi
+ count=8
+ if [[ "$user" == receipts ]];then count=5;fi
  test "$(value Messages)" = "$count"
  ctl alice "$(printf '{"Account":"alice","Action":"restoreMail","ID":"%s","Target":"%s"}' "$preview" "$target")" >/dev/null
  waitjob Completed
