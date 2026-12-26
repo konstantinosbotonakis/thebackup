@@ -389,3 +389,50 @@ func TestSharedJobUnderLoad(t *testing.T) {
 		t.Fatal("saved run differs", r.Phase)
 	}
 }
+
+// A backup is saved before the second copy and the cleanup. Whoever stops the
+// job there still has to see it in the list, and nothing that is gone.
+func TestStoppedAfterPublication(t *testing.T) {
+	for stage, want := range map[string]int{"replicate": 3, "retention": 2} {
+		s := queueLab(t, 1, `case $1 in
+snapshots) cat ../points;;
+cat) : >../reached; exec sleep 60;;
+forget) mv ../left ../points; : >../reached; exec sleep 60;;
+esac
+`)
+		tenant := s.tenants["user0"]
+		if stage == "replicate" {
+			tenant.repo.Copies = []account.Replica{{Label: "second", KeyID: system.Token()}}
+		}
+		dir, id, now := filepath.Dir(tenant.repo.Work), system.Token(), time.Now()
+		var points []any
+		for i, run := range []string{id, system.Token(), system.Token()} {
+			points = append(points, map[string]any{"id": system.Token(), "tree": system.Token(), "hostname": tenant.repo.ID, "time": now.Add(-time.Duration(i+1) * time.Hour), "tags": []string{"ready", "directory", "tb-run:" + run}})
+		}
+		for file, list := range map[string][]any{"points": points, "left": points[:2]} {
+			data, err := json.Marshal(list)
+			testkit.Must(t, err)
+			testkit.Must(t, os.WriteFile(filepath.Join(dir, file), data, 0600))
+		}
+		// The second attempt finds the backup of the first one and goes on from there.
+		testkit.Must(t, tenant.save(job.State{Retention: plan.Retention{Last: 2}, Jobs: []job.Job{{ID: id, Action: "backup", State: "Retrying", Stage: "replicate", Attempt: 1, RetryLimit: 1, DelaySeconds: 5, Created: now}}}))
+		ctx, end := context.WithCancel(t.Context())
+		wait := s.runQueue(ctx)
+		until := func(what string, done func() bool) {
+			t.Helper()
+			for deadline := time.Now().Add(20 * time.Second); !done(); time.Sleep(2 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal(stage, what, tenant.view().Jobs[0])
+				}
+			}
+		}
+		until("not reached", func() bool { _, err := os.Stat(filepath.Join(dir, "reached")); return err == nil })
+		testkit.Must(t, tenant.request(Request{Action: "cancel", ID: id}, 0, "Administrator", time.Now()))
+		until("still running", func() bool { return !active(tenant.view()) })
+		end()
+		wait()
+		if state := tenant.view(); state.Jobs[0].State != "Cancelled" || state.Jobs[0].Stage != stage || len(state.Points) != want || state.Points[0].RunID != id {
+			t.Errorf("%s: %s with %d backups in the list", stage, state.Jobs[0].State, len(state.Points))
+		}
+	}
+}

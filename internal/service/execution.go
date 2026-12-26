@@ -75,8 +75,27 @@ func (t *Tenant) claim(parent context.Context, id string, now time.Time) (func()
 		defer cancel()
 		points, err := []storage.Point(nil), errors.New("internal fault")
 		survive("job "+j.ID, func() { points, err = t.execute(ctx, &j) })
+		if points == nil && err != nil {
+			points = t.saved(parent, j)
+		}
 		t.finish(parent, ctx, j, points, err)
 	}, nil
+}
+
+// saved reads the list of backups again for a job that saved one and then
+// failed, was cancelled or ran out of time. Without it the new backup would stay
+// out of the list, and expired ones in it, until the next backup.
+func (t *Tenant) saved(parent context.Context, j job.Job) []storage.Point {
+	if !j.Capture() || j.Stage != "replicate" && j.Stage != "retention" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(parent, time.Minute)
+	defer cancel()
+	points, err := t.storageRepo().Snapshots(ctx)
+	if err != nil {
+		log.Printf("%s: cannot read the backups after job %s: %v", t.repo.Name, j.ID, err)
+	}
+	return points
 }
 
 // Only fixed descriptions reach the panel. Command output can contain
