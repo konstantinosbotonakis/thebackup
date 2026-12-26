@@ -1149,7 +1149,8 @@ function annotate(p) {
         t("save"),
         async () => {
           if (!duration.hidden && !days.reportValidity()) return;
-          const Annotation = { Note: note.value, Pinned: pin.checked };
+          const seq = browseID,
+            Annotation = { Note: note.value, Pinned: pin.checked };
           if (pin.checked && period.value === "keep") Annotation.Until = mark.Until;
           await api("annotate", {
             ID: p.ID,
@@ -1157,7 +1158,7 @@ function annotate(p) {
             PreviousMark: mark,
             PinDays: duration.hidden ? 0 : days.valueAsNumber,
           });
-          $("dialog").close();
+          closeWindow(seq);
           await load();
           notice(t("recovery_point_updated"));
         },
@@ -1443,6 +1444,8 @@ function settings() {
 const windowTones = { bin: "fail", problem: "fail", check: "good" };
 // The account that the open window is about.
 let windowAccount;
+// A slow answer closes only the window that asked for it.
+const closeWindow = (seq) => seq === browseID && $("dialog").close();
 function modal(symbol, title, ...items) {
   windowAccount = active?.Name;
   const h = el("h2", "", title);
@@ -1575,7 +1578,7 @@ async function submit(action, data) {
     return;
   }
   if (active?.Name !== account) return;
-  $("dialog").close();
+  closeWindow(seq);
   notice();
   if (isCustomer()) return follow(reply, action);
   await load(active.Name, action === "restoreMissing" ? "history" : "activity");

@@ -42,12 +42,13 @@ const chooseButton = (tone = "", symbol = "") =>
 
 // name: tick this account from the start.
 async function chooseAccounts(name) {
+  const seq = ++browseID;
   modal("accounts", t("choose_accounts"), el("p", "", t("checking_cpanel_accounts")));
   const [{ Choices, GroupProfiles }, { Storage }] = await Promise.all([
     api("accountChoices"),
     api("storage"),
   ]);
-  if (!$("dialog").open) return;
+  if (seq !== browseID || !$("dialog").open) return;
   const rows = Choices.Accounts.map((a) => ({ ...a, on: !!a.On || (a.Name === name && !a.Issue) }));
   const targets = Storage.Profiles.filter((p) => p.Available && GroupProfiles[p.Name]);
   if (!rows.length || !targets.length)

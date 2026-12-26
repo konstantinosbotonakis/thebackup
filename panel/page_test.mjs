@@ -770,3 +770,35 @@ test("the keyboard stays on a finished job when the queue changes", async () => 
   await p.wait();
   assert.ok(p.document.activeElement === line());
 });
+
+test("a window that opens late does not replace the next one", async () => {
+  let go;
+  const p = await start(
+    "en",
+    service(undefined, {}, {
+      accountChoices: () => new Promise((next) => (go = () => next({ GroupProfiles: {}, Choices: { Accounts: [] } }))),
+    }),
+  );
+  await p.run('load("cedarstore", "history")');
+  p.run("chooseAccounts().catch(report)");
+  await p.settle();
+  p.document.querySelector("#dialog").close();
+  await p.run("annotate(state.Points[0])");
+  go();
+  await p.settle();
+  assert.equal(text(p, "#modalTitle"), await say(p, "recovery_point_details"));
+});
+
+test("a late answer closes only the window that asked", async () => {
+  let go;
+  const p = await start("en", service(undefined, {}, { backup: () => new Promise((next) => (go = () => next({ State: { Jobs: [] } }))) }));
+  await p.run('load("cedarstore", "history")');
+  await p.run('confirmTask("backup")');
+  await press(p, "start_backup");
+  p.document.querySelector("#dialog").close();
+  await p.run("annotate(state.Points[0])");
+  go();
+  await p.settle();
+  assert.equal(p.document.querySelector("#dialog").open, true);
+  assert.equal(text(p, "#modalTitle"), await say(p, "recovery_point_details"));
+});

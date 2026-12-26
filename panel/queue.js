@@ -148,8 +148,9 @@ function workerSettings(limits) {
 }
 
 async function queueChange(action, data, name) {
+  const seq = browseID;
   await api(action, data, name);
-  $("dialog").close();
+  closeWindow(seq);
   if (tab !== "queue") return;
   notice(t("queue_updated"));
   await queueView();
