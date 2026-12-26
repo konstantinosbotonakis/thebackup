@@ -64,9 +64,10 @@ func monitorJobs(tenants map[string]*Tenant, groups []groups.GroupJob, now time.
 			target.Binding, target.Since = m.Binding, m.Since
 			if t := tenants[m.Account]; t != nil && t.repo.ID == m.Binding {
 				shared[m.Account] = append(shared[m.Account], target)
-			} else {
+			} else if t != nil || m.Binding == "" || configured(m.Account) {
 				// An enrolment failure or changed identity cannot borrow a new
-				// account's backup history.
+				// account's backup history. An account that was removed together
+				// with its backups is nothing to warn about.
 				v.Check(target, m.Account, time.Time{}, job.Job{})
 			}
 		}

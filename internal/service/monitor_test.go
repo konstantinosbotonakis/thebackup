@@ -168,6 +168,19 @@ func TestMonitorAfterEditOfSharedJob(t *testing.T) {
 	}
 }
 
+// Somebody deleted an account in cPanel and then its backups. The next run of
+// the shared job forgets it, and until then nobody has to hear about it.
+func TestMonitorAfterRemovalOfAccount(t *testing.T) {
+	now := time.Now().UTC()
+	since := now.AddDate(0, -1, 0)
+	g := groups.GroupJob{Plan: plan.BackupPlan{ID: system.Token(), Name: "Fleet", Monitor: plan.BackupMonitor{GapMinutes: 60}}}
+	g.Report = &groups.GroupReport{Members: []groups.MonitoredMember{{Account: "alice", Binding: system.Token(), Since: since}, {Account: "bob", Since: since}}}
+	v := monitorJobs(map[string]*Tenant{}, []groups.GroupJob{g}, now)
+	if v.Critical != 1 || len(v.Rows) != 1 || v.Rows[0].Account != "bob" {
+		t.Fatal("only bob could not be added and has no backup", v.Rows)
+	}
+}
+
 func TestMonitorDelivery(t *testing.T) {
 	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	cfg := monitor.Delivery{Revision: system.Token(), Changed: now.Add(-time.Hour), Email: "operator@example.invalid", Frequency: "immediate"}
