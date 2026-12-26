@@ -33,7 +33,7 @@ Where backups are saved, second copies, limits and locked S3 storage.
 
 Only WHM administrators can measure remote usage or set limits. Opening **Storage** reads local configuration and disk usage. Remote checks run on request or before a write with an active limit.
 
-| Location | What WHM measures | Limit in **Edit destination** |
+| Location | What WHM measures | What **Limits** can set |
 | --- | --- | --- |
 | Local | Free space on the volume holding the destination | Percentage used |
 | SFTP | **Check capacity** asks the server for space available to the SFTP user. A new folder can show the parent volume until its first backup. | Percentage used |
@@ -45,7 +45,7 @@ For S3, a budget of `10240` means 10 GiB for **each** repository under that dest
 
 Change settings between jobs. The lowest nonzero parent or child limit applies. Zero removes the limit at that level. Connection limits apply per restic operation. WHM’s queue settings control how many jobs can run together.
 
-TheBackup checks usage before creating repositories, capturing backups and copying data. At or above the limit, new writes stop. Existing points remain available for recovery if the destination allows reads. A transfer already underway can cross a threshold, and the provider may report delayed usage. Leave enough headroom for the largest transfer. If a secondary copy reaches its limit, check **Activity** for the primary backup result. Resolve the space issue, then run **Storage → Sync copies**.
+TheBackup checks usage before creating repositories, capturing backups and copying data. At or above the limit, new writes stop. Existing points remain available for recovery if the destination allows reads. A transfer already underway can cross a threshold, and the provider may report delayed usage. Leave enough headroom for the largest transfer. If a secondary copy reaches its limit, check **Activity** for the primary backup result. Resolve the space issue, then run **Storage → Update the copies**.
 
 Access modes alone cannot give a backup provider-enforced protection. Keep repository maintenance separate from unlocked reads. If an endpoint changes on the server, review its settings and existing repositories before resuming enrolment. Existing accounts keep their stored repository addresses. The configuration vault uses its own destination and schedule.
 
@@ -54,7 +54,7 @@ Access modes alone cannot give a backup provider-enforced protection. Keep repos
 **A Compliance lock is irreversible until it expires.** A version can continue to incur storage charges even after a newer upload or a delete marker hides it. Keep the encrypted recovery vault and its key separately. Losing the repository key makes protected data unusable.
 
 1. Prepare a dedicated S3 prefix with versioning enabled, a default **Compliance** retention rule and no active lifecycle rules. Check this at the provider. TheBackup leaves bucket settings unchanged. Governance mode cannot meet this requirement.
-2. In **Storage**, edit the destination. Set **Object Lock minimum (days)** and confirm the cost warning. Save the settings and refresh the recovery vault. Zero leaves the choice to the parent. The longer parent or child period applies. A saved period can only increase.
+2. In **Storage**, choose **Limits** for the destination. Set **Object Lock minimum (days)** and confirm the cost warning. Save the settings and refresh the recovery vault. Zero leaves the choice to the parent. The longer parent or child period applies. A saved period can only increase.
 3. Enrol a new repository there or add a secondary. Use a fresh prefix with no unversioned data. Existing repositories need a recorded identity and versioned, Compliance-protected files. Setting a policy alone does not establish that a previous backup has protection.
 4. Run a backup. Under **Storage → Protected sets**, select the new set and choose **Verify set**. Check the minimum protection date and perform a test recovery. A partial job or an unverified index needs investigation.
 5. For a job that must have a protected destination, set **Require S3 Object Lock (days)** in **Backup jobs** or the default account’s **Settings**. The worker checks for an active, compliant destination before reading the account. In a shared job, each account must qualify independently. A zero job setting still honours destination protection.

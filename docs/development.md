@@ -152,7 +152,7 @@ For S3-compatible storage, configure an HTTPS repository prefix and set the appr
 
 For an administrator-only directory, use `./thebackup enrol-directory reports /srv/reports sftp:backup-lab:/backups/reports`. Use a trusted tree with a root-owned path. The source must be separate from the repository. The capture stays on one filesystem. Administrators can browse and download the content or run `./thebackup recover reports "$POINT"` to recover it privately.
 
-For command-line setup of a secondary, run `./thebackup add-copy labuser mirror sftp:second-lab:/backups/labuser`. Update the recovery vault and restart the service. In Settings, choose **Sync copies**. Each new backup copies available recovery points before expiry runs. If a copy fails, the primary keeps its history. Each secondary uses its own key. Primary expiry never removes secondary data, so monitor storage separately.
+For command-line setup of a secondary, run `./thebackup add-copy labuser mirror sftp:second-lab:/backups/labuser`. Update the recovery vault and restart the service. In **Settings → Check and repair**, choose **Update the copies**. Each new backup copies available recovery points before expiry runs. If a copy fails, the primary keeps its history. Each secondary uses its own key. Primary expiry never removes secondary data, so monitor storage separately.
 
 An absolute local directory works for testing. Enrolment creates a new key and initialises a repository. It does not import an existing backup set. Add `--reseller` only if you intend to give the current reseller access. Restarting interrupts active work, so enrol accounts before scheduling jobs.
 

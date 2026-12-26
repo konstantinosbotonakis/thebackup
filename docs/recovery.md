@@ -6,7 +6,7 @@ Record each repository location, the SSH access needed to reach it, and the reco
 
 TheBackup checks the cPanel creation time, Unix user and group IDs and home directory. A newly created account can have the same username and Unix ID as a former customer. It starts without access to the former customer’s backup history.
 
-In WHM **Accounts**, filter by **Reused usernames**, **Missing accounts** or **Multiple histories**. Choose **Review** or **Histories**. When you are already viewing an account, choose **Account histories**. Only server administrators can inspect, download or select previous histories.
+In WHM **Accounts**, filter by **Reused usernames**, **Missing accounts** or **Multiple histories**. Choose **Review** for a reused username, or **Histories**. For a missing account, **Histories** is under **More**. When you are already viewing an account, choose **Account histories**. Only server administrators can inspect, download or select previous histories.
 
 **Check the customer before assigning any history.** Compare the saved domain, creation date, user ID and repository identifier. Where a history has already been reassigned, WHM also shows its original account. The same username alone cannot establish that the current customer owns the data.
 
@@ -33,7 +33,7 @@ Previous histories retain their keys, destination settings and named copies. Whe
 3. Review the primary and every secondary. Expand **Backups due for removal** to check dates, IDs and paired archives. The same backup can have a different snapshot ID on each copy. Each location reports its own count. Deduplication means the file sizes do not predict the space reclaimed.
 4. Confirm the former customer and destinations, type the displayed phrase and select **Schedule permanent expiry**. The service can remove the last recovery point. It also prunes unreferenced data in each affected repository. Removed snapshots cannot be restored through TheBackup.
 
-In **Activity → Whole server → Recent jobs → Orphan retention**, review schedules or pause a future run. Pausing the server queue also stops new cleanup runs. An operation that has started can finish. Enabling a paused rule requires a fresh preview and confirmation.
+In **Activity → Whole server → More → Orphan retention**, review schedules or pause a future run. Pausing the server queue also stops new cleanup runs. An operation that has started can finish. Enabling a paused rule requires a fresh preview and confirmation.
 
 The service checks the saved identity, current cPanel records, recovery holds, repository IDs and complete snapshot lists. It rejects mixed repositories, incomplete archives and disabled, read-only or Object Lock destinations. An absent account must also have no remaining home directory or suspension record. Timed and permanent protections apply to matching copies. The service checks each repository with `restic check --read-data` before removing anything. On a large remote repository this can involve substantial transfer and take hours.
 
@@ -58,10 +58,10 @@ The Linux test uses encrypted repositories for two synthetic customers. It check
 
 Use a package that you trust. A cPanel transfer can change websites, mail routing, DNS, databases and logins. cPanel calls [restricted restore](https://docs.cpanel.net/whm/scripts/the-restorepkg-script/) experimental and warns that it cannot guarantee archive safety. It can skip components, including addon and parked domains.
 
-1. Open **Accounts**, filter by **Missing accounts** and choose **Review**. Check that nobody renamed or moved the account. Avoid creating or transferring another account with this name during recovery.
+1. Open **Accounts**, filter by **Missing accounts** and choose **More → Bring account back**, or **Review** when the account is already on hold. Check that nobody renamed or moved the account. Avoid creating or transferring another account with this name during recovery.
 2. Select **Start recovery**, type the username and choose **Place on hold**. This suspends scheduled work, customer access to TheBackup and automatic expiry. It removes the former reseller grant. Finish or cancel pending work first. Accounts imported from the vault already start on hold.
 3. Choose primary storage or a named secondary, then **Find full backups**. TheBackup checks the repository identity and excludes partial points and incomplete archive pairs. Select a point by date and identifier. If the primary is lost, you can create the account from a secondary, but activation requires a working primary.
-4. Choose **Review recovery**, check the source, type the username and select **Queue account recovery**. Accept any provider restore conditions. In **Queue**, you can pause a waiting request or cancel before cPanel takes over. TheBackup runs one account creation at a time.
+4. Choose **Review recovery**, check the source, type the username and select **Queue account recovery**. Accept any provider restore conditions. In **Activity → Whole server**, you can pause a waiting request or cancel before cPanel takes over. TheBackup runs one account creation at a time.
 5. Check the cPanel transfer report for errors and skipped items. **Review required** means the account exists after the command returned. Verify the home files, mail, databases, DNS and access separately. The hold controls TheBackup. It cannot stop cPanel from bringing hosted services online.
 6. In **Recovery review**, check the current WHM owner, domain, user ID and home directory. Verify the access listed for the customer and reseller. Confirm the review and type the account name to activate. Automatic expiry stays suspended. Review protection and retention before enabling it.
 

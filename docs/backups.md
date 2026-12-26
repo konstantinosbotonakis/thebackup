@@ -2,7 +2,7 @@
 
 Choose accounts, plan jobs and keep the right history.
 
-In WHM, choose which accounts have backups. Then open an account, take a backup, set an hourly, daily, weekday or monthly schedule in your time zone and choose how many recovery points to keep. Open **Details** to protect a recovery point from automatic expiry, add a private note or browse its account package. Select several accounts to queue backups or integrity checks. A server administrator can also download individual package files, including database dumps, for inspection.
+In WHM, choose which accounts have backups. Then open an account, take a backup, set an hourly, daily, weekday or monthly schedule in your time zone and choose how many recovery points to keep. Open a day to protect a recovery point from automatic expiry, add a private note or browse its files. Select several accounts to queue backups or integrity checks. A server administrator can also download individual package files, including database dumps, for inspection.
 
 ## Find your way around
 
@@ -10,8 +10,8 @@ In WHM, choose which accounts have backups. Then open an account, take a backup,
 | --- | --- |
 | **Backups** | Whether the account is safe, where its copies are and the days you can go back to. Open a day to restore, browse or download it. |
 | **Activity** | What happened with this account. WHM administrators also see the **Whole server**. |
-| **Storage** | Save locations and, for WHM administrators, the **Recovery vault**. |
-| **Settings** | The schedule, how long to keep backups, alerts and permissions. **Backup jobs** holds additional and shared jobs. |
+| **Storage** | For WHM administrators: save locations and the **Recovery vault**. |
+| **Settings** | For WHM administrators: the schedule, how long to keep backups, alerts and permissions. **Backup jobs** holds additional and shared jobs. |
 
 Use the account name at the top right to switch accounts or open **All accounts**. Less common actions are under **More**. After a refresh, the panel returns to the same page and account in that browser tab.
 
@@ -102,7 +102,7 @@ Update the recovery vault after making changes. A vault import restores the libr
 
 ## Protect a recovery point
 
-In WHM, open **Backups → Details** and select **Protect this recovery point from automatic expiry**. Choose **Until I remove protection** or **For a number of days**. A timed protection lasts 1 to 36,500 days from the moment the server saves it. WHM displays the deadline in your browser’s time zone. Use **Keep until** when editing a note without restarting the clock.
+In WHM, open a day in **Backups**, choose **Protect or add a note** and select **Protect this recovery point from automatic expiry**. Choose **Until I remove protection** or **For a number of days**. A timed protection lasts 1 to 36,500 days from the moment the server saves it. WHM displays the deadline in your browser’s time zone. Use **Keep until** when editing a note without restarting the clock.
 
 Once protection ends, the next retention check applies the job’s usual rules. The deadline itself never deletes a backup. This setting protects against TheBackup’s automatic rotation. S3 Object Lock provides a separate storage guarantee and keeps its own deadline. A recovery vault preserves each protection deadline, including when rebuilding from a secondary copy.
 
@@ -118,7 +118,7 @@ Choose **Backup format** in WHM **Settings** for the default job, or in the edit
 
 An archive uses the exact files in the filtered snapshot. The service streams it into the repository and reads it back to check its size and SHA-256 digest. This costs additional storage, CPU and repository traffic. Already compressed content may gain little from gzip. The archive and file tree share a recovery point, pin and expiry. Changing the format starts a separate retention history.
 
-In **Recovery points**, an administrator can choose **Download archive** for a full account, a partial selection or a server directory. A stored archive shows its size and SHA-256 digest. Selecting a different format builds a new download from the file tree. Account users and authorised resellers can choose **Download home** for the home files saved in that recovery point. They cannot request the full account package.
+Open a day in **Backups** and choose **Download**. An administrator gets a full account, a partial selection or a server directory. A stored archive shows its size and SHA-256 digest. Selecting a different format builds a new download from the file tree. Account users and authorised resellers get the home files saved in that recovery point. They cannot request the full account package.
 
 **Exported files are unencrypted.** Keep them private. Only the requesting operator can fetch a prepared download in **Activity**, for up to 30 minutes. Offline exports stay in the administrator’s private staging directory until removed.
 
@@ -176,11 +176,11 @@ WHM administrators can open **Activity → Whole server** to see work across acc
 
 Under **More → Server limits**, choose how many jobs can run at once and how many of those can be backups or clones. Both limits default to two. The service runs one job per account at a time. Pausing new starts lets running jobs finish and keeps accepting scheduled and manual requests. The server remembers the pause after a restart.
 
-Use **Settings → Queue policy** for the selected account. Choose a default priority for each type of work. A ready job gains one priority level every 15 minutes until it reaches high priority. Within a level, the oldest request runs first. You can override backup priority or disable retries when editing a named job.
+Use **Settings → Queue** for the selected account. Choose a default priority for each type of work. A ready job gains one priority level every 15 minutes until it reaches high priority. Within a level, the oldest request runs first. You can override backup priority or disable retries when editing a named job.
 
 Automatic retries start disabled. Set up to three additional attempts for eligible backup and secondary copy failures. The first delay defaults to 60 seconds and doubles after each failed attempt. **Retry now** skips the remaining delay. A failed secondary copy retries from the existing primary backup. Restores, retention and integrity checks never retry automatically. If the service stops during a backup, refresh the catalogue and check secondary copies before starting another run.
 
-Set a run time or full backup age to show warnings in **Queue**. A partial backup cannot clear an overdue full backup warning. These warnings use the local catalogue. If you have changed a repository outside the service, refresh its catalogue in **Settings**.
+Set a run time or full backup age to show warnings in **Activity → Whole server**. A partial backup cannot clear an overdue full backup warning. These warnings use the local catalogue. If you have changed a repository outside the service, refresh its catalogue in **Settings**.
 
 ## Fair use between accounts
 

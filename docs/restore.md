@@ -6,7 +6,7 @@ cPanel checks the features of the hosting plan, also when an administrator resto
 
 ## Restore files to their original locations
 
-Choose **Restore → Prepare preview**, then open **Activity → Review changes**. The preview lists missing files, differences, unchanged paths and skipped items. A preview lasts 30 minutes. By default, the service adds missing files and folders. That includes missing folders above your selection, with the rights they had in the backup. Select **Replace existing files that differ** to replace reviewed versions too. It leaves files found only in the current account in place.
+Open a day in **Backups** and choose **Restore → Files → Their original place → Compare with current files**, then open **Activity → Review changes**. The preview lists missing files, differences, unchanged paths and skipped items. A preview lasts 30 minutes. By default, the service adds missing files and folders. That includes missing folders above your selection, with the rights they had in the backup. Select **Replace existing files that differ** to replace reviewed versions too. It leaves files found only in the current account in place.
 
 WHM administrators can enable original-location recovery for the account in **Settings**. This gives applications running as that user permission to change files through the service. A reseller's copy permission does not include that access.
 
@@ -120,7 +120,7 @@ The server needs local `psql` and `pg_restore` tools, a free database slot and a
 If you only need to inspect a backup, use **Restore a copy**.
 
 1. In WHM **Settings**, allow backup access and replacement for the chosen engine. Replacement starts disabled for customers and resellers. A customer grant also applies to software running as that account. Administrators can perform the recovery without enabling customer access.
-2. Open **Recovery points**, choose the database engine and select **Prepare replacement** beside the original database. TheBackup restores into a new database with a generated name and checks both databases. Allow space for both copies and time to read them in full.
+2. Open a day in **Backups**, choose the database engine and select **Prepare replacement** beside the original database. TheBackup restores into a new database with a generated name and checks both databases. Allow space for both copies and time to read them in full.
 3. In **Activity**, choose **Review replacement**. Check the original and restored names, table counts, export sizes and tables present on only one side. The sizes are missing for a MySQL or MariaDB database that takes too long to read. The original name always comes from the backup. You cannot enter a different target.
 4. Read the risks and accept them, or confirm the pause for PostgreSQL. Administrators and resellers also type the live database name. Select **Replace database**. The service checks ownership, permissions and the prepared copy again when the job runs. The previous data moves to the generated database. Applications keep using the original name.
 5. Check the result in **Activity** and verify the data. If the job is interrupted or unconfirmed, inspect both databases. The service will not retry an uncertain switch.
@@ -148,7 +148,7 @@ Use `RENAME TABLE first.oc_order TO second.oc_order;` as an administrator of the
 
 WHM administrators can enable user recovery separately for each database engine in **Settings**. This gives applications running as the account the same ability to read usernames and change access. A reseller needs a separate grant. The hosting account must also have the corresponding database feature enabled for self-service.
 
-1. In **Recovery points**, choose **MySQL users** or **PostgreSQL users**. These buttons require a saved user inventory and permission to read it. Search by login or database name.
+1. Open a day in **Backups** and choose **MySQL users** or **PostgreSQL users**. These buttons require a saved user inventory and permission to read it. Search by login or database name.
 2. Select **JSON** for one login or **Download all as JSON** for the full inventory. The export contains names and database privileges. It excludes passwords, password hashes and table data. Keep it private.
 3. Choose **Review** next to a login. Select the databases that need access. You can also choose an ordinary copy from the same point while the verified restore remains in Activity. Copies prepared for replacement are excluded. An administrator can review copies created by other operators.
 4. MySQL and MariaDB keep the current privileges and add any missing saved privileges. Select **Replace current privileges** only if you intend to remove permissions absent from the backup. Check the current and proposed access before confirming.
