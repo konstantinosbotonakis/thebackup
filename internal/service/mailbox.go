@@ -222,8 +222,13 @@ func (t *Tenant) restoreMailbox(ctx context.Context, j *job.Job) error {
 		}
 		return nil
 	}
+	// The change is verified. The mailbox can hold more than the previous quota
+	// allows, or the hosting plan less, and then there is no way back.
 	reverse := mail.CompareMailbox(t.repo, after, j.UID, j.ID, *c.Current)
-	if reverse.Revision == "" || t.repo.SaveUndo("mailbox", j.ID, mail.MailboxHistory{Before: *c.Current, Revision: reverse.Revision}) != nil {
+	if reverse.Revision == "" {
+		return nil
+	}
+	if t.repo.SaveUndo("mailbox", j.ID, mail.MailboxHistory{Before: *c.Current, Revision: reverse.Revision}) != nil {
 		return mail.MailboxUnverified
 	}
 	return nil

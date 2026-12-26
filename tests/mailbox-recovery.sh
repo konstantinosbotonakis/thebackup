@@ -134,6 +134,15 @@ waitjob Partial
 test "$(value Unconfirmed)" = 1
 checkquota "$shop" 6
 rm /lab/clamp
+# The mailbox holds more than its present quota allows. Restoring the larger one is
+# a success, and only the way back is closed.
+touch /lab/crowded
+ctl alice "$(selectbox alice shop)" >/dev/null
+waitjob Completed
+rm /lab/crowded
+checkquota "$shop" 32
+test "$(value CanUndo)" != 1
+denied alice "$(request undoMailbox "$(value ID)")"
 # With the old directory detached, Dovecot can still know the login.
 # Reject creation until both systems agree it is absent.
 mv /home/alice/mail/example.test/receipts /lab/recovered

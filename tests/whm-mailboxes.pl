@@ -34,7 +34,7 @@ for (@lines) {
  next if $name eq 'other' && $fn ne 'list_pops';
  my ($quota)=/userdb_quota_storage_size=(\d+)M/;
  push @rows,{email=>$email,domain=>$domain,user=>$name,_diskquota=>($quota||0)*1048576,
-  _diskused=>-e '/lab/full'?35*1048576:512,
+  _diskused=>-e '/lab/full'?35*1048576:-e '/lab/crowded'?10*1048576:512,
   # For a new mailbox the real one does not know this yet.
   suspended_login=>-e "/lab/$name.suspend_login"?1:$name eq 'receipts'?undef:0,
   suspended_outgoing=>-e "/lab/$name.suspend_outgoing"?1:0,
