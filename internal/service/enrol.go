@@ -105,6 +105,17 @@ func enrolWith(ctx context.Context, a account.Account, first job.State) error {
 	return nil
 }
 
+// hadName tells whether an account was called that before cPanel renamed it. Its
+// backups are still at the usual address of this name.
+func (s *Service) hadName(name string) bool {
+	for _, t := range s.registry() {
+		if t.repo.Name != name && t.repo.Knows(name) {
+			return true
+		}
+	}
+	return false
+}
+
 // usesAddress tells whether an account of this server keeps backups there.
 func (s *Service) usesAddress(repo string) bool {
 	for _, t := range s.registry() {
@@ -171,8 +182,7 @@ func (s *Service) provision(ctx context.Context, name string, q enrolment, first
 	own := a.Repo + "-" + a.ID
 	if used, err := usedBefore(a.Name); err != nil {
 		return err
-	} else if used || s.usesAddress(a.Repo) {
-		// Also after a rename, when another account gets the old name.
+	} else if used || s.hadName(a.Name) {
 		a.Repo = own
 	}
 	a.Open = !q.Encrypted
@@ -185,6 +195,9 @@ func (s *Service) provision(ctx context.Context, name string, q enrolment, first
 	if errors.Is(err, storage.AddressTaken) && a.Repo != own {
 		// An earlier attempt or another server was here first. Leave it alone
 		// and take an address of our own.
+		if s.usesAddress(a.Repo) {
+			return storage.InUse
+		}
 		a.Repo = own
 		err = enrolWith(ctx, a, first)
 	}

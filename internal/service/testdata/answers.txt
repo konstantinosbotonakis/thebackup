@@ -633,7 +633,7 @@ open {"Action":"bringBack","Account":"carol"}
   root: 409 destination changed. Refresh storage and check the selection
   alice partner bob stranger: 403 access denied
 open {"Action":"bringBack","Account":"carol","Destination":"local","Path":"alice","ID":"<point>"}
-  root: 400 invalid request
+  root: 409 An account, home directory or suspension record still exists, or its absence could not be verified.
   alice partner bob stranger: 403 access denied
 closed {"Action":"bringBack","Account":"alice","Destination":"local","Path":"alice","ID":"<point>"}
   root: 409 An account, home directory or suspension record still exists, or its absence could not be verified.
