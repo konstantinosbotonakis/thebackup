@@ -350,7 +350,8 @@ func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant,
 		return Result{}, err
 	}
 	defer lock.Close()
-	if slot != "" && start.parent == nil {
+	before, calendar := gs.jobs, slot != "" && start.parent == nil
+	if calendar {
 		if system.ReviewDigest(gs.jobs[idx].Plan.Times) == slot {
 			return Result{}, refuse.Busy
 		}
@@ -366,6 +367,10 @@ func (s *Service) dispatchGroup(ctx context.Context, tenants map[string]*Tenant,
 		run.ParentRun = start.parent.ID
 	}
 	if err := s.runs.save(run); err != nil {
+		if calendar {
+			// Nothing started and nobody would see that. The run is still owed.
+			err = errors.Join(err, gs.publish(before))
+		}
 		return Result{}, err
 	}
 	report := groups.GroupReport{RunID: run.ID, Members: monitorMembers(g, tenants, preview, now), Time: now, Enrolled: enrolled, Matched: len(preview.Members), Unavailable: preview.Unavailable}

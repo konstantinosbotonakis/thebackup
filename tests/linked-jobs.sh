@@ -97,3 +97,15 @@ wait "$holder"||:
 start
 settled 7
 echo 'PASS: a shared run that could not start is still owed after a restart'
+# Without a saved record of the run nothing may start. It starts once there is
+# space for the record again.
+mv /var/lib/thebackup/shared-runs /lab/runs
+mkdir /var/lib/thebackup/shared-runs
+create Unrecorded
+clock Unrecorded 00:00
+waitlog "group schedule $(planid Unrecorded): "
+rmdir /var/lib/thebackup/shared-runs
+mv /lab/runs /var/lib/thebackup/shared-runs
+create Nudge
+settled 8
+echo 'PASS: a shared run that could not be recorded starts later'
