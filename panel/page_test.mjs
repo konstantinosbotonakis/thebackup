@@ -910,3 +910,23 @@ test("the settings of an account that is gone are not saved for another one", as
   assert.match(text(p), /How labshop is backed up/);
   assert.equal(p.document.querySelector(".settings-form").querySelectorAll("input").find((n) => n.type === "email").value, "");
 });
+
+test("a busy queue does not turn the pages of the finished jobs back", async () => {
+  let n = 0;
+  const p = await start(
+    "en",
+    service(undefined, {}, {
+      queue: () => ({ Queue: { Items: [{ Account: "labshop", Job: job({ ID: id(String(n)) }) }], Limits: { Workers: 1 } } }),
+      recentJobs: ({ Cursor }) => ({
+        RecentJobs: { Total: 90, Next: Cursor ? 0 : 50, Rows: [{ ...job({ State: "Completed", Finished: hours(1) }), Account: "shop" + Cursor }] },
+      }),
+    }),
+  );
+  await p.run('load("cedarstore", "queue")');
+  await p.settle();
+  await press(p, "older");
+  assert.match(text(p), /shop50/);
+  n++;
+  await p.wait();
+  assert.match(text(p), /shop50/);
+});

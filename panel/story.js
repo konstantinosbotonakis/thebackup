@@ -383,7 +383,7 @@ function serverStory() {
         return chip;
       }),
     );
-  async function read(offset) {
+  async function read(offset = page) {
     const id = ++request;
     results.setAttribute("aria-busy", "true");
     try {

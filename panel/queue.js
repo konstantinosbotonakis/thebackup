@@ -316,7 +316,7 @@ async function queueView(again = false) {
   giveFocus();
   // Read the finished jobs again only when the queue has changed.
   const ids = rows.map((r) => r.Job.ID).join();
-  if (!again || ids !== queueIDs) finished.read(0).catch(report);
+  if (!again || ids !== queueIDs) finished.read().catch(report);
   queueIDs = ids;
   function refresh() {
     if (tab !== "queue" || seq !== revision) return;
