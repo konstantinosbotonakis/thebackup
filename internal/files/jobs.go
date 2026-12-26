@@ -137,18 +137,14 @@ func PrepareFiles(ctx context.Context, r storage.Repository, j *job.Job, node st
 		return refuse.Invalid
 	}
 	for i, item := range p.Items {
-		place := "homedir/" + item.Path
-		if item.Action == "mkdir" && place == j.Path {
-			p.Items[i].Web = node.Web
-		}
-		if item.Action != "mkdir" || !strings.HasPrefix(j.Path, place+"/") {
+		if item.Action != "mkdir" || !strings.HasPrefix(j.Path, "homedir/"+item.Path+"/") {
 			continue
 		}
-		saved, err := r.Entry(ctx, j.Point, place)
+		saved, err := r.Entry(ctx, j.Point, "homedir/"+item.Path)
 		if err != nil {
 			return err
 		}
-		p.Items[i].After.Mode, p.Items[i].Web = folderMode(saved.Mode), saved.Web
+		p.Items[i].After.Mode = folderMode(saved.Mode)
 	}
 	totals := p.Review().Totals
 	j.Totals = &totals

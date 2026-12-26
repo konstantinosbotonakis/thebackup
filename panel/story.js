@@ -47,7 +47,7 @@ const storyKinds = {
 };
 // Skipped links in a finished copy are worth a note, not an alarm.
 function needsAttention(j) {
-  if (j.State === "Partial") return !["copy", "applyFiles"].includes(j.Action);
+  if (j.State === "Partial") return !!j.Problem || !["copy", "applyFiles"].includes(j.Action);
   return ["Failed", "Conflict", "Interrupted"].includes(j.State) || !!j.Unconfirmed || !!j.HookIssue;
 }
 const onlyMainSaved = (j) => isBackup(j) && j.State === "Partial" && j.Stage === "replicate";
@@ -206,7 +206,7 @@ function jobNotes(j) {
   if (j.Result && did("restoreDatabaseInPlace", "undoDatabase")) notes.push(switchResult(j));
   if (j.Path && did("prepareMail", "restoreMail")) notes.push(mailResult(j));
   if (j.Result && j.CanUndo && did("applyFiles")) notes.push(line(t("previous_files"), "~/" + j.Result));
-  if (j.State === "Partial" && did("copy", "applyFiles")) notes.push(line(t("unsupported_items_skipped")));
+  if (j.State === "Partial" && !j.Problem && did("copy", "applyFiles")) notes.push(line(t("unsupported_items_skipped")));
   if (j.State === "Conflict" && did("applyFiles", "undoFiles"))
     notes.push(
       el(

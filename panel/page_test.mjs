@@ -1547,3 +1547,16 @@ both("somebody who only wanted the security settings can go back to the backups"
   await press(p, "continue_to_backups");
   assert.ok(text(p).includes("cedarstore"));
 });
+
+both("a website that is still closed after a restore is not called an unsupported file", async (lang) => {
+  const Problem =
+    "The files are back, but the web server cannot read their folder yet, so the website may show an error. The administrator has to give the folder to the web server again.";
+  const closed = job({ Action: "applyFiles", State: "Partial", Finished: hours(0), Problem });
+  const p = await start(lang, service(undefined, { Jobs: [closed] }));
+  await p.run('load("cedarstore", "activity")');
+  assert.ok(p.document.querySelector(".story-line .badge.fail"));
+  await p.document.querySelector(".story-line").click();
+  const shown = text(p);
+  assert.ok(shown.includes(lang === "en" ? Problem : "ο web server δεν μπορεί ακόμη"), shown);
+  assert.ok(!shown.includes(await say(p, "unsupported_items_skipped")));
+});

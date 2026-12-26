@@ -43,12 +43,23 @@ mkdir -p "$dest/../public_html/shop"
 echo page >"$dest/../public_html/shop/index.html"
 chmod 755 "$dest/../public_html/shop"
 chmod 750 "$dest/../public_html"
-chgrp nobody "$dest/../public_html"
+mkdir -m 750 "$dest/../.htpasswds" "$dest/../public_html/closed"
+echo page >"$dest/../public_html/closed/note.txt"
 mkdir "$dest/../big"
 head -c 2000000 /dev/urandom >"$dest/../big/one"
 head -c 2000000 /dev/urandom >"$dest/../big/two"
 SCRIPT
-chmod 755 /usr/local/cpanel/scripts/pkgacct
+# cPanel's packager saves everything as root, so no backup knows the group of the
+# web server.
+mkdir /usr/local/cpanel/bin
+cat >/usr/local/cpanel/bin/whmapi1 <<'PERL'
+#!/usr/bin/perl
+use strict;use JSON::PP;
+my $r=decode_json(join "",<STDIN>);my $home="/home/".$r->{"cpanel.user"};
+die unless join(" ",@ARGV) eq "--output=json --input=json uapi_cpanel" && $r->{"cpanel.function"} eq "domains_data" && !-e "/tmp/no-domains";
+print encode_json({metadata=>{result=>1},data=>{uapi=>{status=>1,errors=>undef,data=>{main_domain=>{documentroot=>"$home/public_html"},addon_domains=>[],parked_domains=>["other.test"],sub_domains=>[{documentroot=>"$home/public_html/shop/live"}]}}}});
+PERL
+chmod 755 /usr/local/cpanel/scripts/pkgacct /usr/local/cpanel/bin/whmapi1
 thebackup enrol alice /tmp/repo-alice --reseller
 start_queue(){
  thebackup serve &
@@ -187,15 +198,31 @@ test "$(cd /home/alice;stat -c '%U:%a' gone gone/private gone/private/deep|xargs
 echo 'PASS: missing folders above a restored file come back with their saved rights'
 # cPanel closes the web folder for everybody but the web server. After a restore
 # the website must open again, for the whole folder and for one file of it.
-for path in homedir/public_html homedir/public_html/shop/index.html;do
+bring(){
  rm -rf /home/alice/public_html
- ctl alice "$(request previewFiles "$point" $path)" >/dev/null
+ ctl alice "$(request previewFiles "$point" "$1")" >/dev/null
  waitjob Completed
  ctl alice "$(request applyFiles "$(value ID)")" >/dev/null
- waitjob Completed
- test "$(cd /home/alice;stat -c '%U:%G:%a' public_html public_html/shop|xargs)" = 'alice:nobody:750 alice:alice:755'
+ waitjob "$2"
  test "$(cat /home/alice/public_html/shop/index.html)" = page
-done
+}
+rights(){ (cd /home/alice;stat -c '%U:%G:%a' "$@"|xargs); }
+bring homedir/public_html Completed
+test "$(rights public_html)" = alice:alice:750
+touch /var/cpanel/fileprotect
+bring homedir/public_html/shop/index.html Completed
+test "$(rights public_html public_html/shop)" = 'alice:nobody:750 alice:nobody:755'
+bring homedir/public_html Completed
+test "$(rights public_html public_html/shop public_html/closed)" = 'alice:nobody:750 alice:nobody:755 alice:alice:750'
+ctl alice "$(request previewFiles "$point" homedir/.htpasswds)" >/dev/null
+waitjob Completed
+ctl alice "$(request applyFiles "$(value ID)")" >/dev/null
+waitjob Completed
+test "$(rights .htpasswds)" = alice:nobody:750
+touch /tmp/no-domains
+bring homedir/public_html Partial
+[[ $(value Problem) = 'The files are back, but the web server cannot read their folder yet'* ]]
+rm /tmp/no-domains
 # A link in its place leads nowhere. Root must not follow it.
 mkdir -m 700 /srv/private;chown alice:alice /srv/private
 rm -rf /home/alice/public_html;ln -s /srv/private /home/alice/public_html

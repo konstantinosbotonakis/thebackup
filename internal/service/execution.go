@@ -314,6 +314,9 @@ func outcome(j *job.Job, now time.Time, ctxErr, err error) {
 		j.State = "Conflict"
 	case errors.Is(err, system.Omitted):
 		j.State = "Partial"
+	case errors.Is(err, files.WebClosed):
+		j.State = "Partial"
+		j.Problem = files.WebClosed.Error()
 	default:
 		j.Problem = problem(*j, err)
 		if j.Capture() && errors.Is(ctxErr, context.DeadlineExceeded) && !j.Unconfirmed {

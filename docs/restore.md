@@ -6,7 +6,7 @@ cPanel checks the features of the hosting plan, also when an administrator resto
 
 ## Restore files to their original locations
 
-Open a day in **Backups** and choose **Restore → Files → Their original place → Compare with current files**, then open **Activity → Review changes**. The preview lists missing files, differences, unchanged paths and skipped items. A preview lasts 30 minutes. By default, the service adds missing files and folders. That includes missing folders above your selection, with the rights they had in the backup. Select **Replace existing files that differ** to replace reviewed versions too. It leaves files found only in the current account in place.
+Open a day in **Backups** and choose **Restore → Files → Their original place → Compare with current files**, then open **Activity → Review changes**. The preview lists missing files, differences, unchanged paths and skipped items. A preview lasts 30 minutes. By default, the service adds missing files and folders. That includes missing folders above your selection, with the rights they had in the backup. When FileProtect is on in WHM, new folders of a website go back to the web server’s group, so the site opens again. Select **Replace existing files that differ** to replace reviewed versions too. It leaves files found only in the current account in place.
 
 WHM administrators can enable original-location recovery for the account in **Settings**. This gives applications running as that user permission to change files through the service. A reseller's copy permission does not include that access.
 

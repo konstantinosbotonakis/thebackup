@@ -138,10 +138,11 @@ func (t *Tenant) commitFiles(ctx context.Context, j job.Job) error {
 		err = system.ReadJSON(manifest, &plan)
 	}
 	if err == nil {
-		err = files.OpenToWeb(r.Home, r.UID, plan)
+		err = files.OpenToWeb(ctx, r.Account, plan)
 	}
 	if err != nil {
 		log.Printf("%s: the web server may not read the folders of job %s: %v", r.Name, j.ID, err)
+		return files.WebClosed
 	}
 	if j.Totals != nil && j.Totals.Skipped > 0 {
 		return system.Omitted
