@@ -24,7 +24,7 @@ var PublicationUnknown = errors.New("snapshot publication could not be confirmed
 var GroupChanged = New(http.StatusConflict, "the group job or its matching accounts changed. Review the current selection")
 
 var Missing = New(http.StatusBadRequest, "item unavailable")
-var TooLarge = errors.New("result too large")
+var TooLarge = New(http.StatusBadRequest, "The result exceeded the size limit. Choose a smaller selection.")
 var Busy = New(http.StatusConflict, "another operation is in progress")
 
 // Reserve 5% or 1 GiB, whichever is greater. Includes space consumed by

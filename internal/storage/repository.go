@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -196,11 +197,11 @@ func (r Repository) start(ctx context.Context, dir string, in io.Reader, out io.
 		cmd.Env = append(cmd.Env, "RESTIC_KEY_HINT="+hint)
 	}
 	system.Isolate(cmd)
-	// A rejected path or a full staging disk can stop a consumer early.
-	// Drain dump output so restic can release its shared lock before a
+	// A rejected path, a full staging disk or a limit can stop a consumer
+	// early. Drain the output so restic can release its shared lock before a
 	// failed capture's private draft is discarded.
 	var sink *dumpSink
-	if args[0] == "dump" && out != nil {
+	if out != nil {
 		sink = &dumpSink{dst: out}
 		out = sink
 	}
@@ -218,9 +219,6 @@ func (r Repository) start(ctx context.Context, dir string, in io.Reader, out io.
 		return ctx.Err()
 	}
 	if err != nil {
-		if errors.Is(err, refuse.TooLarge) {
-			return refuse.TooLarge
-		}
 		// Backends can include secrets or customer filenames in stderr.
 		return fmt.Errorf("restic %s failed (%w)", args[0], err)
 	}
@@ -376,46 +374,102 @@ func AllowedPath(uid uint32, action, p string) bool {
 	return uid == 0 && (action == "browse" || action == "download")
 }
 
-func (r Repository) Browse(ctx context.Context, id, p string) (Node, []Node, error) {
-	if !system.Digest.MatchString(id) || (p != "" && !system.ExactPath(p)) {
-		return Node{}, nil, refuse.Invalid
+// maxListing is how much of a listing the service keeps. An account can fill a
+// folder without end, and the memory belongs to everybody.
+const maxListing = 64 << 20
+
+// eachLine passes on one line at a time. A long listing is never in memory as
+// a whole.
+type eachLine struct {
+	rest []byte
+	read func([]byte) error
+}
+
+func (w *eachLine) Write(p []byte) (int, error) {
+	w.rest = append(w.rest, p...)
+	for {
+		line, rest, ok := bytes.Cut(w.rest, []byte("\n"))
+		if !ok {
+			return len(p), nil
+		}
+		w.rest = rest
+		if err := w.read(line); err != nil {
+			return 0, err
+		}
 	}
-	var b system.Bounded
-	if err := r.Run(ctx, r.Work, &b, "ls", "--json", id, "/"+p); err != nil {
+}
+
+func (r Repository) lines(ctx context.Context, read func([]byte) error, args ...string) error {
+	w := &eachLine{read: read}
+	if err := r.Run(ctx, r.Work, w, args...); err != nil {
+		return err
+	}
+	if len(w.rest) > 0 {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (r Repository) Browse(ctx context.Context, id, p string) (Node, []Node, error) {
+	var nodes []Node
+	kept := 0
+	current, err := r.list(ctx, id, p, func(n Node, size int) error {
+		if kept += size; kept > maxListing {
+			return refuse.TooLarge
+		}
+		nodes = append(nodes, n)
+		return nil
+	})
+	if err != nil {
 		return Node{}, nil, err
+	}
+	return current, nodes, nil
+}
+
+// Entry reads one file or folder, but not what is inside.
+func (r Repository) Entry(ctx context.Context, id, p string) (Node, error) {
+	return r.list(ctx, id, p, nil)
+}
+
+func (r Repository) list(ctx context.Context, id, p string, inside func(Node, int) error) (Node, error) {
+	if !system.Digest.MatchString(id) || (p != "" && !system.ExactPath(p)) {
+		return Node{}, refuse.Invalid
 	}
 	var current Node
 	if p == "" {
 		current = Node{Type: "dir", Path: "/"}
 	}
-	var nodes []Node
-	d := json.NewDecoder(&b)
-	for {
+	err := r.lines(ctx, func(line []byte) error {
+		if inside == nil && current.Path != "" {
+			return nil
+		}
 		var n Node
-		if err := d.Decode(&n); err == io.EOF {
-			break
-		} else if err != nil {
-			return Node{}, nil, err
+		if err := json.Unmarshal(line, &n); err != nil {
+			return err
 		}
 		if n.Path == "/"+p {
 			current = n
-			continue
+			return nil
 		}
-		if path.Dir(n.Path) == "/"+p && n.Path == path.Join("/", p, n.Name) && system.ExactPath(strings.TrimPrefix(n.Path, "/")) {
-			// Restic lists bytes that are no text as this sign, and then does
-			// not find the name again.
-			n.WholeFolder = strings.ContainsRune(n.Name, utf8.RuneError)
-			nodes = append(nodes, n)
+		if inside == nil || path.Dir(n.Path) != "/"+p || n.Path != path.Join("/", p, n.Name) || !system.ExactPath(strings.TrimPrefix(n.Path, "/")) {
+			return nil
 		}
+		// Restic lists bytes that are no text as this sign, and then does
+		// not find the name again.
+		n.WholeFolder = strings.ContainsRune(n.Name, utf8.RuneError)
+		return inside(n, len(line))
+	}, "ls", "--json", id, "/"+p)
+	if err != nil {
+		return Node{}, err
 	}
 	if current.Type != "dir" && current.Type != "file" {
-		return Node{}, nil, refuse.Missing
+		return Node{}, refuse.Missing
 	}
-	return current, nodes, nil
+	return current, nil
 }
 
 func (r Repository) Export(ctx context.Context, id, p string, out *os.File) (Node, error) {
-	node, _, err := r.Browse(ctx, id, p)
+	node, err := r.Entry(ctx, id, p)
 	if err != nil {
 		return Node{}, err
 	}
@@ -512,37 +566,38 @@ func (r Repository) Compare(ctx context.Context, before, after string) ([]Change
 	if !system.Digest.MatchString(before) || !system.Digest.MatchString(after) || before == after {
 		return nil, refuse.Invalid
 	}
-	var buf system.Bounded
 	suffix := ":/homedir"
 	if r.Directory != "" {
 		suffix = ""
 	}
-	if err := r.Run(ctx, r.Work, &buf, "diff", "--json", before+suffix, after+suffix); err != nil {
-		return nil, err
-	}
 	var changes []Change
-	d := json.NewDecoder(&buf)
-	for {
+	kept := 0
+	err := r.lines(ctx, func(line []byte) error {
 		var row struct {
 			Change
 			Type string `json:"message_type"`
 		}
-		if err := d.Decode(&row); err == io.EOF {
-			break
-		} else if err != nil {
-			return nil, err
+		if err := json.Unmarshal(line, &row); err != nil {
+			return err
 		}
 		if row.Type != "change" {
-			continue
+			return nil
 		}
 		name := strings.TrimSuffix(row.Path, "/")
 		if !strings.HasPrefix(name, "/") || !system.SafeName("homedir"+name) {
-			return nil, refuse.Invalid
+			return refuse.Invalid
 		}
 		if !system.ExactPath("homedir" + name) {
 			row.Path = ShownName(row.Path)
 		}
+		if kept += len(line); kept > maxListing {
+			return refuse.TooLarge
+		}
 		changes = append(changes, row.Change)
+		return nil
+	}, "diff", "--json", before+suffix, after+suffix)
+	if err != nil {
+		return nil, err
 	}
 	return changes, nil
 }

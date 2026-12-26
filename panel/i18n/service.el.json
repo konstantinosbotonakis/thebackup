@@ -297,7 +297,6 @@
   "account exists or lookup failed": "ο λογαριασμός υπάρχει ή ο έλεγχος απέτυχε",
   "secondary copy failed": "ένα επιπλέον αντίγραφο απέτυχε",
   "item unavailable": "το στοιχείο δεν είναι διαθέσιμο",
-  "result too large": "το αποτέλεσμα είναι πολύ μεγάλο",
   "The owner or permissions changed. Review access again.": "Ο ιδιοκτήτης ή τα δικαιώματα άλλαξαν. Ελέγξτε ξανά την πρόσβαση.",
   "Check the permissions and the current account owner.": "Ελέγξτε τα δικαιώματα και τον τωρινό ιδιοκτήτη του λογαριασμού.",
   "Reseller permissions changed.": "Τα δικαιώματα του μεταπωλητή άλλαξαν.",
