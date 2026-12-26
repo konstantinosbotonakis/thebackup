@@ -105,8 +105,12 @@ func (t *Tenant) previousSSL(ctx context.Context, j job.Job) (ssl.Site, ssl.Mate
 	if err = store.AddPEM(h.PublicChain); err != nil || len(store.Leaves) != 1 || len(store.Keys) > 0 {
 		return empty, material, refuse.Invalid
 	}
+	// The certificate of today can cover more names than the one before it. An
+	// undo needs only those of the website itself.
+	wanted := site
+	wanted.Required = site.Names
 	for _, cert := range store.Leaves {
-		m, issue := store.Validate(cert, site, time.Now(), false)
+		m, issue := store.Validate(cert, wanted, time.Now(), false)
 		if issue != "" {
 			return empty, material, ssl.Blocked
 		}
@@ -147,6 +151,9 @@ func (t *Tenant) restoreSSL(ctx context.Context, j *job.Job) error {
 	}
 	if old.Revision() != current.Revision() || !current.OwnsNames(material.Leaf) {
 		return ssl.Changed
+	}
+	if j.Action == "undoSSL" {
+		current.Required = current.Names
 	}
 	if time.Now().After(material.Leaf.NotAfter) {
 		return ssl.Blocked

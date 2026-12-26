@@ -55,6 +55,7 @@ for name in old saved alternate unpaired partial foreign bob;do
   partial) san=DNS:example.test;;
   foreign) san+=,DNS:bob.test;;
   bob) san=DNS:bob.test;;
+  alternate) san+=,DNS:cpanel.example.test;;
  esac
  printf 'subjectAltName=%s\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' "$san" >attrs
  issue "$name" intermediate
@@ -208,6 +209,15 @@ waitjob Completed
 served example.test old
 denied alice "$undo"
 echo 'PASS: HTTPS/SNI checks, lost acknowledgement reconciliation and guarded undo after restart'
+# AutoSSL also covers the service names. The certificate before it did not, and
+# must come back all the same.
+ctl alice "$(selectcert alice alternate)" >/dev/null
+waitjob Completed
+served example.test alternate
+ctl alice "$(undojob)" >/dev/null
+waitjob Completed
+served example.test old
+echo 'PASS: undo after a certificate with more names'
 touch /tmp/home-only
 plan=$(ctl root '{"Action":"savePlan","Account":"alice","Plan":{"Name":"Website TLS","Scope":{"Parts":["ssl"]}}}' | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Plans}[0]{ID}')
 test "${#plan}" = 64
