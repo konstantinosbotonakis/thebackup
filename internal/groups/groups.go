@@ -185,6 +185,11 @@ func ChangeGroup(jobs []GroupJob, g GroupJob, remove bool, library ...SavedFilte
 		jobs = append(jobs, g)
 	} else {
 		g.Plan = plans[idx]
+		if !g.Plan.Disabled {
+			// The accounts of the last run went with its report. Until the next
+			// run the clock counts from here, or all of them would look late.
+			g.Plan.MonitorSince = plan.MonitorStart(plan.BackupMonitor{}, g.Plan.Monitor, time.Time{}, time.Now())
+		}
 		jobs[idx] = g
 	}
 	if !validLinks(jobs) {

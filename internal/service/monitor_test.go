@@ -137,6 +137,37 @@ func TestMonitorGroupMembers(t *testing.T) {
 	}
 }
 
+// Saving a shared job forgets its last run, and with it every account that has a
+// recent backup. That must not look as if nobody had one since the rule began.
+func TestMonitorAfterEditOfSharedJob(t *testing.T) {
+	g := sampleGroup()
+	g.Plan.Monitor = plan.BackupMonitor{GapMinutes: 1500}
+	jobs, err := groups.ChangeGroup(nil, g, false)
+	testkit.Must(t, err)
+	now := time.Now().UTC()
+	month := now.AddDate(0, -1, 0)
+	tenant := &Tenant{repo: storage.Repository{Account: account.Account{ID: system.Token()}}}
+	jobs[0].Plan.MonitorSince = month
+	jobs[0].Report = &groups.GroupReport{Members: []groups.MonitoredMember{{Account: "alice", Binding: tenant.repo.ID, Since: month}}}
+	tenant.state.Points = []storage.Point{{PlanID: jobs[0].Plan.ID, Time: now.Add(-time.Hour)}}
+	critical := func(at time.Time) int {
+		return monitorJobs(map[string]*Tenant{"alice": tenant}, jobs, at).Critical
+	}
+	if critical(now) != 0 {
+		t.Fatal("late before the edit")
+	}
+	renamed := jobs[0]
+	renamed.Plan.Name = "Shop sites at night"
+	jobs, err = groups.ChangeGroup(jobs, renamed, false)
+	testkit.Must(t, err)
+	if critical(now.Add(time.Minute)) != 0 {
+		t.Fatal("a new name raised an alert")
+	}
+	if critical(now.Add(1501*time.Minute)) != 1 {
+		t.Fatal("nobody watches the job after an edit")
+	}
+}
+
 func TestMonitorDelivery(t *testing.T) {
 	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	cfg := monitor.Delivery{Revision: system.Token(), Changed: now.Add(-time.Hour), Email: "operator@example.invalid", Frequency: "immediate"}
