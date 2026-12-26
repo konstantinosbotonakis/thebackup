@@ -686,3 +686,29 @@ both("somebody who was signed out while choosing a mailbox can sign in again", a
   await press(p, "sign_in_again");
   assert.equal(p.page.reloaded, true);
 });
+
+test("a longer list of days stays long while a backup runs", async () => {
+  const Points = Array.from({ length: 14 }, (_, i) => point((i + 1).toString(16), 5 + i * 24));
+  const p = await start("en", customer({ Points, Jobs: [job()] }));
+  await p.run('answer({ part: "email" })');
+  assert.equal(p.document.querySelectorAll(".ask-line").length, 10);
+  p.button("Show 4 older backups").click();
+  await p.settle();
+  assert.equal(p.document.querySelectorAll(".ask-line").length, 14);
+  await p.wait();
+  assert.equal(p.document.querySelectorAll(".ask-line").length, 14);
+});
+
+test("the keyboard goes on with the first of the older backups", async () => {
+  const Points = Array.from({ length: 14 }, (_, i) => point((i + 1).toString(16), 5 + i * 24));
+  const p = await start("en", service(undefined, { Points }));
+  await p.run('load("cedarstore", "history")');
+  p.button("Show 9 older backups").click();
+  await p.settle();
+  assert.ok(p.document.activeElement === p.document.querySelectorAll(".point")[5]);
+  const c = await start("en", customer({ Points }));
+  await c.run('answer({ part: "email" })');
+  c.button("Show 4 older backups").click();
+  await c.settle();
+  assert.ok(c.document.activeElement === c.document.querySelectorAll(".ask-line")[10]);
+});

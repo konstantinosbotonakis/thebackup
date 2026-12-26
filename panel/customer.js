@@ -20,6 +20,7 @@ const isCustomer = () => active?.Role === "Account";
 const stepOf = ({ part = "", point = "", item = null }) => ({ part, point, item });
 function answer(next) {
   saveAsk(next && { ...ask, ...next, account: active.Name });
+  allPoints = undefined;
   notice();
   render();
   $("view").querySelector(".ask h2")?.focus({ preventScroll: true });
@@ -141,9 +142,9 @@ function askWhat(box, points) {
 
 function askWhen(box, points) {
   const list = div("panel ask-list");
-  const draw = (all) => {
+  const draw = () => {
     list.replaceChildren(
-      ...points.slice(0, all ? undefined : 10).map((p) => {
+      ...points.slice(0, allPoints ? undefined : 10).map((p) => {
         const line = btn("", () => answer({ point: p.ID }), "ask-line");
         line.append(el("strong", "", dayName(p.Time)), el("span", "muted", clockOf(p.Time)), icon("arrow"));
         line.title = when(p.Time);
@@ -159,12 +160,14 @@ function askWhen(box, points) {
     list,
   );
   const rest = points.length - 10;
-  if (rest < 1) return;
+  if (rest < 1 || allPoints) return;
   const more = btn(
     t("show_older_backups", { count: rest }),
     () => {
-      draw(true);
+      allPoints = true;
+      draw();
       more.remove();
+      list.children[10].focus({ preventScroll: true });
     },
     "link point-more",
   );

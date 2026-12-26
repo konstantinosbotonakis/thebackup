@@ -571,6 +571,7 @@ function pointRows(list) {
       allPoints = true;
       draw();
       more.remove();
+      rows.children[5].firstChild.focus({ preventScroll: true });
     },
     "link point-more",
   );
