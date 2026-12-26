@@ -450,28 +450,34 @@ func (t *Tenant) captureJob(ctx context.Context, j *job.Job) ([]storage.Point, e
 	}
 	if j.Stage == "capture" {
 		// Ask before the hooks and before the storage place is busy.
-		if j.GroupVersion == "" && r.Directory == "" {
-			if err = check(); err != nil {
-				return nil, err
-			}
-		}
-		if plan.LockDays > 0 && r.RequireProtection(ctx) != nil {
-			return nil, storage.LockRequired
-		}
-		if err = r.CheckWrite(ctx, "backup"); err != nil {
-			return nil, err
-		}
-		var need int64
-		if r.Directory == "" {
-			group := plan.Group()
-			for _, pt := range s.Points {
-				if pt.Group == group || plan.Scope.FilteredDB() && pt.PlanID == plan.ID {
-					need = pt.Bytes
-					break
+		ready := func() error {
+			if j.GroupVersion == "" && r.Directory == "" {
+				if err := check(); err != nil {
+					return err
 				}
 			}
+			if plan.LockDays > 0 && r.RequireProtection(ctx) != nil {
+				return storage.LockRequired
+			}
+			if err := r.CheckWrite(ctx, "backup"); err != nil {
+				return err
+			}
+			var need int64
+			if r.Directory == "" {
+				group := plan.Group()
+				for _, pt := range s.Points {
+					if pt.Group == group || plan.Scope.FilteredDB() && pt.PlanID == plan.ID {
+						need = pt.Bytes
+						break
+					}
+				}
+			}
+			return system.CheckSpace(r.Work, need)
 		}
-		if err = system.CheckSpace(r.Work, need); err != nil {
+		if err = ready(); err != nil {
+			if !errors.Is(err, account.Suspended) {
+				t.skipBeforeHooks(j)
+			}
 			return nil, err
 		}
 		if err = t.beforeHooks(ctx, j); err != nil {

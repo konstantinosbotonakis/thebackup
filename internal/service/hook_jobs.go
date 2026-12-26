@@ -80,6 +80,22 @@ func (t *Tenant) beforeHooks(ctx context.Context, j *job.Job) error {
 	return t.checkConditions(*j)
 }
 
+// skipBeforeHooks is for a backup that cannot start, for example without space.
+// The programs before it have nothing to prepare. Those after it still get the
+// result.
+func (t *Tenant) skipBeforeHooks(j *job.Job) {
+	if !t.hooks.snapshot().SelectHooks(t.repo, j) {
+		return
+	}
+	allowed := t.hookAccess(*j)
+	j.Hooks = slices.DeleteFunc(j.Hooks, func(h job.HookReport) bool { return h.Attempt == j.Attempt && !allowed })
+	for i, h := range j.Hooks {
+		if h.Attempt == j.Attempt && h.When == "before" {
+			j.Hooks[i].Status = "Skipped"
+		}
+	}
+}
+
 // The primary outcome has already been persisted. Hook updates must not
 // undo cancellation, undo eligibility, download readiness or retry timing.
 func (t *Tenant) recordAfterHooks(j job.Job) error {

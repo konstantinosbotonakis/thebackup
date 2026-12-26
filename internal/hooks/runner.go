@@ -140,7 +140,7 @@ type hookPayload struct {
 func (h Definition) Payload(account string, j job.Job, points []storage.Point) hookPayload {
 	p := hookPayload{Event: h.Event, When: h.When, Account: account, JobID: j.ID, Action: j.Action, Attempt: j.Attempt, Status: j.State}
 	p.Blocked = slices.ContainsFunc(j.Hooks, func(r job.HookReport) bool {
-		return r.Attempt == j.Attempt && r.When == "before" && r.Status != "Completed"
+		return r.Attempt == j.Attempt && r.When == "before" && r.Status != "Completed" && r.Status != "Skipped"
 	})
 	if h.When == "before" {
 		p.Blocked = false

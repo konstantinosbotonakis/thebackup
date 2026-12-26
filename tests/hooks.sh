@@ -137,6 +137,23 @@ test "$(wc -l <"$events")" = 4
 perl -MJSON::PP -ne 'my $e=decode_json($_); die unless $e->{Attempt}==int(($.+1)/2); die if $.==2 && $e->{Status} ne "Retrying"; die if $.==4 && $e->{Status} ne "Completed"' "$events"
 view | perl -MJSON::PP -0777 -ne 'my $v=decode_json($_)->{Hooks};my ($h)=grep {$_->{Name} eq "Attempt result"} @{$v->{Items}};die unless $v->{Latest}{$h->{ID}}{Result}{Attempt}==2'
 echo 'PASS: program drift blocked execution, plan-specific hooks and two real capture attempts verified'
+# A backup that cannot start, here without locked storage: nothing to prepare,
+# but still a result.
+locked=$(ctl root '{"Account":"alice","Action":"savePlan","Plan":{"Name":"Locked","LockDays":9,"Retention":{"Last":2,"Daily":7},"Scope":{"Parts":["home"]}}}' | perl -MJSON::PP -0777 -ne 'print((grep {$_->{Name} eq "Locked"} @{decode_json($_)->{State}{Plans}})[0]{ID})')
+add "Prepare" record backup before alice "$locked"
+add "Tell me" record backup after alice "$locked"
+: >"$events"
+count=$(wc -l </lab/captures)
+ctl root '{"Account":"alice","Action":"queuePolicy","QueuePolicy":{}}' >/dev/null
+ctl root "$(printf '{"Account":"alice","Action":"backup","PlanID":"%s"}' "$locked")" >/dev/null
+waitjob Failed
+test "$(wc -l </lab/captures)" = "$count"
+test "$(wc -l <"$events")" = 1
+perl -MJSON::PP -ne 'my $e=decode_json($_);die unless $e->{When} eq "after" && $e->{Status} eq "Failed" && !$e->{Blocked}' "$events"
+[[ $status = *'"Status":"Skipped"'* ]]
+change removeHook "Prepare"
+change removeHook "Tell me"
+echo 'PASS: a backup that cannot start reaches the programs after it'
 add "Export" record download before
 add "Failed export notification" reject download after
 add "Recover" record restore after
