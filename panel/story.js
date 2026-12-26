@@ -334,7 +334,7 @@ function jobs() {
         if (!count && key !== "all") return [];
         const chip = btn(key === "problem" ? kind.title + " " + count : kind.title, () => {
           storyFilter = key;
-          draw();
+          redraw(draw);
         });
         chip.setAttribute("aria-pressed", key === storyFilter);
         return [chip];
@@ -373,7 +373,7 @@ function serverStory() {
       }).map(([key, title]) => {
         const chip = btn(title, () => {
           target = key;
-          draw();
+          redraw(draw);
           return read(0);
         });
         chip.setAttribute("aria-pressed", key === target);
@@ -398,33 +398,32 @@ function serverStory() {
       status.textContent = rows.length
         ? period + " · " + t("of_2", { count: page + 1, count2: page + rows.length, total: r.Total })
         : t("no_finished_jobs_match_this_view");
-      results.replaceChildren(
-        ...storyDays(
-          rows.map((j) => ({
-            id: j.ID,
-            symbol: storySymbol(j),
-            title: j.Account + " · " + storyTitle(j),
-            note: j.HookIssue ? t("hook_issue") : needsAttention(j) ? t("story_look") : "",
-            bad: needsAttention(j),
-            time: j.Finished,
-            details: () => [
-              div(
-                "actions",
-                btn(t("activity_for", { account: j.Account }), () => {
-                  storyFilter = "all";
-                  openStory = j.ID;
-                  keepStory = true;
-                  return load(j.Account, "activity");
-                }),
-              ),
-              factLine(
-                j.Attempt > 1 && t("attempts_2", { attempt: j.Attempt }),
-                t("code", { id: j.ID.slice(0, 12) }),
-              ),
-            ],
-          })),
-        ),
+      const days = storyDays(
+        rows.map((j) => ({
+          id: j.ID,
+          symbol: storySymbol(j),
+          title: j.Account + " · " + storyTitle(j),
+          note: j.HookIssue ? t("hook_issue") : needsAttention(j) ? t("story_look") : "",
+          bad: needsAttention(j),
+          time: j.Finished,
+          details: () => [
+            div(
+              "actions",
+              btn(t("activity_for", { account: j.Account }), () => {
+                storyFilter = "all";
+                openStory = j.ID;
+                keepStory = true;
+                return load(j.Account, "activity");
+              }),
+            ),
+            factLine(
+              j.Attempt > 1 && t("attempts_2", { attempt: j.Attempt }),
+              t("code", { id: j.ID.slice(0, 12) }),
+            ),
+          ],
+        })),
       );
+      redraw(() => results.replaceChildren(...days));
     } finally {
       if (id === request) results.setAttribute("aria-busy", "false");
     }

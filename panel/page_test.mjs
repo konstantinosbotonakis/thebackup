@@ -731,3 +731,42 @@ both("messages that cannot come back are not announced as coming back", async (l
   assert.equal(text(p, ".ask h2"), await say(p, "your_messages_are_ready"));
   assert.equal(p.document.querySelector(".band-pulse"), null);
 });
+
+test("the keyboard stays on a filter that was just used", async () => {
+  const done = [job({ State: "Failed", Finished: hours(1) }), job({ ID: id("2"), State: "Completed", Finished: hours(2) })];
+  const p = await start("en", service(undefined, { Jobs: done }));
+  await p.run('load("cedarstore", "activity")');
+  const chip = p.button("Problems 1");
+  chip.focus();
+  await chip.click();
+  await p.settle();
+  assert.equal(p.document.activeElement.textContent, "Problems 1");
+});
+
+test("the keyboard stays on the security button while an account works", async () => {
+  const p = await start("en", service([account("cedarstore", { Active: true })]));
+  await p.run('load("cedarstore", "accounts")');
+  p.button("Security").focus();
+  await p.wait();
+  assert.equal(p.document.activeElement.textContent, "Security");
+});
+
+test("the keyboard stays on a finished job when the queue changes", async () => {
+  let n = 0;
+  const p = await start(
+    "en",
+    service(undefined, {}, {
+      queue: () => ({ Queue: { Items: [{ Account: "labshop", Job: job({ ID: id(String(n)) }) }], Limits: { Workers: 1 } } }),
+      recentJobs: () => ({
+        RecentJobs: { Total: 1, Rows: [{ ...job({ ID: id("a"), State: "Completed", Finished: hours(1) }), Account: "olivepress" }] },
+      }),
+    }),
+  );
+  await p.run('load("cedarstore", "queue")');
+  await p.settle();
+  const line = () => p.document.querySelectorAll(".story-line").find((b) => b.textContent.startsWith("olivepress"));
+  line().focus();
+  n++;
+  await p.wait();
+  assert.ok(p.document.activeElement === line());
+});

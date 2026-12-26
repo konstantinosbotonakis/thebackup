@@ -360,7 +360,7 @@ async function load(name = active?.Name ?? lastView().account, next = tab || las
   accountMenu();
   $("role").textContent = active?.Pilot ? t("pilot") : active?.Role === "Reseller" ? t("reseller") : "";
   if (active?.Pilot) $("security").replaceChildren();
-  else securityControls(summary.SecurityEnabled);
+  else redraw(() => securityControls(summary.SecurityEnabled));
   render();
 }
 function takeState(detail) {
@@ -379,7 +379,7 @@ const nameOf = (node) => node.ariaLabel || node.textContent;
 const namesakes = (place, tag, name) => [...$(place).querySelectorAll(tag)].filter((n) => nameOf(n) === name);
 function holdFocus() {
   const node = document.activeElement,
-    place = node?.closest("#view, #nav, #subnav")?.id;
+    place = node?.closest("#view, #nav, #subnav, #security")?.id;
   held = place && [place, node.tagName, nameOf(node)];
   held?.push(namesakes(...held).indexOf(node));
 }
@@ -389,11 +389,14 @@ function giveFocus() {
   const next = namesakes(...held)[held[3]] || document.querySelector("#view .ask h2");
   next?.focus({ preventScroll: true });
 }
+function redraw(draw) {
+  holdFocus();
+  draw();
+  giveFocus();
+}
 function render() {
   clearTimeout(timer);
-  holdFocus();
-  drawPage();
-  giveFocus();
+  redraw(drawPage);
 }
 function drawPage() {
   if (offline) notice();
