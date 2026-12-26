@@ -99,6 +99,8 @@ function calendarEditor(at = "", rule = {}, required = false) {
     zone.setCustomValidity("");
     if (!off && (!zone.reportValidity() || (mode === "month" && !month.reportValidity()))) return;
     try {
+      // Browsers also accept a bare offset such as +03:00. The service needs a name.
+      if (/^[+-]/.test(zone.value.trim())) throw new RangeError();
       new Intl.DateTimeFormat(locale, { timeZone: zone.value.trim() });
     } catch {
       zone.setCustomValidity(t("enter_a_time_zone_such_as"));

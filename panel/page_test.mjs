@@ -967,3 +967,20 @@ both("a setting that cannot be saved is shown, also in a closed part of the page
   assert.equal(hidden(view.querySelector(".lock-consent input")), false);
   assert.ok(!p.requests.some((r) => r.Action === "policy"));
 });
+
+both("a time zone that the service does not know is refused beside its field", async (lang) => {
+  const p = await start(lang, service(undefined, {}, { savePlan: () => ({}) }));
+  await p.run('load("cedarstore", "plans")');
+  await p.run(`editPlan(${quoted(fullPlan())})`);
+  await press(p, "add_schedule");
+  const zone = p.document.querySelector(".schedule-extra input");
+  let reason = "";
+  zone.setCustomValidity = (text) => (reason = text);
+  zone.value = "+03:00";
+  await press(p, "save_job");
+  assert.equal(reason, await say(p, "enter_a_time_zone_such_as"));
+  assert.ok(!p.requests.some((r) => r.Action === "savePlan"));
+  zone.value = "Europe/Athens";
+  await press(p, "save_job");
+  assert.equal(p.requests.find((r) => r.Action === "savePlan").Plan.Times[0].Calendar.Zone, "Europe/Athens");
+});
