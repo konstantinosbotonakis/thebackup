@@ -1,6 +1,7 @@
 #!/bin/bash
 # Backups of accounts that cPanel no longer has. They stay without a rule. With
-# one they go after an email and a full week, on every storage place.
+# one they go after an email and a full week, on every storage place. "changes"
+# covers what can change in between: names, administrators and files.
 set -Eeuo pipefail
 test -e /.dockerenv && test ! -e /usr/local/cpanel || exit 1
 mkdir -p /usr/local/thebackup /usr/local/cpanel/{scripts,bin,whostmgr/addonfeatures} /run/thebackup /var/cpanel/{users,suspended} /storage /lab
@@ -8,10 +9,15 @@ mkdir -m 700 /etc/thebackup /var/lib/thebackup
 cp /thebackup /usr/local/thebackup/thebackup
 cat >/usr/local/thebackup/restic <<'WRAP'
 #!/bin/bash
+touch /lab/used
 if [[ $1 = forget ]];then
  echo "$RESTIC_REPOSITORY" >>/lab/forgot
  touch /lab/forgetting
  while test -e /lab/wait;do sleep .1;done
+fi
+if [[ $1 = snapshots && -e /lab/hold ]];then
+ touch /lab/reading
+ while test -e /lab/hold;do sleep .1;done
 fi
 exec /restic "$@"
 WRAP
@@ -107,6 +113,30 @@ thebackup add-copy alice mirror /storage/mirror >/dev/null
 start
 ctl '{"Action":"backup","Account":"alice"}' >/dev/null;finish alice
 test "$(snapshots $local/alice)" -ge 2;test "$(snapshots /storage/mirror)" -ge 1
+if [[ ${1:-} = changes ]];then
+expire='{"Mode":"expire","Days":30,"Email":"boss@example.test"}'
+book=/var/lib/thebackup/deleted-accounts.json
+begin(){ ctl "$(rule "$expire" ",\"Agree\":true,\"Targets\":[${1:-}]")" >/dev/null; }
+due_now(){ stop;back "$1" 400 8;start; }
+# A removal starts by reading every copy. Nobody else opens the storage here.
+untouched(){ rm -f /lab/used;"$@";sleep 4;test ! -e /lab/used; }
+# Wait until the service has noted that an account is gone.
+missing(){ delete "$1";stop;start;for i in $(seq 100);do if grep -q "\"$1\"" $book;then return;fi;sleep .1;done;exit 1; }
+
+# The page says that an unreadable rule deletes nothing. A file from a later
+# version is one, and it can name accounts whose time is over.
+unreadable(){
+ missing alice;begin
+ stop;back alice 400 8;cp -p $book /lab/book
+ perl -pi -e 's/\}\s*$/,"Later":1}/' $book;chmod 600 $book;untouched start
+ refuse 'nothing is deleted' '{"Action":"deletedAccounts"}'
+ test "$(snapshots $local/alice)" -ge 2;test "$(mails)" = 0
+ stop;cp -p /lab/book $book;comeback alice;start
+}
+
+for scenario in unreadable;do "$scenario";echo "PASS: $scenario";done
+exit
+fi
 for op in deletedAccounts saveDeletedRule keepDeleted releaseDeleted removeDeleted;do
  if printf '{"Action":"%s","Account":"alice"}' "$op"|su -s /bin/sh alice -c 'thebackup ctl' >/dev/null 2>&1;then exit 1;fi
 done

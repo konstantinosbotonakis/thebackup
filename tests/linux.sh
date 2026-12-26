@@ -12,7 +12,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Slowest first, so that parts and parallel runs end at about the same time.
-all=(install-faults install-alma mail-rules deleted orphan-retention recovery-history database-users mail-mdbox queue suspended recovery ftp ssl
+all=(install-faults install-alma mail-rules deleted deleted-changes orphan-retention recovery-history database-users mail-mdbox queue suspended recovery ftp ssl
  orphan-sftp forwarders orphan-absent mail-maildir mail-restrictions storage bringback archives monitor linked-jobs
  plans location bringback-refuse groups databases account-incremental panels reseller switch-mysql-myisam switch-mysql dns cron mail-pages
  hooks switch-mariadb-myisam switch-mariadb choose job-hooks account-scale account-recovery history-batch postgres mail-filter object-lock
@@ -61,6 +61,7 @@ run(){
   orphan-sftp) suite history-host orphan-sftp;;
   account-incremental|account-powerloss|account-scale) suite account-recovery "${1#account-}";;
   bringback-refuse) suite bringback refuse;;
+  deleted-changes) suite deleted changes;;
   storage-capacity) suite storage capacity;;
   filter-library) suite groups filters;;
   activity) suite monitor activity;;

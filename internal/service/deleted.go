@@ -145,17 +145,22 @@ func (r deletedRule) expired(a deletedAccount, now time.Time) bool {
 // The rule belongs to this server. A recovery vault does not carry it.
 func (d *deletedStore) open(file string) error {
 	d.file = file
-	err := system.ReadPrivateJSON(file, &d.book)
+	var saved deletedBook
+	err := system.ReadPrivateJSON(file, &saved)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err == nil {
-		err = d.book.validate()
+		err = saved.validate()
 	}
-	for name, a := range d.book.Accounts {
+	for name, a := range saved.Accounts {
 		if !system.Username.MatchString(name) || !system.Digest.MatchString(a.ID) || a.Since.IsZero() {
 			err = refuse.Invalid
 		}
+	}
+	// Nothing goes by a rule that was only read in part.
+	if err == nil {
+		d.book = saved
 	}
 	return err
 }
