@@ -161,7 +161,21 @@ meanwhile(){
  comeback dave;stop;start
 }
 
-for scenario in unreadable window meanwhile;do "$scenario";echo "PASS: $scenario";done
+# The list of cPanel accounts cannot be read for a while.
+away(){
+ missing bob
+ ctl "$(one keepDeleted bob)" >/dev/null
+ stop;back bob 50;mv /var/cpanel/users /var/cpanel/away
+ start;sleep 3;stop
+ mv /var/cpanel/away /var/cpanel/users;start;sleep 1
+ test "$(gone bob Keep)" = 1;test "$(days "$(gone bob Since)")" -eq -50
+ # An account that is there again is forgotten all the same.
+ comeback bob;stop;start;sleep 1;missing bob
+ test "$(gone bob Keep)" = '';test "$(days "$(gone bob Since)")" -eq 0
+ comeback bob;stop;start
+}
+
+for scenario in unreadable window meanwhile away;do "$scenario";echo "PASS: $scenario";done
 exit
 fi
 for op in deletedAccounts saveDeletedRule keepDeleted releaseDeleted removeDeleted;do

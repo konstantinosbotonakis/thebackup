@@ -506,16 +506,23 @@ func (r orphanRule) removal(since time.Time) orphanRule {
 }
 
 func (s *Service) followDeleted(now time.Time) {
-	missing := map[string]string{}
-	for name, t := range s.registry() {
+	missing, tenants := map[string]string{}, s.registry()
+	for name, t := range tenants {
 		if t.repo.MissingAccount() {
 			missing[name] = t.repo.ID
 		}
 	}
-	// Nobody knows about these. Their clock and the choice to keep them stay.
 	for name, a := range s.deleted.snapshot().Accounts {
+		// Nobody knows about these. Their clock and the choice to keep them stay.
 		if s.damaged[name] {
 			missing[name] = a.ID
+		}
+		// Neither gone nor there, for example while the files of cPanel cannot
+		// be read. Nobody took back the choice to keep it.
+		if t := tenants[name]; a.Keep && t != nil && t.repo.ID == a.ID && missing[name] == "" {
+			if _, _, err := account.Metadata(name); err != nil {
+				missing[name] = a.ID
+			}
 		}
 	}
 	err := s.deleted.change(func(b *deletedBook) error { b.follow(missing, now.UTC()); return nil })
