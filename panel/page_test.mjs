@@ -1278,3 +1278,88 @@ both("this server has the same name in every list of storage places", async (lan
   await p.run('recoveryReview({ Name: "cedarstore", Missing: false, Ready: false, Directory: true })');
   assert.ok(text(p).includes("cedarstore · " + here));
 });
+
+// The restore windows and the two-step verification.
+const factor = (more) => ({
+  Actor: "root",
+  Admin: true,
+  Enrolled: true,
+  Verified: true,
+  Mode: "optional",
+  Minutes: 15,
+  RequireCLI: true,
+  Approval: id("a"),
+  Expires: hours(-0.25),
+  ...more,
+});
+const challenge = () => Response.json({ Security: factor({ Verified: false }) }, { status: 428 });
+const field = (page) => page.document.querySelector(".factor-entry input");
+const heading = (page) => text(page, "#view h1");
+// Let only the time pass that the test names, in minutes.
+const pass = async (page, minutes) => {
+  for (const [key, { run, wait }] of [...page.timers])
+    if (wait <= minutes * 60000) {
+      page.timers.delete(key);
+      run();
+    }
+  await page.settle();
+};
+// An answer that waits until the test lets it go.
+const held = (reply) => {
+  let go;
+  const wait = new Promise((next) => (go = next));
+  return Object.assign(async () => (await wait, reply()), { go });
+};
+
+both("a computer with a wrong clock can still sign in", async (lang) => {
+  let signedIn = false;
+  const accounts = [account("cedarstore")];
+  const answers = {
+    list: () => (signedIn ? { Accounts: accounts, SecurityEnabled: true } : challenge()),
+    // An hour behind the clock of this computer.
+    mfaUnlock: () => ((signedIn = true), { Security: factor({ Session: id("7"), Expires: hours(0.75) }) }),
+    mfaLock: () => ((signedIn = false), { Security: factor({ Verified: false }) }),
+  };
+  const p = await start(lang, service(accounts, {}, answers));
+  assert.equal(heading(p), await say(p, "verify_your_identity"));
+  field(p).value = "123456";
+  await press(p, "verify");
+  await pass(p, 14);
+  assert.equal(signedIn, true);
+  assert.equal(await p.run("active.Name"), "cedarstore");
+  await pass(p, 15);
+  assert.equal(signedIn, false);
+  assert.equal(heading(p), await say(p, "verify_your_identity"));
+});
+
+const setupAnswers = {
+  mfaBegin: () => ({
+    Security: factor({ Enrolled: false, Ticket: id("8"), SetupKey: "KEY", QR: "", Deadline: hours(1) }),
+  }),
+};
+both("a setup lasts its ten minutes on a computer with a wrong clock", async (lang) => {
+  const p = await start(lang, service(undefined, {}, setupAnswers));
+  await p.run('beginFactor("")');
+  await pass(p, 9);
+  assert.equal(heading(p), await say(p, "connect_an_authenticator"));
+  assert.match(text(p, ".factor-secret"), /KEY/);
+  await pass(p, 10);
+  assert.equal(p.document.querySelector(".factor-secret"), null);
+});
+
+test("a setup code for a customer can be read on a computer with a wrong clock", async () => {
+  const Targets = [{ Name: "cedarstore", Approval: id("a") }];
+  const answers = {
+    mfaManage: () => ({ Security: factor({ Targets }) }),
+    mfaInvite: () => ({ Security: factor({ Invitation: "SETUPCODE", Deadline: hours(1) }) }),
+  };
+  const p = await start("en", service(undefined, {}, answers));
+  await p.run("manageFactors()");
+  await press(p, "manage", p.document.querySelector("#body"));
+  await press(p, "issue_setup_code");
+  await pass(p, 9);
+  assert.equal(text(p, "#body .factor-secret"), "SETUPCODE");
+  await pass(p, 10);
+  assert.equal(text(p, "#body .factor-secret"), "Expired");
+});
+

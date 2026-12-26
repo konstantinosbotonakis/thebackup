@@ -1,11 +1,16 @@
 // Verification lives only in this page. No tokens in URLs, cookies or storage.
-function rememberSession(v) {
+// The clock of this computer can be wrong. So the page counts the minutes since
+// the code was accepted and never compares its clock with that of the server.
+let verifiedAt = 0;
+const setupMinutes = 10,
+  proofMinutes = 5;
+const timeLeft = (minutes) => Math.max(0, verifiedAt + minutes * 60000 - Date.now());
+function rememberSession(v, justVerified = false) {
   clearTimeout(sessionTimer);
   sessionToken = v?.Session || "";
-  if (sessionToken && v.Expires) {
-    const ms = Math.max(0, Date.parse(v.Expires) - Date.now());
-    sessionTimer = setTimeout(() => lockPanel().catch(report), ms);
-  }
+  if (!sessionToken) return;
+  if (justVerified) verifiedAt = Date.now();
+  sessionTimer = setTimeout(() => lockPanel().catch(report), timeLeft(v.Minutes));
 }
 
 async function lockPanel() {
@@ -99,7 +104,7 @@ function requestFactor(v, alternate = false) {
         !alternate,
         async (Code) => {
           const { Security } = await api("mfaUnlock", { Auth: { Code } });
-          rememberSession(Security);
+          rememberSession(Security, true);
           await load();
           if (v.Verified) notice(t("verified_open_security_again_to_continue"));
         },
@@ -157,7 +162,7 @@ async function beginFactor(Code) {
     node,
     codeEntry(t("six_digit_code"), t("confirm_setup"), true, async (code) => {
       const { Security } = await api("mfaConfirm", { Auth: { Ticket: v.Ticket, Code: code } });
-      rememberSession(Security);
+      rememberSession(Security, true);
       recoveryCodes(Security);
     }),
     btn(
@@ -170,13 +175,16 @@ async function beginFactor(Code) {
       "link",
     ),
   );
-  const duration = Math.max(0, Date.parse(v.Deadline) - Date.now());
-  setTimeout(() => {
-    if (node.isConnected) {
-      node.replaceChildren(el("p", "bad", t("setup_expired_refresh_and_start_again")));
-      load().catch(report);
-    }
-  }, duration);
+  // A new device has to follow while the last code still counts.
+  setTimeout(
+    () => {
+      if (node.isConnected) {
+        node.replaceChildren(el("p", "bad", t("setup_expired_refresh_and_start_again")));
+        load().catch(report);
+      }
+    },
+    v.Enrolled ? timeLeft(proofMinutes) : setupMinutes * 60000,
+  );
 }
 
 function recoveryCodes(v) {
@@ -399,12 +407,9 @@ async function manageFactors() {
           el("p", "muted", t("use_once_before_the_code_cannot", { date: when(Security.Deadline) })),
           div("actions", btn(t("done"), manageFactors)),
         );
-        setTimeout(
-          () => {
-            if (item.isConnected) item.textContent = t("expired");
-          },
-          Math.max(0, Date.parse(Security.Deadline) - Date.now()),
-        );
+        setTimeout(() => {
+          if (item.isConnected) item.textContent = t("expired");
+        }, setupMinutes * 60000);
       },
       "primary",
     );
