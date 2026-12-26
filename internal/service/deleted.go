@@ -396,11 +396,13 @@ func (s *Service) removeDeleted(ctx context.Context, t *Tenant, in deletedChoice
 	if err := t.deletedIssue(); err != nil {
 		return err
 	}
+	book := s.deleted.snapshot()
 	rule, err := s.planRemoval(ctx, t)
 	if err != nil {
 		return err
 	}
-	return s.startRemoval(rule)
+	// Another administrator can have kept the account while this one waited.
+	return s.deleted.whileUnchanged(book, t.repo.Name, func() error { return s.startRemoval(rule) })
 }
 
 func (s *Service) keepDeleted(_ context.Context, t *Tenant, _ deletedChoice) error {

@@ -144,7 +144,24 @@ window(){
  comeback bob;stop;start
 }
 
-for scenario in unreadable window;do "$scenario";echo "PASS: $scenario";done
+# One administrator deletes at once. Reading the copies takes long, and
+# meanwhile another one keeps the account.
+meanwhile(){
+ missing dave
+ request=$(one removeDeleted dave) keep=$(one keepDeleted dave)
+ touch /lab/hold
+ (if printf %s "$request"|thebackup ctl >/lab/answer 2>&1;then echo accepted >>/lab/answer;fi) & asked=$!
+ for i in $(seq 100);do if test -e /lab/reading;then break;fi;sleep .1;done
+ test -e /lab/reading
+ ctl "$keep" >/dev/null
+ rm /lab/hold;wait $asked
+ grep -q 'list of deleted accounts changed' /lab/answer
+ untouched true
+ test "$(gone dave Keep,Count)" = '1|1';test "$(snapshots $local/dave)" = 1
+ comeback dave;stop;start
+}
+
+for scenario in unreadable window meanwhile;do "$scenario";echo "PASS: $scenario";done
 exit
 fi
 for op in deletedAccounts saveDeletedRule keepDeleted releaseDeleted removeDeleted;do
