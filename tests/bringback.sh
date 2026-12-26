@@ -160,8 +160,8 @@ test "$(ctl '{"Action":"findAccounts","Destination":"storagebox"}'|field 'join("
 # for another nightly backup, and the last answer counts.
 ctl "$(back alice "$(point alice 1)"|sed 's/04:00/05:15/')" >/dev/null
 exec 9>>/var/lib/thebackup/enrol.lock;flock 9
-for i in $(seq 200);do if test -e /var/cpanel/users/alice;then break;fi;sleep .1;done
-sleep 1.5
+for i in $(seq 200);do if [[ $(last) = Review ]];then break;fi;sleep .2;done
+test "$(last)" = Review && test -e /var/cpanel/users/alice
 test "$(active alice)" = 0
 stop
 flock -u 9;exec 9>&-
