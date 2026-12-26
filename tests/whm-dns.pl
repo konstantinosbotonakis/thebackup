@@ -48,6 +48,8 @@ if ($fn eq 'parse_zone') {
  reply(\@rows,1);
 }
 die unless $fn eq 'mass_edit_zone';
+# cPanel checks the hosting plan before a change, but not before it shows a zone.
+if(-e '/tmp/no-zoneedit'){print encode_json({metadata=>{result=>1},data=>{uapi=>{status=>0,errors=>['You do not have the feature “simplezoneedit”, “zoneedit”, or “changemx”.'],data=>undef}}});exit}
 reply(undef,0) unless $serial && $input->{serial} eq $serial;
 open my $log,'>>','/tmp/writes' or die;
 print $log "$serial\n";

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -209,7 +210,7 @@ func (t *Tenant) restoreFTP(ctx context.Context, j *job.Job) error {
 		if checkErr != nil {
 			if !applied && writeErr != nil {
 				if _, e := t.verifyFTP(finish, j.UID, c, prior); e == nil {
-					return ftp.Rejected
+					return errors.Join(ftp.Rejected, writeErr)
 				}
 			}
 			return ftp.Unverified

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"net/http"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -51,6 +52,10 @@ func (a Account) UAPI(ctx context.Context, module, fn string, params map[string]
 	return nil
 }
 
+// FeatureOff is how cPanel refuses a function that the hosting plan leaves out.
+// That also applies when an administrator asks for the account.
+var FeatureOff = refuse.New(http.StatusConflict, "The hosting plan of this account does not include this cPanel feature. Switch it on in WHM, then try again.")
+
 var (
 	unavailable = errors.New("is unavailable")
 	rejected    = errors.New("rejected the operation")
@@ -69,6 +74,9 @@ func (r answer) read(out any) error {
 		var first string
 		if len(r.Errors) > 0 {
 			_ = json.Unmarshal(r.Errors[0], &first)
+		}
+		if strings.Contains(first, "You do not have the feature") {
+			return fmt.Errorf("%w%s (%w)", rejected, reason(first), FeatureOff)
 		}
 		return fmt.Errorf("%w%s", rejected, reason(first))
 	}
@@ -106,7 +114,7 @@ func (a Account) HasFeature(ctx context.Context, names string) bool {
 // account goes on without them, and nobody would learn the reason. A hosting
 // plan without the feature is no fault.
 func (a Account) Unread(what string, err error) {
-	if !strings.Contains(err.Error(), "do not have the feature") {
+	if !errors.Is(err, FeatureOff) {
 		log.Printf("%s: cannot read the %s: %v", a.Name, what, err)
 	}
 }

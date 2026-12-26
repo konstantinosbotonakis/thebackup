@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -155,7 +156,7 @@ func (t *Tenant) restoreForwarders(ctx context.Context, j *job.Job) error {
 		now := after.Fingerprint()
 		if writeErr != nil && now == live.Fingerprint() {
 			if len(applied) == 0 {
-				return mail.ForwardRejected
+				return errors.Join(mail.ForwardRejected, writeErr)
 			}
 			stop = mail.StopRefused
 			break

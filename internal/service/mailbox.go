@@ -203,7 +203,7 @@ func (t *Tenant) restoreMailbox(ctx context.Context, j *job.Job) error {
 	}
 	actual, exists := after.Users[j.Target]
 	if writeErr != nil && mail.CompareMailbox(t.repo, after, j.UID, key, c.Saved).Revision == c.Revision && mail.CheckMailboxUser(finish, t.repo.Account, j.Target, create) == nil {
-		return mail.MailboxRejected
+		return errors.Join(mail.MailboxRejected, writeErr)
 	}
 	if !exists || actual.MailboxSettings != want || create && writeErr != nil || mail.CheckMailboxUser(finish, t.repo.Account, j.Target, false) != nil {
 		return mail.MailboxUnverified

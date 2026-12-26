@@ -2,6 +2,8 @@
 
 Bring back files, email, databases and settings of an account.
 
+cPanel checks the features of the hosting plan, also when an administrator restores. If the plan has no zone editor, for example, DNS records can be compared but not restored. Switch the feature on in WHM first.
+
 ## Restore files to their original locations
 
 Choose **Restore → Prepare preview**, then open **Activity → Review changes**. The preview lists missing files, differences, unchanged paths and skipped items. A preview lasts 30 minutes. By default, the service adds missing files and folders. Select **Replace existing files that differ** to replace reviewed versions too. It leaves files found only in the current account in place.

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -86,7 +87,7 @@ func (t *Tenant) restoreRouting(ctx context.Context, j *job.Job) error {
 		now := after.Stamp(scopes)
 		if writeErr != nil && now == before {
 			if len(applied) == 0 {
-				return mail.RouteRejected
+				return errors.Join(mail.RouteRejected, writeErr)
 			}
 			stop = mail.StopRefused
 			break

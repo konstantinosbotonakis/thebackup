@@ -93,10 +93,16 @@ denied partner "$zones"
 denied bob "$zones"
 denied alice "$(printf '{"Account":"alice","Action":"dnsReview","Target":"sibling.test","ID":"%s"}' "$point")"
 denied alice "$(printf '{"Account":"alice","Action":"dnsReview","Target":"addon.test","ID":"%s"}' "$point")"
-# The hosting plan can leave the zone editor out. The administrator still works.
+# The hosting plan can leave the zone editor out. The administrator can still
+# compare, and learns why cPanel refuses the restore.
 touch /tmp/no-zoneedit
 denied alice "$review"
-ctl root "$review" >/dev/null
+ctl root "$review" | POINT="$point" perl -MJSON::PP -0777 -ne 'my $d=decode_json($_)->{DNS};
+ print encode_json({Account=>"alice",Action=>"restoreDNS",ID=>$ENV{POINT},Target=>"example.test",Overwrite=>JSON::PP::true,DNS=>{Revision=>$d->{Revision},Groups=>[0]}})' >/tmp/without
+ctl root "$(cat /tmp/without)" >/dev/null
+waitjob Failed
+[[ $status = *'"Problem":"The hosting plan of this account does not include this cPanel feature.'* ]]
+cmp "$zone" /tmp/before
 rm /tmp/no-zoneedit
 ctl alice "$zones" | perl -MJSON::PP -0777 -ne 'die unless join(",",@{decode_json($_)->{Zones}}) eq "example.test"'
 selection(){

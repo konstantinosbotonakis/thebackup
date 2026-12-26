@@ -168,7 +168,7 @@ func (t *Tenant) restoreSSL(ctx context.Context, j *job.Job) error {
 		return ssl.Unverified
 	}
 	if writeErr != nil && after.Revision() == old.Revision() {
-		return ssl.Rejected
+		return errors.Join(ssl.Rejected, writeErr)
 	}
 	if writeErr == nil && !accepted || after.Current == nil || after.Current.Fingerprint != ssl.ID(material.Leaf.Raw) ||
 		!slices.Equal(after.Names, old.Names) || !ssl.Coverage(material.Leaf, after.Required) {
