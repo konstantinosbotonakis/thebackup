@@ -199,6 +199,13 @@ func (d *deletedStore) change(edit func(*deletedBook) error) error {
 	return nil
 }
 
+// writable saves the book as it is, which fails on a full disk.
+func (d *deletedStore) writable() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return system.WriteJSON(d.file, d.book)
+}
+
 func (d *deletedStore) snapshot() deletedBook {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -667,7 +674,11 @@ func (s *Service) warnDeleted(ctx context.Context, book deletedBook, names []str
 		}
 		lines = append(lines, line)
 	}
-	err := send(ctx, monitor.ComposeNotice(book.Email, key, "{accounts}", strings.Join(lines, "\n")))
+	// Without a place to note it, the same email would go out every few minutes.
+	err := d.writable()
+	if err == nil {
+		err = send(ctx, monitor.ComposeNotice(book.Email, key, "{accounts}", strings.Join(lines, "\n")))
+	}
 	if err != nil {
 		log.Printf("the email about deleted accounts was not sent: %v", err)
 	} else if err = d.change(func(b *deletedBook) error {

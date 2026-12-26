@@ -132,6 +132,29 @@ func TestDeletedWarning(t *testing.T) {
 	}
 }
 
+// On a full disk nobody can note that the email went out. It must not go out
+// again every few minutes.
+func TestDeletedWarningNeedsANote(t *testing.T) {
+	now := time.Now()
+	old := testHistoryAccount("alice", "101")
+	book := deletedBook{deletedRule: deletedRule{Mode: askDeleted, Email: "root@example.test"}, Accounts: map[string]deletedAccount{"alice": {ID: old.ID, Since: now}}}
+	dir := filepath.Join(t.TempDir(), "full")
+	s := Service{tenants: map[string]*Tenant{"alice": {repo: storage.Repository{Account: old}}}, deleted: deletedStore{file: filepath.Join(dir, "deleted"), book: book}}
+	sent := 0
+	send := func(context.Context, string) error { sent++; return nil }
+	for range 3 {
+		s.warnDeleted(t.Context(), s.deleted.snapshot(), []string{"alice"}, now, send)
+	}
+	if sent != 0 || !s.deleted.mailFailed {
+		t.Fatal(sent, s.deleted.mailFailed)
+	}
+	testkit.Must(t, os.Mkdir(dir, 0700))
+	s.warnDeleted(t.Context(), s.deleted.snapshot(), []string{"alice"}, now, send)
+	if sent != 1 || s.deleted.mailFailed || s.deleted.snapshot().Accounts["alice"].Warned.IsZero() {
+		t.Fatal(sent, s.deleted.mailFailed)
+	}
+}
+
 func TestDeletedRetries(t *testing.T) {
 	now := time.Now()
 	d := deletedStore{}
