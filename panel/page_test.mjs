@@ -97,6 +97,17 @@ test("counts have the right form and the separators of the language", async () =
   assert.equal(await el.run('t("backups_2", { count: 1200 })'), "1.200 αντίγραφα");
   assert.equal(await el.run('t("days", { lockDays: 1 })'), "1 ημέρα");
   assert.equal(await el.run("uidText(1044)"), "UID 1044");
+  // Greek verbs follow the first number as well.
+  for (const [call, one, many] of [
+    ['"of_finished", { finished: N, queued: 4 }', "ολοκληρώθηκε", "ολοκληρώθηκαν"],
+    ['"of_queued_check_activity_on_each", { queued: N, count: 4 }', "μπήκε", "μπήκαν"],
+    ['"of_saved_review_the_paths_on", { count: N, count2: 4 }', "Αποθηκεύτηκε", "Αποθηκεύτηκαν"],
+    ['"of_activated_review_expiry_separately_and", { count: N, count2: 4 }', "Ενεργοποιήθηκε", "Ενεργοποιήθηκαν"],
+    ['"of_included_now", { count: N, count2: 4 }', "περιλαμβάνεται", "περιλαμβάνονται"],
+    ['"verified", { routes: N }', "Επαληθεύτηκε", "Επαληθεύτηκαν"],
+  ])
+    for (const [n, verb] of [[1, one], [0, many], [3, many]])
+      assert.match(await el.run(`t(${call.replace("N", n)})`), new RegExp(verb + "(?=[ .]|$)"));
 });
 
 const say = (page, key) => page.run(`t("${key}")`);
