@@ -533,7 +533,8 @@ function restorePicture(p) {
 // Choose where the files go. The picture says what each choice touches.
 function restoreFiles(data, point, original, separate) {
   const picture = restorePicture(point);
-  const name = data.Path === "homedir" ? t("the_home_folder") : data.Path.replace(/^homedir\//, "");
+  const name =
+    data.Path === "homedir" ? t("the_home_folder") : plainName(data.Path.replace(/^homedir\//, ""));
   const ways = [
     ...(separate
       ? [
@@ -942,7 +943,7 @@ function confirmUndo(job) {
     "history",
     t("undo_file_restore_2"),
     el("p", "modal-note", active.Name + " · " + when(job.Finished)),
-    el("code", "", job.Path),
+    el("code", "", plainName(job.Path)),
     el("p", "", t("the_previous_files_will_return_to")),
     div(
       "actions",
@@ -1051,7 +1052,7 @@ async function fileReview(job) {
     "folder",
     t("review_changes"),
     el("p", "modal-note", active.Name + " · " + when(point?.Time)),
-    el("code", "", job.Path),
+    el("code", "", plainName(job.Path)),
     summary,
     div("actions restore-filter", search, filters),
     details,
@@ -1894,7 +1895,7 @@ async function browse(point, path) {
   const parts = path ? path.split("/") : [];
   parts.forEach((s, i) => {
     if (i || isAdmin()) trail.append("/");
-    const name = isCustomer() && !i ? t("home_folder") : s;
+    const name = isCustomer() && !i ? t("home_folder") : plainName(s);
     trail.append(
       i === parts.length - 1 ? name : btn(name, () => browse(point, parts.slice(0, i + 1).join("/")), "link"),
     );

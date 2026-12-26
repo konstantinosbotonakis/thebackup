@@ -862,3 +862,27 @@ test("coming back does not take somebody out of a longer task", async () => {
   await p.fire("visibilitychange");
   assert.ok(work.isConnected);
 });
+
+test("a file name with hidden characters looks the same in every window", async () => {
+  const Path = "homedir/photo\u202egpj.exe",
+    shown = /photo\ufffdgpj\.exe/;
+  const undo = job({ Action: "applyFiles", State: "Completed", Path, CanUndo: true, Finished: hours(1) });
+  const p = await start(
+    "en",
+    service(undefined, { Jobs: [undo] }, {
+      browse: () => ({ Entries: [] }),
+      fileReview: () => ({ Review: { Totals: { Create: 1, Replace: 0, Folders: 0, Same: 0, Skipped: 0 } } }),
+    }),
+  );
+  await p.run('load("cedarstore", "activity")');
+  assert.match(text(p), shown);
+  for (const open of [
+    "confirmUndo(state.Jobs[0])",
+    "fileReview(state.Jobs[0])",
+    'confirmTask("copy", { Path: state.Jobs[0].Path }, state.Points[0])',
+    "browse(state.Points[0], state.Jobs[0].Path)",
+  ]) {
+    await p.run(open);
+    assert.match(text(p, "#body"), shown);
+  }
+});

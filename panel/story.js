@@ -225,7 +225,7 @@ function jobPlace(j) {
   if (j.Action === "copy" && j.Result) return "~/" + j.Result;
   const point = isBackup(j) && state.Points?.find((p) => p.RunID === j.ID);
   if (point?.Added) return t("of_changes", { bytes: bytes(point.Added) });
-  return j.Path === "homedir" ? t("home_folder") : (j.Path || "").replace(/^homedir\//, "");
+  return j.Path === "homedir" ? t("home_folder") : plainName((j.Path || "").replace(/^homedir\//, ""));
 }
 function jobStory(j) {
   const bad = needsAttention(j),
