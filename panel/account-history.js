@@ -146,7 +146,7 @@ function historyContext(h, entry) {
 
 function separateHistory(h) {
   const dest = el("select", "");
-  for (const p of h.Destinations) dest.append(new Option(p.Name, p.Name));
+  for (const p of h.Destinations) dest.append(new Option(placeName(p), p.Name));
   const info = el("p", "muted");
   info.setAttribute("role", "status");
   const current = h.Entries[0];

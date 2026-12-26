@@ -124,7 +124,9 @@ function filterEditor(group, library = [], definition = false) {
         profiles = GroupProfiles;
         destination.replaceChildren(new Option(t("only_enrolled_accounts"), ""));
         for (const label of Object.keys(profiles).sort())
-          destination.append(new Option(t("enrol_automatically") + " · " + label, label));
+          destination.append(
+            new Option(t("enrol_automatically") + " · " + placeName({ Name: label }), label),
+          );
         if (group.Enrol && profiles[group.Enrol] !== group.Profile) {
           destination.append(new Option(t("choose_a_destination_again"), "stale-profile"));
           destination.value = "stale-profile";

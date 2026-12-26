@@ -1263,3 +1263,18 @@ test("the confirmation of a recovery has one row of buttons", async () => {
   const keys = p.document.querySelector("#body").querySelectorAll("button").map((b) => b.textContent);
   assert.deepEqual(keys, [await say(p, "cancel"), await say(p, "activate")]);
 });
+
+both("this server has the same name in every list of storage places", async (lang) => {
+  const Filter = { Status: "active", All: true };
+  const shared = { Version: id("a"), Plan: fullPlan({ ID: id("1") }), Filter, Enrol: "local", Profile: "p" };
+  const p = await start(lang, service(undefined, {}, { groupJobs: () => ({ Groups: [shared] }), groupProfiles: () => ({ GroupProfiles: { local: "p" } }) }));
+  await p.run('load("cedarstore", "plans")');
+  const here = await say(p, "this_server");
+  await p.run(`editPlan(${quoted(shared.Plan)}, ${quoted(shared)})`);
+  assert.ok(p.document.querySelector("#view .group-enrol select").options.some((o) => o.textContent.endsWith(" · " + here)));
+  await p.run(`separateHistory({ Name: "labshop", Live: { Name: "labshop", Created: "1" }, Destinations: [{ Name: "local", Approval: "a" }], Entries: [{ ID: "${id("b")}", UID: 1, Created: "1" }] })`);
+  const place = p.document.querySelector("#body select").options[0];
+  assert.deepEqual([place.textContent, place.text], [here, "local"]);
+  await p.run('recoveryReview({ Name: "cedarstore", Missing: false, Ready: false, Directory: true })');
+  assert.ok(text(p).includes("cedarstore · " + here));
+});

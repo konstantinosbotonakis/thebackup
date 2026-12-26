@@ -5,7 +5,7 @@ function creationDate(value) {
 function recoveryReview(info) {
   head(
     t("recovery_on_hold"),
-    info.Name + " · " + active.Destination,
+    info.Name + " · " + storageKind(active.Destination),
     btn(t("refresh_checks"), () => load()),
     ...(info.HistoryCount || info.IdentityChanged ? [historyAccessButton()] : []),
   );
