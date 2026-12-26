@@ -127,7 +127,7 @@ for user in alice partner root; do
  grep -q '<html lang="en">' /tmp/page
  grep -q 'serviceTexts = {};' /tmp/page
  grep -q '<title>TheBackup' /tmp/page
- grep -Fq '<footer class="wrap"><span>TheBackup 0.1.0</span></footer>' /tmp/page
+ grep -Fq "<footer class=\"wrap\"><span>TheBackup $(thebackup version)</span></footer>" /tmp/page
 done
 view(){ REMOTE_USER=root REQUEST_METHOD=GET QUERY_STRING="$1" SERVER_PROTOCOL=HTTP/1.1 HTTP_HOST=lab.example perl /packaging/panel.pl;}
 view 'view=panel&lang=en' >/tmp/page

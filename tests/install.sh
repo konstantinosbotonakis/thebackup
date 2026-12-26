@@ -31,7 +31,9 @@ cd /tmp
 tar -xzf /bundle
 # Attributes of the build computer make tar print a warning for every file.
 if gzip -dc /bundle | grep -aq 'xattr\.com\.';then exit 1;fi
-cd thebackup-0.1.0
+mv thebackup-*/ real
+cd real
+v=$(cat version)
 test "$(stat -c %U:%G install.sh thebackup restic | sort -u)" = root:root
 test -s LICENSES-restic.txt
 cp thebackup.png /tmp/original.png
@@ -64,7 +66,7 @@ test -x "$cpanel/base/frontend/jupiter/thebackup/index.live.pl"
 # A program that its user cannot read cannot be read in memory either.
 test "$(stat -c '%a' /usr/local/thebackup/thebackup)" = 711
 test -x "$cpanel/whostmgr/docroot/cgi/addon_thebackup.cgi"
-test "$(/usr/local/thebackup/thebackup version)" = 0.1.0
+test "$(/usr/local/thebackup/thebackup version)" = "$v"
 test -e /tmp/enabled
 cmp restic /restic
 main(){ systemctl show -p MainPID thebackup.service; }
@@ -80,30 +82,30 @@ test "$(main)" != "$first"
 echo 'PASS: the same package repairs an installation'
 # A newer version that does not start. The old one must run again at once.
 other_version(){
- rm -rf "/tmp/$1";cp -a /tmp/thebackup-0.1.0 "/tmp/$1"
+ rm -rf "/tmp/$1";cp -a /tmp/real "/tmp/$1"
  printf '#!/bin/sh\nif test "$1" = version;then echo %s;exit;fi\n%s\n' "$2" "$3" >"/tmp/$1/thebackup"
  echo "$2" >"/tmp/$1/version"
  (cd "/tmp/$1" && echo '# changed' >>thebackup.service && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum >SHA256SUMS)
 }
-other_version bad 0.1.1 'echo "cannot start";exit 1'
+other_version bad 99.0.0 'echo "cannot start";exit 1'
 before=$(sha256sum /usr/local/thebackup/{thebackup,restic} /etc/systemd/system/thebackup.service)
 if /tmp/bad/install.sh >/tmp/update.log 2>&1;then exit 1;fi
-grep -q 'Version 0.1.0 is running again' /tmp/update.log
+grep -qF "Version $v is running again" /tmp/update.log
 grep -q 'cannot start' /tmp/update.log
 test "$(sha256sum /usr/local/thebackup/{thebackup,restic} /etc/systemd/system/thebackup.service)" = "$before"
 installed
 /usr/local/thebackup/thebackup ctl <<<'{"Action":"list"}' >/dev/null
 echo 'PASS: a version that does not start is replaced by the previous one'
-other_version older 0.0.9 'exec /tmp/thebackup-0.1.0/thebackup "$@"'
+other_version older 0.0.9 'exec /tmp/real/thebackup "$@"'
 if /tmp/older/install.sh >/tmp/update.log 2>&1;then exit 1;fi
 grep -q 'newer than this package' /tmp/update.log
 test "$(sha256sum /usr/local/thebackup/{thebackup,restic} /etc/systemd/system/thebackup.service)" = "$before"
-other_version good 0.2.0 'exec /tmp/thebackup-0.1.0/thebackup "$@"'
-/tmp/good/install.sh | grep -q 'Updated from version 0.1.0 to 0.2.0'
-test "$(/usr/local/thebackup/thebackup version)" = 0.2.0
+other_version good 99.0.0 'exec /tmp/real/thebackup "$@"'
+/tmp/good/install.sh | grep -qF "Updated from version $v to 99.0.0"
+test "$(/usr/local/thebackup/thebackup version)" = 99.0.0
 installed
 test "$(stat -c %a /usr/local/thebackup/previous)" = 700
-cmp /tmp/thebackup-0.1.0/thebackup /usr/local/thebackup/previous/thebackup
+cmp /tmp/real/thebackup /usr/local/thebackup/previous/thebackup
 echo 'PASS: an update keeps the previous version'
 # Go back to the real program for the rest of this test.
 rm -rf /usr/local/thebackup/thebackup
