@@ -488,6 +488,17 @@ both("a replacement names the risk of the old table format only where there is o
   assert.ok(!text(p, "#dialog").includes(risk));
 });
 
+// What a customer reads when the newest job is over.
+const outcome = async (page) => {
+  await page.run(`(() => {
+    const box = document.createElement("div");
+    document.body.append(box);
+    box.id = "finished";
+    followed(box, state.Jobs[0]);
+  })()`);
+  return text(page, "#finished");
+};
+
 both("a replacement of damaged data does not promise an undo", async (lang) => {
   const Problem =
     "The replacement is complete. The previous data had a damaged table, so there is no undo. It is still in the second database.";
@@ -499,16 +510,18 @@ both("a replacement of damaged data does not promise an undo", async (lang) => {
   });
   const customer = account("cedarstore", { Role: "Account" });
   const p = await start(lang, service([customer], { Jobs: [done] }));
-  await p.run(`(() => {
-    const box = document.createElement("div");
-    document.body.append(box);
-    box.id = "finished";
-    followed(box, state.Jobs[0]);
-  })()`);
-  const shown = text(p, "#finished");
+  const shown = await outcome(p);
   assert.ok(shown.includes(await p.run(`said(${JSON.stringify(Problem)})`)));
   assert.ok(!shown.includes(await say(p, "check_your_site_undo_possible")));
   if (lang === "el") assert.ok(!shown.includes("damaged"));
+});
+
+both("customers read how long replaced files are kept", async (lang) => {
+  const done = job({ Action: "applyFiles", State: "Completed", Finished: hours(0) });
+  const p = await start(lang, service([account("cedarstore", { Role: "Account" })], { Jobs: [done] }));
+  assert.match(await outcome(p), /\b30\b/);
+  for (const key of ["you_decide_before_anything_changes", "replaced_files_are_kept"])
+    assert.match(await say(p, key), /\b30\b/);
 });
 
 test("settings are saved with the version that the form started from", async () => {

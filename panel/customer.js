@@ -442,7 +442,7 @@ function filesReady(card, job, end) {
     "",
     Replace ? t("replace_changed_files_too") : t("bring_the_missing_files_back"),
     el("p", "", t("files_found", { missing, changed: Replace })),
-    el("p", "muted", t("replaced_files_are_kept_for_a_day")),
+    el("p", "muted", t("replaced_files_are_kept")),
     div(
       "actions",
       ...(missing ? [btn(t("only_the_missing"), () => apply(false), Replace ? "" : "primary")] : []),
@@ -483,7 +483,7 @@ const runningTexts = {
 };
 const downloadReady = [t("your_download_is_ready"), t("it_starts_on_its_own")];
 const finishedTexts = {
-  applyFiles: [t("your_files_are_back"), t("check_your_site_undo_possible")],
+  applyFiles: [t("your_files_are_back"), t("check_your_site_undo_files")],
   copy: [t("your_files_are_in_a_new_folder"), t("find_them_in_the_file_manager")],
   restoreMail: [t("your_messages_are_back"), t("open_your_mail_to_see_them")],
   prepareMail: [t("your_messages_are_ready"), t("choose_what_you_want_back")],
