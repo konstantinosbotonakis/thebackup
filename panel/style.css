@@ -93,6 +93,7 @@ footer {
   letter-spacing: -0.7px;
 }
 .factor-page p,
+.factor-page > p + button:not(.link),
 .factor-entry,
 .factor-admin,
 .factor-people {
@@ -976,11 +977,16 @@ dialog select {
 .db-switch-confirm input {
   flex-shrink: 0;
 }
+p + .db-switch-confirm,
+.db-user-private + .db-user-private {
+  margin-top: 14px;
+}
 .db-switch-private.creation-confirm .primary {
   background: #b03043;
   border-color: #b03043;
 }
-.db-user-private {
+.db-user-private,
+dialog:has(.db-user-private) h2 {
   overflow-wrap: anywhere;
 }
 .db-user-choice,
@@ -2518,6 +2524,9 @@ dialog .condition-empty {
 }
 .notice-review .condition-check {
   padding-inline: 8px;
+}
+.notice-review h1 + p {
+  margin-top: 7px;
 }
 .notice-review .condition-sample h2,
 .notices-private .condition-sample h3 {
