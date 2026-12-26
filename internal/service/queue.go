@@ -403,7 +403,11 @@ func (t *Tenant) due(now time.Time) bool {
 	if _, due := state.Due(now); due {
 		return true
 	}
-	t.state.Seen = now
+	// A run time that came during a backup of the same job follows after it.
+	state.Jobs = nil
+	if _, waits := state.Due(now); !waits {
+		t.state.Seen = now
+	}
 	return false
 }
 

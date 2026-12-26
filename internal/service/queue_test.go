@@ -229,3 +229,32 @@ func TestLimitsAfterWrongClock(t *testing.T) {
 		t.Fatal("no warning about an old backup", w)
 	}
 }
+
+// Somebody starts the weekly job by hand ten minutes before its time. The run
+// that falls into this backup follows when it has ended, also after midnight.
+func TestRunTimeDuringSameJob(t *testing.T) {
+	at := func(day, hour, minute int) time.Time {
+		return time.Date(2026, 12, day, hour, minute, 0, 0, time.UTC)
+	}
+	for _, end := range []time.Time{at(27, 23, 40), at(28, 0, 20), at(29, 0, 20)} {
+		id := system.Token()
+		tenant := &Tenant{repo: storage.Repository{Work: t.TempDir()}}
+		tenant.state = job.State{Seen: at(27, 22, 49), Plans: []plan.BackupPlan{{ID: id, Times: []plan.Trigger{{At: "23:00", Calendar: plan.Calendar{Weekdays: 1}, Last: "2026-12-20T23:00"}}}},
+			Jobs: []job.Job{{ID: system.Token(), Action: "backup", PlanID: id, State: "Running"}}}
+		for now := at(27, 22, 50); now.Before(end); now = now.Add(time.Minute) {
+			if tenant.due(now) {
+				t.Fatal("twice at the same time")
+			}
+		}
+		tenant.state.Jobs[0].State, tenant.state.Jobs[0].Finished = "Failed", end
+		if !tenant.due(end) {
+			t.Fatal("the weekly backup is forgotten when the other one ends at", end)
+		}
+		if _, due := tenant.state.Due(end); !due || tenant.state.Plans[0].Times[0].Last != "2026-12-27T23:00" {
+			t.Fatal("wrong run", tenant.state.Plans[0].Times)
+		}
+		if tenant.due(end.Add(time.Minute)) {
+			t.Fatal("ran twice")
+		}
+	}
+}
