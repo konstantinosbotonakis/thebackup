@@ -585,7 +585,7 @@ func (s *Service) checkDeleted(ctx context.Context, now time.Time, send func(con
 		return
 	}
 	book, tenants := d.snapshot(), s.registry()
-	var warn []string
+	var warn, due []string
 	for _, name := range slices.Sorted(maps.Keys(book.Accounts)) {
 		a, t := book.Accounts[name], tenants[name]
 		if ctx.Err() != nil {
@@ -607,21 +607,29 @@ func (s *Service) checkDeleted(ctx context.Context, now time.Time, send func(con
 		if book.warns(a, now) {
 			warn = append(warn, name)
 		} else if book.expired(a, now) && d.mayStart(name, rule, now) {
-			rule, err := s.planRemoval(ctx, t)
-			if err == nil {
-				err = d.whileUnchanged(book, name, func() error { return s.startRemoval(rule) })
-			}
-			if errors.Is(err, deletedChanged) {
-				continue
-			}
-			if err != nil {
-				log.Printf("cannot remove the backups of the deleted account %s: %v", name, err)
-			}
-			d.result(name, err, now)
+			due = append(due, name)
 		}
 	}
+	// First the email, because its week counts from now. Reading the copies of
+	// the others can take hours, and the rule can change meanwhile.
 	if len(warn) > 0 {
 		s.warnDeleted(ctx, book, warn, now, send)
+	}
+	for _, name := range due {
+		if ctx.Err() != nil {
+			return
+		}
+		rule, err := s.planRemoval(ctx, tenants[name])
+		if err == nil {
+			err = d.whileUnchanged(book, name, func() error { return s.startRemoval(rule) })
+		}
+		if errors.Is(err, deletedChanged) {
+			continue
+		}
+		if err != nil {
+			log.Printf("cannot remove the backups of the deleted account %s: %v", name, err)
+		}
+		d.result(name, err, now)
 	}
 }
 

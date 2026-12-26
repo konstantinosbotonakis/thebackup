@@ -174,6 +174,20 @@ meanwhile(){
  comeback dave;stop;start
 }
 
+# The email does not wait until slow storage has been read, or its week would
+# count from an earlier time and it could go out for a rule that has changed.
+prompt(){
+ missing alice;missing bob;begin
+ stop;back alice 400 8;back bob 400;rm -f /lab/reading;before=$(mails)
+ touch /lab/hold;start
+ for i in $(seq 100);do if test -e /lab/reading;then break;fi;sleep .1;done
+ test -e /lab/reading
+ for i in $(seq 20);do if test "$(mails)" -gt "$before";then break;fi;sleep .1;done
+ test "$(mails)" = "$((before+1))"
+ ctl "$(rule '{"Mode":""}')" >/dev/null
+ rm /lab/hold;comeback alice;comeback bob;stop;start
+}
+
 # The list of cPanel accounts cannot be read for a while.
 away(){
  missing bob
@@ -235,7 +249,7 @@ former(){
  test "$(gone alice Due,Issue)" = '|'
 }
 
-for scenario in unreadable window meanwhile away attention schedule renamed former;do "$scenario";echo "PASS: $scenario";done
+for scenario in unreadable window meanwhile prompt away attention schedule renamed former;do "$scenario";echo "PASS: $scenario";done
 exit
 fi
 for op in deletedAccounts saveDeletedRule keepDeleted releaseDeleted removeDeleted;do
