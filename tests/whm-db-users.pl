@@ -35,7 +35,8 @@ sub members {
  return (\%d,\%users);
 }
 if ($p->{'cpanel.module'} eq 'Features'){
- die unless $fn eq 'has_feature' && $name eq 'mysql' && !-e '/lab/disabled';
+ die unless $fn eq 'has_feature' && $name eq 'mysql';
+ $data=-e '/lab/disabled'?0:1;
 }elsif($p->{'cpanel.module'} ne 'Mysql'){die}
 elsif ($fn eq 'get_server_information'){
  $data={is_remote=>-e '/lab/remote'?1:0,host=>'localhost'};

@@ -19,40 +19,31 @@ func (t *Tenant) forwardAccess(uid uint32, s job.State) job.ForwardGrants {
 	return job.ForwardGrants{Address: t.permits(uid, "forwarders", s.ForwardRecovery), Domain: t.permits(uid, "domainForwarders", s.DomainForwardRecovery)}
 }
 
-// Resolve the Forwarders application's feature key from cPanel. An app
-// key and a feature name need not be identical on a given installation.
+// cPanel has a feature for the forwarders of addresses and one for those of
+// whole domains. A hosting plan can include only one of them.
 func (t *Tenant) liveForwarders(ctx context.Context, uid uint32) (mail.ForwardLive, job.ForwardGrants, error) {
-	var empty mail.ForwardLive
 	g := t.forwardAccess(uid, t.view())
 	if g == (job.ForwardGrants{}) {
-		return empty, g, refuse.Denied
+		return mail.ForwardLive{}, g, refuse.Denied
 	}
-	feature := func(name string) error {
-		return t.repo.UAPI(ctx, "Features", "has_feature", map[string]string{"name": name}, nil)
+	included := func(grant *bool, feature string) func() error {
+		return func() error {
+			*grant = *grant && (uid == 0 || t.repo.HasFeature(ctx, feature))
+			return nil
+		}
 	}
 	var v mail.ForwardLive
-	domainFeature := true
-	if err := system.Together(
-		func() error {
-			var app struct{ Feature string }
-			if uid != 0 && (t.repo.UAPI(ctx, "Branding", "get_application_information", map[string]string{"app_key": "forwarders"}, &app) != nil ||
-				!mail.FeatureName.MatchString(app.Feature) || feature(app.Feature) != nil) {
-				return refuse.Denied
-			}
-			return nil
-		},
-		func() error {
-			domainFeature = uid == 0 || !g.Domain || feature("emaildomainfwd") == nil
-			if !domainFeature && !g.Address {
-				return refuse.Denied
-			}
-			return nil
-		},
+	err := system.Together(
+		included(&g.Address, "forwarders"),
+		included(&g.Domain, "emaildomainfwd"),
 		func() (err error) { v, err = mail.ForwardInventory(ctx, t.repo.Account); return },
-	); err != nil {
-		return empty, g, err
+	)
+	if g == (job.ForwardGrants{}) {
+		err = refuse.Denied
 	}
-	g.Domain = g.Domain && domainFeature
+	if err != nil {
+		return mail.ForwardLive{}, g, err
+	}
 	return v, g, nil
 }
 

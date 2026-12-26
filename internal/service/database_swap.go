@@ -17,7 +17,7 @@ func (t *Tenant) swapAccess(uid uint32, s job.State, e plan.DatabaseEngine) bool
 	return t.databasePermission(uid, s, e, false) && t.permits(uid, string(e)+"Replace", e == plan.MySQLEngine && s.MySQLReplace || e == plan.PostgresEngine && s.PostgresReplace)
 }
 func (t *Tenant) swapAllowed(ctx context.Context, uid uint32, p database.Pair) error {
-	if !t.swapAccess(uid, t.view(), p.Engine) || t.storageRepo().Role(uid) == "" || uid != 0 && t.repo.UAPI(ctx, "Features", "has_feature", map[string]string{"name": string(p.Engine)}, nil) != nil {
+	if !t.swapAccess(uid, t.view(), p.Engine) || t.storageRepo().Role(uid) == "" || uid != 0 && !t.repo.HasFeature(ctx, string(p.Engine)) {
 		return refuse.Denied
 	}
 	if p.Engine == plan.MySQLEngine {

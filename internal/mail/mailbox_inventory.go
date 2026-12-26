@@ -48,10 +48,22 @@ type mailboxRow struct {
 	Email, Domain, User string
 	Quota               json.Number `json:"_diskquota"`
 	Used                json.Number `json:"_diskused"`
-	Login               json.Number `json:"suspended_login"`
+	Login               signIn      `json:"suspended_login"`
 	Incoming            json.Number `json:"suspended_incoming"`
 	Outgoing            json.Number `json:"suspended_outgoing"`
 	Held                json.Number `json:"hold_outgoing"`
+}
+
+// signIn says whether a login is suspended. For a mailbox that is new in its
+// cache, cPanel has not read the password file yet and answers null. Suspending
+// a login changes that file, so such a mailbox is not suspended.
+type signIn string
+
+func (s *signIn) UnmarshalJSON(data []byte) error {
+	if *s = signIn(strings.Trim(string(data), `"`)); *s == "null" {
+		*s = "0"
+	}
+	return nil
 }
 
 type MailboxLive struct {
@@ -91,7 +103,7 @@ func parseMailboxes(rows []mailboxRow, domains map[string]bool) (map[string]Mail
 		if qerr != nil || quota < 0 || quota > MaxMailboxQuota<<20 || quota%(1<<20) != 0 || uerr != nil || used < 0 {
 			return nil, fmt.Errorf("%w: %+v", MailboxUnavailable, row)
 		}
-		for _, flag := range []json.Number{row.Login, row.Incoming, row.Outgoing, row.Held} {
+		for _, flag := range []json.Number{json.Number(row.Login), row.Incoming, row.Outgoing, row.Held} {
 			if flag != "0" && flag != "1" {
 				return nil, fmt.Errorf("%w: %+v", MailboxUnavailable, row)
 			}

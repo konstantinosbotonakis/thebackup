@@ -25,10 +25,11 @@ push @domains,'shop.test' unless -e '/lab/moved';
 my @boxes=('sales@example.test','inbox@example.test','desk@other.test','o=neil@example.test');
 push @boxes,map {"customer$_\@other.test"} 1..96 if -e '/lab/many';
 @boxes=grep {$_ ne 'sales@example.test'} @boxes if -e '/lab/removed';
-my %apps=(default_address=>'defaultaddress',global_email_filters=>'global_test',email_filters=>'blockers');
+# cPanel joins the features of an app, and has a value for every name.
+my %apps=(default_address=>'defaultaddress',global_email_filters=>'unknown_test || global_test',email_filters=>'blockers');
 if($mod eq 'Features'){
- die unless $fn eq 'has_feature' && grep {$_ eq $q->{name}} values %apps;
- reply(undef,-e "/lab/deny-$q->{name}"?0:1);
+ die unless $fn eq 'has_feature' && grep {$_ eq $q->{name}} map {split / \|\| /} values %apps;
+ reply($q->{name} eq 'unknown_test'?undef:-e "/lab/deny-$q->{name}"?0:1,1);
 }
 if($mod eq 'Branding'){
  die unless $fn eq 'get_application_information' && $apps{$q->{app_key}};

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 
@@ -81,6 +82,22 @@ func (r answer) reason() string {
 	}
 	text = strings.Join(strings.Fields(text), " ")
 	return ": " + strings.ToValidUTF8(text[:min(len(text), 300)], "")
+}
+
+var featureName = regexp.MustCompile("^[a-z][a-z0-9_]{0,63}$")
+
+// HasFeature tells whether the hosting plan of the account includes a feature.
+// cPanel answers every such question without an error, so only the value counts.
+// It joins alternatives with "||".
+func (a Account) HasFeature(ctx context.Context, names string) bool {
+	for name := range strings.SplitSeq(names, "||") {
+		name = strings.TrimSpace(name)
+		var value json.Number
+		if featureName.MatchString(name) && a.UAPI(ctx, "Features", "has_feature", map[string]string{"name": name}, &value) == nil && value == "1" {
+			return true
+		}
+	}
+	return false
 }
 
 // Unread logs why cPanel did not show some settings. A backup of the whole

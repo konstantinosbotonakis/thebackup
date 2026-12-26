@@ -22,13 +22,9 @@ push @owned,'shop.test' unless -e '/lab/moved';
 push @owned,map {"domain$_.test"} 1..64 if -e '/lab/many';
 if ($mod eq 'Features'){
  die unless $fn eq 'has_feature';
- reply(undef,-e '/lab/no-feature'?0:1) if $input->{name} eq 'address_forward_test';
- reply(undef,-e '/lab/no-domain'?0:1) if $input->{name} eq 'emaildomainfwd';
+ reply(-e '/lab/no-feature'?0:1,1) if $input->{name} eq 'forwarders';
+ reply(-e '/lab/no-domain'?0:1,1) if $input->{name} eq 'emaildomainfwd';
  die;
-}
-if ($mod eq 'Branding'){
- die unless $fn eq 'get_application_information' && $input->{app_key} eq 'forwarders';
- reply({feature=>'address_forward_test'},1);
 }
 if ($mod eq 'DomainInfo'){
  die unless $fn eq 'list_domains' && $input->{hide_temporary_domains} eq '1';

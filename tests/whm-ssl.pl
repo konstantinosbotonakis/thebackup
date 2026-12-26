@@ -26,7 +26,7 @@ sub save {
 my $d='example.test';
 if ($module eq 'Features'){
  die unless $fn eq 'has_feature' && $input->{name} eq 'sslinstall';
- reply(undef,-e '/tmp/disabled'?0:1);
+ reply(-e '/tmp/disabled'?0:1,1);
 }
 if ($module eq 'DomainInfo'){
  die unless $fn eq 'list_domains' && $input->{hide_temporary_domains} eq '1';

@@ -31,7 +31,7 @@ func (t *Tenant) liveMailboxes(ctx context.Context, uid uint32) (mail.MailboxSta
 	var maxQuota json.Number
 	if err := system.Together(
 		func() error {
-			if uid != 0 && t.repo.UAPI(ctx, "Features", "has_feature", map[string]string{"name": "popaccts"}, nil) != nil {
+			if uid != 0 && !t.repo.HasFeature(ctx, "popaccts") {
 				return refuse.Denied
 			}
 			return nil

@@ -27,7 +27,7 @@ func (t *Tenant) routeAllowed(ctx context.Context, uid uint32, k plan.RouteKind)
 		return true
 	}
 	var app struct{ Feature string }
-	return t.repo.UAPI(ctx, "Branding", "get_application_information", map[string]string{"app_key": mail.App(k)}, &app) == nil && mail.FeatureName.MatchString(app.Feature) && t.repo.UAPI(ctx, "Features", "has_feature", map[string]string{"name": app.Feature}, nil) == nil
+	return t.repo.UAPI(ctx, "Branding", "get_application_information", map[string]string{"app_key": mail.App(k)}, &app) == nil && t.repo.HasFeature(ctx, app.Feature)
 }
 
 func (t *Tenant) routeUndo(s job.State, id string, uid uint32, now time.Time) (job.Job, error) {

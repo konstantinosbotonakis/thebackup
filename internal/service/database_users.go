@@ -26,7 +26,7 @@ func (t *Tenant) dbUserAllowed(ctx context.Context, uid uint32, e plan.DatabaseE
 	if !t.dbUserAccess(uid, t.view(), e) || t.storageRepo().Role(uid) == "" {
 		return false
 	}
-	return uid == 0 || t.repo.UAPI(ctx, "Features", "has_feature", map[string]string{"name": string(e)}, nil) == nil
+	return uid == 0 || t.repo.HasFeature(ctx, string(e))
 }
 func (t *Tenant) dbUsers(ctx context.Context, uid uint32, e plan.DatabaseEngine, id string) (database.Logins, error) {
 	pt, ok := storage.FindPoint(t.view().Points, id)

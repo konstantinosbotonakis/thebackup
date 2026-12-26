@@ -32,7 +32,7 @@ func (t *Tenant) liveFTP(ctx context.Context, uid uint32, only string) (ftp.Live
 	var users []ftp.Account
 	if err := system.Together(
 		func() error {
-			if uid != 0 && t.repo.UAPI(ctx, "Features", "has_feature", map[string]string{"name": "ftpaccts"}, nil) != nil {
+			if uid != 0 && !t.repo.HasFeature(ctx, "ftpaccts") {
 				return refuse.Denied
 			}
 			return nil

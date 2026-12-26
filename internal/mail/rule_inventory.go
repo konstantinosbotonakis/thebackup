@@ -82,7 +82,7 @@ func (i RouteIndex) Valid(r storage.Repository, k plan.RouteKind) bool {
 func routingBoxes(ctx context.Context, a account.Account, domains map[string]bool) (map[string]bool, error) {
 	var rows []struct {
 		Email     string
-		Suspended json.Number `json:"suspended_login"`
+		Suspended signIn      `json:"suspended_login"`
 		Incoming  json.Number `json:"suspended_incoming"`
 	}
 	if err := a.UAPI(ctx, "Email", "list_pops", map[string]string{"skip_main": "1", "no_validate": "0"}, &rows); err != nil {

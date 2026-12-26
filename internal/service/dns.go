@@ -21,7 +21,7 @@ func (t *Tenant) dnsAccess(uid uint32, s job.State) bool {
 // authorizeDNS also asks cPanel. The administrator can take the zone editor
 // away from a hosting plan.
 func (t *Tenant) authorizeDNS(ctx context.Context, uid uint32) error {
-	if !t.dnsAccess(uid, t.view()) || uid != 0 && t.repo.UAPI(ctx, "Features", "has_feature", map[string]string{"name": "zoneedit"}, nil) != nil {
+	if !t.dnsAccess(uid, t.view()) || uid != 0 && !t.repo.HasFeature(ctx, "zoneedit") {
 		return refuse.Denied
 	}
 	return nil

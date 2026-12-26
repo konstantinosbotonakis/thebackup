@@ -22,7 +22,7 @@ use JSON::PP;
 die unless join(" ",@ARGV) eq "--output=json --input=json uapi_cpanel";
 my $p=decode_json(do { local $/; <STDIN> });
 die unless $p->{'cpanel.user'} eq 'alice' && $p->{'cpanel.module'} eq 'Features' && $p->{'cpanel.function'} eq 'has_feature' && $p->{name} eq 'cron';
-print encode_json({metadata=>{result=>1},data=>{uapi=>{status=>(-e "/tmp/no-cron"?0:1),errors=>undef,data=>undef}}});
+print encode_json({metadata=>{result=>1},data=>{uapi=>{status=>1,errors=>undef,data=>(-e "/tmp/no-cron"?0:1)}}});
 PL
 cat >/usr/local/cpanel/scripts/pkgacct <<'SCRIPT'
 #!/bin/bash

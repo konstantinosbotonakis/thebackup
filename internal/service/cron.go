@@ -26,7 +26,7 @@ func (t *Tenant) authorizeCron(ctx context.Context, uid uint32) error {
 		return refuse.Denied
 	}
 	if uid != 0 {
-		if err := t.repo.UAPI(ctx, "Features", "has_feature", map[string]string{"name": "cron"}, nil); err != nil {
+		if !t.repo.HasFeature(ctx, "cron") {
 			return refuse.Denied
 		}
 		for _, name := range []string{"cron.allow", "cron.deny"} {

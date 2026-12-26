@@ -3,7 +3,6 @@ package mail
 import (
 	"context"
 	"errors"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -28,8 +27,6 @@ var (
 	StopTime    = Stopped{errors.New("Some of the changes were made. Then the time for this job was over. Start the remaining ones again.")}
 	StopChanged = Stopped{errors.New("Some of the changes were made. Then the mail settings changed or could not be read. Compare them again before you restore the rest.")}
 )
-
-var FeatureName = regexp.MustCompile("^[a-z][a-z0-9_]{0,63}$")
 
 type forwardComparison struct {
 	ForwardRule

@@ -1,14 +1,32 @@
 package mail
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
 	"thebackup/internal/refuse"
 	"thebackup/internal/testkit"
 )
+
+// A real server answers null for a mailbox that is new in its cache.
+func TestSignInOfNewMailbox(t *testing.T) {
+	domains := map[string]bool{"example.test": true}
+	for value, want := range map[string]string{`"suspended_login":null,`: "false", `"suspended_login":0,`: "false", `"suspended_login":"1",`: "true", ``: "refused", `"suspended_login":"",`: "refused"} {
+		var rows []mailboxRow
+		testkit.Must(t, json.Unmarshal([]byte(`[{`+value+`"email":"new@example.test","domain":"example.test","user":"new","_diskquota":"78643200","_diskused":0,"suspended_incoming":0,"suspended_outgoing":0,"hold_outgoing":0}]`), &rows))
+		got := "refused"
+		if users, err := parseMailboxes(rows, domains); err == nil {
+			got = strconv.FormatBool(users["new@example.test"].Login)
+		}
+		if got != want {
+			t.Errorf("%q: suspended %s, want %s", value, got, want)
+		}
+	}
+}
 
 func TestMailboxInventory(t *testing.T) {
 	domains := map[string]bool{"example.test": true}

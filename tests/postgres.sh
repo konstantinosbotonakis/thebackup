@@ -59,7 +59,8 @@ sub pg_write {
  print $cmd "$q;\n";close $cmd or die;
 }
 if($input->{'cpanel.module'} eq 'Features'){
- die unless $fn eq 'has_feature' && $input->{name} eq 'postgres' && !-e '/tmp/pg-feature-off';
+ die unless $fn eq 'has_feature' && $input->{name} eq 'postgres';
+ $result=-e '/tmp/pg-feature-off'?0:1;
 }elsif($input->{'cpanel.module'} ne 'Postgresql'){die}
 elsif($fn eq 'list_databases'){
  $result=pg_json(q{SELECT json_agg(json_build_object('database',datname,'disk_usage',pg_database_size(datname),'users',

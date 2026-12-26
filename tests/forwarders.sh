@@ -171,8 +171,10 @@ touch /lab/no-domain
 [[ $(ctl alice "$review") != *'"Domain":true'* ]]
 rm /lab/no-domain
 touch /lab/no-feature
+[[ $(ctl alice "$review") != *'sales@example.test'* ]]
+touch /lab/no-domain
 denied alice "$review"
-rm /lab/no-feature
+rm /lab/no-feature /lab/no-domain
 touch /lab/moved
 lost=$(ctl alice "$review")
 [[ $lost != *'removed@shop.test'* && $lost == *'Destination domain left'* ]]
@@ -194,10 +196,10 @@ echo 'PASS: feature gates, per-operator approval, changed domain, conflict and e
 limits true
 ctl alice "$request" >/dev/null
 waitjob Queued
-touch /lab/no-feature
+touch /lab/no-feature /lab/no-domain
 limits false
 waitjob Failed
-rm /lab/no-feature
+rm /lab/no-feature /lab/no-domain
 test ! -e /lab/ops
 limits true
 ctl alice "$request" >/dev/null
@@ -264,8 +266,8 @@ printf %s "$status" | perl -MJSON::PP -0777 -ne 'my $j=decode_json($_)->{State}{
 echo 'PASS: verified partial change undo, lost answers confirmed by reading back, and an unexpected change reported'
 rm calls
 ctl alice "$review" >/dev/null
-sort calls | uniq -c | awk '{print $2"="$1}' | paste -sd, | grep -qx 'get_application_information=1,has_feature=2,list_domains=1,strict=1'
-echo 'PASS: five cPanel calls for one review'
+sort calls | uniq -c | awk '{print $2"="$1}' | paste -sd, | grep -qx 'has_feature=2,list_domains=1,strict=1'
+echo 'PASS: four cPanel calls for one review'
 touch /lab/many
 ctl root "$review" >/dev/null
 test "$(cat /lab/batches)" = $'32\n32\n5'

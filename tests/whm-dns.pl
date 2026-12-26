@@ -20,7 +20,7 @@ if ($input->{'cpanel.module'} eq 'DomainInfo') {
 }
 if ($input->{'cpanel.module'} eq 'Features') {
  die unless $fn eq 'has_feature' && $input->{name} eq 'zoneedit';
- reply(1,-e '/tmp/no-zoneedit'?0:1);
+ reply(-e '/tmp/no-zoneedit'?0:1,1);
 }
 die unless $input->{'cpanel.module'} eq 'DNS' && $input->{zone} eq 'example.test';
 my $path='/tmp/example.test.db';

@@ -18,7 +18,7 @@ if ($module eq 'DomainInfo' && $fn eq 'list_domains') {
 }
 if ($module eq 'Features' && $fn eq 'has_feature') {
  die unless $p->{name} eq 'popaccts';
- reply(undef,-e '/lab/disabled'?0:1);
+ reply(-e '/lab/disabled'?0:1,1);
 }
 die unless $module eq 'Email';
 reply(-e '/lab/limited'?4:4294967296,1) if $fn eq 'get_max_email_quota_mib';
@@ -35,7 +35,8 @@ for (@lines) {
  my ($quota)=/userdb_quota_storage_size=(\d+)M/;
  push @rows,{email=>$email,domain=>$domain,user=>$name,_diskquota=>($quota||0)*1048576,
   _diskused=>-e '/lab/full'?35*1048576:512,
-  suspended_login=>-e "/lab/$name.suspend_login"?1:0,
+  # For a new mailbox the real one does not know this yet.
+  suspended_login=>-e "/lab/$name.suspend_login"?1:$name eq 'receipts'?undef:0,
   suspended_outgoing=>-e "/lab/$name.suspend_outgoing"?1:0,
   suspended_incoming=>-e "/lab/$name.suspend_incoming"?1:0,
   hold_outgoing=>(-e "/lab/$name.hold_outgoing" || $name eq 'shop' && -e '/lab/hold'?1:0)};
