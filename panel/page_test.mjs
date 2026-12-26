@@ -886,3 +886,27 @@ test("a file name with hidden characters looks the same in every window", async 
     assert.match(text(p, "#body"), shown);
   }
 });
+
+test("the settings of an account that is gone are not saved for another one", async () => {
+  const both = [account("cedarstore"), account("labshop")];
+  let go, slow;
+  const answer = service(both, {}, { policy: () => ({}) });
+  const p = await start("en", async (request) => {
+    if (slow && request.Action === "list") await new Promise((next) => (go = next));
+    return answer(request);
+  });
+  await p.run('load("cedarstore", "history")');
+  slow = true;
+  p.run("load().catch(report)");
+  await p.settle();
+  await press(p, "settings", p.document.querySelector("#nav"));
+  const form = p.document.querySelector(".settings-form");
+  form.querySelectorAll("input").find((n) => n.type === "email").value = "cedar@example.test";
+  form.oninput({ target: form });
+  both.shift();
+  slow = false;
+  go();
+  await p.settle();
+  assert.match(text(p), /How labshop is backed up/);
+  assert.equal(p.document.querySelector(".settings-form").querySelectorAll("input").find((n) => n.type === "email").value, "");
+});

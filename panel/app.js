@@ -345,8 +345,9 @@ async function load(name = active?.Name ?? lastView().account, next = tab || las
     throw error;
   }
   if (seq !== revision) return;
-  if (chosen?.Name !== active?.Name) openPoint = allPoints = undefined;
-  if (chosen?.Name !== active?.Name && !keepStory) openStory = undefined;
+  const same = chosen?.Name === active?.Name;
+  if (!same) openPoint = allPoints = undefined;
+  if (!same && !keepStory) openStory = undefined;
   keepStory = false;
   accounts = list;
   others = summary.Others || 0;
@@ -358,7 +359,8 @@ async function load(name = active?.Name ?? lastView().account, next = tab || las
   $("nav").inert = false;
   // On a slow connection somebody may be on another page by now.
   if (tab === from) tab = next || (accounts.length > 1 ? "accounts" : "history");
-  else if (typing() || unsaved()) return;
+  // The form of an account that is gone must not be saved for the next one.
+  else if (same && (typing() || unsaved())) return;
   if (!canOpen(tab)) tab = active ? "history" : "accounts";
   accountMenu();
   $("role").textContent = active?.Pilot ? t("pilot") : active?.Role === "Reseller" ? t("reseller") : "";
