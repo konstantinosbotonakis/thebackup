@@ -5,6 +5,14 @@ const everyDay = 127,
   workdays = 62;
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+// The browser can only point at a field that is on the screen. Several of these
+// fields are in a part of the page that starts closed.
+function reveal(field) {
+  for (let part = field.closest("details"); part; part = part.parentElement.closest("details"))
+    part.open = true;
+  return field;
+}
+
 // The schedule reads as a sentence. Clicking a day changes the sentence.
 function calendarEditor(at = "", rule = {}, required = false) {
   const clock = el("input", "");
@@ -197,10 +205,10 @@ function retentionEditor(values = {}, currentDays = 0) {
   inputs.oninput = days.oninput = updateLock;
   updateLock();
   function read() {
-    if (!days.reportValidity()) return;
+    if (!days.checkValidity()) return void reveal(days).reportValidity();
     if (!consent.hidden && !ack.checked) {
       notice(t("confirm_the_object_lock_period_before"), true);
-      ack.focus();
+      reveal(ack).focus();
       return;
     }
     if (Object.values(fields).some((i) => !i.reportValidity())) return;

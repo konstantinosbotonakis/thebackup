@@ -62,16 +62,14 @@ function monitorEditor(value = {}, clone = false) {
     const result = {};
     for (const [key, { input, unit }] of Object.entries(fields)) {
       if (!input.checkValidity()) {
-        element.open = true;
-        input.reportValidity();
+        reveal(input).reportValidity();
         return null;
       }
       result[key] = input.valueAsNumber * Number(unit.value);
     }
     if (result.RunMinutes >= result.LimitMinutes) {
-      element.open = true;
       fields.RunMinutes.input.setCustomValidity(t("set_the_running_alert_earlier_than"));
-      fields.RunMinutes.input.reportValidity();
+      reveal(fields.RunMinutes.input).reportValidity();
       return null;
     }
     if (result.LimitMinutes === 720) result.LimitMinutes = 0;

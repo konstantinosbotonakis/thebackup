@@ -930,3 +930,40 @@ test("a busy queue does not turn the pages of the finished jobs back", async () 
   await p.wait();
   assert.match(text(p), /shop50/);
 });
+
+// The windows for administrators.
+const quoted = (value) => JSON.stringify(value);
+const fullPlan = (more) => ({
+  ID: id("4"),
+  Name: "Weekly files",
+  Scope: { Parts: ["account"] },
+  Retention: { Last: 0, Daily: 0, Weekly: 0, Monthly: 0 },
+  ...more,
+});
+
+both("a setting that cannot be saved is shown, also in a closed part of the page", async (lang) => {
+  const p = await start(lang, service(undefined, {}, { policy: () => ({}) }));
+  await p.run('load("cedarstore", "policy")');
+  const view = p.document.querySelector("#view");
+  const save = () => press(p, "save", view.querySelector(".settings-save"));
+  const hidden = (node) => {
+    for (let n = node; n; n = n.parentElement) if (n.tagName === "DETAILS" && !n.open) return true;
+    return false;
+  };
+  const refuses = async (field) => {
+    assert.equal(hidden(field), true);
+    field.checkValidity = field.reportValidity = () => false;
+    await save();
+    field.checkValidity = field.reportValidity = () => true;
+    assert.equal(hidden(field), false);
+    for (const part of view.querySelectorAll("details")) part.open = false;
+  };
+  const days = view.querySelector(".plan-lock input");
+  await refuses(days);
+  await refuses(view.querySelector(".monitor-duration input"));
+  days.value = "30";
+  days.oninput();
+  await save();
+  assert.equal(hidden(view.querySelector(".lock-consent input")), false);
+  assert.ok(!p.requests.some((r) => r.Action === "policy"));
+});
