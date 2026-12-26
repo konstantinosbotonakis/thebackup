@@ -216,7 +216,7 @@ In WHM, open **Backup monitoring** in the default backup’s **Settings** or in 
 | Setting | What starts the clock |
 | --- | --- |
 | No clone for | The last verified destination handoff for this account and job revision. A backup or failed transfer cannot reset it. |
-| No backup for | The most recent usable primary recovery point from this job. For a job with no matching point, the clock starts when you enable the rule. |
+| No backup for | The most recent usable primary recovery point from this job. For a job with no matching point, the clock starts when you enable the rule. Saving a shared job starts the clock again until its next run. |
 | Running for | The start of the current attempt, including its backup hooks, replication and retention. |
 | Waiting for | Entry into the queue, including time paused. For retries, waiting starts when the retry becomes eligible. |
 | Stop attempt after | The start of each backup attempt. The default limit is 12 hours. Set a longer limit explicitly if you want an alert after a day or more. |
