@@ -148,7 +148,7 @@ Use `RENAME TABLE first.oc_order TO second.oc_order;` as an administrator of the
 
 WHM administrators can enable user recovery separately for each database engine in **Settings**. This gives applications running as the account the same ability to read usernames and change access. A reseller needs a separate grant. The hosting account must also have the corresponding database feature enabled for self-service.
 
-1. Open a day in **Backups** and choose **MySQL users** or **PostgreSQL users**. These buttons require a saved user inventory and permission to read it. Search by login or database name.
+1. Open a day in **Backups** and choose **MySQL / MariaDB users** or **PostgreSQL users**. These buttons require a saved user inventory and permission to read it. Search by login or database name.
 2. Select **JSON** for one login or **Download all as JSON** for the full inventory. The export contains names and database privileges. It excludes passwords, password hashes and table data. Keep it private.
 3. Choose **Review** next to a login. Select the databases that need access. You can also choose an ordinary copy from the same point while the verified restore remains in Activity. Copies prepared for replacement are excluded. An administrator can review copies created by other operators.
 4. MySQL and MariaDB keep the current privileges and add any missing saved privileges. Select **Replace current privileges** only if you intend to remove permissions absent from the backup. Check the current and proposed access before confirming.
