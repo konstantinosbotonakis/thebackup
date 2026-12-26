@@ -76,7 +76,7 @@ Use this when a server is lost and its backups are in a storage place, such as a
 1. Install TheBackup on the new server and open **Bring accounts back**. It is on the first screen, and under **More** in **Storage** and **Accounts**.
 2. Connect the storage place. Use the same folder as the old server. **More options** changes it.
 3. Choose the accounts, and a backup date for each one. An account that already exists on the server cannot be selected and never changes. An encrypted backup asks for its key, which is in a `.key` file under `/etc/thebackup` on the old server.
-4. Start. TheBackup checks each backup, creates the account through cPanel’s restricted restore and then activates it. Once every account has started, you can close the window.
+4. Accept the restore conditions if this server has any, then start. TheBackup checks each backup, creates the account through cPanel’s restricted restore and then activates it. Once every account has started, you can close the window.
 5. Check each website, then change its DNS. TheBackup does not change DNS outside this server.
 
 With **Nightly backup from tomorrow**, each account is backed up at 04:00 in your browser’s time zone. New backups continue in the same storage place, which becomes the main one for that account. Add a second copy if you want another. Other schedules, permissions and notes of the old server are not in the backups. They are in its recovery vault.
