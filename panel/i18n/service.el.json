@@ -136,6 +136,7 @@
   "Archive unavailable. Check for unsafe links or unsupported files and verify repository integrity.": "Το αρχείο δεν είναι διαθέσιμο. Ελέγξτε για μη ασφαλείς συνδέσμους ή αρχεία που δεν υποστηρίζονται, και κάντε έλεγχο ακεραιότητας.",
   "Account identity or permission check failed.": "Ο έλεγχος ταυτότητας ή δικαιωμάτων του λογαριασμού απέτυχε.",
   "The selected backup or prepared item is unavailable.": "Το επιλεγμένο αντίγραφο ή στοιχείο δεν είναι διαθέσιμο.",
+  "The account has no space left for these files. Free some space or raise its quota, then try again.": "Ο λογαριασμός δεν έχει άλλο χώρο για αυτά τα αρχεία. Ελευθερώστε χώρο ή αυξήστε το όριό του και δοκιμάστε ξανά.",
   "The staging volume has insufficient free space.": "Ο δίσκος προετοιμασίας δεν έχει αρκετό ελεύθερο χώρο.",
   "The result exceeded the size limit. Choose a smaller selection.": "Το αποτέλεσμα ξεπέρασε το όριο μεγέθους. Επιλέξτε λιγότερα.",
   "Publication is unconfirmed. Refresh the catalogue before starting a new backup.": "Η δημοσίευση δεν επιβεβαιώθηκε. Ανανεώστε τον κατάλογο πριν ξεκινήσετε νέο αντίγραφο.",

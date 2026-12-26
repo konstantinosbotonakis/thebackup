@@ -32,6 +32,7 @@ run(){
  case $1 in
   storage*|s3) options+=(-v "$PWD/dist/rclone:/rclone:ro");;
   object-lock) options+=(--memory=1g -v "$PWD/dist/versitygw:/vgw:ro");;
+  files) options+=(--tmpfs /home/carol:size=3m,mode=0755);;
   answers) options+=(-e TEST_ANSWERS=1 --tmpfs /etc/thebackup --tmpfs /var/lib/thebackup);;
   mail-*) options+=(--memory=768m --hostname lab.example.test --add-host lab.example.test:127.0.0.1);;
  esac

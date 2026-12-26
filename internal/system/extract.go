@@ -4,24 +4,41 @@ import (
 	"archive/tar"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"path"
 	"strings"
+	"syscall"
 
 	"thebackup/internal/refuse"
 )
 
 var Omitted = errors.New("skipped links or special files")
+var AccountFull = refuse.New(http.StatusConflict, "The account has no space left for these files. Free some space or raise its quota, then try again.")
+
+// FullDisk names the most common reason why an account cannot take its files.
+func FullDisk(err error) error {
+	if errors.Is(err, syscall.EDQUOT) || errors.Is(err, syscall.ENOSPC) {
+		return AccountFull
+	}
+	return err
+}
 
 // Runs without privileges. The child receives only a read-only stream and
 // writes beneath a new directory in its own home, never over a live file.
-func Extract(src io.Reader, folder, kind, selected string) error {
+func Extract(src io.Reader, folder, kind, selected string) (result error) {
 	if !strings.HasPrefix(folder, "TheBackup-") || !Single(folder) || !ExactPath(selected) || !HomePath(selected) {
 		return refuse.Invalid
 	}
 	if err := os.Mkdir(folder, 0700); err != nil {
 		return err
 	}
+	// Half a copy helps nobody, and it could take the last space of the account.
+	defer func() {
+		if result != nil && result != Omitted {
+			result = errors.Join(FullDisk(result), os.RemoveAll(folder))
+		}
+	}()
 	root, err := os.OpenRoot(folder)
 	if err != nil {
 		return err

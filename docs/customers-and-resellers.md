@@ -4,7 +4,7 @@ What each of them sees, and what you can allow.
 
 ## What customers see in cPanel
 
-In cPanel, browse a home directory by date, compare two versions or recover a file from before a change. **Restore a copy** creates a folder named `TheBackup-…` in the account's home. Review the result in **Activity**. Links and special files are skipped and the job reports a partial restore. A failed or cancelled copy can leave a partial folder. A prepared download is available to the requesting user for 30 minutes.
+In cPanel, browse a home directory by date, compare two versions or recover a file from before a change. **Restore a copy** creates a folder named `TheBackup-…` in the account's home. Review the result in **Activity**. Links and special files are skipped and the job reports a partial restore. A copy that is cancelled or runs out of time can leave a partial folder. A prepared download is available to the requesting user for 30 minutes.
 
 The TheBackup icon appears in cPanel under **Files** for accounts with backups. An account that was never switched on does not get the icon, and neither does one that went off before its first backup. After you switch an account off, its customer keeps the page and can still bring back older backups.
 

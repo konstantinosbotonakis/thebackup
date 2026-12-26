@@ -163,6 +163,30 @@ func TestRestoreRejectsChangedFiles(t *testing.T) {
 	assertContent(t, folder+"/index.php", "later")
 }
 
+// A restore that stops before it changed anything must not leave its copies in
+// an account that may be full. Its undo has nothing to do then.
+func TestStoppedRestoreFreesItsSpace(t *testing.T) {
+	home := restoreHome(t)
+	testkit.Must(t, os.Mkdir("site", 0755))
+	testkit.Must(t, os.WriteFile("site/index.php", []byte("live"), 0600))
+	n, data := sampleFiles(t)
+	plan, err := files.PreviewFiles(home, bytes.NewReader(data), n)
+	testkit.Must(t, err)
+	folder := files.UndoPrefix + system.Token()
+	broken := bytes.Replace(data, []byte("created"), []byte("altered"), 1)
+	if err = files.ApplyFiles(home, folder, plan, bytes.NewReader(broken), true, false); err == nil {
+		t.Fatal("broken data accepted")
+	}
+	left, err := os.ReadDir(folder)
+	testkit.Must(t, err)
+	if len(left) != 0 {
+		t.Fatal("unused copies stay in the account", left)
+	}
+	assertContent(t, "site/index.php", "live")
+	testkit.Must(t, files.ApplyFiles(home, folder, plan, nil, true, true))
+	assertContent(t, "site/index.php", "live")
+}
+
 func TestRestoreRejectsRedirection(t *testing.T) {
 	home := restoreHome(t)
 	outside := t.TempDir()

@@ -418,6 +418,24 @@ func makeRestoreDir(home int, item Change) error {
 	return unix.Fsync(parent)
 }
 
+// unstage gives back the space of new files that nobody will use. The account
+// may have stopped the restore because it is full.
+func unstage(backup int, items []Change) {
+	for _, item := range items {
+		for p, flags := item.Path, 0; p != "."; p, flags = path.Dir(p), unix.AT_REMOVEDIR {
+			parent, err := DirectoryFD(backup, path.Dir(p), false)
+			if err != nil {
+				continue
+			}
+			err = unix.Unlinkat(parent, path.Base(p), flags)
+			unix.Close(parent)
+			if err != nil && err != unix.ENOENT {
+				break
+			}
+		}
+	}
+}
+
 func ApplyFiles(home int, folder string, plan Plan, src io.Reader, overwrite, undo bool) error {
 	if !system.Single(folder) || !strings.HasPrefix(folder, UndoPrefix) {
 		return refuse.Invalid
@@ -473,6 +491,12 @@ func ApplyFiles(home int, folder string, plan Plan, src io.Reader, overwrite, un
 		edits = append(edits, item)
 	}
 	if !undo {
+		ready := false
+		defer func() {
+			if !ready {
+				unstage(backup, edits)
+			}
+		}()
 		err = WalkSelection(src, plan.Source, func(p string, h *tar.Header, data io.Reader) error {
 			item, ok := pending[p]
 			if !ok {
@@ -496,6 +520,7 @@ func ApplyFiles(home int, folder string, plan Plan, src io.Reader, overwrite, un
 				return err
 			}
 		}
+		ready = true
 	}
 	switched := 0
 	for err == nil && switched < len(edits) {

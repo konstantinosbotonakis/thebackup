@@ -145,6 +145,8 @@ func problem(j job.Job, err error) string {
 		return "Account identity or permission check failed."
 	case errors.Is(err, refuse.Missing):
 		return "The selected backup or prepared item is unavailable."
+	case errors.Is(err, system.AccountFull):
+		return system.AccountFull.Error()
 	case errors.Is(err, refuse.LowSpace):
 		return "The staging volume has insufficient free space."
 	case errors.Is(err, refuse.TooLarge):

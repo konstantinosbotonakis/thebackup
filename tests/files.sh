@@ -9,7 +9,7 @@ mkdir -m 700 /etc/thebackup /var/lib/thebackup
 cp /thebackup /usr/local/thebackup/thebackup
 cp /restic /usr/local/thebackup/restic
 export PATH=/usr/local/thebackup:$PATH
-for u in alice bob partner; do
+for u in alice bob carol partner; do
  adduser -D "$u"
  printf 'STARTDATE=123\nOWNER=partner\n' >"/var/cpanel/users/$u"
 done
@@ -39,6 +39,9 @@ mkdir -p "$dest/../gone/private/deep"
 echo picture >"$dest/../gone/private/deep/logo.png"
 chmod 755 "$dest/../gone" "$dest/../gone/private/deep"
 chmod 711 "$dest/../gone/private"
+mkdir "$dest/../big"
+head -c 2000000 /dev/urandom >"$dest/../big/one"
+head -c 2000000 /dev/urandom >"$dest/../big/two"
 SCRIPT
 chmod 755 /usr/local/cpanel/scripts/pkgacct
 thebackup enrol alice /tmp/repo-alice --reseller
@@ -185,4 +188,33 @@ ctl alice "$(request copy "$point" homedir/odd)" >/dev/null
 waitjob Completed
 test "$(cat "/home/alice/$(value Result)/odd/$(printf '\341\361')")" = bytes
 echo 'PASS: names with line breaks and backslashes restored one by one, other bytes with their folder'
+# The home of carol has space for one of the two files.
+chown carol:carol /home/carol
+kill "$pid";wait "$pid"
+thebackup enrol carol /tmp/repo-carol
+start_queue
+eval "$(declare -f waitjob|sed 's/alice/carol/g')"
+ctl root '{"Action":"policy","Account":"carol","OriginalRestore":true}' >/dev/null
+ctl root '{"Action":"backup","Account":"carol"}' >/dev/null
+waitjob Completed
+point=$(printf %s "$status" | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
+ask(){ ctl carol "$(printf '{"Account":"carol","Action":"%s","ID":"%s","Path":"%s"}' "$1" "$2" "${3:-}")" >/dev/null; }
+ask copy "$point" homedir/big
+waitjob Failed
+[[ $(value Problem) = *'no space left'* ]]
+test -z "$(find /home/carol -name 'TheBackup-*')"
+ask previewFiles "$point" homedir/big
+waitjob Completed
+ask applyFiles "$(value ID)"
+waitjob Failed
+[[ $(value Problem) = *'no space left'* ]]
+test -z "$(find /home/carol -type f)"
+ask undoFiles "$(value ID)"
+waitjob Completed
+ask previewFiles "$point" homedir/big/two
+waitjob Completed
+ask applyFiles "$(value ID)"
+waitjob Completed
+test "$(stat -c '%U:%s' /home/carol/big/two)" = carol:2000000
+echo 'PASS: a full account gets a clear reason and no half finished copies'
 echo 'PASS: file preview, owner opt-in, symlink exclusion, overwrite, restart, undo, replay and stale preview'

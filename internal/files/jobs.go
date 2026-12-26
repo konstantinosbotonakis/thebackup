@@ -72,6 +72,9 @@ func Worker(ctx context.Context, r storage.Repository, j job.Job, input io.Reade
 		if errors.As(err, &exit) && exit.ExitCode() == 4 {
 			return Changed
 		}
+		if exit != nil && exit.ExitCode() == 5 {
+			return system.AccountFull
+		}
 		return errors.New("file recovery worker failed")
 	}
 	return nil
@@ -111,7 +114,7 @@ func RunFileWorker(args []string) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(plan)
 	case "applyFiles", "undoFiles":
-		return ApplyFiles(fd, args[2], p, data, overwrite, args[1] == "undoFiles")
+		return system.FullDisk(ApplyFiles(fd, args[2], p, data, overwrite, args[1] == "undoFiles"))
 	default:
 		return refuse.Invalid
 	}

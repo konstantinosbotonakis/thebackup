@@ -37,6 +37,9 @@ func main() {
 		if errors.Is(err, system.Omitted) {
 			os.Exit(3)
 		}
+		if errors.Is(err, system.AccountFull) {
+			os.Exit(5)
+		}
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

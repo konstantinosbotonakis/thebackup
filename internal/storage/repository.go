@@ -546,6 +546,9 @@ func (r Repository) Deliver(ctx context.Context, src *os.File, n Node, folder st
 		if errors.As(err, &exit) && exit.ExitCode() == 3 {
 			return system.Omitted
 		}
+		if exit != nil && exit.ExitCode() == 5 {
+			return system.AccountFull
+		}
 		return errors.New("could not write recovery folder")
 	}
 	return nil
