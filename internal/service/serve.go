@@ -88,9 +88,15 @@ func message(ctx context.Context, data []byte, panelID string) (*http.Request, e
 	return req, nil
 }
 
+var tooLong = refuse.New(http.StatusRequestEntityTooLarge, "This is too long to send at once. Shorten the text or the lists and try again.")
+
 func Call(ctx context.Context, body io.Reader, panelID string) (*http.Response, error) {
 	data, err := io.ReadAll(io.LimitReader(body, maxRequest+1))
-	if err != nil || len(data) > maxRequest {
+	var more *http.MaxBytesError
+	if errors.As(err, &more) || len(data) > maxRequest {
+		return nil, tooLong
+	}
+	if err != nil {
 		return nil, refuse.Invalid
 	}
 	req, err := message(ctx, data, panelID)

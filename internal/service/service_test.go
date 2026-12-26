@@ -165,6 +165,15 @@ func TestPanelBoundary(t *testing.T) {
 			t.Fatalf("allowed %q", origin)
 		}
 	}
+	// Hundreds of folders in one job are no reason to look for a broken service.
+	long := httptest.NewRequest("POST", "https://panel/", strings.NewReader(`{"Action":"savePlan","Plan":{"Scope":{"Exclude":["`+strings.Repeat("a", maxRequest)+`"]}}}`))
+	long.Header.Set("Origin", "https://panel")
+	long.Header.Set("Content-Type", "application/json")
+	long.Header.Set("X-TheBackup", "1")
+	refused := httptest.NewRecorder()
+	if ServePanel(refused, long); refused.Code != http.StatusRequestEntityTooLarge || strings.TrimSpace(refused.Body.String()) != "This is too long to send at once. Shorten the text or the lists and try again." {
+		t.Fatal("wrong answer to a long request", refused.Code, refused.Body)
+	}
 	w := httptest.NewRecorder()
 	ServePanel(w, httptest.NewRequest("GET", "https://panel/", nil))
 	if !strings.Contains(w.Header().Get("Content-Security-Policy"), "script-src 'nonce-") || strings.Contains(w.Body.String(), "@nonce") {

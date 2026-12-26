@@ -56,6 +56,10 @@ func ServePanel(w http.ResponseWriter, r *http.Request) {
 	// daemon. Never forward a browser-supplied transport identifier.
 	panelID := system.ReviewDigest([]string{r.Host, r.URL.Path})
 	resp, err := Call(r.Context(), body, panelID)
+	if err == tooLong {
+		http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+		return
+	}
 	if err != nil {
 		http.Error(w, "The backup service is unavailable.", 503)
 		return
