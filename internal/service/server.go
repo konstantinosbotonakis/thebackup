@@ -28,6 +28,7 @@ import (
 )
 
 type Service struct {
+	clock       clockWatch
 	deleted     deletedStore
 	newAccounts newAccountStore
 	pilot       pilotAccounts
@@ -158,6 +159,7 @@ func Serve(ctx context.Context, pilots []string) error {
 		names = append(names, strings.TrimSuffix(filepath.Base(file), ".json"))
 	}
 	seen := lastSeen(seenPath)
+	svc.clock.opened(seen, time.Now())
 	if err = svc.openAccounts(names); err != nil {
 		return err
 	}

@@ -579,6 +579,7 @@ func (s *Service) deletedLoop(ctx context.Context) {
 
 func (s *Service) checkDeleted(ctx context.Context, now time.Time, send func(context.Context, string) error) {
 	d := &s.deleted
+	steady := s.clockSteady()
 	s.followDeleted(now)
 	rules, err := s.orphans.snapshot()
 	if err != nil {
@@ -606,7 +607,7 @@ func (s *Service) checkDeleted(ctx context.Context, now time.Time, send func(con
 		}
 		if book.warns(a, now) {
 			warn = append(warn, name)
-		} else if book.expired(a, now) && d.mayStart(name, rule, now) {
+		} else if steady && book.expired(a, now) && d.mayStart(name, rule, now) {
 			due = append(due, name)
 		}
 	}

@@ -299,11 +299,12 @@ func (s *Service) orphanLoop(ctx context.Context) {
 		if err != nil {
 			return
 		}
+		steady := s.clockSteady()
 		for _, rule := range rules {
 			if ctx.Err() != nil {
 				return
 			}
-			if rule.State != "Scheduled" || time.Now().Before(rule.Next) {
+			if rule.State != "Scheduled" || time.Now().Before(rule.Next) || rule.Days != 0 && !steady {
 				continue
 			}
 			s.queueMu.Lock()
