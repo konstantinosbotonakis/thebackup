@@ -344,6 +344,9 @@ dialog p,
   color: var(--muted);
   margin: 7px 0 0;
 }
+dialog p {
+  overflow-wrap: break-word;
+}
 .panel {
   background: var(--paper);
   border: 1px solid var(--line);
@@ -3169,6 +3172,7 @@ summary {
 .link-node strong {
   display: block;
   font-weight: 650;
+  overflow-wrap: anywhere;
 }
 .link-node small {
   display: block;
@@ -3487,6 +3491,9 @@ button > svg:last-child:not(:first-child) {
   align-items: flex-start;
   justify-content: space-between;
   gap: 20px;
+}
+.safety-say > div:first-child {
+  overflow-wrap: anywhere;
 }
 .safety-say p {
   color: #c3cbef;
