@@ -1222,3 +1222,16 @@ both("the monitor names the default backup in the language of the page", async (
   view.onchange();
   assert.equal(name(), await say(p, "default_backup"));
 });
+
+both("a full or read-only storage place does not look ready", async (lang) => {
+  const place = (Limits) => ({ Storage: { Profiles: [], Repositories: [{ Account: "cedarstore", Label: "", Type: "local", Destination: "local", Pinned: true, Limits, Address: "/backup", Usage: { Total: 1e12, Available: 0 } }] } });
+  let limits = {};
+  const p = await start(lang, service(undefined, {}, { storage: () => place(limits) }));
+  await p.run('load("cedarstore", "storage")');
+  const sheet = () => p.document.querySelector("#view .place-sheet");
+  assert.ok(sheet().querySelector(".facts").textContent.includes((await p.run("bytes(0)")) + (await say(p, "fact_free"))));
+  assert.equal(sheet().querySelector(".tag").textContent, await say(p, "place_works"));
+  limits = { ReadOnly: true };
+  await p.run("load()");
+  assert.equal(sheet().querySelector(".tag").textContent, await say(p, "read_only"));
+});

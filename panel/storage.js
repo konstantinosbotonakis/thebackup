@@ -437,9 +437,11 @@ function storageMap(stores, profiles) {
       ? ["bad", t("on_recovery_hold")]
       : r.Limits.Disabled
         ? ["bad", t("disabled")]
-        : copy?.Behind
-          ? ["warn", time ? t("place_behind") : t("place_empty")]
-          : ["ok", t("place_works")];
+        : r.Limits.ReadOnly
+          ? ["bad", t("read_only")]
+          : copy?.Behind
+            ? ["warn", time ? t("place_behind") : t("place_empty")]
+            : ["ok", t("place_works")];
     return {
       r,
       profile,
@@ -569,7 +571,7 @@ function placeSheet({ r, profile, tone, status, title, free, points }, profiles)
         .map(([value, label]) => div("", el("strong", "", value), el("small", "", label))),
     );
   const known = [
-    [free ? bytes(free) : "", t("fact_free")],
+    [Number.isFinite(free) ? bytes(free) : "", t("fact_free")],
     [points ? points.toLocaleString(locale) : "", t("recovery_points_2")],
     [profile?.Accounts ? profile.Accounts.toLocaleString(locale) : "", t("fact_accounts")],
     [r.Open ? t("encryption_off") : t("encryption_on"), t("encryption")],
