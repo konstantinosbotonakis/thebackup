@@ -1068,3 +1068,46 @@ both("nothing was deleted is only said when the service refused", async (lang) =
   assert.notEqual(await title(() => plain("Operation unavailable", 503)), nothing);
   assert.notEqual(await title(() => { throw new TypeError("Failed to fetch"); }), nothing);
 });
+
+// Close the window while the service works, open another one and type there.
+const late = {
+  "the rule for deleted accounts": { action: "deletedAccounts", open: "deletedAccounts()" },
+  "a new save location": { action: "storage", open: "addLocation()" },
+  "a deleted account": { action: "removeDeleted", open: `removeDeletedAccount(${quoted(gone())})`, sure: true, key: "delete_for_good" },
+  "a deleted account that is refused": { action: "removeDeleted", open: `removeDeletedAccount(${quoted(gone())})`, sure: true, key: "delete_for_good", reply: () => plain("access denied", 403) },
+  "an encryption change": { action: "encryptStorage", open: 'editEncryption({ Account: "cedarstore", Label: "", Open: true })', key: "encrypt" },
+  "an activation": { action: "activateRecovery", open: 'confirmRecovery({ Name: "labshop" })', name: "labshop", key: "activate" },
+  "a selected history": { action: "selectHistory", open: `selectHistory({ Name: "labshop" }, { ID: "${id("b")}", Select: "s", UID: 1, Created: "1" })`, sure: true, name: "labshop", key: "select_and_hold" },
+  "a separate history": { action: "separateHistory", open: `separateHistory({ Name: "labshop", Live: { Name: "labshop", Created: "1" }, Destinations: [{ Name: "local", Approval: "a" }], Entries: [{ ID: "${id("b")}", UID: 1, Created: "1" }] })`, sure: true, name: "labshop", key: "start_separate_history" },
+};
+late["a changed rule"] = { action: "saveDeletedRule", open: "deletedAccounts()", steps: ["continue"], key: "save" };
+for (const [what, { action, open: window, sure, name, steps = [], key, reply }] of Object.entries(late))
+  test("a late answer leaves the next window alone: " + what, async () => {
+    let answer;
+    const p = await start("en", service(undefined, {}, { deletedAccounts: () => ({ Deleted: { Mode: "", Accounts: [] } }), [action]: () => new Promise((done) => (answer = done)) }));
+    await p.run('load("cedarstore", "accounts")');
+    p.run(window);
+    await p.settle();
+    const body = p.document.querySelector("#body");
+    if (sure) await body.querySelector("[type=checkbox]").click();
+    if (name) {
+      const field = body.querySelectorAll("input").at(-1);
+      field.value = name;
+      field.oninput();
+    }
+    for (const step of steps) await press(p, step, body);
+    if (key) {
+      p.button(await say(p, key), body).click();
+      await p.settle();
+    }
+    assert.ok(answer, "the service was not asked");
+    p.document.querySelector("#dialog").close();
+    await p.run("editTags()");
+    body.querySelector("input").value = "typed";
+    answer(reply ? reply() : { Deleted: { Mode: "", Accounts: [] }, Storage: { Profiles: [], Repositories: [] } });
+    await p.settle();
+    assert.equal(p.document.querySelector("#dialog").open, true);
+    assert.equal(text(p, "#modalTitle"), await p.run('t("account_tags_for", { target: "cedarstore" })'));
+    assert.equal(body.querySelector("input").value, "typed");
+    assert.equal(await p.run("active.Name"), "cedarstore");
+  });

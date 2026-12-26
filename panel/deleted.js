@@ -70,10 +70,13 @@ function removeDeletedAccount(d) {
     t("delete_for_good"),
     async () => {
       modal("bin", t("delete_backups_of", { name: d.Name }), el("p", "", t("checking_every_copy")));
+      const same = sameWindow(),
+        done = whenDone();
       try {
         await api("removeDeleted", { Approval: d.ID, Confirmation: d.Name }, d.Name);
       } catch (error) {
         if (error.locked || error.privacy) throw error;
+        if (!same()) return notice(d.Name + " · " + error.message, true);
         // Without an answer from the service nobody knows whether it began.
         const refused = error.status >= 400 && error.status < 500;
         return modal(
@@ -83,8 +86,7 @@ function removeDeletedAccount(d) {
           btn(t("close"), () => $("dialog").close()),
         );
       }
-      $("dialog").close();
-      await load();
+      if (done()) await load();
     },
     "primary",
   );
@@ -114,8 +116,9 @@ function removeDeletedAccount(d) {
 
 async function deletedAccounts() {
   modal("accounts", t("deleted_accounts"), el("p", "", t("checking_cpanel_accounts")));
+  const asking = sameWindow();
   let view = (await api("deletedAccounts")).Deleted;
-  if (!$("dialog").open) return;
+  if (!asking()) return;
   const rows = view.Accounts;
   const kept = new Set(rows.filter((d) => d.Keep).map((d) => d.Name));
   let mode = view.Mode,
@@ -286,6 +289,7 @@ async function deletedAccounts() {
       async () => {
         if (mode && !address.reportValidity()) return;
         problem.textContent = "";
+        const same = sameWindow();
         const Deleted = {
           Mode: mode,
           ...(mode && { Email: email }),
@@ -305,7 +309,7 @@ async function deletedAccounts() {
           problem.textContent = error.message;
           return;
         }
-        result();
+        if (same()) result();
       },
       "primary",
     );
@@ -354,8 +358,9 @@ async function deletedAccounts() {
     const row = (d) => {
       const [mood, text] = deletedHealth(d);
       const change = async () => {
+        const same = sameWindow();
         view = await keepDeletedAccount(d, !d.Keep);
-        result();
+        if (same()) result();
       };
       return div(
         "return-row",

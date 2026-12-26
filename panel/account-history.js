@@ -166,7 +166,8 @@ function separateHistory(h) {
       h.Name,
       t("start_separate_history"),
       async () => {
-        const p = h.Destinations[dest.selectedIndex];
+        const p = h.Destinations[dest.selectedIndex],
+          done = whenDone();
         dest.disabled = true;
         info.textContent = t("initialising_and_verifying_storage");
         try {
@@ -179,8 +180,8 @@ function separateHistory(h) {
           dest.disabled = false;
           info.textContent = "";
         }
-        $("dialog").close();
         selected.delete(h.Name);
+        if (!done()) return;
         await load(h.Name, "history");
         notice(t("separate_history_created_review_backup_schedules"));
       },
@@ -200,9 +201,10 @@ function selectHistory(h, entry) {
       h.Name,
       t("select_and_hold"),
       async () => {
+        const done = whenDone();
         await api("selectHistory", { ID: entry.ID, Approval: entry.Select, Confirmation: h.Name }, h.Name);
-        $("dialog").close();
         selected.delete(h.Name);
+        if (!done()) return;
         await load(h.Name, "history");
         notice(t("history_selected_customer_access_remains_on"));
       },

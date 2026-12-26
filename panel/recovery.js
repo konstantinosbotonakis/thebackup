@@ -129,6 +129,7 @@ function confirmRecovery(info) {
   const activate = btn(
     info.IdentityChanged ? t("bind_account_and_activate") : t("activate"),
     async () => {
+      const done = whenDone();
       progress.textContent = t("checking_the_repository_and_rebuilding_the");
       try {
         await api(
@@ -144,7 +145,7 @@ function confirmRecovery(info) {
       } finally {
         progress.textContent = "";
       }
-      $("dialog").close();
+      if (!done()) return;
       await load(info.Name, "history");
       notice(t("recovery_activated_automatic_expiry_remains_suspended"));
     },

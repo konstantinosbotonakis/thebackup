@@ -549,8 +549,9 @@ function editEncryption(r) {
       btn(
         encrypt ? t("encrypt") : t("remove_encryption"),
         async () => {
+          const done = whenDone();
           await api("encryptStorage", { Target: r.Label, Encrypted: encrypt }, r.Account);
-          $("dialog").close();
+          if (!done()) return;
           await load();
           notice(encrypt ? t("backups_are_encrypted") : t("backups_open_without_a_key"));
         },

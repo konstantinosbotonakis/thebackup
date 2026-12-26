@@ -450,7 +450,9 @@ async function copyPlan(p) {
           btn(
             t("create_paused_copies"),
             async () => {
+              const same = sameWindow();
               const { Batch } = await api("copyPlan", { PlanID: p.ID, Targets });
+              if (!same()) return;
               const failed = Batch.filter((item) => !item.Saved);
               modal(
                 "check",

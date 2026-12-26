@@ -106,6 +106,26 @@ const locationKinds = {
   },
 };
 
+// A slow answer belongs to the window that asked for it. Somebody may have
+// closed that window and opened another one by now.
+function sameWindow() {
+  const open = () => $("dialog").open && $("body").querySelector(".modal-head");
+  const asked = open();
+  return () => open() === asked;
+}
+// Call this when the work of a window is done. It closes the window and says
+// whether the page may show the result. It may not when somebody went on to
+// something else in the meantime.
+function whenDone() {
+  const same = sameWindow(),
+    seq = revision;
+  return () => {
+    if (!same()) return seq === revision && !$("dialog").open;
+    $("dialog").close();
+    return true;
+  };
+}
+
 // Ask one question at a time, test the connection, then save. The service
 // uses an SFTP password once, to install its public key, and does not keep it.
 //   copy:    also start a second copy of the selected account
@@ -113,7 +133,9 @@ const locationKinds = {
 //   current: an S3 location whose keys are being replaced
 async function addLocation({ copy = false, find = false, current } = {}) {
   const account = active && !active.Held ? active.Name : "";
+  const same = sameWindow();
   const { Storage } = await api("storage");
+  if (!same()) return;
   const profiles = Storage.Profiles || [];
   const stores = (Storage.Repositories || []).filter((r) => r.Account === account);
   const used = new Set(find ? [] : stores.map((r) => r.Destination));
