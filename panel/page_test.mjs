@@ -1371,3 +1371,14 @@ test("a setup code for a customer can be read on a computer with a wrong clock",
   assert.equal(text(p, "#body .factor-secret"), "Expired");
 });
 
+test("a code works the way the authenticator shows it", async () => {
+  const sent = [];
+  const answers = { list: challenge, mfaUnlock: (r) => (sent.push(r.Auth.Code), plain("not accepted", 401)) };
+  const p = await start("en", service(undefined, {}, answers));
+  assert.ok(field(p).maxLength >= "123 456".length);
+  field(p).value = "123 456";
+  await press(p, "verify");
+  assert.deepEqual(sent, ["123456"]);
+  assert.match(text(p, ".factor-entry"), /not accepted/);
+});
+

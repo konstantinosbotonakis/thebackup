@@ -49,7 +49,7 @@ function codeEntry(label, action, numeric, run) {
   input.setAttribute("aria-describedby", "verification-error");
   input.inputMode = numeric ? "numeric" : "text";
   input.autocomplete = "one-time-code";
-  input.maxLength = numeric ? 6 : 40;
+  input.maxLength = numeric ? 7 : 40;
   input.spellcheck = false;
   input.required = true;
   const error = el("p", "bad");
@@ -58,7 +58,8 @@ function codeEntry(label, action, numeric, run) {
   const submit = btn(
     action,
     async () => {
-      const value = input.value.trim();
+      // Authenticator apps show the digits in two groups.
+      const value = input.value.replace(/\s/g, "");
       if (!value || (numeric && !/^[0-9]{6}$/.test(value))) {
         error.textContent = numeric ? t("enter_six_digits") : t("enter_your_code");
         input.focus();
