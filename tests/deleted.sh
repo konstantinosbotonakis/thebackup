@@ -175,7 +175,27 @@ away(){
  comeback bob;stop;start
 }
 
-for scenario in unreadable window meanwhile away;do "$scenario";echo "PASS: $scenario";done
+# "Keep" also ends a schedule by the age of the backups, but only its own.
+schedule(){
+ missing bob;missing dave
+ rules(){ ctl '{"Action":"orphanRules"}'|field "(grep {\$_->{Account} eq '$1'}@{\$d->{OrphanRules}})[0]{$2}"; }
+ aged(){
+  ctl "$(printf '{"Action":"previewOrphan","Account":"%s","HistoryID":"%s","OrphanDays":60,"Reviewed":"%s"}' "$1" "$(gone "$1" ID)" "${2:-}")"|perl -MJSON::PP -0777 -ne '
+   my $d=decode_json($_)->{Orphan};print encode_json({Action=>"saveOrphan",Account=>$d->{Account},HistoryID=>$d->{ID},Approval=>$d->{Approval},Reviewed=>$d->{Revision},OrphanDays=>$d->{Days},Confirmation=>"EXPIRE $d->{Account} ".substr($d->{ID},0,12)})' >/lab/approval
+  ctl "$(cat /lab/approval)" >/dev/null
+  test "$(rules "$1" State)" = Scheduled
+ }
+ aged bob;aged dave
+ ctl "$(one keepDeleted bob)" >/dev/null
+ test "$(rules bob State) $(rules dave State)" = 'Paused Scheduled'
+ ctl "$(one releaseDeleted bob)" >/dev/null
+ aged bob "$(rules bob Revision)"
+ begin '"bob"'
+ test "$(rules bob State) $(rules dave State)" = 'Paused Scheduled'
+ comeback bob;comeback dave;stop;start
+}
+
+for scenario in unreadable window meanwhile away schedule;do "$scenario";echo "PASS: $scenario";done
 exit
 fi
 for op in deletedAccounts saveDeletedRule keepDeleted releaseDeleted removeDeleted;do

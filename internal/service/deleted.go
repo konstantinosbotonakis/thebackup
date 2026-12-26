@@ -338,7 +338,7 @@ func (s *Service) saveDeletedRule(ctx context.Context, c *call, in deletedRuleCh
 		return Result{}, err
 	}
 	for name, a := range d.snapshot().Accounts {
-		if slices.Contains(in.Targets, name) && rules[a.ID].Days == 0 && rules[a.ID].State == "Running" {
+		if slices.Contains(in.Targets, name) && rules[a.ID].State == "Running" {
 			return Result{}, refuse.Busy
 		}
 	}
@@ -363,7 +363,7 @@ func (s *Service) saveDeletedRule(ctx context.Context, c *call, in deletedRuleCh
 	}
 	// A removal that still waits belongs to the old rule.
 	for _, a := range d.snapshot().Accounts {
-		if err = s.stopRemoval(a.ID); err != nil && err != refuse.Busy {
+		if err = s.stopRemoval(a.ID, a.Keep); err != nil && err != refuse.Busy {
 			return Result{}, err
 		}
 	}
@@ -406,14 +406,14 @@ func (s *Service) removeDeleted(ctx context.Context, t *Tenant, in deletedChoice
 }
 
 func (s *Service) keepDeleted(_ context.Context, t *Tenant, _ deletedChoice) error {
-	if err := s.stopRemoval(t.repo.ID); err != nil {
+	if err := s.stopRemoval(t.repo.ID, true); err != nil {
 		return err
 	}
 	if err := s.markDeleted(t, true); err != nil {
 		return err
 	}
 	// One can have started between the two.
-	return s.stopRemoval(t.repo.ID)
+	return s.stopRemoval(t.repo.ID, true)
 }
 
 func (s *Service) releaseDeleted(_ context.Context, t *Tenant, _ deletedChoice) error {
@@ -435,14 +435,15 @@ func (s *Service) markDeleted(t *Tenant, keep bool) error {
 	})
 }
 
-// stopRemoval withdraws a removal that has not started.
-func (s *Service) stopRemoval(id string) error {
+// stopRemoval withdraws a removal that has not started. Backups that somebody
+// keeps do not go by their age either.
+func (s *Service) stopRemoval(id string, keep bool) error {
 	rules, err := s.orphans.snapshot()
 	if err != nil {
 		return err
 	}
 	rule := rules[id]
-	if rule.Days != 0 {
+	if rule.Days != 0 && !keep {
 		return nil
 	}
 	switch rule.State {
