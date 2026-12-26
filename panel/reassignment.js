@@ -50,6 +50,10 @@ async function reassignHistories() {
         const { HistoryRows } = await api(activate ? "activateHistories" : "holdHistories", {
           Choices: choices,
           Confirmation: phrase,
+        }).finally(() => {
+          // Before the next step appears. An inert page takes no focus.
+          view.inert = false;
+          progress.remove();
         });
         if (!current()) return;
         if (token === browseID) $("dialog").close();
@@ -65,9 +69,6 @@ async function reassignHistories() {
             : t("some_accounts_may_already_have_changed"),
         );
         view.append(el("p", "bad", err.message), btn(t("refresh_accounts"), home, "primary"));
-      } finally {
-        view.inert = false;
-        progress.remove();
       }
     };
     modal(
@@ -262,6 +263,7 @@ async function reassignHistories() {
               : t("ties_are_skipped"));
       } finally {
         actions.inert = list.inert = false;
+        if (document.activeElement === document.body) dates.focus();
       }
     });
     const newest = btn(t("choose_newest_backups"), () => controls.forEach((c) => c.latest()));

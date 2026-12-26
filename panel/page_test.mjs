@@ -1152,3 +1152,53 @@ test("choosing an account to bring back keeps the keyboard on it", async () => {
   await key.click();
   assert.equal(p.document.activeElement.type, "password");
 });
+
+test("the steps of a reassignment keep the keyboard and announce themselves", async () => {
+  const entry = { ID: id("b"), UID: 1, Created: "1", Count: 1, Matches: true, Select: "s" };
+  const View = { Live: { UID: 1, Created: "1" }, Owner: "root", Entries: [entry] };
+  const p = await start(
+    "en",
+    service([account("cedarstore", { HistoryCount: 1 }), account("labshop")], {}, {
+      historyCandidates: () => ({ HistoryRows: [{ Account: "cedarstore", View }] }),
+      historyDates: () => ({ HistoryRows: [{ Account: "cedarstore", View }] }),
+      holdHistories: () => ({ HistoryRows: [{ Account: "cedarstore", Issue: "The account or history changed. Review it again." }] }),
+    }),
+  );
+  // A browser takes the focus away from an inert part of the page and gives none to it.
+  const kind = Object.getPrototypeOf(p.document.body),
+    focus = kind.focus;
+  Object.defineProperty(kind, "inert", {
+    configurable: true,
+    get() {
+      return !!this.dataset.inert;
+    },
+    set(on) {
+      this.dataset.inert = on ? "yes" : "";
+      if (on && this.contains(p.document.activeElement)) p.document.focused = null;
+    },
+  });
+  kind.focus = function () {
+    for (let n = this; n; n = n.parentElement) if (n.inert) return;
+    focus.call(this);
+  };
+  try {
+    await p.run('load("cedarstore", "accounts")');
+    await p.run("reassignHistories()");
+    const dates = p.button(await say(p, "check_backup_dates"));
+    dates.focus();
+    await press(p, "check_backup_dates");
+    assert.equal(p.document.activeElement, dates);
+    await press(p, "select_identity_matches");
+    await p.document.querySelector("#view .reassign-actions .primary").click();
+    const body = p.document.querySelector("#body"),
+      field = body.querySelector("input");
+    field.value = "HOLD 1";
+    field.oninput();
+    await press(p, "place_on_hold_2", body);
+    assert.equal(p.document.activeElement.tagName, "H1");
+    assert.equal(p.document.activeElement.textContent, await say(p, "review_access"));
+  } finally {
+    kind.focus = focus;
+    delete kind.inert;
+  }
+});
