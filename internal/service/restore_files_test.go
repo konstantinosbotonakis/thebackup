@@ -236,6 +236,38 @@ func TestRestoreBesideLockedFiles(t *testing.T) {
 	assertContent(t, "site/index.php", "infected")
 }
 
+// Somebody replaces a file by a link after the review, or after the restore.
+// That is a change like any other, and the page can say so.
+func TestRestoreNamesNewLinksAsChange(t *testing.T) {
+	home := restoreHome(t)
+	relink := func() {
+		testkit.Must(t, os.Remove("site/index.php"))
+		testkit.Must(t, os.Symlink("elsewhere", "site/index.php"))
+	}
+	testkit.Must(t, os.Mkdir("site", 0755))
+	testkit.Must(t, os.WriteFile("site/index.php", []byte("live"), 0600))
+	n, data := sampleFiles(t)
+	plan, err := files.PreviewFiles(home, bytes.NewReader(data), n)
+	testkit.Must(t, err)
+	folder := files.UndoPrefix + system.Token()
+	testkit.Must(t, files.ApplyFiles(home, folder, plan, bytes.NewReader(data), true, false))
+	relink()
+	if err = files.ApplyFiles(home, folder, plan, nil, true, true); err != files.Changed {
+		t.Error("undo", err)
+	}
+	testkit.Must(t, os.Remove("site/index.php"))
+	testkit.Must(t, os.WriteFile("site/index.php", []byte("live"), 0600))
+	plan, err = files.PreviewFiles(home, bytes.NewReader(data), n)
+	testkit.Must(t, err)
+	relink()
+	if err = files.ApplyFiles(home, files.UndoPrefix+system.Token(), plan, bytes.NewReader(data), true, false); err != files.Changed {
+		t.Error("restore", err)
+	}
+	if to, err := os.Readlink("site/index.php"); err != nil || to != "elsewhere" {
+		t.Error("the link was touched", to, err)
+	}
+}
+
 func TestReviewExpiryAndPolicy(t *testing.T) {
 	r := storage.Repository{Account: account.Account{Identity: account.Identity{Name: "alice", UID: 10}}, Work: t.TempDir()}
 	tenant, err := openTenant(r)

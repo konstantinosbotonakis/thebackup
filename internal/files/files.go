@@ -473,6 +473,9 @@ func ApplyFiles(home int, folder string, plan Plan, src io.Reader, overwrite, un
 			continue
 		}
 		live, err := stamp(home, item.Path)
+		if err == UnsafeTarget {
+			return Changed // It was an ordinary file in the review.
+		}
 		if err != nil {
 			return err
 		}
