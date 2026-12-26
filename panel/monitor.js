@@ -229,7 +229,10 @@ async function monitorScreen() {
       const item = div("row monitor-row", detail, issues);
       if (row.Account && accounts.some((a) => a.Name === row.Account && !a.Held)) {
         const activity = btn(t("activity"), () => load(row.Account, "activity"), "", "activity");
-        activity.setAttribute("aria-label", t("activity_for", { account: row.Account }) + " · " + nameOfJob(row));
+        activity.setAttribute(
+          "aria-label",
+          t("activity_for", { account: row.Account }) + " · " + nameOfJob(row),
+        );
         item.append(activity);
       }
       rows.append(item);

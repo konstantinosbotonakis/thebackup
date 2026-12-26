@@ -186,12 +186,14 @@ async function forwardReview(source, undo = false) {
       checks.push(
         ack(undo ? t("remove_only_the_forwarders_added_by") : t("i_approve_these_destinations_for_future")),
       );
+    const list = div("forward-list", ...chosen.map((row) => div("forward-confirm", route(row))));
+    list.tabIndex = 0;
     modal(
       undo ? "history" : "forward",
       undo ? t("remove_these_forwarders_2") : t("review_email_forwarding"),
       context(),
       el("p", "", undo ? t("this_will_stop_forwarding_to_the") : t("these_changes_affect_new_messages_they")),
-      div("forward-list", ...chosen.map((row) => div("forward-confirm", route(row)))),
+      list,
       ...checks,
       div(
         "actions forward-actions",

@@ -120,6 +120,8 @@ function requestFactor(v, alternate) {
         () => requestFactor(v, !alternate),
         "link",
       ),
+      // Only the security settings asked. The backups are open without a code.
+      ...(v.Mode === "off" ? [btn(t("continue_to_backups"), () => load(), "link")] : []),
       el(
         "p",
         "muted",

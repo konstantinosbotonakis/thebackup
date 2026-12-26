@@ -169,6 +169,7 @@ async function cronReview(point) {
   function confirm(replace) {
     const selected = replace ? [] : [...picked].sort((a, b) => a - b);
     const rows = div("cron-list");
+    rows.tabIndex = 0;
     if (replace)
       rows.append(
         cronTableView(t("current_table"), v.Current),

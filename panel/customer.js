@@ -235,8 +235,7 @@ function askWhich(box, point) {
               "link",
             ),
       );
-    if (!found.items)
-      return list.replaceChildren(...["", "w82", "w64"].map((w) => div("skeleton " + w)));
+    if (!found.items) return list.replaceChildren(...["", "w82", "w64"].map((w) => div("skeleton " + w)));
     if (!found.items.length)
       return list.replaceChildren(el("p", "muted", email ? t("no_mailboxes_here") : t("no_databases_here")));
     list.replaceChildren(

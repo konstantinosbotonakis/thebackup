@@ -230,12 +230,22 @@ function clearAccount(err) {
   document.title = t("access_denied") + " · TheBackup";
   if (err && !err.signedOut) err.message = t("account_access_is_no_longer_available");
 }
+// A refused feature says nothing about the account. Reading the account does.
+const checkAccess = (name) =>
+  api("status", {}, name).catch((error) => {
+    if (active?.Name !== name || ![401, 403].includes(error.status)) return;
+    clearAccount(error);
+    notice(error.message, true);
+  });
 const signIn = () => btn(t("sign_in_again"), () => top.location.reload(), "link");
 let offline = false;
 function report(err) {
   if (err.locked) return;
   if (err.privacy) return requestNotices(err.privacy);
-  if (active?.Role === "Reseller" && [401, 403].includes(err.status)) clearAccount(err);
+  if (active?.Role === "Reseller" && [401, 403].includes(err.status)) {
+    if (err.signedOut) clearAccount(err);
+    else checkAccess(active.Name);
+  }
   $("view").inert = false;
   $("nav").inert = false;
   $("view").setAttribute("aria-busy", "false");
@@ -249,16 +259,18 @@ function report(err) {
   if (offline && known) return;
   const again = btn(
     t("refresh"),
-    () => {
-      notice();
-      return load();
-    },
+    () =>
+      leave(() => {
+        notice();
+        return load();
+      }),
     "link",
   );
   notice(err.message, true, err.signedOut ? signIn() : again);
 }
 // Say it in the window that is open. What somebody typed or chose stays there.
 function windowProblem(message, ...more) {
+  $("body").querySelector(".window-problem")?.remove();
   const main = $("body").querySelector(".modal-main"),
     foot = $("body").querySelector(".modal-foot");
   const problem = div("why window-problem", el("p", "", message), ...more);
@@ -1401,12 +1413,7 @@ function settings() {
       more(t("s3_object_lock"), t("stop_anyone_from_deleting_backups_early"), retention.lock),
     ),
   );
-  const values = () =>
-    JSON.stringify(
-      [...form.querySelectorAll("input, select")].map((i) =>
-        ["checkbox", "radio"].includes(i.type) ? i.checked : i.value,
-      ),
-    );
+  const values = () => fieldValues(form);
   const before = values();
   const bar = div(
     "settings-save",

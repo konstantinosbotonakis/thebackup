@@ -299,6 +299,11 @@ async function reviewMailRules(source, kind, undo = false, back) {
       };
       return el("label", "restore-option forward-check", box, text);
     });
+    const list = div(
+      "forward-list",
+      ...chosen.map((row) => div("forward-confirm", mailRuleDetail(row, undo))),
+    );
+    list.tabIndex = 0;
     modal(
       undo ? "history" : "mail",
       undo ? t("undo_mail_rule_changes_2") : t("review_mail_rules"),
@@ -310,7 +315,7 @@ async function reviewMailRules(source, kind, undo = false, back) {
           ? t("these_filters_will_be_removed_other")
           : t("these_changes_affect_new_mail_undo"),
       ),
-      div("forward-list", ...chosen.map((row) => div("forward-confirm", mailRuleDetail(row, undo)))),
+      list,
       ...checks,
       div(
         "actions forward-actions",

@@ -14,7 +14,19 @@ function canOpen(key) {
   return key !== "accounts" || accounts.length > 1 || isAdmin();
 }
 // Settings that were changed but not saved are not dropped without a word.
-const unsaved = () => !!$("view").querySelector(".settings-save:not([hidden])");
+// The settings show a bar for that. The forms of jobs and filters always show
+// theirs, so they are compared with what they started from.
+const fieldValues = (form) =>
+  JSON.stringify(
+    [...form.querySelectorAll("input, select, textarea")].map((i) =>
+      ["checkbox", "radio"].includes(i.type) ? i.checked : i.value,
+    ),
+  );
+let formStart;
+const watchForm = () => (formStart = fieldValues($("view")));
+const unsaved = () =>
+  !!$("view").querySelector(".settings-save:not([hidden])") ||
+  (!!$("view").querySelector(".plan-save") && fieldValues($("view")) !== formStart);
 function leave(go) {
   if (!unsaved()) return go();
   modal(
@@ -26,7 +38,7 @@ function leave(go) {
       btn(t("stay_here"), () => $("dialog").close(), "primary"),
       btn(t("leave_without_saving"), () => {
         $("dialog").close();
-        $("view").querySelector(".settings-save").remove();
+        $("view").querySelector(".settings-save, .plan-save").remove();
         return go();
       }),
     ),
@@ -320,7 +332,7 @@ function safety() {
       }),
     );
   return view(
-    admin ? t("is_safe", { name: active.Name }) : t("your_site_is_backed_up"),
+    isCustomer() ? t("your_site_is_backed_up") : t("is_safe", { name: active.Name }),
     say(
       copies.length && !copies.some((c) => c.Behind)
         ? t("last_backup_also_kept_in_a", { time: ago(last.Time) })
@@ -412,7 +424,7 @@ function restoreChoices(p) {
     "email",
     p.MailboxIndex && can("MailboxRecovery"),
     t("mailbox_settings"),
-    t("addresses_passwords_and_quotas"),
+    t("addresses_quotas_and_restrictions"),
     "accounts",
     () => mailboxSettings(p),
   );

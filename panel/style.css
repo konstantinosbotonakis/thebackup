@@ -601,6 +601,7 @@ dialog .close:hover {
 .modal-head h2 {
   font-size: 19px;
   line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 .modal-head .modal-note {
   margin: 2px 0 0;
@@ -888,6 +889,9 @@ code {
     --warn-text: #f6e2bb;
     --shine: #46557c;
   }
+  ::placeholder {
+    color: var(--muted);
+  }
 }
 .retention {
   display: grid;
@@ -985,8 +989,7 @@ p + .db-switch-confirm,
   background: #b03043;
   border-color: #b03043;
 }
-.db-user-private,
-dialog:has(.db-user-private) h2 {
+.db-user-private {
   overflow-wrap: anywhere;
 }
 .db-user-choice,
@@ -1172,6 +1175,9 @@ dialog:has(.db-user-private) h2 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
   align-items: start;
+}
+.plan-editor .settings > label > [type="checkbox"] {
+  margin-left: 0;
 }
 .plan-editor .settings {
   width: 100%;

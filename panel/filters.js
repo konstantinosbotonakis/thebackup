@@ -91,9 +91,7 @@ async function filterLibrary(message = "") {
             "actions",
             action(t("use_in_job"), () => newSharedJob(f)),
             action(t("edit_2"), () => editFilter(f)),
-            action(t("duplicate"), () =>
-              editFilter({ Name: copyName(f.Name), Filter: f.Filter }),
-            ),
+            action(t("duplicate"), () => editFilter({ Name: copyName(f.Name), Filter: f.Filter })),
             ...(!used.length ? [action(t("remove_2"), () => removeFilter(f), "link bad")] : []),
           ),
         ),
@@ -241,6 +239,7 @@ function editFilter(initial = {}) {
     ),
   );
   name.focus();
+  watchForm();
 }
 
 function saveInlineFilter(Filter, attach) {

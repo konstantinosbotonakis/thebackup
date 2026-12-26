@@ -656,7 +656,11 @@ function sharedPlanList() {
 }
 // The service accepts names of up to 80 characters, with the added word.
 const copyName = (name) =>
-  t("copy_4", { name: Array.from(name).slice(0, 80 - t("copy_4", { name: "" }).length).join("") });
+  t("copy_4", {
+    name: Array.from(name)
+      .slice(0, 80 - t("copy_4", { name: "" }).length)
+      .join(""),
+  });
 function duplicatePlan(p, group = null, library = [], jobs = []) {
   const copy = {
     ...p,
@@ -864,10 +868,7 @@ function editPlan(p = {}, group = null, library = [], jobs = [], peers = []) {
     if (!name.reportValidity()) return;
     const Name = name.value.trim();
     const others = group ? jobs.map((job) => job.Plan) : state.Plans;
-    if (
-      !Name ||
-      others?.some((item) => item.ID !== p.ID && item.Name.toLowerCase() === Name.toLowerCase())
-    ) {
+    if (!Name || others?.some((item) => item.ID !== p.ID && item.Name.toLowerCase() === Name.toLowerCase())) {
       notice(t("use_a_unique_job_name"), true);
       name.focus();
       return;
@@ -944,4 +945,5 @@ function editPlan(p = {}, group = null, library = [], jobs = [], peers = []) {
   );
   if (group) filter.element.querySelector("select").focus();
   else name.focus();
+  watchForm();
 }

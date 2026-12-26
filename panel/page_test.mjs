@@ -1494,3 +1494,56 @@ both("a certificate is read out with the date that it is chosen by", async (lang
   assert.ok(said[0].includes(await p.run(`t("expires", { date: when("${later}") })`)));
   assert.ok(said[1].includes(await p.run(`t("expired_2", { date: when("${over}") })`)));
 });
+
+both("a refused feature does not close the page of a reseller, a refused account does", async (lang) => {
+  let open = true;
+  const answers = { dnsReview: () => plain("access denied", 403) };
+  const answer = service([account("cedarstore", { Role: "Reseller" })], {}, answers);
+  const p = await start(lang, (r) => (r.Action === "status" && !open ? plain("access denied", 403) : answer(r)));
+  await p.run('load("cedarstore", "history")');
+  const refused = () => p.run('api("dnsReview").catch(report)').then(() => p.settle());
+  await refused();
+  assert.ok(text(p, "#notice").includes(await p.run('said("access denied")')));
+  assert.equal(await p.run("active?.Name"), "cedarstore");
+  assert.ok(text(p).includes("cedarstore"));
+  open = false;
+  await refused();
+  assert.ok(text(p, "#notice").includes(await say(p, "account_access_is_no_longer_available")));
+  assert.equal(await p.run("active"), undefined);
+  assert.equal(text(p), "");
+});
+
+both("the form of a job is not dropped without a word", async (lang) => {
+  const p = await start(lang, service(undefined, {}, { groupJobs: () => ({ Groups: [], Filters: [] }) }));
+  await p.run('load("cedarstore", "plans")');
+  await p.run("editPlan()");
+  assert.equal(await p.run("unsaved()"), false);
+  p.document.querySelector("#view input").value = "Every night";
+  assert.equal(await p.run("unsaved()"), true);
+  await p.run('report(new Error("busy"))');
+  await press(p, "refresh", p.document.querySelector("#notice"));
+  assert.ok(text(p, "#dialog").includes(await say(p, "you_have_unsaved_changes")));
+  await press(p, "stay_here", p.document.querySelector("#dialog"));
+  assert.equal(p.document.querySelector("#view input").value, "Every night");
+  await p.run('leave(() => load("cedarstore", "history"))');
+  await press(p, "leave_without_saving", p.document.querySelector("#dialog"));
+  assert.equal(await p.run("tab"), "history");
+});
+
+test("a window says only its last problem", async () => {
+  const p = await start("en", service());
+  await p.run('load("cedarstore", "history")');
+  await p.run('modal("copy", "A window", el("p", "", "text"))');
+  await p.run('(report(new Error("first")), report(new Error("second")))');
+  const problems = p.document.querySelectorAll("#dialog .window-problem");
+  assert.deepEqual(problems.map((n) => n.textContent), ["second"]);
+});
+
+both("somebody who only wanted the security settings can go back to the backups", async (lang) => {
+  const Security = { Actor: "root", Admin: true, Enrolled: true, Verified: false, Mode: "off" };
+  const p = await start(lang, service(undefined, {}, { mfaStatus: () => ({ Security }) }));
+  await p.run('load("cedarstore", "history")');
+  await p.run("showSecurity()");
+  await press(p, "continue_to_backups");
+  assert.ok(text(p).includes("cedarstore"));
+});
