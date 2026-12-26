@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"time"
 
 	"thebackup/internal/database"
 	"thebackup/internal/job"
@@ -57,7 +58,13 @@ func (t *Tenant) recoverDatabase(ctx context.Context, j *job.Job, f *os.File) (e
 	// Record the login first. A lost answer must not leave it behind.
 	j.CleanupUser = login
 	defer func() {
-		if e := database.Revoke(ctx, a, j, password); e != nil {
+		e := database.Revoke(ctx, a, j, password)
+		// The database server can be on its way back. The next chance to remove the
+		// login is only at the next start of the service.
+		for start := time.Now(); e != nil && !errors.Is(e, refuse.Denied) && time.Since(start) < time.Minute && system.Pause(ctx); {
+			e = database.Revoke(ctx, a, j, password)
+		}
+		if e != nil {
 			err = errors.Join(err, errors.New("database login cleanup requires administrator attention"))
 		}
 	}()

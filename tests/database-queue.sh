@@ -125,6 +125,18 @@ start_slow
 ctl alice "$(printf '{"Account":"alice","Action":"cancel","ID":"%s"}' "$(value ID)")" >/dev/null
 waitjob Cancelled
 no_user
+# The database server ends during an import, for example without memory, and
+# starts again. The login of the import must still go.
+start_slow
+kill -KILL "$pid"
+if wait "$pid";then exit 1;fi
+sleep 4
+mariadbd --user=mysql --datadir=/tmp/db --skip-networking >>/tmp/engine.log 2>&1 &
+pid=$!
+waitjob Failed
+[[ $(value Problem) = *'closed the connection'* ]]
+no_user
+test -z "$(value CleanupUser)"
 start_slow
 kill -KILL "$worker"
 if wait "$worker";then exit 1;fi
