@@ -7,8 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	"thebackup/internal/account"
 	"thebackup/internal/job"
 	"thebackup/internal/refuse"
+	"thebackup/internal/storage"
 	"thebackup/internal/system"
 	"thebackup/internal/testkit"
 )
@@ -273,5 +275,19 @@ func TestDNSAliasConflict(t *testing.T) {
 		if _, _, err = ZoneUpdate("example.test", live, pick(ok...)); err != nil {
 			t.Fatal(ok, err)
 		}
+	}
+}
+
+func TestZoneNeedsAnOwner(t *testing.T) {
+	var nobody OwnedZone
+	if _, err := nobody.Live(t.Context()); err != refuse.Denied {
+		t.Fatal(err)
+	}
+	if _, err := nobody.Saved(t.Context(), storage.Repository{}, system.Token()); err != refuse.Denied {
+		t.Fatal(err)
+	}
+	alice := OwnedZone{account.Account{Identity: account.Identity{Name: "alice", UID: 20}}, "example.test"}
+	if _, err := alice.Saved(t.Context(), storage.Repository{Account: account.Account{Identity: account.Identity{Name: "bob", UID: 21}}}, system.Token()); err != refuse.Denied {
+		t.Fatal("zone read from the backup of another account", err)
 	}
 }

@@ -27,11 +27,13 @@ func (t *Tenant) authorizeDNS(ctx context.Context, uid uint32) error {
 	return nil
 }
 
-func (t *Tenant) authorizeZone(ctx context.Context, uid uint32, zone string) error {
-	return system.Together(
+func (t *Tenant) authorizeZone(ctx context.Context, uid uint32, zone string) (dns.OwnedZone, error) {
+	var owned dns.OwnedZone
+	err := system.Together(
 		func() error { return t.authorizeDNS(ctx, uid) },
-		func() error { return dns.Owned(ctx, t.repo.Account, zone) },
+		func() (err error) { owned, err = dns.Owned(ctx, t.repo.Account, zone); return },
 	)
+	return owned, err
 }
 
 func (t *Tenant) dnsPreview(ctx context.Context, uid uint32, point, zone string) (dns.Review, dns.Zone, error) {
@@ -41,13 +43,14 @@ func (t *Tenant) dnsPreview(ctx context.Context, uid uint32, point, zone string)
 	if !plan.ZoneName(zone) || !ok || !p.Supports("dns") {
 		return empty, dns.Zone{}, refuse.Denied
 	}
-	if err := t.authorizeZone(ctx, uid, zone); err != nil {
+	owned, err := t.authorizeZone(ctx, uid, zone)
+	if err != nil {
 		return empty, dns.Zone{}, err
 	}
 	var backup, live dns.Zone
 	if err := system.Together(
-		func() (err error) { backup, err = dns.BackupZone(ctx, t.repo, point, zone); return },
-		func() (err error) { live, err = dns.LiveZone(ctx, t.repo.Account, zone); return },
+		func() (err error) { backup, err = owned.Saved(ctx, t.repo, point); return },
+		func() (err error) { live, err = owned.Live(ctx); return },
 	); err != nil {
 		return empty, dns.Zone{}, err
 	}
@@ -91,7 +94,11 @@ func (t *Tenant) restoreDNS(ctx context.Context, j *job.Job) error {
 		if system.ReadJSON(file, &h) != nil || h.Zone != zone || system.ReviewDigest(h) != parent.DNSUndoHash {
 			return refuse.Invalid
 		}
-		live, err = dns.LiveZone(ctx, r.Account, zone)
+		owned, err := t.authorizeZone(ctx, j.UID, zone)
+		if err != nil {
+			return err
+		}
+		live, err = owned.Live(ctx)
 		if err != nil {
 			return err
 		}
@@ -121,7 +128,8 @@ func (t *Tenant) restoreDNS(ctx context.Context, j *job.Job) error {
 			return err
 		}
 	}
-	if err = t.authorizeZone(ctx, j.UID, zone); err != nil {
+	owned, err := t.authorizeZone(ctx, j.UID, zone)
+	if err != nil {
 		return err
 	}
 	// No automatic retries. Once cPanel starts the write, finish the
@@ -139,7 +147,7 @@ func (t *Tenant) restoreDNS(ctx context.Context, j *job.Job) error {
 		Serial *uint32 `json:"new_serial"`
 	}
 	writeErr := r.UAPI(finish, "DNS", "mass_edit_zone", params, &reply)
-	actual, err := dns.LiveZone(finish, r.Account, zone)
+	actual, err := owned.Live(finish)
 	if err != nil {
 		return dns.Unverified
 	}

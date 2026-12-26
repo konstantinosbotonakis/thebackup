@@ -84,9 +84,30 @@ func Files(ctx context.Context, r storage.Repository, point string) (map[string]
 	return files, nil
 }
 
-// BackupZone reads the saved zone. The caller has checked who owns the domain.
-func BackupZone(ctx context.Context, r storage.Repository, point, zone string) (Zone, error) {
-	file := "dnszones/" + zone + ".db"
+// OwnedZone names a zone that belongs to the account. Only Owned makes one, so
+// nobody can read a zone without asking cPanel first who owns it.
+type OwnedZone struct {
+	account account.Account
+	name    string
+}
+
+func Owned(ctx context.Context, a account.Account, zone string) (OwnedZone, error) {
+	domains, err := Domains(ctx, a)
+	if err != nil {
+		return OwnedZone{}, err
+	}
+	if !domains[zone] {
+		return OwnedZone{}, refuse.Denied
+	}
+	return OwnedZone{a, zone}, nil
+}
+
+// Saved reads the zone in the backup.
+func (z OwnedZone) Saved(ctx context.Context, r storage.Repository, point string) (Zone, error) {
+	if z.name == "" || r.Identity != z.account.Identity {
+		return Zone{}, refuse.Denied
+	}
+	file := "dnszones/" + z.name + ".db"
 	node, _, err := r.Browse(ctx, point, file)
 	if err != nil {
 		return Zone{}, err
@@ -104,25 +125,19 @@ func BackupZone(ctx context.Context, r storage.Repository, point, zone string) (
 	if int64(buf.Len()) != node.Size {
 		return Zone{}, BadZone
 	}
-	return archivedZone(zone, buf.Bytes())
+	return archivedZone(z.name, buf.Bytes())
 }
 
-// Owned refuses a zone of somebody else.
-func Owned(ctx context.Context, a account.Account, zone string) error {
-	domains, err := Domains(ctx, a)
-	if err == nil && !domains[zone] {
-		return refuse.Denied
+// Live reads the zone in cPanel.
+func (z OwnedZone) Live(ctx context.Context) (Zone, error) {
+	if z.name == "" {
+		return Zone{}, refuse.Denied
 	}
-	return err
-}
-
-// LiveZone reads the zone in cPanel. The caller has checked who owns the domain.
-func LiveZone(ctx context.Context, a account.Account, zone string) (Zone, error) {
 	var lines []dnsLine
-	if err := a.UAPI(ctx, "DNS", "parse_zone", map[string]string{"zone": zone}, &lines); err != nil {
+	if err := z.account.UAPI(ctx, "DNS", "parse_zone", map[string]string{"zone": z.name}, &lines); err != nil {
 		return Zone{}, err
 	}
-	return currentZone(zone, lines)
+	return currentZone(z.name, lines)
 }
 
 // Compare complete record sets so a round-robin server or a second MX
