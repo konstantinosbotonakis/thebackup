@@ -50,9 +50,17 @@ fail bob
 for i in $(seq 50);do if grep -q 'alert delivery failed' /tmp/service.log;then break;fi;sleep .1;done
 grep -Eq 'alert delivery failed: exit status [0-9]+: .*configuration file' /tmp/service.log
 echo 'PASS: the log says why the mail server refused'
+mv /etc/exim/away /etc/exim/exim.conf
+fail bob
+for i in $(seq 100);do if grep -q 'attention for bob' /var/mail/zoe;then break;fi;sleep .1;done
+test "$(grep -c '^Subject: TheBackup needs attention for bob' /var/mail/zoe)" = 1
+fail bob
+fail alice
+sleep 1
+test "$(grep -c '^Subject: TheBackup needs attention for' /var/mail/zoe)" = 2
+echo 'PASS: an alert that was not sent does not silence the next one, a sent one does'
 
 # A full disk refuses even temporary files. The alert goes out without them.
-mv /etc/exim/away /etc/exim/exim.conf
 kill "$pid";wait "$pid"||:
 export TMPDIR=/missing
 start

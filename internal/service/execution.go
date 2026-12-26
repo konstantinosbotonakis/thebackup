@@ -380,6 +380,10 @@ func (t *Tenant) finish(parent, ctx context.Context, j job.Job, points []storage
 		s.Owe(j.PlanID)
 	}
 	alert := s.AlertEmail != "" && !errors.Is(err, account.Suspended) && (j.State == "Failed" || j.State == "Partial") && !withinHour(s.LastAlert, now)
+	lastAlert := s.LastAlert
+	if lastAlert.After(now) {
+		lastAlert = time.Time{} // From a clock that ran ahead.
+	}
 	if alert {
 		s.LastAlert = now
 	}
@@ -397,6 +401,14 @@ func (t *Tenant) finish(parent, ctx context.Context, j job.Job, points []storage
 	if alert {
 		if err := monitor.NotifyFailure(parent, s.AlertEmail, t.repo.Name, j); err != nil {
 			log.Printf("job %s alert delivery failed: %v", j.ID, err)
+			// Nobody got it. The next failure tries again, also within the hour.
+			t.mu.Lock()
+			s := t.state
+			s.LastAlert = lastAlert
+			if err := t.save(s); err != nil {
+				log.Printf("cannot record the missing alert of job %s: %v", j.ID, err)
+			}
+			t.mu.Unlock()
 		}
 	}
 }
