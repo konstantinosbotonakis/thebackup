@@ -50,6 +50,20 @@ src 'bash /tests/clone-lab.sh refresh'
 test "$(photo src)" = "$(photo dst)"
 dst 'test ! -e /var/lib/thebackup/clones/alice/cpmove-alice.tar'
 echo 'PASS: encrypted block cache, interrupted transfer, corrupted block replaced and destination content verified'
+# The source leaves while the receiver waits for another restore. The readable
+# package must not stay behind.
+dst 'nohup perl -MFcntl=:flock -e "open my \$f,q(>>),q(/var/lib/thebackup/restorepkg.lock) or die;flock \$f,LOCK_EX or die;sleep 600" >/dev/null 2>&1 & echo $! >/lab/holder'
+src 'bash /tests/clone-lab.sh cancelled' &
+leaving=$!
+dst 'written(){ pid=$(pgrep -f "[t]hebackup clone-receive east"|head -n 1);test -n "$pid" && sed -n "s/^wchar: //p" "/proc/$pid/io"; }
+for i in $(seq 120);do a=$(written||:);sleep 2;b=$(written||:);if [[ -n $a && ${a:-0} -gt 1000 && $a = "$b" ]];then exit;fi;done;exit 1'
+src 'touch /lab/cancel'
+wait "$leaving"
+dst 'kill "$(cat /lab/holder)"
+for i in $(seq 300);do if ! pgrep -f "[t]hebackup clone-receive east" >/dev/null;then break;fi;sleep .1;done
+if pgrep -f "[t]hebackup clone-receive east";then exit 1;fi
+test ! -e /var/lib/thebackup/clones/alice/cpmove-alice.tar || { echo "a readable package stayed behind";exit 1; }'
+echo 'PASS: a source that leaves early leaves no readable package on the receiver'
 dst 'test "$(cat /home/alice/public_html/index.html)" = updated;test "$(wc -l </lab/calls)" = 2;test "$(cat /home/bob/marker)" = neighbour;test -e /var/cpanel/suspended/alice'
 src 'bash /tests/clone-lab.sh collision'
 dst 'test "$(cat /home/bob/marker)" = neighbour;test "$(wc -l </lab/calls)" = 2;touch /lab/unconfirmed'

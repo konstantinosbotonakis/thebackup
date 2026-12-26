@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -144,6 +145,9 @@ var cloneIdleLimit = 10 * time.Minute
 type stream struct{ *os.File }
 
 func openStream(f *os.File) (stream, error) {
+	// Go ends a program that writes to a closed standard output. When the source
+	// is gone, the receiver first has to remove the readable package.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	fd := int(f.Fd())
 	if err := syscall.SetNonblock(fd, true); err != nil {
 		return stream{}, err

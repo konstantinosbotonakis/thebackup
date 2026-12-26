@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -227,6 +228,32 @@ func TestCloneSilentSource(t *testing.T) {
 	testkit.Must(t, (Wire{in, nil}).Receive(&q))
 	if err = (Wire{in, nil}).Receive(&q); q.Account != "alice" || !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatal("a silent source keeps the account locked", err)
+	}
+}
+
+// The receiver writes its answers to standard output. A source that is gone must
+// end with an error there, not with the end of the process before its cleanup.
+func TestCloneLostSource(t *testing.T) {
+	const child = "TEST_CLONE_LOST_SOURCE"
+	if os.Getenv(child) != "" {
+		out, err := openStream(os.Stdout)
+		if err == nil {
+			err = (Wire{nil, out}).Send(Reply{State: "verified"})
+		}
+		if !errors.Is(err, syscall.EPIPE) {
+			os.Exit(3)
+		}
+		os.Exit(0)
+	}
+	r, w, err := os.Pipe()
+	testkit.Must(t, err)
+	testkit.Must(t, r.Close())
+	defer w.Close()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestCloneLostSource$")
+	cmd.Env = append(os.Environ(), child+"=1")
+	cmd.Stdout = w
+	if err = cmd.Run(); err != nil {
+		t.Fatal("the receiver ended before its cleanup:", err)
 	}
 }
 

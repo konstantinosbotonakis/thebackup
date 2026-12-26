@@ -275,6 +275,12 @@ elif [[ $1 = older ]];then
 elif [[ $1 = reused || $1 = domain ]];then
  runjob 0
  waitjob Conflict
+elif [[ $1 = cancelled ]];then
+ runjob 0
+ for i in $(seq 600);do if test -e /lab/cancel;then break;fi;sleep .1;done
+ test "$(job Stage)" = sendClone
+ ctl root "{\"Action\":\"cancel\",\"Account\":\"alice\",\"ID\":\"$(job ID)\"}" >/dev/null
+ waitjob Cancelled
 elif [[ $1 = disabled ]];then
  runjob 0
  waitjob Failed
