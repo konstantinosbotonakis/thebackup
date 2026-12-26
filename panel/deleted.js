@@ -161,8 +161,10 @@ async function deletedAccounts() {
     return cards;
   };
   const line = (symbol, text) => el("li", "", icon(symbol), el("span", "", text));
-  // The same date the service works out: never within a week from now.
+  // The same date the service works out: never within a week from now, unless
+  // the email of this very rule is out already.
   const due = (d) => {
+    if (d.Due && days === view.Days) return new Date(d.Due);
     const from = (time, add) => new Date(new Date(time).setDate(new Date(time).getDate() + add));
     const end = from(d.Since, days),
       week = from(Date.now(), deletedNoticeDays);

@@ -1010,3 +1010,26 @@ both("a shared job with the name of another one says so", async (lang) => {
   await press(p, "save_job");
   assert.ok(p.requests.some((r) => r.Action === "saveGroup"));
 });
+
+const inDays = (n) => hours(-24 * n);
+const gone = (more) => ({ Name: "flowershop", Domain: "flowershop.example", ID: id("c"), Since: inDays(-88), Count: 14, Bytes: 1e9, ...more });
+
+both("the review of deleted accounts names the day on which the service deletes", async (lang) => {
+  // The email went out five days ago, so only two days are left.
+  const Due = inDays(2);
+  const Deleted = { Mode: "expire", Days: 90, Email: "admin@example.test", Revision: "r", Accounts: [gone({ Warned: inDays(-5), Due })] };
+  const p = await start(lang, service(undefined, {}, { deletedAccounts: () => ({ Deleted }) }));
+  await p.run('load("cedarstore", "accounts")');
+  await p.run("deletedAccounts()");
+  const body = p.document.querySelector("#body");
+  for (let i = 0; i < 3; i++) await press(p, "continue", body);
+  const day = (time) => p.run(`dateOf(${quoted(time)})`);
+  assert.ok(text(p, "#body").includes(await p.run(`t("first_to_go", { name: "flowershop", date: ${quoted(await day(Due))} })`)));
+  // Another rule starts with a new email and a full week.
+  await press(p, "back", body);
+  await press(p, "back", body);
+  await body.querySelectorAll("input")[0].click();
+  await press(p, "continue", body);
+  await press(p, "continue", body);
+  assert.ok(text(p, "#body").includes(await day(inDays(7))));
+});
