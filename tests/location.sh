@@ -19,14 +19,24 @@ chmod 755 /usr/local/cpanel/scripts/pkgacct
 # A storage account with a password. Its login must not stay on this host.
 secret=$(head -c 18 /dev/urandom|base64|tr '+/' 'xy')
 adduser -D box
+# ssh treats loopback addresses in a special way, so the server has another one.
+ip addr add 10.9.9.9/32 dev lo
+echo '10.9.9.9 box.test' >>/etc/hosts
 echo "box:$secret"|chpasswd 2>/dev/null
 host(){
  rm -f /tmp/hostkey*
  ssh-keygen -q -t ed25519 -N '' -f /tmp/hostkey
- /usr/sbin/sshd -h /tmp/hostkey -p 2223 -o ListenAddress=127.0.0.1 -o PidFile=/tmp/sshd.pid -o PasswordAuthentication=yes -o PerSourcePenalties=no
+ /usr/sbin/sshd -h /tmp/hostkey -p 2223 -o ListenAddress=10.9.9.9 -o PidFile=/tmp/sshd.pid -o PasswordAuthentication=yes -o PerSourcePenalties=no
  for i in $(seq 50);do if test -s /tmp/sshd.pid;then break;fi;sleep .1;done
 }
 host
+# The address once belonged to another server, and root still knows its key.
+# AlmaLinux 8 compares the address too, newer versions of ssh do not.
+mkdir -p -m 700 /root/.ssh
+ssh-keygen -q -t ed25519 -N '' -f /tmp/former
+printf '[10.9.9.9]:2223 %s\n' "$(cut -d' ' -f1,2 /tmp/former.pub)" >/root/.ssh/known_hosts
+echo 'CheckHostIP yes' >/root/.ssh/config
+chmod 600 /root/.ssh/config /root/.ssh/known_hosts
 thebackup enrol alice /var/lib/thebackup/repositories/alice >/dev/null
 start(){
  rm -f /run/thebackup/panel.sock
@@ -39,7 +49,7 @@ trap 'code=$?;kill "$pid" 2>/dev/null||:;if test "$code" != 0;then tail -n 8 /tm
 ctl(){ printf '%s' "$2"|su -s /bin/sh "$1" -c '/usr/local/thebackup/thebackup ctl' >/tmp/reply||{ cat /tmp/reply >&2;return 1; };cat /tmp/reply; }
 refuse(){ if ctl "$2" "$3" >/tmp/out 2>&1;then echo "unexpected success ${BASH_LINENO[0]}";exit 1;fi;grep -q "$1" /tmp/out||{ cat /tmp/out;exit 1; }; }
 field(){ perl -MJSON::PP -0777 -ne "my \$d=decode_json(\$_);my \$v=$1;print \$v"; }
-at='"Type":"sftp","Host":"127.0.0.1","Port":2223,"User":"box","Folder":"backups/thebackup"'
+at='"Type":"sftp","Host":"box.test","Port":2223,"User":"box","Folder":"backups/thebackup"'
 found=$(ctl root "{\"Action\":\"probeLocation\",\"Location\":{\"Name\":\"storagebox\",$at}}")
 print=$(printf %s "$found"|field '$d->{LocationCheck}{Fingerprint}')
 if printf %s "$found"|grep -q Provider;then exit 1;fi
@@ -80,7 +90,7 @@ start
 ctl root '{"Action":"backup","Account":"alice"}' >/dev/null
 finish
 ctl root '{"Action":"checkStorage","Account":"alice","Target":"offsite"}'|field '$d->{StorageCheck}{Points}'|grep -qx 1
-ctl root '{"Action":"storage","Account":"alice"}'|grep -q '"Address":"sftp://box@127.0.0.1:2223/backups/thebackup/alice-'
+ctl root '{"Action":"storage","Account":"alice"}'|grep -q '"Address":"sftp://box@box.test:2223/backups/thebackup/alice-'
 ctl root "$(printf '{"Action":"storageCapacity","Destination":"storagebox","Approval":"%s"}' "$(stamp)")"|field '$d->{Capacity}{Total}>0?"yes":"no"'|grep -qx yes
 refuse 'in use' root "$(printf '{"Action":"removeLocation","Destination":"storagebox","Approval":"%s"}' "$(stamp)")"
 state=$(ctl root '{"Action":"status","Account":"alice"}')

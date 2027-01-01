@@ -389,6 +389,8 @@ func (r Repository) credentials() []string {
 
 // sshIdentity adds the dedicated key and confirmed hosts to connections that
 // use the sftp:// form. Aliases from root's SSH configuration are unchanged.
+// The administrator confirmed the key under the name of the server. Its address
+// can change, and root may still know that address from another server.
 func sshIdentity(repo string) []string {
 	if !strings.HasPrefix(repo, "sftp://") {
 		return nil
@@ -397,7 +399,7 @@ func sshIdentity(repo string) []string {
 	if system.Private(key, false) != nil {
 		return nil
 	}
-	return []string{"-i", key, "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oUserKnownHostsFile=" + filepath.Join(system.ConfigDir, SFTPHostsFile) + " /root/.ssh/known_hosts"}
+	return []string{"-i", key, "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oCheckHostIP=no", "-oUserKnownHostsFile=" + filepath.Join(system.ConfigDir, SFTPHostsFile) + " /root/.ssh/known_hosts"}
 }
 
 // sshAlive ends a connection when the server has not answered for a minute.
