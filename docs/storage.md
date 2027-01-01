@@ -14,7 +14,7 @@ Where backups are saved, second copies, limits and locked S3 storage.
 
    An SFTP password is used once to add TheBackup’s own public key to `.ssh/authorized_keys`. It is not stored. **More options** changes the folder and the name. TheBackup tests the connection before it saves anything. If a step fails, that step shows the reason from the server. **Remove** forgets an unused location and leaves its files in place. **New subfolder** creates a separate `thebackup-NAME` folder with its own limits under an existing location. You can still define locations by hand in `/etc/thebackup/destinations`, including SSH aliases from root’s configuration.
 2. **Add a second copy** creates a new repository with its own key, without restarting the service. Locations that are already connected appear first. If the primary is in S3 storage, a copy in another S3 storage needs the same access keys. If you encrypt the copy, back up the updated recovery vault and keep its key separately.
-3. Choose **Copy existing backups now**, or **Sync copies** later. Check **Activity** for the result, then **Storage → Check storage** for the identity and recovery point count. A successful connection only confirms that the repository opens and its metadata can be read. Use **Settings → Check all data** to read every block in the primary.
+3. Choose **Copy existing backups now**, or **Sync copies** later. Check **Activity** for the result, then **Storage → Check storage** for the identity and recovery point count. A successful connection only confirms that the repository opens and its metadata can be read. Use **Settings → Check all data** to read every block in the primary and in the secondaries, except those in S3 storage.
 4. To recover when the primary is unavailable, choose **Recovery points** beside the secondary. Select a point, choose the archive format and collect the download in **Activity** within 30 minutes. Only the requesting administrator can fetch it. For accounts on a disaster recovery hold, use the offline commands below.
 
 **Check storage** uses restic’s raw-data statistic for bytes referenced by snapshots. Provider billing may also include indexes, unused packs and retained object versions. For newly created repositories the service records the repository ID and rejects an unexpected ID even if the password works. Older repositories without a recorded ID are labelled accordingly.
@@ -27,7 +27,15 @@ Where backups are saved, second copies, limits and locked S3 storage.
 
 ### Free up space
 
-**Free up space** removes data from the primary that no recovery point needs. It also removes what failed backups left behind, once that is older than 24 hours. Published, protected and locked recovery points stay, and so does anything TheBackup did not mark itself. Second copies receive finished backups only. The service log says how many leftovers were removed.
+Expired recovery points keep using space until a cleanup. After a scheduled backup, TheBackup runs the cleanup by itself when the last one is a week old. **Settings → Free up space** starts it at once.
+
+The cleanup removes data that no recovery point needs, from the primary and from every second copy. In the primary it also removes what failed backups left behind, once that is older than 24 hours. Published, protected and locked recovery points stay, and so does anything TheBackup did not mark itself. It leaves out second copies in read-only or disabled places. The service log says how many leftovers were removed.
+
+Nothing runs by itself for an account without a schedule, or while automatic expiry is suspended after a recovery.
+
+### Full checks
+
+After a scheduled backup, TheBackup also reads all stored data of the account when the last full check is a month old. A failure sends the alert email of the account, and the check runs again after the next scheduled backup. Providers of S3 storage usually charge for downloads, so an account with its primary there is checked only when you choose **Settings → Check all data**. Second copies in S3 storage are left out of both. Like a backup, a cleanup or a check keeps other jobs of the same account waiting, and its settings cannot change until it ends.
 
 ### Check capacity and limit new writes
 

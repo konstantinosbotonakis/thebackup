@@ -36,7 +36,9 @@ trap 'if [[ -n ${pid:-} ]];then stop;fi' EXIT
 trap 'echo "failed at line $LINENO: $BASH_COMMAND";tail -5 /lab/log' ERR
 ctl(){ printf '%s' "$1"|thebackup ctl; }
 field(){ perl -MJSON::PP -0777 -ne "my \$d=decode_json(\$_);my \$v=$1;print \$v//''"; }
-jobs(){ ctl "{\"Action\":\"status\",\"Account\":\"$1\"}"|field "join ' ',map{\"\$_->{Action}:\$_->{State}\"}@{\$d->{State}{Jobs}}"; }
+# The cleanup and the check after a scheduled backup have a test of their own.
+# Here they only have to end, because settings cannot change while they run.
+jobs(){ ctl "{\"Action\":\"status\",\"Account\":\"$1\"}"|field "join ' ',map{\"\$_->{Action}:\$_->{State}\"}grep{!(\$_->{Action}=~/^(compact|check)\$/&&\$_->{State} eq 'Completed')}@{\$d->{State}{Jobs}}"; }
 listed(){ ctl '{"Action":"list"}'|field 'join " ",map{$_->{Name}.($_->{Suspended}?":suspended":"").($_->{Failed}?":failed":"")}@{$d->{Accounts}}'; }
 until_jobs(){ for i in $(seq 500);do if [[ $(jobs "$1") = "$2" ]];then return;fi;sleep .15;done;echo "$1: $(jobs "$1"), expected $2";return 1; }
 alarms(){ ctl '{"Action":"monitoring"}'|field '$d->{Monitoring}{Critical}'; }

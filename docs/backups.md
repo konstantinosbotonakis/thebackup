@@ -61,6 +61,8 @@ Use **Add schedule** for each run time. A job without a schedule runs manually. 
 
 Each job has its own retention settings. A selection change starts a separate retention history. Removing a job leaves its recovery points in the repository. The account’s default expiry rules do not delete recovery points from named jobs. Review older histories when planning storage capacity.
 
+Expiry works the same way in the primary and in every second copy. A second copy never loses a backup that the primary still has. If a protected backup is missing in the primary, nothing expires in the second copies, and the service log says so. Versions before 0.1.5 kept everything in second copies, so the first backup after an update removes what your rules no longer keep. See [Free up space](storage.md#free-up-space).
+
 ## Shared jobs across cPanel accounts
 
 In WHM, choose **Settings → Backup jobs → New shared job**. One job can follow a hosting package or a reseller as customers move between plans. You can create a job before enrolling the first account. Only server administrators can manage shared jobs, saved filters and tags. Server directories and accounts awaiting disaster recovery approval stay outside the selection.

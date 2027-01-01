@@ -252,6 +252,7 @@ type State struct {
 	Schedule, LastScheduled                string
 	OnDemand                               bool
 	LastRequest, Checked, Indexed          time.Time
+	Compacted                              time.Time `json:",omitzero"`
 }
 
 type RouteSelection struct {

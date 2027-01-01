@@ -11,9 +11,8 @@ import (
 )
 
 // RemoveLeftovers deletes what failed backups of this account left behind and
-// returns how many it removed. Only an administrator starts it, together with
-// freeing up space. Second copies receive published backups only, so they have
-// no leftovers.
+// returns how many it removed. It is a part of freeing up space. Second copies
+// receive published backups only, so they have no leftovers.
 func RemoveLeftovers(ctx context.Context, r storage.Repository, s State, now time.Time) (int, error) {
 	if r.Held != nil {
 		return 0, account.OnHold

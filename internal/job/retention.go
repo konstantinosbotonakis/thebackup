@@ -1,8 +1,13 @@
 package job
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"fmt"
+	"log"
 	"maps"
+	"slices"
 	"time"
 
 	"thebackup/internal/plan"
@@ -88,7 +93,46 @@ func RetainPlan(ctx context.Context, r storage.Repository, s State, p plan.Backu
 	return RetainRun(ctx, r, s, p, "")
 }
 
+// RetainRun applies the rule of a job to the main storage place and then to
+// every second copy. It returns what the main place has left.
 func RetainRun(ctx context.Context, r storage.Repository, s State, p plan.BackupPlan, runID string) ([]storage.Point, error) {
+	pts, err := expire(ctx, r, s, p, runID, nil)
+	if err != nil {
+		return pts, err
+	}
+	var failures []error
+	for _, cp := range r.Copies {
+		if err := ExpireCopy(ctx, r.Secondary(cp), s, p, runID, pts); err != nil {
+			failures = append(failures, fmt.Errorf("expiry on %s: %w", cp.Label, err))
+		}
+	}
+	return pts, errors.Join(failures...)
+}
+
+// ExpireCopy applies the same rule to a second copy. main is what the main
+// place has now. All of that stays, or the next run would copy it again.
+func ExpireCopy(ctx context.Context, r storage.Repository, s State, p plan.BackupPlan, runID string, main []storage.Point) error {
+	if s.ExpiryHold || p.Retention.Last < 2 {
+		return nil
+	}
+	for id, note := range s.EffectiveNotes(time.Now()) {
+		if note.Pinned && !storage.HasPoint(main, id) {
+			// The copy may hold the last one, and its identifier there differs.
+			log.Printf("%s: nothing expires on second copies, the protected backup %s is missing in the main storage place", r.Name, id)
+			return nil
+		}
+	}
+	held := map[string]bool{}
+	for _, pt := range main {
+		held[cmp.Or(pt.Original, pt.ID)] = true
+	}
+	_, err := expire(ctx, r, s, p, runID, held)
+	return err
+}
+
+// expire removes what the rule no longer keeps from one storage place. Backups
+// whose origin is in held stay.
+func expire(ctx context.Context, r storage.Repository, s State, p plan.BackupPlan, runID string, held map[string]bool) ([]storage.Point, error) {
 	pts, err := r.Snapshots(ctx)
 	if err != nil {
 		return nil, err
@@ -113,7 +157,7 @@ func RetainRun(ctx context.Context, r storage.Repository, s State, p plan.Backup
 	}
 	now := time.Now()
 	var owned []storage.Point
-	payloads := map[string]string{}
+	payloads, origins := map[string]string{}, map[string]string{}
 	for _, pt := range pts {
 		// A backup from a time when the clock ran ahead stays, but it does not
 		// count. Otherwise it would push out every new one.
@@ -125,6 +169,7 @@ func RetainRun(ctx context.Context, r storage.Repository, s State, p plan.Backup
 				payloads[pt.ID] = pt.Archive.Snapshot
 			}
 			owned = append(owned, pt)
+			origins[pt.ID] = cmp.Or(pt.Original, pt.ID)
 		}
 	}
 	notes := s.RetentionNotes(now)
@@ -139,7 +184,7 @@ func RetainRun(ctx context.Context, r storage.Repository, s State, p plan.Backup
 			}
 		}
 	}
-	ids := storage.Expired(p.Retention, s.place(p), owned, notes)
+	ids := slices.DeleteFunc(storage.Expired(p.Retention, s.place(p), owned, notes), func(id string) bool { return held[origins[id]] })
 	if len(ids) == 0 {
 		return pts, nil
 	}

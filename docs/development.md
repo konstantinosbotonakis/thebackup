@@ -82,6 +82,8 @@ Set `TEST_PERFORMANCE=1` when running the standard PostgreSQL test to add a mill
 
 The `object-lock` test uses Versity Gateway 1.12.0, which enforces version retention on loopback. The test hides current indexes, replaces a configuration, verifies recovery from the earlier versions and checks a protected secondary with an independent key. No hosted account is used.
 
+The `upkeep` test lets backups expire in a primary and a second copy. It checks that a scheduled backup starts the cleanup and the full check when they are due, that both places shrink, and that the check finds a damaged block in the second copy.
+
 The storage tests check profile access, local and SFTP volume limits, secondary creation and recovery. They compare more than 1,000 S3 objects against the files on disk and exclude a larger neighbouring prefix. They check that a full primary stops before account packaging, a blocked secondary preserves the primary, and recovery works at the limit. They replace a synthetic repository with a different one that accepts the same password and check that the original identity is enforced. They also recover a downloadable archive from a read-only secondary while the primary is offline.
 
 The Linux suite exercises WHM account creation from an incremental point and a compressed secondary copy. It checks refusal of partial packages, a returning account, changed conditions, service interruption, a misleading success exit and a failed transfer. The restore adapter extracts a real archive, creates a Linux user and installs the saved files. The test compares their contents and ownership and checks the neighbouring account.
@@ -164,4 +166,4 @@ A capture uses cPanel's `pkgacct --incremental` in a fresh private directory. Pl
 
 Schedules repeat within the selected local day. Short months use the last valid date. A repeated hour runs once. A run time that passed while the service was off is made up once at the next start. Failure alerts use the local sendmail interface. Leave the address blank to keep email off.
 
-Automatic expiry starts disabled. Once enabled, the next successful backup can remove unprotected recovery points outside the policy. Expiry skips points needed by waiting jobs and unexpired previews. These are local safeguards. For S3 protection, configure Object Lock separately. On a protected primary, automatic expiry keeps points within their lock window and checks them again after later backups. **Reclaim storage** runs a separate repository prune.
+Automatic expiry starts disabled. Once enabled, the next successful backup can remove unprotected recovery points outside the policy. Expiry skips points needed by waiting jobs and unexpired previews. These are local safeguards. For S3 protection, configure Object Lock separately. On a protected primary, automatic expiry keeps points within their lock window and checks them again after later backups. A separate repository prune frees the space, see `internal/job/upkeep.go`.

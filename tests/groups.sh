@@ -113,7 +113,7 @@ waitjob carol Completed
 test "$(cat /tmp/captures)" = carol
 stop
 start
-status carol | perl -MJSON::PP -0777 -ne 'die unless @{decode_json($_)->{State}{Jobs}}==1'
+status carol | perl -MJSON::PP -0777 -ne 'die unless 1==grep {$_->{Action} eq "scheduled"} @{decode_json($_)->{State}{Jobs}}'
 point=$(status carol | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{State}{Points}[0]{ID}')
 copy=$(thebackup recover carol "$point")
 test "$(cat "$copy/homedir/index.php")" = carol
@@ -204,7 +204,7 @@ waitjob foxtrot Completed
 waitjob delta Completed
 stop
 start
-status foxtrot | perl -MJSON::PP -0777 -ne 'my $s=decode_json($_)->{State};die unless @{$s->{Jobs}}==1 && $s->{Jobs}[0]{Action} eq "scheduled"'
+status foxtrot | perl -MJSON::PP -0777 -ne 'my @j=map {$_->{Action}} @{decode_json($_)->{State}{Jobs}};die "@j" unless 1==grep {$_ eq "scheduled"} @j;die "@j" if grep {!/^(scheduled|compact|check)$/} @j'
 test "$(find /srv/profiles -maxdepth 2 -name config|wc -l)" = 2
 test "$(grep -c ^delta$ /tmp/captures)" = 2
 test "$(grep -c ^foxtrot$ /tmp/captures)" = 1

@@ -201,6 +201,12 @@ test "$(saved)" = "$kept"
 test "$(thebackup points alice|perl -MJSON::PP -0777 -ne 'print join " ",sort map {$_->{ID}} @{decode_json($_)}')" = "$published"
 test "$mirror" = "$(find /srv/secondary -type f ! -path '*/locks/*'|sort|xargs sha256sum)"
 grep -q 'alice: removed leftovers of failed backups: 1$' /lab/service.log
+# A second copy that an administrator closed for changes does not stop the cleanup.
+ctl root "$(policy archive '' readonly 0 0)" >/dev/null
+run compact
+run check
+test "$mirror" = "$(find /srv/secondary -type f ! -path '*/locks/*'|sort|xargs sha256sum)"
+ctl root "$(policy archive '' active 0 0)" >/dev/null
 echo 'PASS: freeing up space removed one old failed backup, and kept published, fresh and foreign ones, a read-only place and the second copy'
 ctl root "$(policy sftpstore ssh active 0 2 ssh)" >/dev/null
 attach sftpstore sshcopy >/dev/null

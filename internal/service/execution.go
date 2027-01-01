@@ -379,8 +379,12 @@ func (t *Tenant) finish(parent, ctx context.Context, j job.Job, points []storage
 		s.Points = points
 		s.Indexed = now
 	}
-	if err == nil && j.Action == "check" {
+	switch {
+	case err != nil:
+	case j.Action == "check":
 		s.Checked = now
+	case j.Action == "compact":
+		s.Compacted = now
 	}
 	if j.Action == "scheduled" && j.GroupVersion == "" && errors.Is(err, account.Suspended) {
 		s.Owe(j.PlanID)
@@ -404,6 +408,9 @@ func (t *Tenant) finish(parent, ctx context.Context, j job.Job, points []storage
 		log.Printf("cannot save the result of job %s: %v", j.ID, saveErr)
 	}
 	t.afterHooks(parent, j)
+	if err == nil && j.Action == "scheduled" {
+		t.scheduleUpkeep(now)
+	}
 	if alert {
 		if err := monitor.NotifyFailure(parent, s.AlertEmail, t.repo.Name, j); err != nil {
 			log.Printf("job %s alert delivery failed: %v", j.ID, err)
@@ -569,22 +576,13 @@ func (t *Tenant) execute(ctx context.Context, j *job.Job) ([]storage.Point, erro
 	case "sync":
 		return nil, job.Replicate(ctx, r, nil, t.markCopied)
 	case "compact":
-		if err := r.CheckWrite(ctx, "prune"); err != nil {
-			return nil, err
-		}
-		removed, err := job.RemoveLeftovers(ctx, r, t.view(), time.Now())
+		removed, err := job.Compact(ctx, r, t.view(), time.Now())
 		if removed > 0 {
 			log.Printf("%s: removed leftovers of failed backups: %d", r.Name, removed)
 		}
-		if err != nil {
-			return nil, err
-		}
-		if err := r.Run(ctx, r.Work, nil, "prune"); err != nil {
-			return nil, err
-		}
-		return nil, job.ProtectCurrent(ctx, r, nil)
+		return nil, err
 	case "check":
-		return nil, r.Run(ctx, r.Work, nil, "check", "--read-data")
+		return nil, job.CheckData(ctx, r)
 	case "backup", "scheduled":
 		return t.captureJob(ctx, j)
 	case "index":
