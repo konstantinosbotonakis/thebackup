@@ -2,8 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
-	"log"
 	"time"
 
 	"thebackup/internal/account"
@@ -172,19 +170,6 @@ func (t *Tenant) scheduleBackup(now time.Time) error {
 	c := t.systemCall("scheduled", now)
 	c.common.Enqueue = true
 	return c.scheduled()
-}
-
-// scheduleUpkeep queues the cleanup and the full check that are due. It follows a
-// scheduled backup, so an account without a schedule is left alone.
-func (t *Tenant) scheduleUpkeep(now time.Time) {
-	for _, action := range t.view().Upkeep(t.storageRepo().Repo, now) {
-		c := t.systemCall(action, now)
-		c.common.Enqueue = true
-		// The same work may already wait. The next backup asks again.
-		if err := c.queueMaintenance(); err != nil && !errors.Is(err, refuse.Busy) {
-			log.Printf("%s: cannot queue %s: %v", t.repo.Name, action, err)
-		}
-	}
 }
 
 func (s *Service) runSchedule(_ context.Context, c *call, _ noInput) (Result, error) {

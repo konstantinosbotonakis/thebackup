@@ -397,6 +397,9 @@ func (t *Tenant) finish(parent, ctx context.Context, j job.Job, points []storage
 	if alert {
 		s.LastAlert = now
 	}
+	if err == nil && j.Action == "scheduled" {
+		t.addUpkeep(&s, now)
+	}
 	saveErr := t.save(s)
 	if saveErr != nil {
 		// The operation already ended. Keep its actual result in memory.
@@ -408,9 +411,6 @@ func (t *Tenant) finish(parent, ctx context.Context, j job.Job, points []storage
 		log.Printf("cannot save the result of job %s: %v", j.ID, saveErr)
 	}
 	t.afterHooks(parent, j)
-	if err == nil && j.Action == "scheduled" {
-		t.scheduleUpkeep(now)
-	}
 	if alert {
 		if err := monitor.NotifyFailure(parent, s.AlertEmail, t.repo.Name, j); err != nil {
 			log.Printf("job %s alert delivery failed: %v", j.ID, err)

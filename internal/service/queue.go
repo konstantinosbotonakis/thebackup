@@ -127,6 +127,23 @@ func enqueue(s *job.State, j job.Job, allowWaiting bool) error {
 	return nil
 }
 
+// addUpkeep queues the cleanup and the full check that are due. They follow a
+// scheduled backup, so an account without a schedule is left alone. Called with
+// the tenant lock held, and saved together with the result of the backup.
+func (t *Tenant) addUpkeep(s *job.State, now time.Time) {
+	if t.retired || t.switching || t.managing {
+		return
+	}
+	for _, action := range s.Upkeep(t.storageRepo().Repo, now) {
+		j := job.Job{ID: system.Token(), Action: action, State: "Queued", Created: time.Now()}
+		configure(&j, s.QueuePolicy, plan.BackupPlan{})
+		// The same work may already wait. Otherwise the next backup asks again.
+		if err := enqueue(s, j, true); err != nil && !errors.Is(err, refuse.Busy) {
+			log.Printf("%s: cannot queue %s: %v", t.repo.Name, action, err)
+		}
+	}
+}
+
 // activeJob copies the list of jobs and finds one that has not finished.
 // Called with the tenant lock held.
 func activeJob(s *job.State, id string) (*job.Job, error) {

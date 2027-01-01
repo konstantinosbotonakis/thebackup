@@ -2,9 +2,13 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -263,6 +267,32 @@ func TestRunTimeDuringSameJob(t *testing.T) {
 		}
 		if tenant.due(end.Add(time.Minute)) {
 			t.Fatal("ran twice")
+		}
+	}
+}
+
+// The cleanup joins the queue in the same step that saves the finished backup.
+// In between, the account would look idle for a moment.
+func TestUpkeepFollowsScheduledBackup(t *testing.T) {
+	for action, want := range map[string][]string{"scheduled": {"check", "compact", "scheduled"}, "backup": {"backup"}} {
+		dir := t.TempDir()
+		tenant := &Tenant{repo: storage.Repository{Account: account.Account{Identity: account.Identity{Name: "alice"}, Repo: filepath.Join(dir, "repo")}, Work: dir}}
+		j := job.Job{ID: system.Token(), Action: action, State: "Running", Stage: "retention", Attempt: 1}
+		tenant.state.Jobs = []job.Job{j}
+		tenant.finish(t.Context(), t.Context(), j, nil, nil)
+		data, err := os.ReadFile(filepath.Join(dir, "state.json"))
+		testkit.Must(t, err)
+		var saved job.State
+		testkit.Must(t, json.Unmarshal(data, &saved))
+		var got []string
+		for _, j := range saved.Jobs {
+			got = append(got, j.Action)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s is saved together with %v, expected %v", action, got, want)
+		}
+		if len(want) == 3 && !saved.Jobs[1].Created.Before(saved.Jobs[0].Created) {
+			t.Error("the check does not wait for the cleanup")
 		}
 	}
 }
