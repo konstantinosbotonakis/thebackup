@@ -244,7 +244,9 @@ func (r Repository) InspectStorage(ctx context.Context) (Check, error) {
 		}
 	}
 	var out system.Bounded
-	if err = r.Run(ctx, r.Work, &out, "stats", "--mode", "raw-data", "--json", "--no-lock", "--no-cache"); err != nil {
+	// With the local cache. Without it, every folder of every backup is a request
+	// of its own, which takes minutes at a distant server.
+	if err = r.Run(ctx, r.Work, &out, "stats", "--mode", "raw-data", "--json", "--no-lock"); err != nil {
 		return result, err
 	}
 	var stats struct {
