@@ -13,6 +13,8 @@ sub reply {
  print encode_json({metadata=>{result=>1},data=>{uapi=>{status=>$status,errors=>$status?undef:['rejected'],data=>$data}}});
  exit;
 }
+# The real one answers null for the bytes of a mailbox without a limit.
+sub limit { my $mb=shift; return $mb?(_diskquota=>$mb*1048576,diskquota=>"$mb.00"):(_diskquota=>undef,diskquota=>'unlimited') }
 if ($module eq 'DomainInfo' && $fn eq 'list_domains') {
  reply({main_domain=>'example.test'},1);
 }
@@ -33,7 +35,7 @@ for (@lines) {
  next if $name eq 'receipts' && -e '/lab/hide';
  next if $name eq 'other' && $fn ne 'list_pops';
  my ($quota)=/userdb_quota_storage_size=(\d+)M/;
- push @rows,{email=>$email,domain=>$domain,user=>$name,_diskquota=>($quota||0)*1048576,
+ push @rows,{email=>$email,domain=>$domain,user=>$name,limit($quota),
   _diskused=>-e '/lab/full'?35*1048576:-e '/lab/crowded'?10*1048576:512,
   # For a new mailbox the real one does not know this yet.
   suspended_login=>-e "/lab/$name.suspend_login"?1:$name eq 'receipts'?undef:0,
@@ -48,7 +50,7 @@ if ($fn eq 'list_pops') {
 }
 if ($fn eq 'list_pops_with_disk') {
  die unless $p->{get_restrictions} eq '1' && $p->{infinitylang} eq '0' && $p->{no_disk} eq '0';
- push @rows,{email=>'suspended@example.test',user=>'suspended',domain=>'example.test',_diskquota=>0,
+ push @rows,{email=>'suspended@example.test',user=>'suspended',domain=>'example.test',limit(),
   _diskused=>0,suspended_login=>1,suspended_incoming=>1,suspended_outgoing=>1,hold_outgoing=>0} unless -e '/lab/missing';
  if (-e '/lab/page') {
   my $n=-e '/lab/large'?9997:120;

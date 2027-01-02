@@ -47,6 +47,7 @@ type MailboxIndex struct {
 type mailboxRow struct {
 	Email, Domain, User string
 	Quota               json.Number `json:"_diskquota"`
+	Shown               any         `json:"diskquota"`
 	Used                json.Number `json:"_diskused"`
 	Login               signIn      `json:"suspended_login"`
 	Incoming            json.Number `json:"suspended_incoming"`
@@ -76,7 +77,8 @@ func MailboxName(name string) bool {
 	return ValidMailbox(name) && plan.ZoneName(domain) && local != "cpanel"
 }
 
-// Use the byte fields. The display quota can be localized or contain HTML.
+// Use the byte fields. The display quota can be localized or contain HTML. It
+// only confirms that a mailbox without a byte quota, null in cPanel, has no limit.
 // An absent restriction must never be treated as permission to recreate.
 func parseMailboxes(rows []mailboxRow, domains map[string]bool) (map[string]MailboxLive, error) {
 	if rows == nil || len(rows) > MaxMailboxCount+1 {
@@ -97,6 +99,9 @@ func parseMailboxes(rows []mailboxRow, domains map[string]bool) (map[string]Mail
 		}
 		if _, duplicate := result[name]; duplicate || len(result) >= MaxMailboxCount {
 			return nil, fmt.Errorf("%w: %+v", MailboxUnavailable, row)
+		}
+		if row.Quota == "" && row.Shown == "unlimited" {
+			row.Quota = "0"
 		}
 		quota, qerr := row.Quota.Int64()
 		used, uerr := row.Used.Int64()

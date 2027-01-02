@@ -28,9 +28,36 @@ func TestSignInOfNewMailbox(t *testing.T) {
 	}
 }
 
+// A real server answers null or 0 for a mailbox without a limit, and says so
+// in the display field. Without that word the limit is unknown.
+func TestQuotaOfUnlimitedMailbox(t *testing.T) {
+	domains := map[string]bool{"example.test": true}
+	for value, want := range map[string]string{
+		`"_diskquota":null,"diskquota":"unlimited",`:        "0",
+		`"_diskquota":0,"diskquota":"unlimited",`:           "0",
+		`"_diskquota":"1073741824","diskquota":"1024.00",`:  "1024",
+		`"_diskquota":1073741824,"diskquota":1024,`:         "1024",
+		`"_diskquota":null,"diskquota":"1024.00",`:          "refused",
+		`"_diskquota":null,"diskquota":null,`:               "refused",
+		`"_diskquota":null,`:                                "refused",
+		`"_diskquota":"unlimited","diskquota":"unlimited",`: "refused",
+	} {
+		var rows []mailboxRow
+		got := "refused"
+		if json.Unmarshal([]byte(`[{`+value+`"email":"free@example.test","domain":"example.test","user":"free","_diskused":"81840","suspended_login":0,"suspended_incoming":0,"suspended_outgoing":0,"hold_outgoing":0}]`), &rows) == nil {
+			if users, err := parseMailboxes(rows, domains); err == nil {
+				got = strconv.FormatInt(users["free@example.test"].QuotaMB, 10)
+			}
+		}
+		if got != want {
+			t.Errorf("%q: limit %s, want %s", value, got, want)
+		}
+	}
+}
+
 func TestMailboxInventory(t *testing.T) {
 	domains := map[string]bool{"example.test": true}
-	row := mailboxRow{"team@example.test", "example.test", "team", "1048576", "234", "0", "0", "1", "1"}
+	row := mailboxRow{"team@example.test", "example.test", "team", "1048576", "1.00", "234", "0", "0", "1", "1"}
 	rows := []mailboxRow{{Email: "Main Account"}, row}
 	users, err := parseMailboxes(rows, domains)
 	testkit.Must(t, err)
