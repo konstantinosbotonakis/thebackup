@@ -30,7 +30,7 @@ The pictures show sample accounts.
 
 TheBackup is free and open source. Both can run on the same server.
 
-[![Comparison of TheBackup 0.1.5 and JetBackup 5.4 by price, features and storage. The same table as text is on the linked page.](docs/images/comparison.png)](docs/comparison.md)
+[![Comparison of TheBackup 0.1.6 and JetBackup 5.4 by price, features and storage. The same table as text is on the linked page.](docs/images/comparison.png)](docs/comparison.md)
 
 [The same table as text, with sources](docs/comparison.md)
 
